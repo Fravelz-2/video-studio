@@ -11,10 +11,16 @@
     "doctor": "react-doctor . --yes --no-telemetry"
   },
   "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "@tanstack/react-query": "^5.101.4",
     "@video-studio/core": "workspace:*",
+    "@video-studio/db": "workspace:^",
+    "nanoid": "^6.0.0",
     "next": "16.2.11",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "zod": "^4.4.3",
+    "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

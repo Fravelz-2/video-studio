@@ -4,11 +4,14 @@
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "dev": "pnpm --filter @video-studio/web dev",
-    "build": "pnpm -r build",
+    "build": "pnpm -r --filter @video-studio/web build",
     "worker": "pnpm --filter @video-studio/worker start",
     "doctor": "pnpm --filter @video-studio/web doctor",
     "typecheck": "pnpm -r typecheck",
-    "lint": "pnpm --filter @video-studio/web lint"
+    "lint": "pnpm --filter @video-studio/web lint",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4"
   },
   "engines": {
     "node": ">=22"
@@ -16,7 +19,18 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "sharp",
-      "unrs-resolver"
+      "unrs-resolver",
+      "prisma",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild"
     ]
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.0",
+    "dotenv": "^17.4.2",
+    "nanoid": "^6.0.0",
+    "prisma": "^6.19.0",
+    "zod": "^4.4.3"
   }
 }

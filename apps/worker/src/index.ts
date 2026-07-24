@@ -1,35 +1,42 @@
-/**
- * Job worker stub (P1).
- * P2: poll SQLite Job rows, run probe + silence-cut via @video-studio/media.
- */
-import { PRESETS } from "@video-studio/core";
+import { claimNextJob, runJob } from "./runner";
 import { assertFfmpegAvailable } from "@video-studio/media";
+import { PRESETS } from "@video-studio/core";
 
-const POLL_MS = 2000;
+const POLL_MS = 1500;
+let busy = false;
 
 async function tick(): Promise<void> {
-  // Placeholder: no DB yet. Logs readiness so `pnpm worker` is useful.
-  console.log(
-    `[worker] idle — ${PRESETS.length} presets loaded; waiting for jobs (P2)`,
-  );
+  if (busy) return;
+  const jobId = await claimNextJob();
+  if (!jobId) return;
+  busy = true;
+  try {
+    console.log(`[worker] running job ${jobId}`);
+    await runJob(jobId);
+    console.log(`[worker] finished job ${jobId}`);
+  } catch (err) {
+    console.error("[worker] job error", err);
+  } finally {
+    busy = false;
+  }
 }
 
 async function main(): Promise<void> {
   console.log("[worker] Video Studio worker starting…");
+  console.log(`[worker] ${PRESETS.length} presets available`);
   try {
     await assertFfmpegAvailable();
     console.log("[worker] FFmpeg/ffprobe OK");
   } catch (err) {
     console.warn(
-      "[worker] FFmpeg not available yet — media steps will fail until installed:",
+      "[worker] FFmpeg missing:",
       err instanceof Error ? err.message : err,
     );
   }
-
-  await tick();
   setInterval(() => {
     void tick();
   }, POLL_MS);
+  void tick();
 }
 
 main().catch((err) => {

@@ -18,25 +18,25 @@
 ### P0
 
 - [x] Docs tree as specified in plan
-- [ ] Committed to git
+- [x] Committed to git
 
 ### P1
 
-- [ ] `pnpm install && pnpm dev` serves Automate stub
-- [ ] `pnpm worker` starts and polls (even if no-op)
-- [ ] `pnpm doctor` runs
-- [ ] Private GitHub remote exists
+- [x] `pnpm install && pnpm dev` serves Automate stub
+- [x] `pnpm worker` starts and polls (even if no-op)
+- [x] `pnpm doctor` runs
+- [x] Private GitHub remote exists
 
 ### P2
 
-- [ ] Upload stores file under `storage/uploads`
-- [ ] Silence-cut job produces shorter MP4
-- [ ] Progress visible in UI
+- [x] Upload stores file under `storage/uploads`
+- [x] Silence-cut job produces shorter MP4
+- [x] Progress visible in UI
 
 ### P4
 
-- [ ] Default five tasks work as one preset
-- [ ] Download pack: mp4 + srt + jpg
+- [x] Default five tasks work as one preset
+- [x] Download pack: mp4 + srt + jpg
 
 ## Sequencing rule
 

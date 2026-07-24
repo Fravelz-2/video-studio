@@ -1,0 +1,77 @@
+import {
+  createJobBodySchema,
+  getPreset,
+  createId,
+  type JobPayload,
+  type PipelineStepKey,
+} from "@video-studio/core";
+import { appendJobLog, prisma } from "@video-studio/db";
+import { NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+
+export async function POST(req: Request) {
+  const body = createJobBodySchema.parse(await req.json());
+  const project = await prisma.project.findUnique({
+    where: { id: body.projectId },
+  });
+  if (!project) {
+    return NextResponse.json({ error: "project not found" }, { status: 404 });
+  }
+
+  const preset = body.presetId ? getPreset(body.presetId) : undefined;
+  const steps =
+    body.steps?.map((s) => ({
+      key: s.key as PipelineStepKey,
+      options: s.options,
+    })) ??
+    preset?.steps ??
+    [];
+
+  if (!steps.length) {
+    return NextResponse.json({ error: "no steps" }, { status: 400 });
+  }
+
+  const payload: JobPayload = {
+    presetId: body.presetId ?? preset?.id,
+    steps,
+    exportProfile: body.exportProfile,
+  };
+
+  const jobId = createId();
+  await prisma.job.create({
+    data: {
+      id: jobId,
+      projectId: body.projectId,
+      type: body.type,
+      status: "queued",
+      progress: 0,
+      payloadJson: JSON.stringify(payload),
+      steps: {
+        create: steps.map((s, i) => ({
+          id: createId(),
+          key: s.key,
+          status: "queued",
+          progress: 0,
+          sortOrder: i,
+        })),
+      },
+    },
+  });
+  await appendJobLog("job.queued", { jobId, presetId: payload.presetId });
+
+  const job = await prisma.job.findUnique({
+    where: { id: jobId },
+    include: { steps: { orderBy: { sortOrder: "asc" } } },
+  });
+  return NextResponse.json({ job });
+}
+
+export async function GET() {
+  const jobs = await prisma.job.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 30,
+    include: { steps: { orderBy: { sortOrder: "asc" } } },
+  });
+  return NextResponse.json({ jobs });
+}
