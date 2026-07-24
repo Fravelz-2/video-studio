@@ -53,10 +53,10 @@ export function MockupPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-4 py-4">
+      <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Ajustes / Mockups</h2>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
         <p className="text-base font-medium uppercase text-muted">Mockup 2D</p>
         <div className="grid grid-cols-2 gap-1">
           {MOCKUP_2D_IDS.map((id) => (

@@ -42,11 +42,11 @@ export function ModulePlaceholder({ moduleId }: Props) {
   const cat = CATALOG[moduleId];
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-4 py-4">
+      <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">{cat.title}</h2>
         <p className="text-base text-muted">Catálogo — próximamente</p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="grid grid-cols-2 gap-2">
           {cat.items.map((item) => (
             <button

@@ -14,11 +14,11 @@ export function ZoomPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-4 py-4">
+      <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Efectos / Zoom</h2>
         <p className="text-base text-muted">Zoom cinemático OpenVid</p>
       </div>
-      <div className="space-y-2 border-b border-border p-4">
+      <div className="space-y-2 border-b border-border px-6 py-4">
         <button
           type="button"
           onClick={() =>
@@ -29,7 +29,7 @@ export function ZoomPanel() {
           + Zoom en playhead
         </button>
       </div>
-      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
+      <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 py-4">
         {studio.zoomFragments.map((z) => (
           <li
             key={z.id}

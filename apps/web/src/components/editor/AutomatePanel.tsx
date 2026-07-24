@@ -84,14 +84,14 @@ export function AutomatePanel({ projectId }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-4 py-4">
+      <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Ajustes / Automatizar</h2>
         <p className="text-base text-muted">
           Preset + worker local (`pnpm worker`)
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
         <p className="text-base font-medium tracking-wide text-muted uppercase">
           Presets
         </p>

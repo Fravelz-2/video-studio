@@ -11,7 +11,7 @@ export function ShortcutsHelpDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 p-4"
       role="presentation"
       onClick={() => setOpen(false)}
     >
@@ -19,7 +19,7 @@ export function ShortcutsHelpDialog() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="shortcuts-title"
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-lg border border-border bg-panel shadow-2xl"
+        className="max-h-[85vh] w-full max-w-lg cursor-default overflow-y-auto rounded-lg border border-border bg-panel shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">

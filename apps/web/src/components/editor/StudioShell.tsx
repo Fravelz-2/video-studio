@@ -70,7 +70,7 @@ export function StudioShell({ projectId, onExport }: Props) {
         className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)]"
       >
         <ModuleNav />
-        <div className="flex w-[320px] shrink-0 flex-col overflow-hidden bg-panel p-4">
+        <div className="flex w-[340px] shrink-0 flex-col overflow-hidden bg-panel px-6 py-4">
           {modulePanel()}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">

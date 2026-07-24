@@ -117,7 +117,7 @@ export function MediaLibrary({ projectId }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b border-border px-4 py-4">
+      <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Biblioteca</h2>
       </div>
 
@@ -146,7 +146,7 @@ export function MediaLibrary({ projectId }: Props) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2 border-b border-border p-4">
+      <div className="flex flex-col gap-2 border-b border-border px-6 py-4">
         <div className="relative">
           <select
             value={kindFilter}
@@ -195,7 +195,7 @@ export function MediaLibrary({ projectId }: Props) {
         <RecordingPanel projectId={projectId} />
       ) : (
       <div
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
