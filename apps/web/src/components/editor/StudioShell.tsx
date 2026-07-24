@@ -31,6 +31,8 @@ export function StudioShell({ projectId, onExport }: Props) {
     switch (activeModule) {
       case "medios":
         return <MediaLibrary projectId={projectId} />;
+      case "ia":
+        return <AutomatePanel projectId={projectId} />;
       case "texto":
       case "titulos":
         return <ElementsPanel mode="text" />;
@@ -43,16 +45,7 @@ export function StudioShell({ projectId, onExport }: Props) {
       case "audio":
         return <AudioPanel />;
       case "ajustes":
-        return (
-          <div className="flex h-full min-h-0 flex-col gap-[var(--layout-gap)] overflow-hidden">
-            <div className="min-h-0 flex-1 overflow-y-auto bg-panel">
-              <MockupPanel />
-            </div>
-            <div className="max-h-[40%] shrink-0 overflow-y-auto bg-panel">
-              <AutomatePanel projectId={projectId} />
-            </div>
-          </div>
-        );
+        return <MockupPanel />;
       case "transiciones":
         return <ModulePlaceholder moduleId="transiciones" />;
       default:

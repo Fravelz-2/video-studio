@@ -59,6 +59,19 @@ export function IconSparkles(props: IconProps) {
   );
 }
 
+/** Lucide bot — AI module */
+export function IconBot(props: IconProps) {
+  return (
+    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
+        <path d="M12 8V4H8" />
+        <rect width="16" height="12" x="4" y="8" rx="2" />
+        <path d="M2 14h2m16 0h2m-7-1v2m-6-2v2" />
+      </g>
+    </svg>
+  );
+}
+
 export function IconSlidersHorizontal(props: IconProps) {
   return (
     <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">

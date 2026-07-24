@@ -3,7 +3,7 @@
 import type { EditorModuleId } from "@/stores/project-store";
 
 const CATALOG: Record<
-  Exclude<EditorModuleId, "medios" | "ajustes">,
+  Exclude<EditorModuleId, "medios" | "ajustes" | "ia">,
   { title: string; items: string[] }
 > = {
   texto: {
@@ -36,7 +36,7 @@ const CATALOG: Record<
   },
 };
 
-type Props = { moduleId: Exclude<EditorModuleId, "medios" | "ajustes"> };
+type Props = { moduleId: Exclude<EditorModuleId, "medios" | "ajustes" | "ia"> };
 
 export function ModulePlaceholder({ moduleId }: Props) {
   const cat = CATALOG[moduleId];

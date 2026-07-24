@@ -27,6 +27,7 @@ export type EditorAsset = Pick<
 
 export type EditorModuleId =
   | "medios"
+  | "ia"
   | "texto"
   | "transiciones"
   | "efectos"

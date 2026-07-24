@@ -21,13 +21,13 @@ Ideal **Studio Edit** chrome (CapCut / Premiere-inspired density, not a marketin
 
 ## Module rail
 
-Medios (Biblioteca + Grabar) · Texto · Transiciones (stub) · Efectos (zoom) · Filtros (fondos/look) · Elementos · Audio · Títulos · Ajustes (mockups 2D/3D + export cliente + automate).
+Medios (Biblioteca + Grabar) · IA (presets / automate) · Texto · Transiciones (stub) · Efectos (zoom) · Filtros (fondos/look) · Elementos · Audio · Títulos · Ajustes (mockups 2D/3D + export cliente).
 
 OpenVid assets viven en `/openvid/*` (PolyForm Noncommercial).
 
 ## Automate home (`/`)
 
-`/` opens the **Studio Edit** CapCut chrome immediately (creates a draft project). Upload lives in **Biblioteca**; presets and job progress live in **Ajustes / Automatizar**. Exportar opens that panel.
+`/` opens the **Studio Edit** CapCut chrome immediately (creates a draft project). Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
 
 Legacy linear upload+preset page is replaced by this shell.
 
