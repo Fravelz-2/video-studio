@@ -1,0 +1,93 @@
+# Tools catalog (ideal finished editor)
+
+Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned implementation phase.
+
+## Selection & navigation
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Select | Click clip; shift multi-select | P5 |
+| Hand / pan timeline | Middle mouse or H | P5 |
+| Zoom timeline | `=` / `-` / pinch | P5 |
+| Playhead scrub | Click ruler / drag | P5 |
+
+## Cutting
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Razor / split | Split at playhead | P5 |
+| Trim edges | Drag in/out on clip | P5 |
+| Ripple delete | Delete + close gap | P5 |
+| Roll edit | Adjust shared cut | P6 |
+| Slip / slide | Content vs position | P7 |
+| Silence cut (AI) | Remove silent ranges | P2 |
+
+## Timeline structure
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Add track | video/audio/caption/overlay | P5 |
+| Lock / mute / hide track | Per-track flags | P5 |
+| Markers | Add / jump / color | P5 |
+| Snapping | Clip edges, playhead, markers | P5 |
+| Linked AV | Keep video+audio linked by default | P6 |
+
+## Transform & framing
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Position / scale | Inspector + on-preview handles | P5 |
+| Crop | Rect crop in transform | P5 |
+| Fit vertical / horizontal | Preset crops | P4 |
+| Auto-zoom (AI) | Keyframed scale on speech | P6 |
+| Speed / reverse | Clip effect | P6 |
+
+## Captions
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Transcribe | ASR → transcript + caption track | P3 |
+| Edit caption blocks | Text + timing | P5 |
+| Style presets | Word highlight, position, font | P4 |
+| Burn-in vs soft SRT | Export options | P3 |
+
+## Audio
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Gain / mute | Clip/track | P5 |
+| Fade in/out | Handles | P6 |
+| Noise reduction | Worker filter / RNNoise | P6 |
+| Loudness normalize | EBU R128 / loudnorm | P4 |
+| Bed music | Duck under speech | P6 |
+| Beat-sync cuts | Optional advanced | P8 |
+
+## Color & look
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Basic grade | Exposure, contrast, sat, temp | P8 |
+| Auto color | Heuristic / model | P8 |
+| LUTs | Import .cube | P8 |
+
+## Overlay & B-roll
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Image / video overlay | Overlay track | P7 |
+| Titles / lower thirds | Text overlay | P7 |
+| AI B-roll insert | Topic → stock/gen placeholder | P8 |
+| Transitions | Crossfade / cut | P7 |
+
+## Export & deliverables
+
+| Tool | Behavior | Phase |
+| --- | --- | --- |
+| Export profiles | 16:9 / 9:16 / 1:1 | P4 |
+| Thumbnail generator | Frame pick + AI suggest | P4 |
+| Copywriting | Title, description, hashtags | P7 |
+| Multi-export batch | Highlights set | P7 |
+
+## Automation entry points
+
+Every AI/automation step is also a **tool** invokable from the AI panel on a selection or full project — same `PipelineStepKey` as worker steps.

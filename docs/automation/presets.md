@@ -1,0 +1,64 @@
+# Automation presets
+
+Presets are named `Pipeline` definitions in `packages/core`. Users pick a card; advanced users edit steps.
+
+## Built-in presets
+
+### `talking-head-short`
+
+**Goal:** Face-cam / monologue → vertical Short.
+
+Steps:
+
+1. `probe`
+2. `silence-cut` (pad 120ms, threshold −35 dB)
+3. `noise-reduce` (light)
+4. `transcribe` (language auto / `es` default for this user)
+5. `auto-zoom`
+6. `fit-vertical` (9:16, face-center heuristic)
+7. `burn-captions` (or soft SRT + optional burn flag)
+8. `bed-music` (optional library track, duck −14 LUFS under speech)
+9. `loudnorm`
+10. `thumbnail`
+11. `copywriting`
+12. `export` (`shorts-1080`)
+
+### `podcast-clips`
+
+1. `probe`
+2. `silence-cut` (more aggressive)
+3. `transcribe`
+4. `highlight-detect` (top N segments 30–60s)
+5. For each highlight: `fit-vertical` + `burn-captions` + `thumbnail` + `copywriting` + `export`
+
+### `long-highlights`
+
+1. `probe`
+2. `transcribe`
+3. `highlight-detect` (scene + energy + NLP)
+4. User confirmation gate (UI) before batch export
+5. Batch `export` profiles
+
+### `captions-only`
+
+1. `probe` → `transcribe` → `burn-captions` → `export` (keep aspect)
+
+### `silence-only`
+
+1. `probe` → `silence-cut` → `export`
+
+## Preset parameters (user-facing)
+
+| Param | Applies to | Default |
+| --- | --- | --- |
+| language | ASR | `es` |
+| silenceThresholdDb | silence-cut | `-35` |
+| minSilenceMs | silence-cut | `400` |
+| aspect | fit-vertical | `9:16` |
+| burnCaptions | captions | `true` |
+| musicTrackId | bed-music | `none` |
+| maxHighlights | highlight presets | `5` |
+
+## Custom presets
+
+JSON/YAML in user config (later): ordered `PipelineStepDef[]` validated against allowed keys.
