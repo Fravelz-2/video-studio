@@ -6,10 +6,11 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 
 | Tool | Behavior | Phase |
 | --- | --- | --- |
-| Select | Click clip; shift multi-select | P5 |
-| Hand / pan timeline | Middle mouse or H | P5 |
-| Zoom timeline | `=` / `-` / pinch | P5 |
+| Select | Click clip; shift multi-select | P5 / V key Live |
+| Hand / pan timeline | Middle mouse or H | P5 (H sets tool stub) |
+| Zoom timeline | `=` / `-` / pinch | Live (`=`/`-`) |
 | Playhead scrub | Click ruler / drag | P5 |
+| Keyboard shortcuts help | `?` / Ctrl+/ dialog | Live |
 
 ## Cutting
 
@@ -84,6 +85,9 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | Tool | Behavior | Phase |
 | --- | --- | --- |
 | Export profiles | 16:9 / 9:16 / 1:1 | P4 |
+| Client export (Studio) | Mediabunny canvas + look/zoom/elementos + FFmpeg audio | Live (Ajustes) |
+| Client export (Fast) | FFmpeg WASM scale/pad only | Live (Ajustes) |
+| Mockup 3D bake | GLB+HDRI+video texture en preview y export frame-a-frame | Live (Ajustes) |
 | Thumbnail generator | Frame pick + AI suggest | P4 |
 | Copywriting | Title, description, hashtags | P7 |
 | Multi-export batch | Highlights set | P7 |

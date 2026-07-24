@@ -1,0 +1,429 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import {
+  getClipOpacity,
+  getSelectedClip,
+  getStudio,
+  useProjectStore,
+} from "@/stores/project-store";
+
+type Tab = "video" | "audio" | "color" | "efectos";
+
+function SliderRow({
+  label,
+  value,
+  min,
+  max,
+  step,
+  display,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  display?: string;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <label className="block text-[11px] text-muted">
+      <span className="mb-1 flex justify-between">
+        <span>{label}</span>
+        <span className="text-foreground">{display ?? value}</span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="studio-slider w-full"
+        style={{
+          background: `linear-gradient(to right, var(--accent) ${
+            ((value - min) / (max - min)) * 100
+          }%, var(--border) ${((value - min) / (max - min)) * 100}%)`,
+        }}
+      />
+    </label>
+  );
+}
+
+function Accordion({
+  title,
+  children,
+  defaultOpen = true,
+}: {
+  title: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="border-b border-transparent">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium"
+      >
+        {title}
+        <span className="text-muted">{open ? "−" : "+"}</span>
+      </button>
+      {open ? <div className="space-y-3 px-3 pb-3">{children}</div> : null}
+    </div>
+  );
+}
+
+export function InspectorPanel() {
+  const [tab, setTab] = useState<Tab>("video");
+  const project = useProjectStore((s) => s.project);
+  const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const colorEq = useProjectStore((s) => s.colorEq);
+  const setColorEq = useProjectStore((s) => s.setColorEq);
+  const updateSelectedClipTransform = useProjectStore(
+    (s) => s.updateSelectedClipTransform,
+  );
+  const updateSelectedClipOpacity = useProjectStore(
+    (s) => s.updateSelectedClipOpacity,
+  );
+  const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
+  const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
+  const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
+
+  const studio = getStudio(project);
+  const selectedEl = studio.canvasElements.find(
+    (e) => e.id === studio.selectedElementId,
+  );
+
+  const found = getSelectedClip(project, selectedClipId);
+  const clip = found?.clip;
+  const scale = clip ? Math.round(((clip.transform.scaleX + clip.transform.scaleY) / 2) * 100) : 100;
+  const opacity = clip ? Math.round(getClipOpacity(clip) * 100) : 100;
+  const crop = clip?.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const cropLeft = Math.round(crop.x * 100);
+  const cropRight = Math.round((1 - crop.x - crop.w) * 100);
+  const cropTop = Math.round(crop.y * 100);
+  const cropBottom = Math.round((1 - crop.y - crop.h) * 100);
+
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: "video", label: "Video" },
+    { id: "audio", label: "Audio" },
+    { id: "color", label: "Color" },
+    { id: "efectos", label: "Efectos" },
+  ];
+
+  return (
+    <aside className="flex h-full min-h-0 w-[280px] shrink-0 flex-col bg-panel">
+      <div className="flex">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`flex-1 px-1 py-2 text-[11px] ${
+              tab === t.id
+                ? "border-b-2 border-accent text-accent"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {selectedEl ? (
+          <Accordion title="Elemento canvas" defaultOpen>
+            <p className="text-[10px] uppercase text-muted">{selectedEl.type}</p>
+            <SliderRow
+              label="Opacidad"
+              value={Math.round(selectedEl.opacity * 100)}
+              min={0}
+              max={100}
+              step={1}
+              display={`${Math.round(selectedEl.opacity * 100)}%`}
+              onChange={(v) =>
+                updateCanvasElement(selectedEl.id, { opacity: v / 100 })
+              }
+            />
+            <SliderRow
+              label="Rotación"
+              value={selectedEl.rotation}
+              min={-180}
+              max={180}
+              step={1}
+              display={`${Math.round(selectedEl.rotation)}°`}
+              onChange={(v) =>
+                updateCanvasElement(selectedEl.id, { rotation: v })
+              }
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-[11px] text-muted">
+                Ancho %
+                <input
+                  type="number"
+                  value={Math.round(selectedEl.width)}
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, {
+                      width: Number(e.target.value),
+                    })
+                  }
+                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                />
+              </label>
+              <label className="text-[11px] text-muted">
+                Alto %
+                <input
+                  type="number"
+                  value={Math.round(selectedEl.height)}
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, {
+                      height: Number(e.target.value),
+                    })
+                  }
+                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                />
+              </label>
+            </div>
+            {selectedEl.type === "text" ? (
+              <label className="block text-[11px] text-muted">
+                Texto
+                <input
+                  type="text"
+                  value={selectedEl.content}
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, {
+                      content: e.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                />
+              </label>
+            ) : null}
+            {(selectedEl.type === "text" || selectedEl.type === "svg") &&
+            "color" in selectedEl ? (
+              <label className="block text-[11px] text-muted">
+                Color
+                <input
+                  type="color"
+                  value={selectedEl.color ?? "#ffffff"}
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, { color: e.target.value })
+                  }
+                  className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-panel-elevated"
+                />
+              </label>
+            ) : null}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => selectCanvasElement(null)}
+                className="flex-1 rounded border border-border py-1 text-[10px] text-muted"
+              >
+                Deseleccionar
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteCanvasElement(selectedEl.id)}
+                className="flex-1 rounded border border-danger/40 py-1 text-[10px] text-danger"
+              >
+                Eliminar
+              </button>
+            </div>
+          </Accordion>
+        ) : null}
+
+        {!clip && tab === "video" && !selectedEl ? (
+          <p className="p-3 text-xs text-muted">Selecciona un clip en la timeline.</p>
+        ) : null}
+
+        {tab === "video" && clip ? (
+          <>
+            <Accordion title="Transformar">
+              <SliderRow
+                label="Escala"
+                value={scale}
+                min={10}
+                max={300}
+                step={1}
+                display={`${scale}%`}
+                onChange={(v) => {
+                  const s = v / 100;
+                  updateSelectedClipTransform({ scaleX: s, scaleY: s });
+                }}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[11px] text-muted">
+                  Posición X
+                  <input
+                    type="number"
+                    value={Math.round(clip.transform.x)}
+                    onChange={(e) =>
+                      updateSelectedClipTransform({ x: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  />
+                </label>
+                <label className="text-[11px] text-muted">
+                  Posición Y
+                  <input
+                    type="number"
+                    value={Math.round(clip.transform.y)}
+                    onChange={(e) =>
+                      updateSelectedClipTransform({ y: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  />
+                </label>
+              </div>
+              <SliderRow
+                label="Rotación"
+                value={clip.transform.rotation}
+                min={-180}
+                max={180}
+                step={1}
+                display={`${Math.round(clip.transform.rotation)}°`}
+                onChange={(v) => updateSelectedClipTransform({ rotation: v })}
+              />
+              <SliderRow
+                label="Opacidad"
+                value={opacity}
+                min={0}
+                max={100}
+                step={1}
+                display={`${opacity}%`}
+                onChange={(v) => updateSelectedClipOpacity(v / 100)}
+              />
+            </Accordion>
+            <Accordion title="Recortar">
+              <SliderRow
+                label="Izquierda"
+                value={cropLeft}
+                min={0}
+                max={40}
+                step={1}
+                display={`${cropLeft}%`}
+                onChange={(v) => {
+                  const x = v / 100;
+                  const w = Math.max(0.1, 1 - x - cropRight / 100);
+                  updateSelectedClipTransform({
+                    crop: { x, y: crop.y, w, h: crop.h },
+                  });
+                }}
+              />
+              <SliderRow
+                label="Derecha"
+                value={cropRight}
+                min={0}
+                max={40}
+                step={1}
+                display={`${cropRight}%`}
+                onChange={(v) => {
+                  const right = v / 100;
+                  const w = Math.max(0.1, 1 - crop.x - right);
+                  updateSelectedClipTransform({
+                    crop: { x: crop.x, y: crop.y, w, h: crop.h },
+                  });
+                }}
+              />
+              <SliderRow
+                label="Arriba"
+                value={cropTop}
+                min={0}
+                max={40}
+                step={1}
+                display={`${cropTop}%`}
+                onChange={(v) => {
+                  const y = v / 100;
+                  const h = Math.max(0.1, 1 - y - cropBottom / 100);
+                  updateSelectedClipTransform({
+                    crop: { x: crop.x, y, w: crop.w, h },
+                  });
+                }}
+              />
+              <SliderRow
+                label="Abajo"
+                value={cropBottom}
+                min={0}
+                max={40}
+                step={1}
+                display={`${cropBottom}%`}
+                onChange={(v) => {
+                  const bottom = v / 100;
+                  const h = Math.max(0.1, 1 - crop.y - bottom);
+                  updateSelectedClipTransform({
+                    crop: { x: crop.x, y: crop.y, w: crop.w, h },
+                  });
+                }}
+              />
+            </Accordion>
+            <Accordion title="Composición" defaultOpen={false}>
+              <label className="flex items-center justify-between text-[11px] text-muted">
+                Blend normal
+                <input type="checkbox" defaultChecked className="accent-accent" />
+              </label>
+            </Accordion>
+            <Accordion title="Estabilización" defaultOpen={false}>
+              <label className="flex items-center justify-between text-[11px] text-muted">
+                Activar
+                <input type="checkbox" className="accent-accent" />
+              </label>
+            </Accordion>
+          </>
+        ) : null}
+
+        {tab === "audio" ? (
+          <div className="space-y-3 p-3">
+            <SliderRow
+              label="Ganancia"
+              value={0}
+              min={-24}
+              max={12}
+              step={0.5}
+              display="0 dB"
+              onChange={() => {}}
+            />
+            <p className="text-[10px] text-muted">Motor de audio — próximamente.</p>
+          </div>
+        ) : null}
+
+        {tab === "color" ? (
+          <div className="space-y-3 p-3">
+            <SliderRow
+              label="Brillo"
+              value={colorEq.brightness}
+              min={-1}
+              max={1}
+              step={0.05}
+              onChange={(v) => setColorEq((c) => ({ ...c, brightness: v }))}
+            />
+            <SliderRow
+              label="Contraste"
+              value={colorEq.contrast}
+              min={0.5}
+              max={2}
+              step={0.05}
+              onChange={(v) => setColorEq((c) => ({ ...c, contrast: v }))}
+            />
+            <SliderRow
+              label="Saturación"
+              value={colorEq.saturation}
+              min={0}
+              max={2}
+              step={0.05}
+              onChange={(v) => setColorEq((c) => ({ ...c, saturation: v }))}
+            />
+          </div>
+        ) : null}
+
+        {tab === "efectos" ? (
+          <div className="p-3 text-xs text-muted">
+            Arrastra efectos desde el módulo Efectos. Próximamente.
+          </div>
+        ) : null}
+      </div>
+    </aside>
+  );
+}

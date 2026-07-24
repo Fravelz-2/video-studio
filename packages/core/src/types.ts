@@ -83,6 +83,8 @@ export interface Project {
   assetIds: Id[];
   markers: Marker[];
   transcriptId?: Id;
+  /** OpenVid-ported studio extras (canvas, zoom, look, mockup). */
+  studio?: import("./studio-extras").StudioExtras;
   createdAt: string;
   updatedAt: string;
 }

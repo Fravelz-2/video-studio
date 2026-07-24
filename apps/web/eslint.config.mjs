@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored OpenVid / FFmpeg WASM (not app source)
+    "public/openvid/**",
   ]),
 ]);
 

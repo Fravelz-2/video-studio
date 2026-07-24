@@ -1,5 +1,5 @@
-import { AutomateClient } from "@/components/AutomateClient";
+import { HomeStudioClient } from "@/components/HomeStudioClient";
 
 export default function AutomateHomePage() {
-  return <AutomateClient />;
+  return <HomeStudioClient />;
 }

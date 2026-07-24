@@ -1,0 +1,187 @@
+/** Types ported from OpenVid for canvas, zoom, look, and mockups. */
+
+export type CanvasElementType = "svg" | "image" | "text";
+
+export interface CanvasElementBase {
+  id: string;
+  type: CanvasElementType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  zIndex: number;
+  visible?: boolean;
+  locked?: boolean;
+  groupId?: string;
+}
+
+export interface SvgCanvasElement extends CanvasElementBase {
+  type: "svg";
+  category: string;
+  svgId: string;
+  color?: string;
+}
+
+export interface ImageCanvasElement extends CanvasElementBase {
+  type: "image";
+  category: string;
+  imagePath: string;
+}
+
+export interface TextCanvasElement extends CanvasElementBase {
+  type: "text";
+  content: string;
+  fontSize: number;
+  fontFamily: string;
+  fontWeight: "normal" | "medium" | "bold";
+  color: string;
+}
+
+export type CanvasElement =
+  | SvgCanvasElement
+  | ImageCanvasElement
+  | TextCanvasElement;
+
+export interface ZoomFragment {
+  id: string;
+  startTime: number;
+  endTime: number;
+  zoomLevel: number;
+  speed: number;
+  focusX: number;
+  focusY: number;
+  movementEnabled?: boolean;
+  movementEndX?: number;
+  movementEndY?: number;
+  enable3D?: boolean;
+  perspective3DIntensity?: number;
+  perspective3DAngleX?: number;
+  perspective3DAngleY?: number;
+}
+
+export type BackgroundKind = "none" | "wallpaper" | "color" | "image";
+
+export interface EditorLook {
+  backgroundKind: BackgroundKind;
+  wallpaperIndex: number | null;
+  backgroundColor: string;
+  backgroundImageUrl: string | null;
+  blur: number;
+  padding: number;
+  cornerRadius: number;
+  shadow: number;
+  aspectRatio: string;
+  muteOriginalAudio: boolean;
+  masterVolume: number;
+}
+
+export interface MockupState {
+  mockup2dId: string;
+  mockup3dDevice: string | null;
+  pose: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number };
+}
+
+export interface CameraOverlay {
+  enabled: boolean;
+  corner: "tl" | "tr" | "bl" | "br";
+  size: number;
+  mirror: boolean;
+}
+
+export interface StudioExtras {
+  canvasElements: CanvasElement[];
+  zoomFragments: ZoomFragment[];
+  look: EditorLook;
+  mockup: MockupState;
+  camera: CameraOverlay;
+  selectedElementId: string | null;
+  selectedZoomId: string | null;
+}
+
+export const DEFAULT_EDITOR_LOOK: EditorLook = {
+  backgroundKind: "none",
+  wallpaperIndex: null,
+  backgroundColor: "#111111",
+  backgroundImageUrl: null,
+  blur: 0,
+  padding: 0,
+  cornerRadius: 0,
+  shadow: 0,
+  aspectRatio: "16:9",
+  muteOriginalAudio: false,
+  masterVolume: 1,
+};
+
+export const DEFAULT_MOCKUP_STATE: MockupState = {
+  mockup2dId: "none",
+  mockup3dDevice: null,
+  pose: { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0 },
+};
+
+export const DEFAULT_CAMERA: CameraOverlay = {
+  enabled: false,
+  corner: "br",
+  size: 24,
+  mirror: true,
+};
+
+export const DEFAULT_STUDIO_EXTRAS: StudioExtras = {
+  canvasElements: [],
+  zoomFragments: [],
+  look: DEFAULT_EDITOR_LOOK,
+  mockup: DEFAULT_MOCKUP_STATE,
+  camera: DEFAULT_CAMERA,
+  selectedElementId: null,
+  selectedZoomId: null,
+};
+
+export const TEXT_PRESETS = [
+  { label: "Título", fontSize: 48, weight: "bold" as const, sample: "Título" },
+  { label: "Subtítulo", fontSize: 32, weight: "medium" as const, sample: "Subtítulo" },
+  { label: "Cuerpo", fontSize: 24, weight: "normal" as const, sample: "Texto" },
+  { label: "Caption", fontSize: 18, weight: "normal" as const, sample: "Caption" },
+];
+
+export const FONT_FAMILIES = [
+  "Inter",
+  "Roboto",
+  "Arial",
+  "Georgia",
+  "Courier New",
+  "Comic Sans MS",
+];
+
+export const MOCKUP_2D_IDS = [
+  "none",
+  "macos",
+  "chrome",
+  "outline",
+  "iphone-slim",
+  "s24-ultra",
+  "vscode",
+] as const;
+
+export const MOCKUP_3D_DEVICES = [
+  {
+    id: "iphone-15",
+    label: "iPhone 15",
+    model: "/openvid/models/iphone-15-pro-max.glb",
+  },
+  {
+    id: "iphone-13",
+    label: "iPhone 13",
+    model: "/openvid/models/apple_iphone_13_pro_max.glb",
+  },
+  {
+    id: "macbook",
+    label: "MacBook",
+    model: "/openvid/models/mac-book.glb",
+  },
+  {
+    id: "ipad",
+    label: "iPad mini",
+    model: "/openvid/models/ipad_mini_6_2021.glb",
+  },
+] as const;

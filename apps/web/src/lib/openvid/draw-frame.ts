@@ -1,0 +1,443 @@
+import type { CanvasElement, StudioExtras } from "@video-studio/core";
+import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
+import { activeZoomAt, calculateZoomPhaseState } from "@/lib/openvid/zoom";
+
+export type DrawFrameInput = {
+  ctx: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  video: HTMLVideoElement;
+  studio: StudioExtras;
+  timeSec: number;
+  images: Map<string, HTMLImageElement>;
+  filterCss?: string;
+  /** When set, composites 3D bake instead of 2D chrome+video. */
+  mockup3dCanvas?: HTMLCanvasElement | null;
+};
+
+function parseAspect(ratio: string): number {
+  const [a, b] = ratio.split(":").map(Number);
+  if (!a || !b) return 16 / 9;
+  return a / b;
+}
+
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawSvgShape(
+  ctx: CanvasRenderingContext2D,
+  svgId: string,
+  color: string,
+  w: number,
+  h: number,
+) {
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.06);
+  const cx = w / 2;
+  const cy = h / 2;
+  switch (svgId) {
+    case "circle":
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.45, h * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case "triangle":
+      ctx.beginPath();
+      ctx.moveTo(cx, h * 0.08);
+      ctx.lineTo(w * 0.92, h * 0.92);
+      ctx.lineTo(w * 0.08, h * 0.92);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case "star": {
+      ctx.beginPath();
+      const outer = Math.min(w, h) * 0.45;
+      const inner = Math.min(w, h) * 0.18;
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const r = i % 2 === 0 ? outer : inner;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    }
+    case "heart":
+      ctx.beginPath();
+      ctx.moveTo(cx, h * 0.35);
+      ctx.bezierCurveTo(cx, h * 0.1, w * 0.05, h * 0.1, w * 0.05, h * 0.4);
+      ctx.bezierCurveTo(w * 0.05, h * 0.65, cx, h * 0.85, cx, h * 0.95);
+      ctx.bezierCurveTo(cx, h * 0.85, w * 0.95, h * 0.65, w * 0.95, h * 0.4);
+      ctx.bezierCurveTo(w * 0.95, h * 0.1, cx, h * 0.1, cx, h * 0.35);
+      ctx.fill();
+      break;
+    case "hexagon":
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i - Math.PI / 6;
+        const x = cx + Math.cos(a) * w * 0.42;
+        const y = cy + Math.sin(a) * h * 0.42;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case "arrow-right":
+      ctx.beginPath();
+      ctx.moveTo(w * 0.1, h * 0.35);
+      ctx.lineTo(w * 0.55, h * 0.35);
+      ctx.lineTo(w * 0.55, h * 0.15);
+      ctx.lineTo(w * 0.9, h * 0.5);
+      ctx.lineTo(w * 0.55, h * 0.85);
+      ctx.lineTo(w * 0.55, h * 0.65);
+      ctx.lineTo(w * 0.1, h * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case "arrow-left":
+      ctx.beginPath();
+      ctx.moveTo(w * 0.9, h * 0.35);
+      ctx.lineTo(w * 0.45, h * 0.35);
+      ctx.lineTo(w * 0.45, h * 0.15);
+      ctx.lineTo(w * 0.1, h * 0.5);
+      ctx.lineTo(w * 0.45, h * 0.85);
+      ctx.lineTo(w * 0.45, h * 0.65);
+      ctx.lineTo(w * 0.9, h * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case "arrow-double":
+      ctx.fillRect(w * 0.2, h * 0.42, w * 0.6, h * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.05, cy);
+      ctx.lineTo(w * 0.25, h * 0.25);
+      ctx.lineTo(w * 0.25, h * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w * 0.95, cy);
+      ctx.lineTo(w * 0.75, h * 0.25);
+      ctx.lineTo(w * 0.75, h * 0.75);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    default:
+      ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function drawChromeBar(
+  ctx: CanvasRenderingContext2D,
+  mockupId: string,
+  x: number,
+  y: number,
+  w: number,
+  barH: number,
+) {
+  if (mockupId === "macos") {
+    ctx.fillStyle = "#e8e8e8";
+    ctx.fillRect(x, y, w, barH);
+    const colors = ["#ff5f57", "#febc2e", "#28c840"];
+    colors.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(x + 14 + i * 14, y + barH / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (mockupId === "chrome") {
+    ctx.fillStyle = "#35363a";
+    ctx.fillRect(x, y, w, barH);
+    ctx.fillStyle = "#202124";
+    roundRectPath(ctx, x + 40, y + 6, w - 56, barH - 12, 10);
+    ctx.fill();
+  } else if (mockupId === "vscode") {
+    ctx.fillStyle = "#323233";
+    ctx.fillRect(x, y, w, barH);
+    ctx.fillStyle = "#cccccc";
+    ctx.font = `${Math.max(10, barH * 0.45)}px sans-serif`;
+    ctx.fillText("editor.tsx", x + 12, y + barH * 0.7);
+  }
+}
+
+function drawElement(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  frameX: number,
+  frameY: number,
+  frameW: number,
+  frameH: number,
+  images: Map<string, HTMLImageElement>,
+) {
+  const x = frameX + (el.x / 100) * frameW;
+  const y = frameY + (el.y / 100) * frameH;
+  const w = (el.width / 100) * frameW;
+  const h = (el.height / 100) * frameH;
+  ctx.save();
+  ctx.globalAlpha = el.opacity;
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.rotate((el.rotation * Math.PI) / 180);
+  ctx.translate(-w / 2, -h / 2);
+  if (el.type === "image") {
+    const img = images.get(el.imagePath);
+    if (img) ctx.drawImage(img, 0, 0, w, h);
+  } else if (el.type === "svg") {
+    drawSvgShape(ctx, el.svgId, el.color ?? "#fff", w, h);
+  } else {
+    ctx.fillStyle = el.color;
+    ctx.font = `${el.fontWeight === "bold" ? "700" : el.fontWeight === "medium" ? "500" : "400"} ${Math.max(10, el.fontSize * (frameH / 720))}px ${el.fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(el.content, w / 2, h / 2, w);
+  }
+  ctx.restore();
+}
+
+/** Composites look + video + mockup chrome + zoom + canvas elements onto ctx. */
+export function drawStudioFrame(input: DrawFrameInput): void {
+  const {
+    ctx,
+    width,
+    height,
+    video,
+    studio,
+    timeSec,
+    images,
+    filterCss,
+    mockup3dCanvas,
+  } = input;
+  const look = studio.look;
+  const pad = Math.max(0, look.padding);
+  const aspect = parseAspect(look.aspectRatio);
+  let contentW = width - pad * 2;
+  let contentH = contentW / aspect;
+  if (contentH > height - pad * 2) {
+    contentH = height - pad * 2;
+    contentW = contentH * aspect;
+  }
+  const contentX = (width - contentW) / 2;
+  const contentY = (height - contentH) / 2;
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Background
+  if (look.backgroundKind === "wallpaper" && look.wallpaperIndex != null) {
+    const wall = getWallpaperByIndex(look.wallpaperIndex);
+    const img = wall ? images.get(wall.fullUrl) : undefined;
+    if (img) {
+      const scale = Math.max(width / img.width, height / img.height);
+      const iw = img.width * scale;
+      const ih = img.height * scale;
+      ctx.drawImage(img, (width - iw) / 2, (height - ih) / 2, iw, ih);
+    } else {
+      ctx.fillStyle = look.backgroundColor || "#111";
+      ctx.fillRect(0, 0, width, height);
+    }
+  } else if (look.backgroundKind === "color") {
+    ctx.fillStyle = look.backgroundColor || "#111";
+    ctx.fillRect(0, 0, width, height);
+  } else if (look.backgroundKind === "image" && look.backgroundImageUrl) {
+    const img = images.get(look.backgroundImageUrl);
+    if (img) ctx.drawImage(img, 0, 0, width, height);
+    else {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, width, height);
+    }
+  } else {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (look.blur > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.35, look.blur / 100)})`;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  const use3d = Boolean(mockup3dCanvas && studio.mockup.mockup3dDevice);
+  const mockupId = use3d ? "none" : studio.mockup.mockup2dId;
+  const chromeH =
+    mockupId === "macos" || mockupId === "chrome" || mockupId === "vscode"
+      ? Math.max(22, contentH * 0.045)
+      : 0;
+  const videoAreaY = contentY + chromeH;
+  const videoAreaH = contentH - chromeH;
+
+  const zoomFrag = activeZoomAt(studio.zoomFragments, timeSec);
+  const zoom = zoomFrag
+    ? calculateZoomPhaseState(zoomFrag, timeSec, true)
+    : null;
+
+  ctx.save();
+  if (look.shadow > 0) {
+    ctx.shadowColor = "rgba(0,0,0,0.55)";
+    ctx.shadowBlur = look.shadow;
+    ctx.shadowOffsetY = look.shadow / 2;
+  }
+
+  roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
+  ctx.fillStyle = use3d ? "transparent" : mockupId === "macos" ? "#e8e8e8" : "#111";
+  if (!use3d) ctx.fill();
+  ctx.clip();
+  ctx.shadowColor = "transparent";
+
+  if (use3d && mockup3dCanvas) {
+    ctx.save();
+    if (zoom) {
+      const ox = contentX + (zoom.focusX / 100) * contentW;
+      const oy = contentY + (zoom.focusY / 100) * contentH;
+      ctx.translate(ox, oy);
+      ctx.scale(zoom.scale, zoom.scale);
+      ctx.translate(-ox, -oy);
+    }
+    // Contain-fit 3D bake into content rect
+    const sw = mockup3dCanvas.width;
+    const sh = mockup3dCanvas.height;
+    const scale = Math.min(contentW / sw, contentH / sh);
+    const dw = sw * scale;
+    const dh = sh * scale;
+    const dx = contentX + (contentW - dw) / 2;
+    const dy = contentY + (contentH - dh) / 2;
+    ctx.drawImage(mockup3dCanvas, dx, dy, dw, dh);
+    ctx.restore();
+  } else {
+    if (chromeH > 0) {
+      drawChromeBar(ctx, mockupId, contentX, contentY, contentW, chromeH);
+    }
+
+    if (mockupId === "iphone-slim" || mockupId === "s24-ultra") {
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      roundRectPath(
+        ctx,
+        contentX + contentW / 2 - contentW * 0.12,
+        contentY + 8,
+        contentW * 0.24,
+        10,
+        6,
+      );
+      ctx.fill();
+    }
+
+    ctx.save();
+    if (zoom) {
+      const ox = contentX + (zoom.focusX / 100) * contentW;
+      const oy = videoAreaY + (zoom.focusY / 100) * videoAreaH;
+      ctx.translate(ox, oy);
+      ctx.scale(zoom.scale, zoom.scale);
+      if (zoom.rotateX || zoom.rotateY) {
+        const skewX = (zoom.rotateY / 45) * 0.15;
+        const skewY = (zoom.rotateX / 45) * 0.15;
+        ctx.transform(1, skewY, skewX, 1, 0, 0);
+      }
+      ctx.translate(-ox, -oy);
+    }
+
+    const vw = video.videoWidth || 16;
+    const vh = video.videoHeight || 9;
+    const scale = Math.min(contentW / vw, videoAreaH / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    const dx = contentX + (contentW - dw) / 2;
+    const dy = videoAreaY + (videoAreaH - dh) / 2;
+
+    if (filterCss) {
+      ctx.filter = filterCss;
+    }
+    ctx.drawImage(video, dx, dy, dw, dh);
+    ctx.filter = "none";
+    ctx.restore();
+  }
+
+  const els = [...studio.canvasElements]
+    .filter((e) => e.visible !== false)
+    .sort((a, b) => a.zIndex - b.zIndex);
+  for (const el of els) {
+    drawElement(ctx, el, contentX, videoAreaY, contentW, videoAreaH, images);
+  }
+
+  ctx.restore();
+}
+
+export function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`No se pudo cargar imagen: ${url}`));
+    img.src = url;
+  });
+}
+
+export async function preloadStudioImages(
+  studio: StudioExtras,
+): Promise<Map<string, HTMLImageElement>> {
+  const urls = new Set<string>();
+  if (studio.look.backgroundKind === "wallpaper" && studio.look.wallpaperIndex != null) {
+    const wall = getWallpaperByIndex(studio.look.wallpaperIndex);
+    if (wall) urls.add(wall.fullUrl);
+  }
+  if (studio.look.backgroundImageUrl) urls.add(studio.look.backgroundImageUrl);
+  for (const el of studio.canvasElements) {
+    if (el.type === "image") urls.add(el.imagePath);
+  }
+  const map = new Map<string, HTMLImageElement>();
+  await Promise.all(
+    [...urls].map(async (url) => {
+      try {
+        map.set(url, await loadImage(url));
+      } catch {
+        /* skip missing */
+      }
+    }),
+  );
+  return map;
+}
+
+export function waitForVideoFrame(video: HTMLVideoElement): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+      (
+        video as HTMLVideoElement & {
+          requestVideoFrameCallback: (cb: () => void) => number;
+        }
+      ).requestVideoFrameCallback(finish);
+      setTimeout(finish, 1500);
+    } else {
+      video.addEventListener("seeked", finish, { once: true });
+      setTimeout(finish, 200);
+    }
+  });
+}
+
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

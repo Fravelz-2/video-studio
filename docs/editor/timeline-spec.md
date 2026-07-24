@@ -22,25 +22,30 @@ Snap candidates: clip start/end, playhead, markers, other selected clip edges. T
 - Max 100 entries.
 - Coalesce drag-trim updates while pointer down.
 
-## Keyboard map (ideal)
+## Keyboard map
 
-| Shortcut | Action |
-| --- | --- |
-| Space | Play / pause |
-| J / K / L | Shuttle (later) / pause / play |
-| S | Split at playhead |
-| Delete / Backspace | Delete (ripple if Ripple mode on) |
-| B | Razor tool |
-| V | Select tool |
-| M | Marker at playhead |
-| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
-| Ctrl+S | Persist project |
-| Ctrl+E | Export dialog |
-| = / - | Zoom timeline |
-| Home / End | Jump start / end |
-| Arrow Left/Right | Frame step |
-| Shift+Arrow | 1s step |
-| Enter (Automate) | Process |
+Implementado con `hotkeys-js` (mismo patrón que WEB-Marcadores). Ayuda en editor: `?` / menú Ayuda.
+
+| Shortcut | Action | Status |
+| --- | --- | --- |
+| Space | Play / pause | Live |
+| J / K / L | Bajar rate / pause / subir rate | Live (shuttle hold later) |
+| S | Split at playhead | Live |
+| Delete / Backspace | Delete contextual (elemento → zoom → clip) | Live |
+| B | Razor tool | Live |
+| V | Select tool | Live |
+| H | Hand tool (stub) | Live |
+| M | Marker at playhead | Live |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Live |
+| Ctrl+S | Persist project now | Live |
+| Ctrl+E | Abrir Ajustes / export | Live |
+| = / - | Zoom timeline | Live |
+| Home / End | Jump start / end | Live |
+| Arrow Left/Right | Frame step | Live |
+| Shift+Arrow | 1s step | Live |
+| ? / Ctrl+/ | Shortcuts help | Live |
+| Esc | Clear selection / close help | Live |
+| Enter (Automate) | Process | Later |
 
 ## Playhead & selection
 

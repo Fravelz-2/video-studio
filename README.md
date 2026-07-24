@@ -9,7 +9,7 @@ pnpm install
 cp .env.example .env
 pnpm db:generate
 pnpm db:push
-pnpm dev      # http://localhost:3000 — Automate UI
+pnpm dev      # http://localhost:3000 — CapCut-style studio
 pnpm worker   # second terminal — FFmpeg/AI jobs
 pnpm doctor
 ```
@@ -17,6 +17,10 @@ pnpm doctor
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
+
+## OpenVid assets (noncommercial)
+
+Editor media under `apps/web/public/openvid/` (wallpapers, stickers, mockup models, FFmpeg WASM, HDRI) is ported from [OpenVid](https://openvid.dev) and licensed **PolyForm Noncommercial 1.0.0**. See [`docs/licenses/openvid-polyform-noncommercial.md`](docs/licenses/openvid-polyform-noncommercial.md). Commercial use requires replacing those assets.
 
 Smoke test silence pipeline:
 

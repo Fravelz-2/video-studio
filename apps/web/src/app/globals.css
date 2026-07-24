@@ -1,15 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0e1116;
-  --foreground: #e8edf5;
-  --muted: #9aa7b8;
-  --panel: #161b22;
-  --border: #2a3340;
-  --accent: #3d9cfd;
-  --accent-soft: #1a3a5c;
+  /* Body / canvas chrome — más oscuro; los paneles contrastan encima */
+  --background: #050505;
+  --foreground: #f2f2f5;
+  --muted: #8b8b96;
+  --panel: #121214;
+  --panel-elevated: #1a1a1e;
+  --border: #2a2a30;
+  --accent: #a855f7;
+  --accent-soft: #3b1f5c;
+  --accent-hover: #9333ea;
+  --audio: #22c55e;
+  --audio-soft: #14532d;
   --danger: #f07178;
   --ok: #7fd962;
+  /* Separación visual entre bloques del layout (se ve el body) */
+  --layout-gap: 4px;
 }
 
 @theme inline {
@@ -17,15 +24,52 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-panel: var(--panel);
+  --color-panel-elevated: var(--panel-elevated);
   --color-border: var(--border);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-hover: var(--accent-hover);
+  --color-audio: var(--audio);
+  --color-audio-soft: var(--audio-soft);
+  --color-danger: var(--danger);
+  --color-ok: var(--ok);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
+html,
 body {
   background: var(--background);
   color: var(--foreground);
+}
+
+body {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Studio editor chrome */
+.studio-slider {
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  outline: none;
+}
+
+.studio-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.studio-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  cursor: pointer;
 }
