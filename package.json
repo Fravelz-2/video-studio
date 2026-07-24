@@ -1,0 +1,22 @@
+{
+  "name": "video-studio",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @video-studio/web dev",
+    "build": "pnpm -r build",
+    "worker": "pnpm --filter @video-studio/worker start",
+    "doctor": "pnpm --filter @video-studio/web doctor",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm --filter @video-studio/web lint"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "sharp",
+      "unrs-resolver"
+    ]
+  }
+}
