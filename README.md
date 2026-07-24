@@ -18,6 +18,12 @@ Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH for media work (P2+).
 
 Product north star and architecture live in [`docs/`](docs/README.md). Start there before adding features.
 
+## Deploy
+
+Production (UI only — worker/FFmpeg runs locally): [https://video-studio-nu.vercel.app](https://video-studio-nu.vercel.app)
+
+Vercel project root directory: `apps/web` (monorepo install/build from repo root).
+
 ## Packages
 
 | Path | Package | Role |
