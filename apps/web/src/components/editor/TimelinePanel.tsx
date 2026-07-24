@@ -135,7 +135,7 @@ export function TimelinePanel() {
           <IconBookmark className="h-4 w-4" />
         </button>
         <div className="ml-auto flex items-center gap-2 pr-1">
-          <span className="text-[10px] text-muted">Zoom</span>
+          <span className="text-base text-muted">Zoom</span>
           <input
             type="range"
             min={8}
@@ -183,7 +183,7 @@ export function TimelinePanel() {
                   <IconLockOpen className="h-3.5 w-3.5" />
                 )}
               </button>
-              <span className="truncate text-[10px] text-muted">{track.name}</span>
+              <span className="truncate text-base text-muted">{track.name}</span>
             </div>
           ))}
         </div>
@@ -201,7 +201,7 @@ export function TimelinePanel() {
               {ticks.map((t) => (
                 <span
                   key={t}
-                  className="absolute top-0 h-full border-l border-black/40 pl-0.5 font-mono text-[9px] text-muted"
+                  className="absolute top-0 h-full border-l border-black/40 pl-0.5 font-mono text-base text-muted"
                   style={{ left: t * timelineZoom }}
                 >
                   {formatRuler(t)}
@@ -246,7 +246,7 @@ export function TimelinePanel() {
                                 splitAtPlayhead();
                               }
                             }}
-                            className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-[10px] ${clipColor(
+                            className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-base ${clipColor(
                               track.type,
                               ti,
                             )} ${

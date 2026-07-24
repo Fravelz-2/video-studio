@@ -84,15 +84,15 @@ export function AutomatePanel({ projectId }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-3 py-2">
+      <div className="border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">Ajustes / Automatizar</h2>
-        <p className="text-[10px] text-muted">
+        <p className="text-base text-muted">
           Preset + worker local (`pnpm worker`)
         </p>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <p className="text-[10px] font-medium tracking-wide text-muted uppercase">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <p className="text-base font-medium tracking-wide text-muted uppercase">
           Presets
         </p>
         <ul className="space-y-1.5">
@@ -108,7 +108,7 @@ export function AutomatePanel({ projectId }: Props) {
                 }`}
               >
                 <p className="text-xs font-medium">{preset.name}</p>
-                <p className="mt-0.5 font-mono text-[9px] leading-snug text-muted">
+                <p className="mt-0.5 font-mono text-base leading-snug text-muted">
                   {preset.steps.map((s) => s.key).join(" → ")}
                 </p>
               </button>
@@ -124,7 +124,7 @@ export function AutomatePanel({ projectId }: Props) {
         >
           {busy ? "Encolando…" : "Procesar con preset"}
         </button>
-        {error ? <p className="text-[11px] text-danger">{error}</p> : null}
+        {error ? <p className="text-base text-danger">{error}</p> : null}
 
         {job ? (
           <div className="space-y-2 rounded-md border border-border bg-panel-elevated p-2">
@@ -135,7 +135,7 @@ export function AutomatePanel({ projectId }: Props) {
               {job.steps?.map((s) => (
                 <li
                   key={s.id}
-                  className="flex justify-between font-mono text-[9px] text-muted"
+                  className="flex justify-between font-mono text-base text-muted"
                 >
                   <span>
                     {s.key} · {s.status}
@@ -145,24 +145,24 @@ export function AutomatePanel({ projectId }: Props) {
               ))}
             </ul>
             {job.error ? (
-              <p className="text-[11px] text-danger">{job.error}</p>
+              <p className="text-base text-danger">{job.error}</p>
             ) : null}
             {job.status === "completed" ? (
               <div className="flex flex-col gap-1 pt-1">
                 <a
-                  className="rounded border border-border px-2 py-1 text-center text-[10px] hover:border-accent"
+                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
                   href={`/api/exports/${job.id}/output.mp4`}
                 >
                   Descargar MP4
                 </a>
                 <a
-                  className="rounded border border-border px-2 py-1 text-center text-[10px] hover:border-accent"
+                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
                   href={`/api/exports/${job.id}/captions.srt`}
                 >
                   SRT
                 </a>
                 <a
-                  className="rounded border border-border px-2 py-1 text-center text-[10px] hover:border-accent"
+                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
                   href={`/api/exports/${job.id}/cover.jpg`}
                 >
                   Miniatura
@@ -174,7 +174,7 @@ export function AutomatePanel({ projectId }: Props) {
 
         <Link
           href="/projects"
-          className="block pt-2 text-center text-[11px] text-accent hover:underline"
+          className="block pt-2 text-center text-base text-accent hover:underline"
         >
           Ver proyectos
         </Link>

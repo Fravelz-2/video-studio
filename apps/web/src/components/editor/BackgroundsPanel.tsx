@@ -11,11 +11,11 @@ export function BackgroundsPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-3 py-2">
+      <div className="border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">Filtros / Fondos</h2>
-        <p className="text-[10px] text-muted">Look del canvas (OpenVid)</p>
+        <p className="text-base text-muted">Look del canvas (OpenVid)</p>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         <div className="flex flex-wrap gap-1">
           {(
             [
@@ -28,7 +28,7 @@ export function BackgroundsPanel() {
               key={k}
               type="button"
               onClick={() => setLook({ backgroundKind: k })}
-              className={`rounded px-2 py-1 text-[10px] ${
+              className={`rounded px-2 py-1 text-base ${
                 look.backgroundKind === k
                   ? "bg-accent text-white"
                   : "border border-border text-muted"
@@ -40,7 +40,7 @@ export function BackgroundsPanel() {
         </div>
 
         {look.backgroundKind === "color" ? (
-          <label className="block text-[11px] text-muted">
+          <label className="block text-base text-muted">
             Color
             <input
               type="color"
@@ -55,7 +55,7 @@ export function BackgroundsPanel() {
           <div className="space-y-2">
             {WALLPAPER_CATEGORIES.map((cat) => (
               <div key={cat.id}>
-                <p className="mb-1 text-[10px] uppercase text-muted">{cat.label}</p>
+                <p className="mb-1 text-base uppercase text-muted">{cat.label}</p>
                 <div className="grid grid-cols-3 gap-1">
                   {cat.items.slice(0, 9).map((item) => (
                     <button
@@ -85,7 +85,7 @@ export function BackgroundsPanel() {
               </div>
             ))}
             {look.wallpaperIndex != null ? (
-              <p className="truncate text-[10px] text-muted">
+              <p className="truncate text-base text-muted">
                 {getWallpaperByIndex(look.wallpaperIndex)?.filename}
               </p>
             ) : null}
@@ -100,7 +100,7 @@ export function BackgroundsPanel() {
             ["shadow", "Shadow", 0, 40],
           ] as const
         ).map(([key, label, min, max]) => (
-          <label key={key} className="block text-[11px] text-muted">
+          <label key={key} className="block text-base text-muted">
             <span className="mb-1 flex justify-between">
               <span>{label}</span>
               <span>{look[key]}</span>

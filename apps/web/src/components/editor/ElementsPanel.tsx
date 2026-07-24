@@ -88,12 +88,12 @@ export function ElementsPanel({ mode = "elements" }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-3 py-2">
+      <div className="border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">
           {tab === "text" ? "Texto" : tab === "layers" ? "Capas" : "Elementos"}
         </h2>
       </div>
-      <div className="flex border-b border-border text-[11px]">
+      <div className="flex border-b border-border text-base">
         {(["elements", "text", "layers"] as Mode[]).map((m) => (
           <button
             key={m}
@@ -108,10 +108,10 @@ export function ElementsPanel({ mode = "elements" }: Props) {
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {tab === "elements" ? (
           <div className="space-y-3">
-            <p className="text-[10px] text-muted uppercase">Destacados</p>
+            <p className="text-base text-muted uppercase">Destacados</p>
             <div className="grid grid-cols-3 gap-1.5">
               {PINNED_IMAGE_ITEMS.map((item) => (
                 <button
@@ -130,7 +130,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
                 </button>
               ))}
             </div>
-            <p className="text-[10px] text-muted uppercase">Formas</p>
+            <p className="text-base text-muted uppercase">Formas</p>
             <div className="grid grid-cols-3 gap-1.5">
               {SVG_CATEGORIES.flatMap((c) => c.items).map((item) => (
                 <button
@@ -146,7 +146,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
             </div>
             {IMAGE_CATEGORIES.map((cat) => (
               <div key={cat.id}>
-                <p className="mb-1 text-[10px] text-muted uppercase">{cat.title}</p>
+                <p className="mb-1 text-base text-muted uppercase">{cat.title}</p>
                 <div className="grid grid-cols-3 gap-1.5">
                   {cat.items.slice(0, 12).map((item) => (
                     <button
@@ -187,7 +187,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
                 >
                   {p.sample}
                 </span>
-                <span className="text-[10px] text-muted">{p.label}</span>
+                <span className="text-base text-muted">{p.label}</span>
               </button>
             ))}
           </div>
@@ -200,7 +200,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
               .map((el) => (
                 <li
                   key={el.id}
-                  className={`flex items-center gap-1 rounded border px-2 py-1.5 text-[11px] ${
+                  className={`flex items-center gap-1 rounded border px-2 py-1.5 text-base ${
                     studio.selectedElementId === el.id
                       ? "border-accent bg-accent-soft"
                       : "border-border"

@@ -240,7 +240,7 @@ export function AutomateClient() {
             </p>
           ) : null}
           {assetId ? (
-            <p className="font-mono text-[10px] text-muted">asset {assetId}</p>
+            <p className="font-mono text-base text-muted">asset {assetId}</p>
           ) : null}
         </section>
       ) : null}

@@ -17,6 +17,8 @@
   --ok: #7fd962;
   /* Separación visual entre bloques del layout (se ve el body) */
   --layout-gap: 4px;
+  --chrome-pad-x: 1.25rem;
+  --chrome-pad-y: 0.75rem;
 }
 
 @theme inline {
@@ -35,12 +37,20 @@
   --color-ok: var(--ok);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* Floor tipográfico: nada por debajo de 14px */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.35;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
 }
 
 html,
 body {
   background: var(--background);
   color: var(--foreground);
+  font-size: 14px;
 }
 
 body {

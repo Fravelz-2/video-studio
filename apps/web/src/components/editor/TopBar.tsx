@@ -35,8 +35,8 @@ export function TopBar({ projectId, onExport }: Props) {
           : "Listo";
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 bg-transparent px-3">
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+    <header className="flex min-h-14 shrink-0 items-center gap-4 bg-transparent px-5 py-3">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
         <Link
           href="/"
           className="shrink-0 text-sm font-semibold tracking-tight text-foreground hover:text-accent"
@@ -83,7 +83,7 @@ export function TopBar({ projectId, onExport }: Props) {
         <span className="max-w-[220px] truncate text-xs font-medium">
           {project?.name ?? "Proyecto sin título"}
         </span>
-        <span className="text-[10px] text-muted">{statusLabel}</span>
+        <span className="text-base text-muted">{statusLabel}</span>
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-1.5">

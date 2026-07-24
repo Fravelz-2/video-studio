@@ -124,7 +124,7 @@ export function PreviewPlayer() {
       <div className="flex items-center px-3 py-1.5">
         <h2 className="text-xs font-medium text-muted">Reproductor</h2>
         {playbackRate !== 1 ? (
-          <span className="ml-2 text-[10px] text-accent">{playbackRate}x</span>
+          <span className="ml-2 text-base text-accent">{playbackRate}x</span>
         ) : null}
       </div>
 
@@ -162,7 +162,7 @@ export function PreviewPlayer() {
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[11px] text-muted">
+          <span className="font-mono text-base text-muted">
             {formatTimecode(playhead, fps)}
           </span>
           <div className="flex items-center gap-1">
@@ -206,7 +206,7 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
+            <span className="rounded border border-border px-1.5 py-0.5 text-base text-muted">
               {studio.look.aspectRatio}
             </span>
             <button

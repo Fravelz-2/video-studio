@@ -35,7 +35,7 @@ export function ModuleNav() {
 
   return (
     <nav
-      className="flex w-16 shrink-0 flex-col items-center gap-0.5 overflow-y-auto bg-panel py-2"
+      className="flex w-24 shrink-0 flex-col items-center gap-1.5 overflow-y-auto bg-panel px-2.5 py-4"
       aria-label="Módulos"
     >
       {MODULES.map(({ id, label, Icon }) => {
@@ -46,7 +46,7 @@ export function ModuleNav() {
             type="button"
             title={label}
             onClick={() => setActiveModule(id)}
-            className={`flex w-full flex-col items-center gap-0.5 px-1 py-2 text-[10px] transition-colors ${
+            className={`flex w-full flex-col items-center gap-1.5 rounded-md px-2.5 py-3.5 text-xs transition-colors ${
               active
                 ? "bg-accent-soft text-accent"
                 : "text-muted hover:bg-panel-elevated hover:text-foreground"

@@ -56,7 +56,7 @@ function AssetThumb({ asset }: { asset: EditorAsset }) {
         muted
         preload="metadata"
       />
-      <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] text-white">
+      <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-base text-white">
         {formatDuration(asset.probe?.durationSec) || (
           <IconFilm className="inline h-3 w-3" />
         )}
@@ -117,7 +117,7 @@ export function MediaLibrary({ projectId }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+      <div className="flex items-center justify-between border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">Biblioteca</h2>
       </div>
 
@@ -146,7 +146,7 @@ export function MediaLibrary({ projectId }: Props) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2 border-b border-border p-2">
+      <div className="flex flex-col gap-2 border-b border-border p-4">
         <div className="relative">
           <select
             value={kindFilter}
@@ -195,7 +195,7 @@ export function MediaLibrary({ projectId }: Props) {
         <RecordingPanel projectId={projectId} />
       ) : (
       <div
-        className="min-h-0 flex-1 overflow-y-auto p-2"
+        className="min-h-0 flex-1 overflow-y-auto p-4"
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -223,7 +223,7 @@ export function MediaLibrary({ projectId }: Props) {
             <p className="text-sm font-medium text-foreground">
               {importing ? "Importando…" : "Arrastra un video aquí"}
             </p>
-            <p className="text-[11px]">MP4 / MOV recomendado</p>
+            <p className="text-base">MP4 / MOV recomendado</p>
             <span className="mt-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
               Elegir archivo
             </span>
@@ -241,7 +241,7 @@ export function MediaLibrary({ projectId }: Props) {
                 <div className="aspect-video">
                   <AssetThumb asset={asset} />
                 </div>
-                <p className="truncate px-1.5 py-1 text-[10px] text-muted">
+                <p className="truncate px-1.5 py-1 text-base text-muted">
                   {asset.originalName}
                 </p>
               </button>
@@ -250,7 +250,7 @@ export function MediaLibrary({ projectId }: Props) {
               type="button"
               disabled={importing}
               onClick={() => inputRef.current?.click()}
-              className="flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-[10px] text-muted hover:border-accent hover:text-accent"
+              className="flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-base text-muted hover:border-accent hover:text-accent"
             >
               <IconUpload className="h-5 w-5" />
               {importing ? "…" : "Importar"}

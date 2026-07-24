@@ -62,7 +62,7 @@ export function StudioShell({ projectId, onExport }: Props) {
 
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
-      <div className="flex items-center justify-center bg-accent-soft/80 px-3 py-1 text-[11px] text-accent xl:hidden">
+      <div className="flex items-center justify-center bg-accent-soft/80 px-3 py-1 text-base text-accent xl:hidden">
         Escritorio recomendado (≥1280px) para editar con comodidad.
       </div>
       <TopBar projectId={projectId} onExport={onExport} />
@@ -70,7 +70,7 @@ export function StudioShell({ projectId, onExport }: Props) {
         className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)]"
       >
         <ModuleNav />
-        <div className="flex w-[280px] shrink-0 flex-col overflow-hidden bg-panel">
+        <div className="flex w-[320px] shrink-0 flex-col overflow-hidden bg-panel p-4">
           {modulePanel()}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">

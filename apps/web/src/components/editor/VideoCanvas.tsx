@@ -31,7 +31,7 @@ function FrameChrome({ id }: { id: string }) {
         <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
         <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
         <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-        <span className="ml-2 flex-1 truncate rounded bg-white/70 px-2 py-0.5 text-center text-[9px] text-black/50">
+        <span className="ml-2 flex-1 truncate rounded bg-white/70 px-2 py-0.5 text-center text-base text-black/50">
           Window
         </span>
       </div>
@@ -44,7 +44,7 @@ function FrameChrome({ id }: { id: string }) {
           <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
           <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
         </div>
-        <div className="flex-1 truncate rounded-full bg-[#202124] px-3 py-1 text-[9px] text-[#9aa0a6]">
+        <div className="flex-1 truncate rounded-full bg-[#202124] px-3 py-1 text-base text-[#9aa0a6]">
           https://
         </div>
       </div>
@@ -52,7 +52,7 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "vscode") {
     return (
-      <div className="flex h-6 items-center gap-2 bg-[#323233] px-2 text-[9px] text-[#cccccc]">
+      <div className="flex h-6 items-center gap-2 bg-[#323233] px-2 text-base text-[#cccccc]">
         <span>Explorer</span>
         <span className="text-[#858585]">·</span>
         <span>editor.tsx</span>

@@ -10,7 +10,7 @@ export function StatusBar() {
   const usedPct = Math.min(100, Math.round((bytes / (500 * 1024 * 1024)) * 100) || 0);
 
   return (
-    <footer className="mt-[var(--layout-gap)] flex h-7 shrink-0 items-center justify-between gap-4 bg-transparent px-3 text-[10px] text-muted">
+    <footer className="mt-[var(--layout-gap)] flex h-7 shrink-0 items-center justify-between gap-4 bg-transparent px-3 text-base text-muted">
       <span>Video Studio 1.0.0</span>
       <span className="truncate text-center">
         {project?.name ?? "Proyecto sin título"} | {project?.width ?? 1920} x{" "}

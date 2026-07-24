@@ -26,7 +26,7 @@ function PoseSlider({
   onChange: (v: number) => void;
 }) {
   return (
-    <label className="block text-[10px] text-muted">
+    <label className="block text-base text-muted">
       <span className="mb-0.5 flex justify-between">
         <span>{label}</span>
         <span>{Math.round(value)}</span>
@@ -53,11 +53,11 @@ export function MockupPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-3 py-2">
+      <div className="border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">Ajustes / Mockups</h2>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <p className="text-[10px] font-medium uppercase text-muted">Mockup 2D</p>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <p className="text-base font-medium uppercase text-muted">Mockup 2D</p>
         <div className="grid grid-cols-2 gap-1">
           {MOCKUP_2D_IDS.map((id) => (
             <button
@@ -66,7 +66,7 @@ export function MockupPanel() {
               onClick={() =>
                 setMockup({ mockup2dId: id, mockup3dDevice: null })
               }
-              className={`rounded border px-2 py-1.5 text-[10px] capitalize ${
+              className={`rounded border px-2 py-1.5 text-base capitalize ${
                 !studio.mockup.mockup3dDevice && studio.mockup.mockup2dId === id
                   ? "border-accent bg-accent-soft text-accent"
                   : "border-border text-muted"
@@ -77,12 +77,12 @@ export function MockupPanel() {
           ))}
         </div>
 
-        <p className="text-[10px] font-medium uppercase text-muted">Mockup 3D</p>
+        <p className="text-base font-medium uppercase text-muted">Mockup 3D</p>
         <div className="grid grid-cols-2 gap-1">
           <button
             type="button"
             onClick={() => setMockup({ mockup3dDevice: null })}
-            className={`rounded border px-2 py-1.5 text-[10px] ${
+            className={`rounded border px-2 py-1.5 text-base ${
               !studio.mockup.mockup3dDevice
                 ? "border-accent bg-accent-soft"
                 : "border-border text-muted"
@@ -95,7 +95,7 @@ export function MockupPanel() {
               key={d.id}
               type="button"
               onClick={() => setMockup({ mockup3dDevice: d.id, mockup2dId: "none" })}
-              className={`rounded border px-2 py-1.5 text-[10px] ${
+              className={`rounded border px-2 py-1.5 text-base ${
                 studio.mockup.mockup3dDevice === d.id
                   ? "border-accent bg-accent-soft"
                   : "border-border text-muted"
@@ -127,7 +127,7 @@ export function MockupPanel() {
                 <OrbitControls enablePan={false} />
               </Canvas>
             </div>
-            <p className="text-[10px] font-medium uppercase text-muted">Pose 3D</p>
+            <p className="text-base font-medium uppercase text-muted">Pose 3D</p>
             <div className="space-y-1.5 rounded border border-border p-2">
               <PoseSlider
                 label="Rot X"
@@ -152,7 +152,7 @@ export function MockupPanel() {
               />
               <button
                 type="button"
-                className="w-full rounded border border-border py-1 text-[10px] text-muted"
+                className="w-full rounded border border-border py-1 text-base text-muted"
                 onClick={() =>
                   setMockup({
                     pose: { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0 },

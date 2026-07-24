@@ -28,7 +28,7 @@ function SliderRow({
   onChange: (v: number) => void;
 }) {
   return (
-    <label className="block text-[11px] text-muted">
+    <label className="block text-base text-muted">
       <span className="mb-1 flex justify-between">
         <span>{label}</span>
         <span className="text-foreground">{display ?? value}</span>
@@ -115,14 +115,14 @@ export function InspectorPanel() {
   ];
 
   return (
-    <aside className="flex h-full min-h-0 w-[280px] shrink-0 flex-col bg-panel">
-      <div className="flex">
+    <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col bg-panel p-2">
+      <div className="flex px-1">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`flex-1 px-1 py-2 text-[11px] ${
+            className={`flex-1 px-1 py-2 text-base ${
               tab === t.id
                 ? "border-b-2 border-accent text-accent"
                 : "text-muted hover:text-foreground"
@@ -136,7 +136,7 @@ export function InspectorPanel() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {selectedEl ? (
           <Accordion title="Elemento canvas" defaultOpen>
-            <p className="text-[10px] uppercase text-muted">{selectedEl.type}</p>
+            <p className="text-base uppercase text-muted">{selectedEl.type}</p>
             <SliderRow
               label="Opacidad"
               value={Math.round(selectedEl.opacity * 100)}
@@ -160,7 +160,7 @@ export function InspectorPanel() {
               }
             />
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-[11px] text-muted">
+              <label className="text-base text-muted">
                 Ancho %
                 <input
                   type="number"
@@ -173,7 +173,7 @@ export function InspectorPanel() {
                   className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                 />
               </label>
-              <label className="text-[11px] text-muted">
+              <label className="text-base text-muted">
                 Alto %
                 <input
                   type="number"
@@ -188,7 +188,7 @@ export function InspectorPanel() {
               </label>
             </div>
             {selectedEl.type === "text" ? (
-              <label className="block text-[11px] text-muted">
+              <label className="block text-base text-muted">
                 Texto
                 <input
                   type="text"
@@ -204,7 +204,7 @@ export function InspectorPanel() {
             ) : null}
             {(selectedEl.type === "text" || selectedEl.type === "svg") &&
             "color" in selectedEl ? (
-              <label className="block text-[11px] text-muted">
+              <label className="block text-base text-muted">
                 Color
                 <input
                   type="color"
@@ -220,14 +220,14 @@ export function InspectorPanel() {
               <button
                 type="button"
                 onClick={() => selectCanvasElement(null)}
-                className="flex-1 rounded border border-border py-1 text-[10px] text-muted"
+                className="flex-1 rounded border border-border py-1 text-base text-muted"
               >
                 Deseleccionar
               </button>
               <button
                 type="button"
                 onClick={() => deleteCanvasElement(selectedEl.id)}
-                className="flex-1 rounded border border-danger/40 py-1 text-[10px] text-danger"
+                className="flex-1 rounded border border-danger/40 py-1 text-base text-danger"
               >
                 Eliminar
               </button>
@@ -255,7 +255,7 @@ export function InspectorPanel() {
                 }}
               />
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-[11px] text-muted">
+                <label className="text-base text-muted">
                   Posición X
                   <input
                     type="number"
@@ -266,7 +266,7 @@ export function InspectorPanel() {
                     className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                   />
                 </label>
-                <label className="text-[11px] text-muted">
+                <label className="text-base text-muted">
                   Posición Y
                   <input
                     type="number"
@@ -360,13 +360,13 @@ export function InspectorPanel() {
               />
             </Accordion>
             <Accordion title="Composición" defaultOpen={false}>
-              <label className="flex items-center justify-between text-[11px] text-muted">
+              <label className="flex items-center justify-between text-base text-muted">
                 Blend normal
                 <input type="checkbox" defaultChecked className="accent-accent" />
               </label>
             </Accordion>
             <Accordion title="Estabilización" defaultOpen={false}>
-              <label className="flex items-center justify-between text-[11px] text-muted">
+              <label className="flex items-center justify-between text-base text-muted">
                 Activar
                 <input type="checkbox" className="accent-accent" />
               </label>
@@ -385,7 +385,7 @@ export function InspectorPanel() {
               display="0 dB"
               onChange={() => {}}
             />
-            <p className="text-[10px] text-muted">Motor de audio — próximamente.</p>
+            <p className="text-base text-muted">Motor de audio — próximamente.</p>
           </div>
         ) : null}
 

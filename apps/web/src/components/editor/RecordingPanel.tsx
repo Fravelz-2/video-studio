@@ -99,10 +99,10 @@ export function RecordingPanel({ projectId }: Props) {
 
   return (
     <div className="space-y-3 p-2">
-      <p className="text-[11px] text-muted">
+      <p className="text-base text-muted">
         Graba pantalla (y cámara opcional). Se importa al proyecto y timeline.
       </p>
-      <label className="flex items-center justify-between text-[11px] text-muted">
+      <label className="flex items-center justify-between text-base text-muted">
         Incluir cámara
         <input
           type="checkbox"
@@ -128,8 +128,8 @@ export function RecordingPanel({ projectId }: Props) {
           Detener y guardar
         </button>
       )}
-      {error ? <p className="text-[11px] text-danger">{error}</p> : null}
-      <p className="text-[10px] text-muted">Atajos: usa el botón (Alt+S en OpenVid).</p>
+      {error ? <p className="text-base text-danger">{error}</p> : null}
+      <p className="text-base text-muted">Atajos: usa el botón (Alt+S en OpenVid).</p>
     </div>
   );
 }

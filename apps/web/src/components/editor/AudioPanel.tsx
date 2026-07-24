@@ -22,12 +22,12 @@ export function AudioPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-3 py-2">
+      <div className="border-b border-border px-4 py-4">
         <h2 className="text-sm font-medium">Audio</h2>
-        <p className="text-[10px] text-muted">Mezcla multi-pista</p>
+        <p className="text-base text-muted">Mezcla multi-pista</p>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-2">
-        <label className="flex items-center justify-between text-[11px] text-muted">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <label className="flex items-center justify-between text-base text-muted">
           Mute audio original
           <input
             type="checkbox"
@@ -38,7 +38,7 @@ export function AudioPanel() {
             className="accent-accent"
           />
         </label>
-        <label className="block text-[11px] text-muted">
+        <label className="block text-base text-muted">
           <span className="mb-1 flex justify-between">
             <span>Master</span>
             <span>{Math.round(studio.look.masterVolume * 100)}%</span>
@@ -58,10 +58,10 @@ export function AudioPanel() {
 
         {selectedAudio ? (
           <div className="space-y-2 rounded border border-border p-2">
-            <p className="text-[10px] font-medium uppercase text-muted">
+            <p className="text-base font-medium uppercase text-muted">
               Trim clip seleccionado
             </p>
-            <label className="block text-[11px] text-muted">
+            <label className="block text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>In (s)</span>
                 <span>{selectedAudio.in.toFixed(2)}</span>
@@ -78,7 +78,7 @@ export function AudioPanel() {
                 className="studio-slider w-full"
               />
             </label>
-            <label className="block text-[11px] text-muted">
+            <label className="block text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>Out (s)</span>
                 <span>{selectedAudio.out.toFixed(2)}</span>
@@ -95,19 +95,19 @@ export function AudioPanel() {
                 className="studio-slider w-full"
               />
             </label>
-            <p className="text-[10px] text-muted">
+            <p className="text-base text-muted">
               Duración: {selectedAudio.duration.toFixed(2)}s
             </p>
           </div>
         ) : (
-          <p className="text-[10px] text-muted">
+          <p className="text-base text-muted">
             Selecciona un clip en la timeline para recortar In/Out.
           </p>
         )}
 
         {audioTracks.map((t) => (
           <div key={t.id} className="rounded border border-border p-2">
-            <div className="mb-1 flex items-center justify-between text-[11px]">
+            <div className="mb-1 flex items-center justify-between text-base">
               <span>{t.name}</span>
               <button
                 type="button"
@@ -117,7 +117,7 @@ export function AudioPanel() {
                 {t.muted ? "Unmute" : "Mute"}
               </button>
             </div>
-            <p className="text-[10px] text-muted">
+            <p className="text-base text-muted">
               {t.clips.length} clip(s) · importa audio en Biblioteca
             </p>
           </div>

@@ -57,7 +57,7 @@ export function HomeStudioClient() {
   return (
     <>
       {error ? (
-        <div className="fixed bottom-10 left-1/2 z-50 max-w-lg -translate-x-1/2 rounded-md border border-danger/40 bg-panel px-3 py-2 text-[11px] text-danger shadow-lg">
+        <div className="fixed bottom-10 left-1/2 z-50 max-w-lg -translate-x-1/2 rounded-md border border-danger/40 bg-panel px-3 py-2 text-base text-danger shadow-lg">
           Proyecto local (sin DB): {error}
         </div>
       ) : null}

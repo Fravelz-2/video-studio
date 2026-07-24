@@ -58,14 +58,14 @@ export function ClientExportDialog() {
 
   return (
     <div className="space-y-2 rounded border border-border p-2">
-      <p className="text-[10px] font-medium uppercase text-muted">
+      <p className="text-base font-medium uppercase text-muted">
         Export cliente
       </p>
       <div className="flex gap-1">
         <button
           type="button"
           onClick={() => setMode("studio")}
-          className={`flex-1 rounded px-2 py-1 text-[10px] ${
+          className={`flex-1 rounded px-2 py-1 text-base ${
             mode === "studio" ? "bg-accent text-white" : "border border-border text-muted"
           }`}
         >
@@ -74,7 +74,7 @@ export function ClientExportDialog() {
         <button
           type="button"
           onClick={() => setMode("fast")}
-          className={`flex-1 rounded px-2 py-1 text-[10px] ${
+          className={`flex-1 rounded px-2 py-1 text-base ${
             mode === "fast" ? "bg-accent text-white" : "border border-border text-muted"
           }`}
         >
@@ -87,7 +87,7 @@ export function ClientExportDialog() {
             key={q.id}
             type="button"
             onClick={() => setQuality(q.id)}
-            className={`rounded px-2 py-1 text-[10px] ${
+            className={`rounded px-2 py-1 text-base ${
               quality === q.id ? "bg-accent text-white" : "border border-border text-muted"
             }`}
           >
@@ -107,13 +107,13 @@ export function ClientExportDialog() {
         <button
           type="button"
           onClick={() => abortRef.current?.abort()}
-          className="w-full rounded border border-border py-1 text-[10px] text-muted"
+          className="w-full rounded border border-border py-1 text-base text-muted"
         >
           Cancelar
         </button>
       ) : null}
-      {error ? <p className="text-[10px] text-danger">{error}</p> : null}
-      <p className="text-[9px] text-muted">
+      {error ? <p className="text-base text-danger">{error}</p> : null}
+      <p className="text-base text-muted">
         Studio: Mediabunny (canvas + zoom/elementos/fondo) + audio FFmpeg. Rápido:
         solo reescala. Assets OpenVid Noncommercial. Automate worker aparte.
       </p>

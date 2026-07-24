@@ -37,11 +37,11 @@ export function ShortcutsHelpDialog() {
         <div className="space-y-4 p-4">
           {shortcutSections.map((section) => (
             <section key={section.title}>
-              <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+              <h3 className="mb-1 text-base font-medium uppercase tracking-wide text-muted">
                 {section.title}
               </h3>
               {section.hint ? (
-                <p className="mb-2 text-[10px] text-muted">{section.hint}</p>
+                <p className="mb-2 text-base text-muted">{section.hint}</p>
               ) : null}
               <ul className="space-y-1.5">
                 {section.rows.map((row) => (
@@ -50,7 +50,7 @@ export function ShortcutsHelpDialog() {
                     className="flex items-start justify-between gap-3 text-xs"
                   >
                     <span className="text-muted">{row.desc}</span>
-                    <span className="shrink-0 font-mono text-[11px] text-foreground">
+                    <span className="shrink-0 font-mono text-base text-foreground">
                       {row.keys.split(" / ").map((part, i) => (
                         <span key={part}>
                           {i > 0 ? (
@@ -68,7 +68,7 @@ export function ShortcutsHelpDialog() {
             </section>
           ))}
         </div>
-        <p className="border-t border-border px-4 py-2 text-[10px] text-muted">
+        <p className="border-t border-border px-4 py-2 text-base text-muted">
           Los atajos se ignoran al escribir en campos de texto. Basado en
           hotkeys-js (mismo patrón que WEB-Marcadores).
         </p>
