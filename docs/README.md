@@ -21,7 +21,7 @@ Internal product and engineering docs for **Video Studio**: a hybrid web video e
 | Automation | [presets](automation/presets.md), [pipeline-engine](automation/pipeline-engine.md), [default-five](automation/default-five.md) |
 | AI | [capabilities](ai/capabilities.md), [providers](ai/providers.md), [prompts-and-schemas](ai/prompts-and-schemas.md) |
 | Codebase | [structure](codebase/structure.md), [conventions](codebase/conventions.md) |
-| Roadmap | [phases](roadmap/phases.md), [p2-handoff](roadmap/p2-handoff.md) |
+| Roadmap | [phases](roadmap/phases.md), [desired-automation-features](roadmap/desired-automation-features.md), [p2-handoff](roadmap/p2-handoff.md) |
 | ADRs | [0001](adr/0001-hybrid-architecture.md), [0002](adr/0002-sqlite-job-queue.md), [0003](adr/0003-automation-first.md) |
 
 ## Product surfaces (ideal end state)

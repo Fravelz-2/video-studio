@@ -43,12 +43,21 @@ export const metadata: Metadata = {
     title: "Video Studio",
     description:
       "Editor de vídeo híbrido local — automatización, timeline y export.",
+    images: [
+      {
+        url: "/brand/og.png",
+        width: 1200,
+        height: 630,
+        alt: "Video Studio",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "Video Studio",
     description:
       "Editor de vídeo híbrido local — automatización, timeline y export.",
+    images: ["/brand/og.png"],
   },
 };
 

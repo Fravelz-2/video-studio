@@ -1,5 +1,7 @@
 # Roadmap phases
 
+Desired AI/automation features backlog (A–D): [desired-automation-features.md](desired-automation-features.md). Preferred order: productize Talking Head → Short, then Long → clips, then Prompt → video.
+
 | Phase | Deliverable | Value |
 | --- | --- | --- |
 | **P0** | Ideal product docs + ADRs | Shared north star |

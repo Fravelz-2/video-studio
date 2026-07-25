@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
+  IconChevronRight,
   IconFilm,
   IconFolder,
   IconImage,
@@ -55,13 +56,11 @@ async function probeDuration(
 function AssetRow({
   asset,
   onPlace,
-  onMoveToFolder,
-  folders,
+  indented,
 }: {
   asset: EditorAsset;
   onPlace: () => void;
-  onMoveToFolder: (folderId: string | null) => void;
-  folders: Array<{ id: string; name: string }>;
+  indented?: boolean;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useAssetDraggable(
@@ -71,7 +70,11 @@ function AssetRow({
   );
 
   return (
-    <div className="flex items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-1.5">
+    <div
+      className={`flex items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-1.5 ${
+        indented ? "ml-5 border-l-2 border-l-accent/30" : ""
+      }`}
+    >
       <button
         ref={ref}
         type="button"
@@ -104,28 +107,70 @@ function AssetRow({
           </span>
         </span>
       </button>
-      {folders.length > 0 ? (
-        <select
-          aria-label="Mover a carpeta"
-          className="max-w-[7rem] shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-base text-muted"
-          defaultValue=""
-          onChange={(e) => {
-            const v = e.target.value;
-            onMoveToFolder(v === "" ? null : v === "__root__" ? null : v);
-            e.target.value = "";
-          }}
-        >
-          <option value="" disabled>
-            Mover…
-          </option>
-          <option value="__root__">Raíz</option>
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-      ) : null}
+    </div>
+  );
+}
+
+function FolderRow({
+  name,
+  count,
+  expanded,
+  selected,
+  onToggle,
+  onSelect,
+  onDelete,
+}: {
+  name: string;
+  count: number;
+  expanded: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div
+      className={`flex w-full items-center gap-1 rounded-md border px-1.5 py-1.5 text-xs ${
+        selected
+          ? "border-accent bg-accent-soft"
+          : "border-border bg-panel-elevated"
+      }`}
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-label={expanded ? "Contraer carpeta" : "Desplegar carpeta"}
+        onClick={onToggle}
+        className="rounded p-0.5 text-muted hover:bg-panel hover:text-foreground"
+      >
+        <IconChevronRight
+          className={`h-3.5 w-3.5 transition-transform ${
+            expanded ? "rotate-90" : ""
+          }`}
+        />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onSelect();
+          if (!expanded) onToggle();
+        }}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-foreground"
+        title="Seleccionar carpeta (imports van aquí)"
+      >
+        <IconFolder className="h-4 w-4 shrink-0 text-muted" />
+        <span className="truncate font-medium">{name}</span>
+        <span className="shrink-0 text-base text-muted">
+          {count} {count === 1 ? "archivo" : "archivos"}
+        </span>
+      </button>
+      <button
+        type="button"
+        className="shrink-0 rounded px-1.5 py-0.5 text-base text-danger hover:bg-panel"
+        onClick={onDelete}
+      >
+        Eliminar
+      </button>
     </div>
   );
 }
@@ -142,28 +187,62 @@ export function MediaLibrary({ projectId }: Props) {
 
   const [tab, setTab] = useState<"importar" | "grabar">("importar");
   const [query, setQuery] = useState("");
-  const [folderId, setFolderId] = useState<string | null>(null);
+  const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<
+    Record<string, boolean>
+  >({});
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [folderPromptOpen, setFolderPromptOpen] = useState(false);
   const [folderDeleteOpen, setFolderDeleteOpen] = useState(false);
+  const [pendingDeleteFolderId, setPendingDeleteFolderId] = useState<
+    string | null
+  >(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const currentFolder = lib.folders.find((f) => f.id === folderId) ?? null;
+  const pendingDeleteFolder =
+    lib.folders.find((f) => f.id === pendingDeleteFolderId) ?? null;
 
-  const filtered = useMemo(() => {
-    return assets.filter((a) => {
+  const q = query.trim().toLowerCase();
+
+  const assetsByFolder = useMemo(() => {
+    const root: EditorAsset[] = [];
+    const byFolder = new Map<string, EditorAsset[]>();
+    for (const f of lib.folders) byFolder.set(f.id, []);
+    for (const a of assets) {
+      if (q && !a.originalName.toLowerCase().includes(q)) continue;
       const assigned = lib.assetFolderIds[a.id] ?? null;
-      if (folderId == null) {
-        if (assigned != null) return false;
-      } else if (assigned !== folderId) {
-        return false;
+      if (assigned == null) {
+        root.push(a);
+        continue;
       }
-      if (!query.trim()) return true;
-      return a.originalName.toLowerCase().includes(query.toLowerCase());
+      const list = byFolder.get(assigned);
+      if (list) list.push(a);
+      else root.push(a);
+    }
+    return { root, byFolder };
+  }, [assets, lib.assetFolderIds, lib.folders, q]);
+
+  const visibleFolders = useMemo(() => {
+    if (!q) return lib.folders;
+    return lib.folders.filter((f) => {
+      if (f.name.toLowerCase().includes(q)) return true;
+      return (assetsByFolder.byFolder.get(f.id) ?? []).length > 0;
     });
-  }, [assets, folderId, lib.assetFolderIds, query]);
+  }, [assetsByFolder.byFolder, lib.folders, q]);
+
+  function isExpanded(folderId: string): boolean {
+    if (q) return true;
+    return Boolean(expandedFolderIds[folderId]);
+  }
+
+  function toggleFolder(folderId: string) {
+    setExpandedFolderIds((prev) => ({
+      ...prev,
+      [folderId]: !prev[folderId],
+    }));
+  }
 
   async function onImport(file: File) {
     setImporting(true);
@@ -206,14 +285,25 @@ export function MediaLibrary({ projectId }: Props) {
       useProjectStore
         .getState()
         .setAssets([next, ...current.filter((a) => a.id !== next.id)]);
-      if (folderId) {
-        moveAssetToFolder(next.id, folderId);
+      if (selectedFolderId) {
+        moveAssetToFolder(next.id, selectedFolderId);
+        setExpandedFolderIds((prev) => ({
+          ...prev,
+          [selectedFolderId]: true,
+        }));
       }
       placeAssetOnTimeline(next);
     } finally {
       setImporting(false);
     }
   }
+
+  const hasAnyVisible =
+    assetsByFolder.root.length > 0 ||
+    visibleFolders.some(
+      (f) => (assetsByFolder.byFolder.get(f.id) ?? []).length > 0,
+    ) ||
+    (!q && lib.folders.length > 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -232,17 +322,23 @@ export function MediaLibrary({ projectId }: Props) {
         open={folderDeleteOpen}
         title="Eliminar carpeta"
         message={
-          currentFolder
-            ? `¿Eliminar la carpeta «${currentFolder.name}»? Los archivos vuelven a la raíz.`
+          pendingDeleteFolder
+            ? `¿Eliminar la carpeta «${pendingDeleteFolder.name}»? Los archivos vuelven a la raíz.`
             : "¿Eliminar esta carpeta?"
         }
         confirmLabel="Eliminar"
         danger
-        onClose={() => setFolderDeleteOpen(false)}
+        onClose={() => {
+          setFolderDeleteOpen(false);
+          setPendingDeleteFolderId(null);
+        }}
         onConfirm={() => {
-          if (!currentFolder) return;
-          deleteMediaFolder(currentFolder.id);
-          setFolderId(null);
+          if (!pendingDeleteFolderId) return;
+          deleteMediaFolder(pendingDeleteFolderId);
+          if (selectedFolderId === pendingDeleteFolderId) {
+            setSelectedFolderId(null);
+          }
+          setPendingDeleteFolderId(null);
         }}
       />
       <div className="flex items-center justify-between border-b border-border px-6 py-4">
@@ -282,23 +378,19 @@ export function MediaLibrary({ projectId }: Props) {
       </div>
 
       <div className="flex flex-col gap-2 border-b border-border px-6 py-4">
-        {currentFolder ? (
+        {selectedFolderId ? (
           <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted">Importar en:</span>
+            <span className="truncate text-foreground">
+              {lib.folders.find((f) => f.id === selectedFolderId)?.name ??
+                "Carpeta"}
+            </span>
             <button
               type="button"
-              className="text-accent hover:underline"
-              onClick={() => setFolderId(null)}
+              className="ml-auto text-accent hover:underline"
+              onClick={() => setSelectedFolderId(null)}
             >
-              ← Raíz
-            </button>
-            <span className="text-muted">/</span>
-            <span className="truncate text-foreground">{currentFolder.name}</span>
-            <button
-              type="button"
-              className="ml-auto text-danger hover:underline"
-              onClick={() => setFolderDeleteOpen(true)}
-            >
-              Eliminar
+              Usar raíz
             </button>
           </div>
         ) : null}
@@ -345,21 +437,7 @@ export function MediaLibrary({ projectId }: Props) {
             if (f) void onImport(f);
           }}
         >
-          {folderId == null
-            ? lib.folders.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFolderId(f.id)}
-                  className="flex w-full items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-2 text-left text-xs hover:border-accent"
-                >
-                  <IconFolder className="h-4 w-4 text-muted" />
-                  <span className="truncate">{f.name}</span>
-                </button>
-              ))
-            : null}
-
-          {filtered.length === 0 && (folderId != null || lib.folders.length === 0) ? (
+          {!hasAnyVisible ? (
             <button
               type="button"
               disabled={importing}
@@ -378,15 +456,51 @@ export function MediaLibrary({ projectId }: Props) {
             </button>
           ) : (
             <>
-              {filtered.map((asset) => (
+              {visibleFolders.map((folder) => {
+                const children = assetsByFolder.byFolder.get(folder.id) ?? [];
+                const expanded = isExpanded(folder.id);
+                return (
+                  <div key={folder.id} className="space-y-1">
+                    <FolderRow
+                      name={folder.name}
+                      count={children.length}
+                      expanded={expanded}
+                      selected={selectedFolderId === folder.id}
+                      onToggle={() => toggleFolder(folder.id)}
+                      onSelect={() => setSelectedFolderId(folder.id)}
+                      onDelete={() => {
+                        setPendingDeleteFolderId(folder.id);
+                        setFolderDeleteOpen(true);
+                      }}
+                    />
+                    {expanded ? (
+                      children.length === 0 ? (
+                        <p className="ml-5 py-1 text-base text-muted">
+                          Vacía — importa archivos aquí
+                        </p>
+                      ) : (
+                        children.map((asset) => (
+                          <AssetRow
+                            key={asset.id}
+                            asset={asset}
+                            indented
+                            onPlace={() => placeAssetOnTimeline(asset)}
+                          />
+                        ))
+                      )
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              {assetsByFolder.root.map((asset) => (
                 <AssetRow
                   key={asset.id}
                   asset={asset}
-                  folders={lib.folders}
                   onPlace={() => placeAssetOnTimeline(asset)}
-                  onMoveToFolder={(fid) => moveAssetToFolder(asset.id, fid)}
                 />
               ))}
+
               <button
                 type="button"
                 disabled={importing}

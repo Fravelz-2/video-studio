@@ -129,6 +129,7 @@ type EditorState = {
   future: Project[];
   timelineZoom: number;
   timelineHeight: number;
+  inspectorWidth: number;
   activeModule: EditorModuleId;
   catalogOpen: boolean;
   inspectorOpen: boolean;
@@ -162,6 +163,7 @@ type EditorState = {
   setTimelineZoom: (z: number) => void;
   nudgeTimelineZoom: (delta: number) => void;
   setTimelineHeight: (h: number) => void;
+  setInspectorWidth: (w: number) => void;
   setActiveModule: (m: EditorModuleId) => void;
   openModule: (m: EditorModuleId) => void;
   setCatalogOpen: (open: boolean) => void;
@@ -296,6 +298,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   future: [],
   timelineZoom: 40,
   timelineHeight: 220,
+  inspectorWidth: 300,
   activeModule: "medios",
   catalogOpen: true,
   inspectorOpen: true,
@@ -395,6 +398,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
   setTimelineHeight: (h) =>
     set({ timelineHeight: Math.min(480, Math.max(140, Math.round(h))) }),
+  setInspectorWidth: (w) =>
+    set({ inspectorWidth: Math.min(480, Math.max(240, Math.round(w))) }),
   setActiveModule: (m) =>
     set((s) => {
       if (s.activeModule === m && s.catalogOpen) {

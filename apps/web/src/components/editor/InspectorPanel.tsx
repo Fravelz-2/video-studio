@@ -129,6 +129,8 @@ export function InspectorPanel() {
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
+  const inspectorWidth = useProjectStore((s) => s.inspectorWidth);
+  const setInspectorWidth = useProjectStore((s) => s.setInspectorWidth);
   const playhead = useProjectStore((s) => s.playhead);
   const applyAnimationPreset = useProjectStore((s) => s.applyAnimationPreset);
 
@@ -155,8 +157,46 @@ export function InspectorPanel() {
 
   const tabs = INSPECTOR_TABS;
 
+  function startResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = inspectorWidth;
+
+    function onMove(ev: PointerEvent) {
+      // Left edge: drag left → wider, drag right → narrower.
+      const dx = startX - ev.clientX;
+      setInspectorWidth(startW + dx);
+    }
+    function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    }
+    document.body.style.cursor = "ew-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
   return (
-    <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3">
+    <aside
+      className="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3"
+      style={{ width: inspectorWidth }}
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Redimensionar ancho del inspector"
+        title="Redimensionar inspector"
+        onPointerDown={startResize}
+        className="absolute inset-y-0 left-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
+      >
+        <span
+          className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
+          aria-hidden
+        />
+      </div>
       <div className="flex items-stretch gap-0.5 border-b border-border">
         <div className="flex min-w-0 flex-1">
           {tabs.map((t) => (

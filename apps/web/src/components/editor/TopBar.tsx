@@ -70,8 +70,18 @@ export function TopBar({ onExport }: Props) {
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Link
           href="/"
-          className="shrink-0 text-sm font-semibold tracking-tight text-foreground hover:text-accent"
+          className="flex shrink-0 items-center gap-2 text-sm font-semibold tracking-tight text-foreground hover:text-accent"
         >
+          {/* Decorative mark; link text provides the accessible name */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/logo.svg"
+            alt=""
+            width={22}
+            height={22}
+            className="h-[22px] w-[22px] rounded-[5px]"
+            draggable={false}
+          />
           Video Studio
         </Link>
         <HeaderMenus menu={menu} setMenu={setMenu} onExport={onExport} />
