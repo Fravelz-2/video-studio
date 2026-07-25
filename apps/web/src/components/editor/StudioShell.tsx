@@ -95,18 +95,7 @@ export function StudioShell({ projectId, onExport }: Props) {
           <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
             <PreviewPlayer />
             {inspectorOpen ? (
-              <div className="relative flex h-full min-h-0 w-[300px] shrink-0 flex-col">
-                <button
-                  type="button"
-                  title="Ocultar inspector"
-                  aria-label="Ocultar panel inspector"
-                  onClick={() => toggleInspector()}
-                  className="absolute right-2 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
-                >
-                  <IconChevronRight className="h-4 w-4" />
-                </button>
-                <InspectorPanel />
-              </div>
+              <InspectorPanel />
             ) : (
               <button
                 type="button"

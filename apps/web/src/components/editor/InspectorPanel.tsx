@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { IconChevronRight } from "@/components/icons";
 import {
   getClipOpacity,
   getSelectedClip,
@@ -91,6 +92,7 @@ export function InspectorPanel() {
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
+  const toggleInspector = useProjectStore((s) => s.toggleInspector);
 
   const studio = getStudio(project);
   const selectedEl = studio.canvasElements.find(
@@ -116,21 +118,33 @@ export function InspectorPanel() {
 
   return (
     <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3">
-      <div className="flex px-1">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`flex-1 px-1 py-2 text-base ${
-              tab === t.id
-                ? "border-b-2 border-accent text-accent"
-                : "text-muted hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex items-stretch gap-0.5 border-b border-border">
+        <div className="flex min-w-0 flex-1">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              title={t.label}
+              onClick={() => setTab(t.id)}
+              className={`min-w-0 flex-1 truncate px-0.5 py-2 text-center text-xs ${
+                tab === t.id
+                  ? "border-b-2 border-accent text-accent"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          title="Ocultar inspector"
+          aria-label="Ocultar panel inspector"
+          onClick={() => toggleInspector()}
+          className="shrink-0 self-center rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+        >
+          <IconChevronRight className="h-4 w-4" />
+        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

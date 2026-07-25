@@ -89,6 +89,7 @@ type EditorState = {
   past: Project[];
   future: Project[];
   timelineZoom: number;
+  timelineHeight: number;
   activeModule: EditorModuleId;
   catalogOpen: boolean;
   inspectorOpen: boolean;
@@ -113,6 +114,7 @@ type EditorState = {
   setMediaDuration: (sec: number) => void;
   setTimelineZoom: (z: number) => void;
   nudgeTimelineZoom: (delta: number) => void;
+  setTimelineHeight: (h: number) => void;
   setActiveModule: (m: EditorModuleId) => void;
   setCatalogOpen: (open: boolean) => void;
   toggleCatalog: () => void;
@@ -203,6 +205,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   timelineZoom: 40,
+  timelineHeight: 220,
   activeModule: "medios",
   catalogOpen: true,
   inspectorOpen: true,
@@ -272,6 +275,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { timelineZoom } = get();
     set({ timelineZoom: Math.min(200, Math.max(8, timelineZoom + delta)) });
   },
+  setTimelineHeight: (h) =>
+    set({ timelineHeight: Math.min(480, Math.max(140, Math.round(h))) }),
   setActiveModule: (m) =>
     set((s) => {
       if (s.activeModule === m && s.catalogOpen) {

@@ -29,6 +29,8 @@ export function TimelinePanel() {
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const timelineZoom = useProjectStore((s) => s.timelineZoom);
   const setTimelineZoom = useProjectStore((s) => s.setTimelineZoom);
+  const timelineHeight = useProjectStore((s) => s.timelineHeight);
+  const setTimelineHeight = useProjectStore((s) => s.setTimelineHeight);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
@@ -39,6 +41,27 @@ export function TimelinePanel() {
   const deleteContextual = useProjectStore((s) => s.deleteContextual);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollLeft, setScrollLeft] = useState(0);
+
+  function startResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = timelineHeight;
+
+    function onMove(ev: PointerEvent) {
+      const dy = startY - ev.clientY;
+      setTimelineHeight(startH + dy);
+    }
+    function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    }
+    document.body.style.cursor = "ns-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
 
   const duration = useMemo(() => {
     if (!project) return 40;
@@ -62,8 +85,21 @@ export function TimelinePanel() {
   if (!project) return null;
 
   return (
-    <div className="flex h-[220px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel">
-      <div className="mb-[var(--layout-gap)] flex h-9 items-center gap-1.5 rounded-t-[var(--panel-radius)] bg-panel-elevated px-2">
+    <div
+      className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
+      style={{ height: timelineHeight }}
+    >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Redimensionar altura del timeline"
+        title="Redimensionar timeline"
+        onPointerDown={startResize}
+        className="absolute inset-x-0 top-0 z-20 flex h-2 cursor-ns-resize items-center justify-center hover:bg-accent/20"
+      >
+        <span className="pointer-events-none h-0.5 w-10 rounded-full bg-border" aria-hidden />
+      </div>
+      <div className="mb-[var(--layout-gap)] mt-1 flex h-9 shrink-0 items-center gap-1.5 rounded-t-[var(--panel-radius)] bg-panel-elevated px-2">
         <button
           type="button"
           title="Deshacer"

@@ -74,6 +74,14 @@ input[type="color"]:not(:disabled),
   cursor: pointer;
 }
 
+[role="separator"][aria-orientation="horizontal"] {
+  cursor: ns-resize;
+}
+
+[role="separator"][aria-orientation="vertical"] {
+  cursor: ew-resize;
+}
+
 button:disabled,
 [aria-disabled="true"],
 select:disabled,
