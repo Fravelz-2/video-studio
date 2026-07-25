@@ -235,10 +235,17 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
         ? CORNERS.map((c) => (
             <span
               key={c.id}
-              role="slider"
+              role="button"
+              tabIndex={0}
               aria-label={`Redimensionar ${c.id}`}
               title="Arrastra para redimensionar · Shift = libre"
               onPointerDown={(e) => startResize(c.id, e)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect();
+                }
+              }}
               className={`absolute z-10 h-3 w-3 rounded-sm border-2 border-accent bg-white shadow-sm ${c.className}`}
               style={{ cursor: c.cursor }}
             />
