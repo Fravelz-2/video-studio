@@ -16,7 +16,6 @@ import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
 import { StatusBar } from "@/components/editor/StatusBar";
 import { TimelinePanel } from "@/components/editor/TimelinePanel";
 import { TopBar } from "@/components/editor/TopBar";
-import { ZoomPanel } from "@/components/editor/ZoomPanel";
 import { IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { useEditorHotkeys } from "@/hooks/useEditorHotkeys";
 import { useProjectStore } from "@/stores/project-store";
@@ -29,6 +28,8 @@ type Props = {
 export function StudioShell({ projectId, onExport }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const catalogOpen = useProjectStore((s) => s.catalogOpen);
+  const catalogWidth = useProjectStore((s) => s.catalogWidth);
+  const setCatalogWidth = useProjectStore((s) => s.setCatalogWidth);
   const toggleCatalog = useProjectStore((s) => s.toggleCatalog);
   const inspectorOpen = useProjectStore((s) => s.inspectorOpen);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
@@ -47,8 +48,6 @@ export function StudioShell({ projectId, onExport }: Props) {
         return <ElementsPanel mode="elements" />;
       case "filtros":
         return <BackgroundsPanel />;
-      case "efectos":
-        return <ZoomPanel />;
       case "audio":
         return <AudioPanel />;
       case "mockups":
@@ -60,6 +59,28 @@ export function StudioShell({ projectId, onExport }: Props) {
       default:
         return <MediaLibrary projectId={projectId} />;
     }
+  }
+
+  function startCatalogResize(e: React.PointerEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = catalogWidth;
+
+    function onMove(ev: PointerEvent) {
+      // Right edge: drag right → wider, drag left → narrower.
+      const dx = ev.clientX - startX;
+      setCatalogWidth(startW + dx);
+    }
+    function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    }
+    document.body.style.cursor = "ew-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   }
 
   return (
@@ -78,9 +99,23 @@ export function StudioShell({ projectId, onExport }: Props) {
         <ModuleNav />
         {catalogOpen ? (
           <aside
-            className="relative flex w-[340px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-6 py-4"
+            className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-4 py-3"
+            style={{ width: catalogWidth }}
             aria-label="Catálogo"
           >
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Redimensionar ancho del catálogo"
+              title="Redimensionar panel"
+              onPointerDown={startCatalogResize}
+              className="absolute inset-y-0 right-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
+            >
+              <span
+                className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
+                aria-hidden
+              />
+            </div>
             <button
               type="button"
               title="Ocultar panel"
@@ -88,7 +123,7 @@ export function StudioShell({ projectId, onExport }: Props) {
               aria-expanded={true}
               aria-controls="catalog-panel"
               onClick={() => toggleCatalog()}
-              className="absolute right-2 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+              className="absolute right-3 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
               <IconChevronLeft className="h-4 w-4" />
             </button>

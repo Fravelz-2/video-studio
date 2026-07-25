@@ -8,6 +8,7 @@ import type {
   Clip,
   EasingId,
   EditorLook,
+  Marker,
   MockupState,
   Project,
   StudioExtras,
@@ -56,7 +57,6 @@ export type EditorModuleId =
   | "ia"
   | "texto"
   | "transiciones"
-  | "efectos"
   | "filtros"
   | "elementos"
   | "audio"
@@ -131,6 +131,7 @@ type EditorState = {
   timelineZoom: number;
   timelineHeight: number;
   inspectorWidth: number;
+  catalogWidth: number;
   activeModule: EditorModuleId;
   catalogOpen: boolean;
   inspectorOpen: boolean;
@@ -167,8 +168,14 @@ type EditorState = {
   nudgeTimelineZoom: (delta: number) => void;
   setTimelineHeight: (h: number) => void;
   setInspectorWidth: (w: number) => void;
+  setCatalogWidth: (w: number) => void;
   setActiveModule: (m: EditorModuleId) => void;
   openModule: (m: EditorModuleId) => void;
+  applyProjectFormat: (opts: {
+    w: number;
+    h: number;
+    aspect: string;
+  }) => void;
   setCatalogOpen: (open: boolean) => void;
   toggleCatalog: () => void;
   setInspectorOpen: (open: boolean) => void;
@@ -209,6 +216,8 @@ type EditorState = {
   setTrackFlags: (trackId: string, flags: TrackFlags) => void;
   addTrack: (type: Track["type"]) => void;
   addMarkerAtPlayhead: () => void;
+  removeMarkerAtPlayhead: () => boolean;
+  toggleMarkerAtPlayhead: () => void;
   placeAssetOnTimeline: (
     asset: EditorAsset,
     opts?: { trackId?: string; start?: number },
@@ -277,6 +286,26 @@ function findClip(
   return null;
 }
 
+/** Manual/scene markers within ~1 frame of `time`. */
+function findMarkerNearTime(
+  project: Project,
+  time: number,
+  fps: number,
+): Marker | null {
+  const eps = 1 / Math.max(1, fps || 30);
+  let best: Marker | null = null;
+  let bestDist = Infinity;
+  for (const m of project.markers) {
+    if (m.label === "__color") continue;
+    const d = Math.abs(m.time - time);
+    if (d <= eps + 1e-9 && d < bestDist) {
+      best = m;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
 /** Select a timeline clip and clear canvas/zoom selection. */
 function clipSelectionPatch(
   project: Project,
@@ -319,6 +348,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   timelineZoom: 40,
   timelineHeight: 220,
   inspectorWidth: 300,
+  catalogWidth: 340,
   activeModule: "medios",
   catalogOpen: true,
   inspectorOpen: true,
@@ -429,6 +459,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ timelineHeight: Math.min(480, Math.max(140, Math.round(h))) }),
   setInspectorWidth: (w) =>
     set({ inspectorWidth: Math.min(480, Math.max(240, Math.round(w))) }),
+  setCatalogWidth: (w) =>
+    set({ catalogWidth: Math.min(520, Math.max(260, Math.round(w))) }),
   setActiveModule: (m) =>
     set((s) => {
       if (s.activeModule === m && s.catalogOpen) {
@@ -437,6 +469,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       return { activeModule: m, catalogOpen: true };
     }),
   openModule: (m) => set({ activeModule: m, catalogOpen: true }),
+  applyProjectFormat: ({ w, h, aspect }) => {
+    const { project, commit, requestSave } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    commit({
+      ...project,
+      width: w,
+      height: h,
+      studio: {
+        ...studio,
+        look: { ...studio.look, aspectRatio: aspect },
+      },
+    });
+    requestSave();
+  },
   setCatalogOpen: (open) => set({ catalogOpen: open }),
   toggleCatalog: () => set((s) => ({ catalogOpen: !s.catalogOpen })),
   setInspectorOpen: (open) => set({ inspectorOpen: open }),
@@ -837,20 +884,38 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   addMarkerAtPlayhead: () => {
     const { project, playhead, commit } = get();
     if (!project) return;
+    const existing = findMarkerNearTime(project, playhead, project.fps);
+    if (existing) return;
     commit({
       ...project,
       markers: [
         ...project.markers,
         {
           id: createId(),
-          time: playhead,
-          label: `Marcador ${project.markers.length + 1}`,
+          time: frameSnap(playhead, project.fps),
+          label: `Marcador ${project.markers.filter((m) => m.label !== "__color").length + 1}`,
           color: "#a855f7",
           kind: "manual" as const,
         },
       ],
       updatedAt: new Date().toISOString(),
     });
+  },
+  removeMarkerAtPlayhead: () => {
+    const { project, playhead, commit } = get();
+    if (!project) return false;
+    const existing = findMarkerNearTime(project, playhead, project.fps);
+    if (!existing) return false;
+    commit({
+      ...project,
+      markers: project.markers.filter((m) => m.id !== existing.id),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  },
+  toggleMarkerAtPlayhead: () => {
+    if (get().removeMarkerAtPlayhead()) return;
+    get().addMarkerAtPlayhead();
   },
   placeAssetOnTimeline: (asset, opts) => {
     const { project, playhead, commit, snapEnabled, timelineZoom } = get();
@@ -1436,6 +1501,14 @@ export function emptyEditorProject(id: string): Project {
 export function getSelectedClip(project: Project | null, clipId: string | null) {
   if (!project || !clipId) return null;
   return findClip(project, clipId);
+}
+
+export function getMarkerAtPlayhead(
+  project: Project | null,
+  playhead: number,
+): Marker | null {
+  if (!project) return null;
+  return findMarkerNearTime(project, playhead, project.fps);
 }
 
 /**

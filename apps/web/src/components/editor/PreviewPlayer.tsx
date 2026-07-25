@@ -10,10 +10,11 @@ import {
   IconSkipForward,
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
-import {
-TimecodeInput,
-} from "@/components/editor/TimecodeInput";
+import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
+import {
+  PROJECT_ASPECT_OPTIONS,
+} from "@/lib/project-format";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
@@ -33,7 +34,9 @@ export function PreviewPlayer() {
   const playbackRate = useProjectStore((s) => s.playbackRate);
   const seekRelative = useProjectStore((s) => s.seekRelative);
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
+  const applyProjectFormat = useProjectStore((s) => s.applyProjectFormat);
   const studio = getStudio(project);
+  const [formatOpen, setFormatOpen] = useState(false);
 
   const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -74,6 +77,12 @@ export function PreviewPlayer() {
   const frameH = project?.height ?? 1080;
   const muteVideo =
     studio.look.muteOriginalAudio || frame.videoAudioMuted;
+  const isLandscapeCanvas = frameW >= frameH;
+  const primaryLooksPortrait =
+    primaryAsset?.probe?.width != null &&
+    primaryAsset?.probe?.height != null &&
+    primaryAsset.probe.height > primaryAsset.probe.width;
+  const suggestMobile = isLandscapeCanvas && primaryLooksPortrait;
 
   useEffect(() => {
     setMediaDuration(duration);
@@ -86,17 +95,24 @@ export function PreviewPlayer() {
 
     const onMeta = () => {
       const mediaDur = v.duration;
+      const vw = v.videoWidth || null;
+      const vh = v.videoHeight || null;
       if (!Number.isFinite(mediaDur) || mediaDur <= 0) return;
       const store = useProjectStore.getState();
-      const assets = store.assets.map((a) =>
+      const nextAssets = store.assets.map((a) =>
         a.id === primaryAsset.id
           ? {
               ...a,
-              probe: { ...a.probe, durationSec: mediaDur },
+              probe: {
+                ...a.probe,
+                durationSec: mediaDur,
+                width: vw ?? a.probe.width,
+                height: vh ?? a.probe.height,
+              },
             }
           : a,
       );
-      store.setAssets(assets);
+      store.setAssets(nextAssets);
 
       const clip = primary.clip;
       const looksLikeFallback =
@@ -105,7 +121,11 @@ export function PreviewPlayer() {
         Math.abs(clip.out - clip.duration) < 0.02 &&
         mediaDur > clip.duration + 0.25;
       if (looksLikeFallback) {
-        store.trimClipById(clip.id, { in: 0, out: mediaDur, start: clip.start });
+        store.trimClipById(clip.id, {
+          in: 0,
+          out: mediaDur,
+          start: clip.start,
+        });
       }
     };
 
@@ -445,12 +465,69 @@ export function PreviewPlayer() {
               !primary ? "Sin clip en el playhead" : null
             }
           />
-          <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5">
-            <span className="rounded bg-black/55 px-1.5 py-0.5 font-mono text-base text-white/85">
-              {frameW}×{frameH}
-            </span>
+          {suggestMobile ? (
+            <div className="absolute left-2 right-2 top-2 z-10 flex justify-center">
+              <button
+                type="button"
+                onClick={() =>
+                  applyProjectFormat({ w: 1080, h: 1920, aspect: "9:16" })
+                }
+                className="rounded-md border border-accent/40 bg-black/75 px-3 py-1.5 text-xs text-white shadow-lg backdrop-blur-sm hover:bg-black/90"
+              >
+                Lienzo horizontal · Cambiar a 9:16 móvil
+              </button>
+            </div>
+          ) : null}
+          <div className="absolute bottom-2 left-2 z-10 flex items-center gap-1.5">
+            <div className="relative">
+              <button
+                type="button"
+                title="Cambiar formato del proyecto"
+                aria-expanded={formatOpen}
+                onClick={() => setFormatOpen((v) => !v)}
+                className="rounded bg-black/55 px-1.5 py-0.5 font-mono text-base text-white/85 hover:bg-black/75"
+              >
+                {frameW}×{frameH}
+              </button>
+              {formatOpen ? (
+                <div className="absolute bottom-full left-0 mb-1 w-56 overflow-hidden rounded-md border border-border bg-panel-elevated shadow-xl">
+                  {PROJECT_ASPECT_OPTIONS.map((opt) => {
+                    const active =
+                      frameW === opt.w &&
+                      frameH === opt.h &&
+                      studio.look.aspectRatio === opt.aspect;
+                    return (
+                      <button
+                        key={opt.aspect}
+                        type="button"
+                        onClick={() => {
+                          applyProjectFormat({
+                            w: opt.w,
+                            h: opt.h,
+                            aspect: opt.aspect,
+                          });
+                          setFormatOpen(false);
+                        }}
+                        className={`block w-full px-2.5 py-2 text-left ${
+                          active
+                            ? "bg-accent-soft text-accent"
+                            : "text-foreground hover:bg-panel"
+                        }`}
+                      >
+                        <span className="block text-xs font-medium">
+                          {opt.label}
+                        </span>
+                        <span className="mt-0.5 block text-base text-muted">
+                          {opt.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
             {!previewSrc ? (
-              <span className="rounded bg-black/55 px-1.5 py-0.5 text-base text-white/70">
+              <span className="pointer-events-none rounded bg-black/55 px-1.5 py-0.5 text-base text-white/70">
                 {Math.round(duration)}s
               </span>
             ) : null}
@@ -536,18 +613,14 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <span
-              title="Resolución del proyecto (cámbiala en Ajustes)"
-              className="rounded border border-transparent px-1.5 py-0.5 font-mono text-base text-muted"
+            <button
+              type="button"
+              title="Cambiar formato del proyecto"
+              onClick={() => setFormatOpen((v) => !v)}
+              className="rounded border border-transparent px-1.5 py-0.5 font-mono text-base text-muted hover:border-border hover:text-foreground"
             >
-              {frameW}×{frameH}
-            </span>
-            <span
-              title="Relación de aspecto (cámbiala en Ajustes)"
-              className="rounded border border-transparent px-1.5 py-0.5 text-base text-muted"
-            >
-              {studio.look.aspectRatio}
-            </span>
+              {frameW}×{frameH} · {studio.look.aspectRatio}
+            </button>
             <button
               type="button"
               title="Pantalla completa del preview"

@@ -9,7 +9,6 @@ import {
   IconShapes,
   IconSlidersHorizontal,
   IconSmartphone,
-  IconSparkles,
   IconType,
 } from "@/components/icons";
 import type { EditorModuleId } from "@/stores/project-store";
@@ -25,7 +24,6 @@ const MODULES: Array<{
   { id: "ia", label: "IA", Icon: IconBot },
   { id: "texto", label: "Texto", Icon: IconType },
   { id: "transiciones", label: "Transiciones", Icon: IconLayers2 },
-  { id: "efectos", label: "Zoom", Icon: IconSparkles },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },

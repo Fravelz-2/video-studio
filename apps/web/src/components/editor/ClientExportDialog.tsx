@@ -11,7 +11,6 @@ import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
   flattenVideoSegments,
-  resolvePlaybackAt,
 } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 
@@ -22,7 +21,11 @@ function formatRange(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${ms}`;
 }
 
-export function ClientExportPanel() {
+export function ClientExportPanel({
+  compact = false,
+}: {
+  compact?: boolean;
+} = {}) {
   const assets = useProjectStore((s) => s.assets);
   const project = useProjectStore((s) => s.project);
   const workArea = useProjectStore((s) => s.workArea);
@@ -104,20 +107,17 @@ export function ClientExportPanel() {
     }
   }
 
-  const playhead = useProjectStore((s) => s.playhead);
-  const atPlayhead = project ? resolvePlaybackAt(project, playhead) : null;
-
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted">
-        Exporta la composición de la timeline
-        {atPlayhead?.primary
-          ? ` · clip activo: ${atPlayhead.primary.clip.label ?? atPlayhead.primary.clip.id.slice(0, 8)}`
-          : ""}
-        .
-      </p>
+    <div className={compact ? "space-y-2" : "space-y-3"}>
+      {!compact ? (
+        <p className="text-xs text-muted">Exporta la composición de la timeline.</p>
+      ) : null}
       {workArea ? (
-        <label className="flex cursor-pointer items-start gap-2 rounded border border-border bg-panel-elevated px-2 py-1.5 text-xs">
+        <label
+          className={`flex cursor-pointer items-start gap-2 rounded border border-border px-2 py-1.5 text-xs ${
+            compact ? "" : "bg-panel-elevated"
+          }`}
+        >
           <input
             type="checkbox"
             className="mt-0.5"
@@ -126,14 +126,14 @@ export function ClientExportPanel() {
             disabled={busy}
           />
           <span>
-            <span className="font-medium text-foreground">Solo rango marcado</span>
+            <span className="font-medium text-foreground">Solo rango</span>
             <span className="mt-0.5 block text-muted">
               {formatRange(workArea.start)} → {formatRange(workArea.end)} (
               {exportDuration.toFixed(1)}s)
             </span>
           </span>
         </label>
-      ) : (
+      ) : compact ? null : (
         <p className="text-base text-muted">
           Tip: marca un rango arriba del timeline para exportar solo un clip.
         </p>
@@ -142,7 +142,7 @@ export function ClientExportPanel() {
         <button
           type="button"
           onClick={() => setMode("studio")}
-          className={`flex-1 rounded px-2 py-1 text-base ${
+          className={`flex-1 rounded px-2 py-1 text-xs ${
             mode === "studio"
               ? "bg-accent text-white"
               : "border border-border text-muted"
@@ -156,7 +156,7 @@ export function ClientExportPanel() {
             setMode("fast");
             if (quality === "1080p") setQuality("720p");
           }}
-          className={`flex-1 rounded px-2 py-1 text-base ${
+          className={`flex-1 rounded px-2 py-1 text-xs ${
             mode === "fast"
               ? "bg-accent text-white"
               : "border border-border text-muted"
@@ -165,13 +165,13 @@ export function ClientExportPanel() {
           Rápido
         </button>
       </div>
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         {EXPORT_QUALITIES.map((q) => (
           <button
             key={q.id}
             type="button"
             onClick={() => setQuality(q.id)}
-            className={`rounded px-2 py-1 text-base ${
+            className={`rounded px-2 py-1 text-xs ${
               quality === q.id
                 ? "bg-accent text-white"
                 : "border border-border text-muted"
@@ -190,23 +190,25 @@ export function ClientExportPanel() {
         {busy
           ? `${message || "Exportando…"} ${progress}%`
           : rangeActive
-            ? `Descargar clip (${exportDuration.toFixed(1)}s)`
+            ? `Descargar (${exportDuration.toFixed(1)}s)`
             : "Descargar MP4"}
       </button>
       {busy ? (
         <button
           type="button"
           onClick={() => abortRef.current?.abort()}
-          className="w-full rounded border border-border py-1 text-base text-muted"
+          className="w-full rounded border border-border py-1 text-xs text-muted"
         >
           Cancelar
         </button>
       ) : null}
-      {error ? <p className="text-base text-danger">{error}</p> : null}
-      <p className="text-base text-muted">
-        Ambos modos exportan la composición (clips, look, elementos, audio). Si el
-        navegador no tiene H.264, se usa el encoder interno (ffmpeg).
-      </p>
+      {error ? <p className="text-xs text-danger">{error}</p> : null}
+      {!compact ? (
+        <p className="text-base text-muted">
+          Ambos modos exportan la composición (clips, look, elementos, audio). Si
+          el navegador no tiene H.264, se usa el encoder interno (ffmpeg).
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -224,6 +226,6 @@ export function ClientExportDialog() {
 }
 
 /** Inline panel still usable from Ajustes. */
-export function ClientExportInline() {
-  return <ClientExportPanel />;
+export function ClientExportInline({ compact = false }: { compact?: boolean }) {
+  return <ClientExportPanel compact={compact} />;
 }

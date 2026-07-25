@@ -60,7 +60,7 @@ export function useEditorHotkeys(options: Options = {}) {
         return;
       }
       if (key === "m") {
-        store.addMarkerAtPlayhead();
+        store.toggleMarkerAtPlayhead();
         return;
       }
       if (key === "delete" || key === "backspace") {

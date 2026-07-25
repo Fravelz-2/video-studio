@@ -21,8 +21,18 @@ import {
 import { TimelineElementsLane, elementLabel, sortedElementLanes } from "@/components/editor/TimelineElementsLane";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { TimelineWorkArea } from "@/components/editor/TimelineWorkArea";
-import { getStudio, useProjectStore } from "@/stores/project-store";
-import { compositionDuration, frameSnap } from "@video-studio/core";
+import {
+  getMarkerAtPlayhead,
+  getStudio,
+  useProjectStore,
+} from "@/stores/project-store";
+import {
+  collectSnapTargets,
+  compositionDuration,
+  frameSnap,
+  pxThresholdToSec,
+  snapTime,
+} from "@video-studio/core";
 
 function formatRuler(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -44,6 +54,7 @@ export function TimelinePanel() {
   const future = useProjectStore((s) => s.future);
   const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
   const addMarkerAtPlayhead = useProjectStore((s) => s.addMarkerAtPlayhead);
+  const removeMarkerAtPlayhead = useProjectStore((s) => s.removeMarkerAtPlayhead);
   const setTrackFlags = useProjectStore((s) => s.setTrackFlags);
   const addTrack = useProjectStore((s) => s.addTrack);
   const activeTool = useProjectStore((s) => s.activeTool);
@@ -116,7 +127,19 @@ export function TimelinePanel() {
 
   function scrubToClientX(clientX: number) {
     const fps = project?.fps ?? 30;
-    const t = frameSnap(clientXToTime(clientX), fps);
+    let t = frameSnap(clientXToTime(clientX), fps);
+    if (project) {
+      // Markers always magnetize the playhead; clip edges join when imán is on.
+      const threshold = pxThresholdToSec(timelineZoom, 12);
+      const markerTargets = project.markers
+        .filter((m) => m.label !== "__color")
+        .map((m) => ({ time: Math.max(0, m.time), kind: "marker" as const }));
+      const targets = snapEnabled
+        ? collectSnapTargets(project).filter((x) => x.kind !== "playhead")
+        : markerTargets;
+      const snapped = snapTime(t, targets, threshold);
+      if (snapped.snapped) t = frameSnap(snapped.time, fps);
+    }
     useProjectStore.setState({ playing: false, playbackRate: 1 });
     setPlayhead(t);
   }
@@ -155,6 +178,7 @@ export function TimelinePanel() {
   const ELEMENT_ROW_H = 36;
   const elementsLaneH = elementLanes.length * ELEMENT_ROW_H;
   const tracksH = project.tracks.length * 40 + elementsLaneH;
+  const markerAtPlayhead = getMarkerAtPlayhead(project, playhead);
 
   return (
     <div
@@ -248,9 +272,23 @@ export function TimelinePanel() {
         </button>
         <button
           type="button"
-          title="Marcador (M)"
-          onClick={() => addMarkerAtPlayhead()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          title={
+            markerAtPlayhead
+              ? "Borrar marcador (M)"
+              : "Crear marcador (M)"
+          }
+          aria-label={
+            markerAtPlayhead ? "Borrar marcador" : "Crear marcador"
+          }
+          onClick={() => {
+            if (markerAtPlayhead) removeMarkerAtPlayhead();
+            else addMarkerAtPlayhead();
+          }}
+          className={`rounded p-1.5 hover:bg-panel-elevated ${
+            markerAtPlayhead
+              ? "bg-danger/15 text-danger hover:text-danger"
+              : "text-muted hover:text-foreground"
+          }`}
         >
           <IconBookmark className="h-4 w-4" />
         </button>

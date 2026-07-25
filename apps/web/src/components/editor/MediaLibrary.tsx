@@ -20,6 +20,7 @@ import {
   useLibraryFolderDropTarget,
 } from "@/lib/drag-and-drop";
 import { downloadMediaAsset } from "@/lib/download-media";
+import { formatFromMediaSize } from "@/lib/project-format";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
 
 type Props = { projectId: string };
@@ -37,24 +38,54 @@ function KindIcon({ kind }: { kind: EditorAsset["kind"] }) {
   return <IconFilm className="h-4 w-4 text-accent" />;
 }
 
-async function probeDuration(
+async function probeMediaMeta(
   assetId: string,
   kind: EditorAsset["kind"],
-): Promise<number | null> {
-  if (kind !== "video" && kind !== "audio") return kind === "image" ? 5 : null;
+): Promise<{ durationSec: number | null; width: number | null; height: number | null }> {
+  if (kind === "image") {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () =>
+        resolve({
+          durationSec: 5,
+          width: img.naturalWidth || null,
+          height: img.naturalHeight || null,
+        });
+      img.onerror = () =>
+        resolve({ durationSec: 5, width: null, height: null });
+      img.src = `/api/media/${assetId}`;
+    });
+  }
+  if (kind !== "video" && kind !== "audio") {
+    return { durationSec: null, width: null, height: null };
+  }
   return new Promise((resolve) => {
     const el = document.createElement(kind === "audio" ? "audio" : "video");
     el.preload = "metadata";
     el.src = `/api/media/${assetId}`;
-    const done = (v: number | null) => {
+    const done = (v: {
+      durationSec: number | null;
+      width: number | null;
+      height: number | null;
+    }) => {
       el.removeAttribute("src");
       el.load();
       resolve(v);
     };
-    el.onloadedmetadata = () =>
-      done(Number.isFinite(el.duration) ? el.duration : null);
-    el.onerror = () => done(null);
-    setTimeout(() => done(null), 8000);
+    el.onloadedmetadata = () => {
+      const video = el as HTMLVideoElement;
+      done({
+        durationSec: Number.isFinite(el.duration) ? el.duration : null,
+        width: kind === "video" ? video.videoWidth || null : null,
+        height: kind === "video" ? video.videoHeight || null : null,
+      });
+    };
+    el.onerror = () =>
+      done({ durationSec: null, width: null, height: null });
+    setTimeout(
+      () => done({ durationSec: null, width: null, height: null }),
+      8000,
+    );
   });
 }
 
@@ -422,19 +453,39 @@ export function MediaLibrary({ projectId }: Props) {
           audioCodec: null,
         },
       };
-      if (next.probe.durationSec == null) {
-        const durationSec = await probeDuration(next.id, next.kind);
-        if (durationSec != null) {
-          next = {
-            ...next,
-            probe: { ...next.probe, durationSec },
-          };
-        }
+      if (
+        next.probe.durationSec == null ||
+        next.probe.width == null ||
+        next.probe.height == null
+      ) {
+        const meta = await probeMediaMeta(next.id, next.kind);
+        next = {
+          ...next,
+          probe: {
+            ...next.probe,
+            durationSec: meta.durationSec ?? next.probe.durationSec,
+            width: meta.width ?? next.probe.width,
+            height: meta.height ?? next.probe.height,
+          },
+        };
       }
       const current = useProjectStore.getState().assets;
-      useProjectStore
-        .getState()
-        .setAssets([next, ...current.filter((a) => a.id !== next.id)]);
+      const store = useProjectStore.getState();
+      store.setAssets([next, ...current.filter((a) => a.id !== next.id)]);
+
+      // If canvas is still default landscape and media is portrait → switch to 9:16
+      const proj = store.project;
+      if (
+        proj &&
+        proj.width >= proj.height &&
+        next.probe.width != null &&
+        next.probe.height != null &&
+        next.probe.height > next.probe.width
+      ) {
+        const fmt = formatFromMediaSize(next.probe.width, next.probe.height);
+        store.applyProjectFormat(fmt);
+      }
+
       if (selectedFolderId) {
         moveAssetToFolder(next.id, selectedFolderId);
         setExpandedFolderIds((prev) => ({
