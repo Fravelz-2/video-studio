@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { EditorAsset } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
 
 type Props = { projectId: string };
 
 type CountdownPreset = 0 | 3 | 5 | 10 | "custom";
+type PipLayout = "tl" | "tr" | "bl" | "br" | "center" | "full" | "custom";
 
 const PRESETS: Array<{ id: CountdownPreset; label: string }> = [
   { id: 0, label: "0 s" },
@@ -16,10 +17,109 @@ const PRESETS: Array<{ id: CountdownPreset; label: string }> = [
   { id: "custom", label: "Personalizado" },
 ];
 
+const LAYOUTS: Array<{ id: PipLayout; label: string }> = [
+  { id: "tl", label: "↖" },
+  { id: "tr", label: "↗" },
+  { id: "bl", label: "↙" },
+  { id: "br", label: "↘" },
+  { id: "center", label: "Centro" },
+  { id: "full", label: "Pantalla" },
+  { id: "custom", label: "Custom" },
+];
+
+type CustomPip = { x: number; y: number; size: number };
+
 function formatElapsed(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function resolvePipRect(
+  layout: PipLayout,
+  custom: CustomPip,
+  canvasW: number,
+  canvasH: number,
+  camW: number,
+  camH: number,
+): { x: number; y: number; w: number; h: number; r: number } {
+  const aspect = camW / Math.max(1, camH);
+  const margin = Math.round(canvasW * 0.02);
+
+  if (layout === "full") {
+    return { x: 0, y: 0, w: canvasW, h: canvasH, r: 0 };
+  }
+
+  const sizePct =
+    layout === "custom"
+      ? Math.min(100, Math.max(8, custom.size)) / 100
+      : layout === "center"
+        ? 0.34
+        : 0.22;
+  let w = Math.round(canvasW * sizePct);
+  let h = Math.round(w / aspect);
+  if (h > canvasH * 0.9) {
+    h = Math.round(canvasH * 0.9);
+    w = Math.round(h * aspect);
+  }
+
+  let x = margin;
+  let y = margin;
+  if (layout === "tr") {
+    x = canvasW - w - margin;
+    y = margin;
+  } else if (layout === "bl") {
+    x = margin;
+    y = canvasH - h - margin;
+  } else if (layout === "br") {
+    x = canvasW - w - margin;
+    y = canvasH - h - margin;
+  } else if (layout === "center") {
+    x = Math.round((canvasW - w) / 2);
+    y = Math.round((canvasH - h) / 2);
+  } else if (layout === "custom") {
+    x = Math.round((custom.x / 100) * (canvasW - w));
+    y = Math.round((custom.y / 100) * (canvasH - h));
+  }
+
+  const r = Math.max(6, Math.round(Math.min(w, h) * 0.08));
+  return { x, y, w, h, r };
+}
+
+function drawRoundedPip(
+  ctx: CanvasRenderingContext2D,
+  camVideo: HTMLVideoElement,
+  rect: { x: number; y: number; w: number; h: number; r: number },
+) {
+  const { x, y, w, h, r } = rect;
+  ctx.save();
+  if (r > 0) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.clip();
+  }
+  ctx.translate(x + w, y);
+  ctx.scale(-1, 1);
+  ctx.drawImage(camVideo, 0, 0, w, h);
+  ctx.restore();
+
+  if (r > 0) {
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = Math.max(2, Math.round(w * 0.015));
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.stroke();
+  }
 }
 
 export function RecordingPanel({ projectId }: Props) {
@@ -31,10 +131,18 @@ export function RecordingPanel({ projectId }: Props) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [screenReady, setScreenReady] = useState(false);
 
   const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [cameraVisible, setCameraVisible] = useState(true);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [pipLayout, setPipLayout] = useState<PipLayout>("br");
+  const [customPip, setCustomPip] = useState<CustomPip>({
+    x: 72,
+    y: 68,
+    size: 22,
+  });
 
   const [countdownPreset, setCountdownPreset] = useState<CountdownPreset>(3);
   const [customCountdown, setCustomCountdown] = useState(7);
@@ -44,12 +152,26 @@ export function RecordingPanel({ projectId }: Props) {
   const displayStreamRef = useRef<MediaStream | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const composeStreamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef(0);
-  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
-  const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const previewLoopRef = useRef(0);
+  const cameraPreviewRef = useRef<HTMLVideoElement>(null);
+  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const camVideoRef = useRef<HTMLVideoElement | null>(null);
+  const productCanvasRef = useRef<HTMLCanvasElement>(null);
   const cancelledCountdownRef = useRef(false);
   const recordingStartedAtRef = useRef(0);
   const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const layoutRef = useRef(pipLayout);
+  const customRef = useRef(customPip);
+  const cameraVisibleRef = useRef(cameraVisible);
+  const cameraEnabledRef = useRef(cameraEnabled);
+
+  useLayoutEffect(() => {
+    layoutRef.current = pipLayout;
+    customRef.current = customPip;
+    cameraVisibleRef.current = cameraVisible;
+    cameraEnabledRef.current = cameraEnabled;
+  }, [pipLayout, customPip, cameraVisible, cameraEnabled]);
 
   const countdownSeconds =
     countdownPreset === "custom"
@@ -59,18 +181,34 @@ export function RecordingPanel({ projectId }: Props) {
   const stopCameraTracks = useCallback(() => {
     cameraStreamRef.current?.getTracks().forEach((t) => t.stop());
     cameraStreamRef.current = null;
-    if (previewVideoRef.current) {
-      previewVideoRef.current.srcObject = null;
+    if (cameraPreviewRef.current) cameraPreviewRef.current.srcObject = null;
+    if (camVideoRef.current) {
+      camVideoRef.current.srcObject = null;
+      camVideoRef.current = null;
     }
   }, []);
 
-  const stopAllStreams = useCallback(() => {
-    cancelAnimationFrame(rafRef.current);
+  const stopDisplayTracks = useCallback(() => {
     displayStreamRef.current?.getTracks().forEach((t) => t.stop());
     displayStreamRef.current = null;
-    composeStreamRef.current?.getTracks().forEach((t) => t.stop());
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+      screenVideoRef.current = null;
+    }
+    setScreenReady(false);
+  }, []);
+
+  const stopCompose = useCallback(() => {
+    cancelAnimationFrame(previewLoopRef.current);
+    composeStreamRef.current?.getVideoTracks().forEach((t) => {
+      // captureStream tracks — stopping them shouldn't stop the canvas
+      try {
+        t.stop();
+      } catch {
+        /* ignore */
+      }
+    });
     composeStreamRef.current = null;
-    // Keep camera live if still enabled for preview after stop.
   }, []);
 
   const clearElapsedTimer = useCallback(() => {
@@ -80,27 +218,110 @@ export function RecordingPanel({ projectId }: Props) {
     }
   }, []);
 
+  const paintFrame = useCallback(() => {
+    const screen = screenVideoRef.current;
+    const canvas = productCanvasRef.current;
+    if (!screen || !canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const sw = screen.videoWidth || 1280;
+    const sh = screen.videoHeight || 720;
+    if (canvas.width !== sw || canvas.height !== sh) {
+      canvas.width = sw;
+      canvas.height = sh;
+    }
+    ctx.drawImage(screen, 0, 0, canvas.width, canvas.height);
+
+    const cam = camVideoRef.current;
+    if (
+      cameraEnabledRef.current &&
+      cameraVisibleRef.current &&
+      cam &&
+      cam.videoWidth > 0
+    ) {
+      const rect = resolvePipRect(
+        layoutRef.current,
+        customRef.current,
+        canvas.width,
+        canvas.height,
+        cam.videoWidth,
+        cam.videoHeight,
+      );
+      drawRoundedPip(ctx, cam, rect);
+    }
+  }, []);
+
+  const ensureComposeLoop = useCallback(() => {
+    cancelAnimationFrame(previewLoopRef.current);
+    const tick = () => {
+      paintFrame();
+      previewLoopRef.current = requestAnimationFrame(tick);
+    };
+    previewLoopRef.current = requestAnimationFrame(tick);
+  }, [paintFrame]);
+
+  const attachScreenStream = useCallback(
+    async (stream: MediaStream) => {
+      displayStreamRef.current = stream;
+      const screenVideo = document.createElement("video");
+      screenVideo.muted = true;
+      screenVideo.playsInline = true;
+      screenVideo.srcObject = stream;
+      screenVideoRef.current = screenVideo;
+      await screenVideo.play().catch(() => undefined);
+      setScreenReady(true);
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        stopCompose();
+        stopDisplayTracks();
+        if (mediaRef.current?.state === "recording") {
+          mediaRef.current.stop();
+          setRecording(false);
+          clearElapsedTimer();
+        }
+      });
+      ensureComposeLoop();
+    },
+    [clearElapsedTimer, ensureComposeLoop, stopCompose, stopDisplayTracks],
+  );
+
+  const attachCameraToCompose = useCallback(async (stream: MediaStream) => {
+    const camVideo = document.createElement("video");
+    camVideo.muted = true;
+    camVideo.playsInline = true;
+    camVideo.srcObject = stream;
+    camVideoRef.current = camVideo;
+    await camVideo.play().catch(() => undefined);
+  }, []);
+
   const stopRecording = useCallback(() => {
     cancelledCountdownRef.current = true;
     setCountdownLeft(null);
     mediaRef.current?.stop();
-    stopAllStreams();
+    stopCompose();
+    // Keep screen preview after stop so user can see; stop tracks after save.
     clearElapsedTimer();
     setRecording(false);
-  }, [clearElapsedTimer, stopAllStreams]);
+  }, [clearElapsedTimer, stopCompose]);
 
   useEffect(() => {
     return () => {
       cancelledCountdownRef.current = true;
       mediaRef.current?.stop();
-      stopAllStreams();
+      stopCompose();
+      stopDisplayTracks();
       stopCameraTracks();
       clearElapsedTimer();
     };
-  }, [clearElapsedTimer, stopAllStreams, stopCameraTracks]);
+  }, [
+    clearElapsedTimer,
+    stopCameraTracks,
+    stopCompose,
+    stopDisplayTracks,
+  ]);
 
   useEffect(() => {
-    const el = previewVideoRef.current;
+    const el = cameraPreviewRef.current;
     const stream = cameraStreamRef.current;
     if (!el || !cameraEnabled || !stream) return;
     if (el.srcObject !== stream) {
@@ -108,6 +329,10 @@ export function RecordingPanel({ projectId }: Props) {
       void el.play().catch(() => undefined);
     }
   }, [cameraEnabled]);
+
+  useEffect(() => {
+    if (screenReady) ensureComposeLoop();
+  }, [screenReady, ensureComposeLoop, pipLayout, customPip, cameraVisible, cameraEnabled]);
 
   async function enableCamera() {
     setCameraBusy(true);
@@ -118,11 +343,13 @@ export function RecordingPanel({ projectId }: Props) {
         audio: false,
       });
       cameraStreamRef.current = stream;
-      if (previewVideoRef.current) {
-        previewVideoRef.current.srcObject = stream;
-        await previewVideoRef.current.play().catch(() => undefined);
+      if (cameraPreviewRef.current) {
+        cameraPreviewRef.current.srcObject = stream;
+        await cameraPreviewRef.current.play().catch(() => undefined);
       }
+      await attachCameraToCompose(stream);
       setCameraEnabled(true);
+      setCameraVisible(true);
     } catch (err) {
       setCameraEnabled(false);
       setCameraError(
@@ -145,77 +372,39 @@ export function RecordingPanel({ projectId }: Props) {
     else await enableCamera();
   }
 
-  function buildCompositeStream(
-    display: MediaStream,
-    camera: MediaStream | null,
-  ): MediaStream {
-    if (!camera) return display;
-
-    const screenVideo = document.createElement("video");
-    screenVideo.muted = true;
-    screenVideo.playsInline = true;
-    screenVideo.srcObject = display;
-
-    const camVideo = document.createElement("video");
-    camVideo.muted = true;
-    camVideo.playsInline = true;
-    camVideo.srcObject = camera;
-    cameraVideoRef.current = camVideo;
-
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return display;
-
-    void screenVideo.play().catch(() => undefined);
-    void camVideo.play().catch(() => undefined);
-
-    const draw = () => {
-      const sw = screenVideo.videoWidth || 1280;
-      const sh = screenVideo.videoHeight || 720;
-      if (canvas.width !== sw || canvas.height !== sh) {
-        canvas.width = sw;
-        canvas.height = sh;
+  async function pickScreen() {
+    setError(null);
+    try {
+      stopCompose();
+      stopDisplayTracks();
+      const display = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+      await attachScreenStream(display);
+      if (cameraEnabled && cameraStreamRef.current) {
+        await attachCameraToCompose(cameraStreamRef.current);
       }
-      ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Pantalla cancelada");
+    }
+  }
 
-      if (camVideo.videoWidth > 0) {
-        const pipW = Math.round(canvas.width * 0.22);
-        const pipH = Math.round(
-          pipW * (camVideo.videoHeight / camVideo.videoWidth),
-        );
-        const margin = Math.round(canvas.width * 0.02);
-        const x = canvas.width - pipW - margin;
-        const y = canvas.height - pipH - margin;
-        const r = Math.max(8, Math.round(pipW * 0.08));
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.arcTo(x + pipW, y, x + pipW, y + pipH, r);
-        ctx.arcTo(x + pipW, y + pipH, x, y + pipH, r);
-        ctx.arcTo(x, y + pipH, x, y, r);
-        ctx.arcTo(x, y, x + pipW, y, r);
-        ctx.closePath();
-        ctx.clip();
-        // Mirror selfie style
-        ctx.translate(x + pipW, y);
-        ctx.scale(-1, 1);
-        ctx.drawImage(camVideo, 0, 0, pipW, pipH);
-        ctx.restore();
-        ctx.strokeStyle = "rgba(255,255,255,0.35)";
-        ctx.lineWidth = Math.max(2, Math.round(pipW * 0.015));
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.arcTo(x + pipW, y, x + pipW, y + pipH, r);
-        ctx.arcTo(x + pipW, y + pipH, x, y + pipH, r);
-        ctx.arcTo(x, y + pipH, x, y, r);
-        ctx.arcTo(x, y, x + pipW, y, r);
-        ctx.closePath();
-        ctx.stroke();
-      }
-      rafRef.current = requestAnimationFrame(draw);
-    };
-    rafRef.current = requestAnimationFrame(draw);
+  function buildRecordStream(): MediaStream {
+    const display = displayStreamRef.current;
+    const canvas = productCanvasRef.current;
+    if (!display) throw new Error("Selecciona una pantalla primero");
 
+    const needsCompose =
+      cameraEnabledRef.current &&
+      cameraVisibleRef.current &&
+      Boolean(cameraStreamRef.current);
+
+    if (!needsCompose || !canvas) {
+      return display;
+    }
+
+    ensureComposeLoop();
     const composed = canvas.captureStream(30);
     for (const track of display.getAudioTracks()) {
       composed.addTrack(track);
@@ -238,20 +427,16 @@ export function RecordingPanel({ projectId }: Props) {
     setError(null);
     setSaving(false);
     try {
-      const display = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: true,
-      });
-      displayStreamRef.current = display;
-      display.getVideoTracks()[0]?.addEventListener("ended", stopRecording);
+      if (!displayStreamRef.current) {
+        await pickScreen();
+        if (!displayStreamRef.current) return;
+      }
 
       if (countdownSeconds > 0) {
         await waitCountdown(countdownSeconds);
       }
 
-      const camera = cameraEnabled ? cameraStreamRef.current : null;
-      const recordStream = buildCompositeStream(display, camera);
-
+      const recordStream = buildRecordStream();
       chunksRef.current = [];
       const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
         ? "video/webm;codecs=vp9"
@@ -298,7 +483,8 @@ export function RecordingPanel({ projectId }: Props) {
             placeAssetOnTimeline(next);
           } finally {
             setSaving(false);
-            stopAllStreams();
+            stopCompose();
+            stopDisplayTracks();
           }
         })();
       };
@@ -313,7 +499,7 @@ export function RecordingPanel({ projectId }: Props) {
         );
       }, 250);
     } catch (err) {
-      stopAllStreams();
+      stopCompose();
       setCountdownLeft(null);
       setRecording(false);
       if (err instanceof Error && err.message === "countdown-cancelled") return;
@@ -324,68 +510,22 @@ export function RecordingPanel({ projectId }: Props) {
   const busy = recording || countdownLeft != null || saving;
 
   return (
-    <div className="space-y-3 p-2">
+    <div className="space-y-3 overflow-y-auto p-2">
       <p className="text-base text-muted">
         Graba la pantalla. Se importa al proyecto y a la timeline.
       </p>
 
-      {/* Camera PiP card */}
-      <div
-        className={`overflow-hidden rounded-lg border ${
-          cameraEnabled
-            ? "border-accent/50 bg-panel-elevated"
-            : "border-border bg-panel-elevated/60"
-        }`}
-      >
-        <div className="relative aspect-video bg-black/50">
-          <video
-            ref={previewVideoRef}
-            muted
-            playsInline
-            autoPlay
-            className={`h-full w-full object-cover transition-opacity ${
-              cameraEnabled ? "opacity-100" : "opacity-0"
-            }`}
-            style={{ transform: cameraEnabled ? "scaleX(-1)" : undefined }}
-          />
-          {!cameraEnabled ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-3 text-center">
-              <span className="text-xs font-medium text-muted">
-                Overlay de cámara (PiP)
-              </span>
-              <span className="text-base text-muted/80">Desactivado</span>
-            </div>
-          ) : null}
-          {cameraEnabled && recording ? (
-            <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-danger/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-              REC {formatElapsed(elapsedSec)}
-            </div>
-          ) : null}
-          {cameraEnabled && !recording && countdownLeft == null ? (
-            <div className="absolute left-2 top-2 rounded-full bg-ok/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
-              En vivo
-            </div>
-          ) : null}
-          {countdownLeft != null ? (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/55">
-              <span className="text-4xl font-semibold tabular-nums text-white">
-                {countdownLeft}
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex items-center justify-between gap-2 border-t border-border px-2.5 py-2">
+      {/* 1) Camera */}
+      <section className="overflow-hidden rounded-lg border border-border bg-panel-elevated/60">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2">
           <div className="min-w-0">
-            <p className="truncate text-xs text-foreground">
-              Cámara en esquina
-            </p>
+            <p className="text-xs font-medium text-foreground">Cámara</p>
             <p className="truncate text-base text-muted">
               {cameraEnabled
-                ? recording
-                  ? "Componiendo PiP en la grabación"
-                  : "Vista previa activa"
-                : "Actívala para incluirla al grabar"}
+                ? cameraVisible
+                  ? "Activa y visible en el producto"
+                  : "Activa pero oculta en el producto"
+                : "Desactivada"}
             </p>
           </div>
           <button
@@ -405,14 +545,174 @@ export function RecordingPanel({ projectId }: Props) {
             />
           </button>
         </div>
+        <div className="relative aspect-video bg-black/50">
+          <video
+            ref={cameraPreviewRef}
+            muted
+            playsInline
+            autoPlay
+            className={`h-full w-full object-cover ${
+              cameraEnabled ? "opacity-100" : "opacity-0"
+            }`}
+            style={{ transform: cameraEnabled ? "scaleX(-1)" : undefined }}
+          />
+          {!cameraEnabled ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-3 text-center">
+              <span className="text-xs font-medium text-muted">
+                Vista de cámara
+              </span>
+              <span className="text-base text-muted/80">Desactivada</span>
+            </div>
+          ) : null}
+          {cameraEnabled && !cameraVisible ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+              <span className="rounded-full bg-panel px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                Oculta en producto
+              </span>
+            </div>
+          ) : null}
+          {cameraEnabled && cameraVisible ? (
+            <div className="absolute left-2 top-2 rounded-full bg-ok/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-black">
+              En vivo
+            </div>
+          ) : null}
+        </div>
+        {cameraEnabled ? (
+          <div className="space-y-2 border-t border-border px-2.5 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-base text-muted">Mostrar en producto</p>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={cameraVisible}
+                disabled={busy}
+                onClick={() => setCameraVisible((v) => !v)}
+                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+                  cameraVisible ? "bg-accent" : "bg-border"
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+                    cameraVisible ? "translate-x-4" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+            <p className="text-base text-muted">Posición PiP</p>
+            <div className="flex flex-wrap gap-1">
+              {LAYOUTS.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  disabled={busy || !cameraVisible}
+                  title={l.label}
+                  onClick={() => setPipLayout(l.id)}
+                  className={`min-w-8 rounded-md border px-2 py-1 text-base disabled:opacity-40 ${
+                    pipLayout === l.id
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border text-muted hover:text-foreground"
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            {pipLayout === "custom" && cameraVisible ? (
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["x", "X %"],
+                    ["y", "Y %"],
+                    ["size", "Tamaño %"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="text-base text-muted">
+                    {label}
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      disabled={busy}
+                      value={customPip[key]}
+                      onChange={(e) =>
+                        setCustomPip((prev) => ({
+                          ...prev,
+                          [key]: Number(e.target.value),
+                        }))
+                      }
+                      className="mt-0.5 w-full rounded border border-border bg-panel px-1.5 py-1 text-xs text-foreground outline-none focus:border-accent"
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {cameraError ? (
           <p className="border-t border-border px-2.5 py-1.5 text-base text-danger">
             {cameraError}
           </p>
         ) : null}
-      </div>
+      </section>
 
-      {/* Countdown settings */}
+      {/* 2) Product / screen preview */}
+      <section className="overflow-hidden rounded-lg border border-border bg-panel-elevated/60">
+        <div className="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-foreground">
+              Producto final
+            </p>
+            <p className="truncate text-base text-muted">
+              {recording
+                ? `Grabando · ${formatElapsed(elapsedSec)}`
+                : screenReady
+                  ? "Vista previa de pantalla + PiP"
+                  : "Elige una pantalla para previsualizar"}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void pickScreen()}
+            className="shrink-0 rounded-md border border-border px-2 py-1 text-base text-muted hover:text-foreground disabled:opacity-50"
+          >
+            {screenReady ? "Cambiar" : "Elegir pantalla"}
+          </button>
+        </div>
+        <div className="relative aspect-video bg-black/60">
+          <canvas
+            ref={productCanvasRef}
+            className={`h-full w-full object-contain ${
+              screenReady ? "opacity-100" : "opacity-0"
+            }`}
+          />
+          {!screenReady ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-3 text-center">
+              <span className="text-xs font-medium text-muted">
+                Grabación de pantalla
+              </span>
+              <span className="text-base text-muted/80">
+                Sin fuente seleccionada
+              </span>
+            </div>
+          ) : null}
+          {recording ? (
+            <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-danger/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+              REC {formatElapsed(elapsedSec)}
+            </div>
+          ) : null}
+          {countdownLeft != null ? (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+              <span className="text-4xl font-semibold tabular-nums text-white">
+                {countdownLeft}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* Countdown */}
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-foreground">Cuenta atrás</p>
         <div className="flex flex-wrap gap-1">
