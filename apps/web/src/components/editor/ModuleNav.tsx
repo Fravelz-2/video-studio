@@ -8,6 +8,7 @@ import {
   IconSettings,
   IconShapes,
   IconSlidersHorizontal,
+  IconSmartphone,
   IconSparkles,
   IconType,
 } from "@/components/icons";
@@ -28,6 +29,7 @@ const MODULES: Array<{
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },
+  { id: "mockups", label: "Mockups", Icon: IconSmartphone },
   { id: "ajustes", label: "Ajustes", Icon: IconSettings },
 ];
 

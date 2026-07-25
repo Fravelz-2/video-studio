@@ -245,10 +245,18 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   onClick={() => run(onExport)}
                 />
                 <DropdownItem
-                  label="Ajustes / mockups"
+                  label="Ajustes"
                   onClick={() =>
                     run(() => {
                       openModule("ajustes");
+                    })
+                  }
+                />
+                <DropdownItem
+                  label="Mockups"
+                  onClick={() =>
+                    run(() => {
+                      openModule("mockups");
                     })
                   }
                 />

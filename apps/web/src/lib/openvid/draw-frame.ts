@@ -1,6 +1,11 @@
-import type { CanvasElement, StudioExtras } from "@video-studio/core";
+import type {
+  CanvasElement,
+  ResolvedClipVisual,
+  StudioExtras,
+} from "@video-studio/core";
+import { resolveCanvasElementAt, resolveLookAt } from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
-import { activeZoomAt, calculateZoomPhaseState } from "@/lib/openvid/zoom";
+import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 
 export type DrawFrameInput = {
   ctx: CanvasRenderingContext2D;
@@ -13,6 +18,10 @@ export type DrawFrameInput = {
   filterCss?: string;
   /** When set, composites 3D bake instead of 2D chrome+video. */
   mockup3dCanvas?: HTMLCanvasElement | null;
+  /** Resolved clip transform/opacity at timeSec (preview/export parity). */
+  clipVisual?: ResolvedClipVisual | null;
+  /** Full project duration for canvas element bounds. */
+  compositionDurationSec?: number;
 };
 
 function parseAspect(ratio: string): number {
@@ -224,8 +233,9 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     images,
     filterCss,
     mockup3dCanvas,
+    clipVisual,
   } = input;
-  const look = studio.look;
+  const look = resolveLookAt(studio, timeSec);
   const pad = Math.max(0, look.padding);
   const aspect = parseAspect(look.aspectRatio);
   let contentW = width - pad * 2;
@@ -281,10 +291,7 @@ export function drawStudioFrame(input: DrawFrameInput): void {
   const videoAreaY = contentY + chromeH;
   const videoAreaH = contentH - chromeH;
 
-  const zoomFrag = activeZoomAt(studio.zoomFragments, timeSec);
-  const zoom = zoomFrag
-    ? calculateZoomPhaseState(zoomFrag, timeSec, true)
-    : null;
+  const zoom = resolveZoomVisualAt(studio, timeSec, true);
 
   ctx.save();
   if (look.shadow > 0) {
@@ -352,25 +359,73 @@ export function drawStudioFrame(input: DrawFrameInput): void {
 
     const vw = video.videoWidth || 16;
     const vh = video.videoHeight || 9;
-    const scale = Math.min(contentW / vw, videoAreaH / vh);
-    const dw = vw * scale;
-    const dh = vh * scale;
+    const fit = Math.min(contentW / vw, videoAreaH / vh);
+    const dw = vw * fit;
+    const dh = vh * fit;
     const dx = contentX + (contentW - dw) / 2;
     const dy = videoAreaY + (videoAreaH - dh) / 2;
 
-    if (filterCss) {
-      ctx.filter = filterCss;
+    const gradeFilter =
+      filterCss ??
+      `brightness(${1 + look.colorGrade.brightness}) contrast(${look.colorGrade.contrast}) saturate(${look.colorGrade.saturation})`;
+
+    ctx.save();
+    const cx = dx + dw / 2;
+    const cy = dy + dh / 2;
+    if (clipVisual) {
+      const { transform, opacity } = clipVisual;
+      ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+      ctx.translate(cx, cy);
+      ctx.translate((transform.x / 100) * dw, (transform.y / 100) * dh);
+      ctx.rotate((transform.rotation * Math.PI) / 180);
+      ctx.scale(transform.scaleX, transform.scaleY);
+      ctx.translate(-cx, -cy);
+      if (transform.crop) {
+        const c = transform.crop;
+        const sx = c.x * vw;
+        const sy = c.y * vh;
+        const sw = Math.max(1, c.w * vw);
+        const sh = Math.max(1, c.h * vh);
+        ctx.filter = gradeFilter;
+        ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh);
+        ctx.filter = "none";
+      } else {
+        ctx.filter = gradeFilter;
+        ctx.drawImage(video, dx, dy, dw, dh);
+        ctx.filter = "none";
+      }
+    } else {
+      ctx.filter = gradeFilter;
+      ctx.drawImage(video, dx, dy, dw, dh);
+      ctx.filter = "none";
     }
-    ctx.drawImage(video, dx, dy, dw, dh);
-    ctx.filter = "none";
+    ctx.restore();
     ctx.restore();
   }
+
+  const durationHint =
+    input.compositionDurationSec ??
+    studio.canvasElements.reduce((max, el) => {
+      const start = el.start ?? 0;
+      const dur = el.duration ?? 10;
+      return Math.max(max, start + dur);
+    }, timeSec + 1);
 
   const els = [...studio.canvasElements]
     .filter((e) => e.visible !== false)
     .sort((a, b) => a.zIndex - b.zIndex);
   for (const el of els) {
-    drawElement(ctx, el, contentX, videoAreaY, contentW, videoAreaH, images);
+    const resolved = resolveCanvasElementAt(el, timeSec, durationHint);
+    if (!resolved.active) continue;
+    drawElement(
+      ctx,
+      resolved,
+      contentX,
+      videoAreaY,
+      contentW,
+      videoAreaH,
+      images,
+    );
   }
 
   ctx.restore();

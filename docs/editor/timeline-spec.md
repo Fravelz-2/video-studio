@@ -14,7 +14,11 @@
 
 ## Snapping
 
-Snap candidates: clip start/end, playhead, markers, other selected clip edges. Threshold: 8 px at current zoom (converted to time).
+Snap candidates: clip start/end (same track), playhead, markers. Threshold: **8 px** at current zoom (converted to time).
+
+- **Imán ON** (toolbar magnet, default; persisted as `vs.timeline.snap`): frame-snap + edge snap; if the drop would overlap, stick to the nearest free edge **within** the threshold; otherwise reject.
+- **Imán OFF**: frame-snap only (`fps`); overlapping drops are **rejected** (no teleport / gap-jump).
+- Ripple / magnetic insert / Premiere overwrite: **out of scope**.
 
 ## Drag and drop
 
@@ -22,10 +26,13 @@ Uses `@atlaskit/pragmatic-drag-and-drop` (same stack as WEB-Marcadores).
 
 | Action | Behavior |
 | --- | --- |
-| Media → track | Drop asset on lane; `start` from cursor X / zoom |
-| Move clip | Drag clip onto a same-type track; non-overlap resolve v1 |
-| Trim | Edge grips (pointer); undo coalesced via `beginGesture` / `endGesture` |
+| Media → track | Drop on type-compatible lane (`video`/`audio`/`overlay`); live caret; snap/strict placement |
+| Move clip | Live ephemeral preview + ghost; same-type tracks only; one undo on drop via `beginGesture` / `endGesture` |
+| Trim | Edge grips; snap to playhead/edges when magnet ON; clamp to media `probe.durationSec` when known |
 | Canvas element | PDND + monitor; position in %; one undo entry per drag |
+| Esc mid-gesture | Cancels open gesture (`cancelGesture`) before clearing selection |
+
+Invalid lane / overlap: danger tint + notice; no commit.
 
 ## Undo / redo
 

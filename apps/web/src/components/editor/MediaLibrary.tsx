@@ -76,7 +76,11 @@ function AssetCard({
   onPlace: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
-  useAssetDraggable(ref, asset.id, true);
+  useAssetDraggable(
+    ref,
+    { id: asset.id, label: asset.originalName, widthPx: 96 },
+    true,
+  );
 
   return (
     <button

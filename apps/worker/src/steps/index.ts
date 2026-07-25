@@ -253,30 +253,39 @@ const noiseReduceStep: StepHandler = async (ctx) => {
 
 const autoZoom: StepHandler = async (ctx) => {
   await ctx.updateProgress(50);
-  // Record zoom effect on first video clip as mild punch-in keyframes
+  const { createKeyframe } = await import("@video-studio/core");
+  // Write generic animation tracks on first video clip (mild punch-in).
   const tracks = ctx.project.tracks.map((t) => {
     if (t.type !== "video") return t;
     return {
       ...t,
-      clips: t.clips.map((c, idx) =>
-        idx === 0
-          ? {
-              ...c,
-              effects: [
-                ...c.effects.filter((e) => e.type !== "zoom"),
-                {
-                  type: "zoom" as const,
-                  keyframes: [
-                    { t: 0, scale: 1, x: 0.5, y: 0.5 },
-                    { t: c.duration * 0.3, scale: 1.08, x: 0.5, y: 0.45 },
-                    { t: c.duration * 0.7, scale: 1.05, x: 0.5, y: 0.5 },
-                    { t: c.duration, scale: 1, x: 0.5, y: 0.5 },
-                  ],
-                },
-              ],
-            }
-          : c,
-      ),
+      clips: t.clips.map((c, idx) => {
+        if (idx !== 0) return c;
+        const scaleKfs = [
+          createKeyframe(0, 1, "easeOutQuart"),
+          createKeyframe(c.duration * 0.3, 1.08, "easeInOutQuart"),
+          createKeyframe(c.duration * 0.7, 1.05, "easeInOut"),
+          createKeyframe(c.duration, 1, "linear"),
+        ];
+        const animation = [
+          ...(c.animation ?? []).filter(
+            (tr) => tr.property !== "scaleX" && tr.property !== "scaleY",
+          ),
+          { property: "scaleX" as const, keyframes: scaleKfs },
+          {
+            property: "scaleY" as const,
+            keyframes: scaleKfs.map((k) => ({
+              ...k,
+              id: `${k.id}y`,
+            })),
+          },
+        ];
+        return {
+          ...c,
+          animation,
+          effects: c.effects.filter((e) => e.type !== "zoom"),
+        };
+      }),
     };
   });
   await ctx.updateProgress(100);

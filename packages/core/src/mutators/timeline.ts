@@ -1,5 +1,13 @@
 import { createId } from "../id";
 import type { Clip, Project, Track } from "../types";
+import {
+  findNonOverlappingPlacement,
+  type PlacementMode,
+} from "../timeline-snap";
+import {
+  animationForSplit,
+  remapClipAnimationAfterTrim,
+} from "./keyframes";
 
 export function splitClip(
   project: Project,
@@ -22,10 +30,15 @@ export function splitClip(
           clips.push(clip);
           continue;
         }
+        const { left: leftAnim, right: rightAnim } = animationForSplit(
+          clip,
+          local,
+        );
         const left: Clip = {
           ...clip,
           duration: local,
           out: clip.in + local,
+          animation: leftAnim,
         };
         const right: Clip = {
           ...clip,
@@ -33,6 +46,7 @@ export function splitClip(
           start: clip.start + local,
           duration: clip.duration - local,
           in: clip.in + local,
+          animation: rightAnim,
         };
         clips.push(left, right);
       }
@@ -58,13 +72,13 @@ export function trimClip(
           if (clip.id !== clipId) return clip;
           const inn = next.in ?? clip.in;
           const out = next.out ?? clip.out;
-          return {
+          return remapClipAnimationAfterTrim({
             ...clip,
             in: inn,
             out,
             duration: Math.max(0, out - inn),
             start: next.start ?? clip.start,
-          };
+          });
         }),
       };
     }),
@@ -93,11 +107,21 @@ export function resolveNonOverlappingStart(
   return start;
 }
 
+export type MoveClipOptions = {
+  mode?: PlacementMode;
+  edgeSnapThresholdSec?: number;
+};
+
+/**
+ * Move a clip to a track/time. Returns null when placement is invalid
+ * under the chosen mode (overlap in strict, type/locked, etc.).
+ */
 export function moveClip(
   project: Project,
   clipId: string,
   target: { trackId: string; start: number },
-): Project {
+  options: MoveClipOptions = {},
+): Project | null {
   let moving: Clip | null = null;
   let sourceTrack: Track | null = null;
   for (const track of project.tracks) {
@@ -108,11 +132,11 @@ export function moveClip(
       break;
     }
   }
-  if (!moving || !sourceTrack) return project;
+  if (!moving || !sourceTrack) return null;
 
   const dest = project.tracks.find((t) => t.id === target.trackId);
-  if (!dest || dest.locked) return project;
-  if (dest.type !== sourceTrack.type) return project;
+  if (!dest || dest.locked) return null;
+  if (dest.type !== sourceTrack.type) return null;
 
   const without = project.tracks.map((track) => ({
     ...track,
@@ -123,12 +147,17 @@ export function moveClip(
   }));
 
   const destAfter = without.find((t) => t.id === dest.id)!;
-  const start = resolveNonOverlappingStart(
+  const mode = options.mode ?? "snap-edge";
+  const start = findNonOverlappingPlacement(
     destAfter.clips,
     clipId,
     moving.duration,
     target.start,
+    mode,
+    options.edgeSnapThresholdSec,
   );
+  if (start == null) return null;
+
   const placed: Clip = { ...moving, start };
 
   return {
@@ -169,12 +198,17 @@ export function rippleDelete(
 
 export type MoveClipResult =
   | { ok: true; project: Project }
-  | { ok: false; reason: "not_found" | "locked" | "type_mismatch"; project: Project };
+  | {
+      ok: false;
+      reason: "not_found" | "locked" | "type_mismatch" | "overlap";
+      project: Project;
+    };
 
 export function moveClipResult(
   project: Project,
   clipId: string,
   target: { trackId: string; start: number },
+  options: MoveClipOptions = {},
 ): MoveClipResult {
   let moving: Clip | null = null;
   let sourceTrack: Track | null = null;
@@ -198,7 +232,11 @@ export function moveClipResult(
     return { ok: false, reason: "type_mismatch", project };
   }
 
-  return { ok: true, project: moveClip(project, clipId, target) };
+  const next = moveClip(project, clipId, target, options);
+  if (!next) {
+    return { ok: false, reason: "overlap", project };
+  }
+  return { ok: true, project: next };
 }
 
 export function addMarker(

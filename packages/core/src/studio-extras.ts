@@ -15,6 +15,12 @@ export interface CanvasElementBase {
   visible?: boolean;
   locked?: boolean;
   groupId?: string;
+  /** Timeline start (seconds). Defaults to 0 when omitted. */
+  start?: number;
+  /** Visible duration (seconds). Defaults to full composition when omitted. */
+  duration?: number;
+  /** Per-property keyframe tracks (local time 0…duration). */
+  animation?: import("./keyframes").KeyframeTrack[];
 }
 
 export interface SvgCanvasElement extends CanvasElementBase {
@@ -97,12 +103,15 @@ export interface CameraOverlay {
 
 export interface StudioExtras {
   canvasElements: CanvasElement[];
+  /** @deprecated Prefer studio.animation / clip tracks; kept for migration. */
   zoomFragments: ZoomFragment[];
   look: EditorLook;
   mockup: MockupState;
   camera: CameraOverlay;
   selectedElementId: string | null;
   selectedZoomId: string | null;
+  /** Composition-level look animation tracks. */
+  animation?: import("./keyframes").KeyframeTrack[];
 }
 
 export const DEFAULT_EDITOR_LOOK: EditorLook = {

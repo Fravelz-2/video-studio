@@ -21,6 +21,7 @@ type Props = {
   filterCss: string;
   activeClip?: Clip | null;
   emptyLabel?: string | null;
+  muted?: boolean;
 };
 
 const FRAME_STYLES: Record<string, string> = {
@@ -84,6 +85,7 @@ export function VideoCanvas({
   filterCss,
   activeClip = null,
   emptyLabel = null,
+  muted = true,
 }: Props) {
   const project = useProjectStore((s) => s.project);
   const playhead = useProjectStore((s) => s.playhead);
@@ -187,14 +189,17 @@ export function VideoCanvas({
           {previewSrc ? (
             <video
               ref={videoRef}
+              key={previewSrc}
               src={previewSrc}
+              playsInline
+              preload="auto"
               className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
               style={{
                 filter: filterCss,
                 backgroundColor: "#000",
                 ...clipStyle,
               }}
-              muted={look.muteOriginalAudio}
+              muted={muted}
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-white/50">

@@ -15,6 +15,8 @@ export type StudioClipDragData = {
   type: typeof STUDIO_CLIP_DRAG;
   clipId: string;
   trackId: string;
+  /** Cursor X offset from the clip's left edge at drag start (px). */
+  grabOffsetPx: number;
 };
 
 export type StudioCanvasDragData = {

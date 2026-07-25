@@ -52,6 +52,8 @@ export interface Clip {
   out: number;
   transform: Transform;
   effects: Effect[];
+  /** Per-property keyframe tracks (local time 0…duration). */
+  animation?: import("./keyframes").KeyframeTrack[];
   label?: string;
 }
 

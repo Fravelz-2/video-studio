@@ -1,9 +1,12 @@
 "use client";
 
 import type {
+  AnimProperty,
+  AnimationPreset,
   Asset,
   CanvasElement,
   Clip,
+  EasingId,
   EditorLook,
   MockupState,
   Project,
@@ -13,15 +16,32 @@ import type {
   ZoomFragment,
 } from "@video-studio/core";
 import {
+  applyClipAnimationPreset,
+  assetFitsTrack,
+  collectSnapTargets,
   compositionDuration,
   createId,
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
+  deleteClipKeyframe,
+  findNonOverlappingPlacement,
+  findTrack,
+  frameSnap,
+  getPropertyBaseValue,
+  migrateProjectAnimation,
+  moveClipKeyframe,
   moveClipResult,
-  resolveNonOverlappingStart,
+  pxThresholdToSec,
+  resolveClipVisualAt,
   rippleDelete,
+  setClipKeyframeEasing,
+  snapTime,
   splitClip,
+  trackHasKeyframes,
+  trackTypeForAssetKind,
   trimClip,
+  upsertClipKeyframe,
+  zoomFragmentToTracks,
 } from "@video-studio/core";
 import { create } from "zustand";
 
@@ -40,6 +60,7 @@ export type EditorModuleId =
   | "elementos"
   | "audio"
   | "titulos"
+  | "mockups"
   | "ajustes";
 
 export type EditorToolId = "select" | "razor" | "hand";
@@ -51,6 +72,25 @@ export type ColorEq = {
 };
 
 type TrackFlags = Partial<Pick<Track, "hidden" | "locked" | "muted">>;
+
+export type DropCaretState = {
+  trackId: string;
+  timeSec: number;
+  valid: boolean;
+} | null;
+
+const SNAP_STORAGE_KEY = "vs.timeline.snap";
+
+function readSnapEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const v = window.localStorage.getItem(SNAP_STORAGE_KEY);
+    if (v === null) return true;
+    return v !== "0" && v !== "false";
+  } catch {
+    return true;
+  }
+}
 
 function ensureStudio(project: Project): StudioExtras {
   return {
@@ -75,6 +115,7 @@ function ensureStudio(project: Project): StudioExtras {
     camera: { ...DEFAULT_STUDIO_EXTRAS.camera, ...project.studio?.camera },
     canvasElements: project.studio?.canvasElements ?? [],
     zoomFragments: project.studio?.zoomFragments ?? [],
+    animation: project.studio?.animation,
   };
 }
 
@@ -111,7 +152,11 @@ type EditorState = {
   projectsModalDetailId: string | null;
   exportModalOpen: boolean;
   editorNotice: string | null;
+  snapEnabled: boolean;
+  dropCaret: DropCaretState;
   saveRequestNonce: number;
+  selectedAnimProperty: AnimProperty | null;
+  graphEditorOpen: boolean;
   setProject: (p: Project) => void;
   load: (p: Project, assets?: EditorAsset[]) => void;
   setAssets: (assets: EditorAsset[]) => void;
@@ -146,6 +191,13 @@ type EditorState = {
   openExportModal: () => void;
   closeExportModal: () => void;
   setEditorNotice: (msg: string | null) => void;
+  toggleSnap: () => void;
+  setSnapEnabled: (on: boolean) => void;
+  setDropCaret: (caret: DropCaretState) => void;
+  previewMoveClip: (
+    clipId: string,
+    target: { trackId: string; start: number },
+  ) => boolean;
   requestSave: () => void;
   markDirty: () => void;
   splitAtTime: (time: number) => void;
@@ -187,6 +239,30 @@ type EditorState = {
     patch: Partial<Pick<EditorLook, "muteOriginalAudio" | "masterVolume">>,
   ) => void;
   trimSelectedClip: (next: { in?: number; out?: number }) => void;
+  setSelectedAnimProperty: (p: AnimProperty | null) => void;
+  setGraphEditorOpen: (open: boolean) => void;
+  toggleClipKeyframeAtPlayhead: (property: AnimProperty) => void;
+  upsertClipKeyframeAtPlayhead: (
+    property: AnimProperty,
+    value: number,
+  ) => void;
+  moveSelectedClipKeyframe: (
+    property: AnimProperty,
+    keyframeId: string,
+    nextLocalT: number,
+  ) => void;
+  deleteSelectedClipKeyframe: (
+    property: AnimProperty,
+    keyframeId: string,
+  ) => void;
+  setSelectedClipKeyframeEasing: (
+    property: AnimProperty,
+    keyframeId: string,
+    easing: EasingId,
+  ) => void;
+  applyAnimationPreset: (preset: AnimationPreset) => void;
+  addCompositionZoomFromRange: (startTime: number, endTime: number) => void;
+  clearCompositionZoomAnimation: () => void;
   gestureBaseline: Project | null;
 };
 
@@ -240,18 +316,26 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   projectsModalDetailId: null,
   exportModalOpen: false,
   editorNotice: null,
+  snapEnabled: true,
+  dropCaret: null,
   saveRequestNonce: 0,
   gestureBaseline: null,
+  selectedAnimProperty: null,
+  graphEditorOpen: false,
   setProject: (p) => set({ project: p, saveStatus: "dirty" }),
   load: (p, assets = []) => {
-    const studio = ensureStudio(p);
+    const migrated = migrateProjectAnimation({
+      ...p,
+      studio: ensureStudio(p),
+    });
+    const studio = ensureStudio(migrated);
     const grade = studio.look.colorGrade ?? {
       brightness: 0,
       contrast: 1,
       saturation: 1,
     };
     set({
-      project: { ...p, studio },
+      project: migrated,
       assets,
       past: [],
       future: [],
@@ -266,7 +350,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       exportModalOpen: false,
       editorNotice: null,
       colorEq: grade,
-      mediaDuration: compositionDuration(p),
+      mediaDuration: compositionDuration(migrated),
+      selectedAnimProperty: null,
+      graphEditorOpen: false,
     });
   },
   setAssets: (assets) => set({ assets }),
@@ -362,6 +448,70 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   openExportModal: () => set({ exportModalOpen: true }),
   closeExportModal: () => set({ exportModalOpen: false }),
   setEditorNotice: (msg) => set({ editorNotice: msg }),
+  setDropCaret: (caret) => set({ dropCaret: caret }),
+  setSnapEnabled: (on) => {
+    set({ snapEnabled: on });
+    try {
+      window.localStorage.setItem(SNAP_STORAGE_KEY, on ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  },
+  toggleSnap: () => {
+    const next = !get().snapEnabled;
+    get().setSnapEnabled(next);
+  },
+  previewMoveClip: (clipId, target) => {
+    const { project, snapEnabled, timelineZoom, playhead, applyEphemeral, beginGesture } =
+      get();
+    if (!project) return false;
+    if (!get().gestureBaseline) beginGesture();
+    const threshold = pxThresholdToSec(timelineZoom, 8);
+    let start = frameSnap(Math.max(0, target.start), project.fps);
+    if (snapEnabled) {
+      const targets = collectSnapTargets(project, {
+        playhead,
+        excludeClipId: clipId,
+        trackId: target.trackId,
+      });
+      const snappedStart = snapTime(start, targets, threshold);
+      start = snappedStart.time;
+      // Only snap by end-edge when start did not already stick (keeps t=0 reachable).
+      if (!snappedStart.snapped) {
+        const found = findClip(project, clipId);
+        if (found) {
+          const end = start + found.clip.duration;
+          const snappedEnd = snapTime(end, targets, threshold);
+          if (snappedEnd.snapped) {
+            start = Math.max(0, snappedEnd.time - found.clip.duration);
+          }
+        }
+      }
+    }
+    const mode = snapEnabled ? "snap-edge" : "strict";
+    const result = moveClipResult(
+      project,
+      clipId,
+      { trackId: target.trackId, start },
+      { mode, edgeSnapThresholdSec: threshold },
+    );
+    if (!result.ok) {
+      set({
+        dropCaret: {
+          trackId: target.trackId,
+          timeSec: start,
+          valid: false,
+        },
+      });
+      return false;
+    }
+    applyEphemeral(result.project);
+    set({
+      dropCaret: { trackId: target.trackId, timeSec: start, valid: true },
+      selectedClipId: clipId,
+    });
+    return true;
+  },
   markDirty: () =>
     set((s) =>
       s.saveStatus === "saving" ? s : { saveStatus: "dirty" as const },
@@ -372,14 +522,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { project, gestureBaseline } = get();
     if (gestureBaseline) {
       get().cancelGesture();
+      set({ dropCaret: null });
       return;
     }
     if (!project) {
-      set({ selectedClipId: null });
+      set({ selectedClipId: null, dropCaret: null });
       return;
     }
     set({
       selectedClipId: null,
+      dropCaret: null,
       project: withStudio(project, {
         selectedElementId: null,
         selectedZoomId: null,
@@ -431,11 +583,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   endGesture: () => {
     const { gestureBaseline, project, past } = get();
     if (!gestureBaseline || !project) {
-      set({ gestureBaseline: null });
+      set({ gestureBaseline: null, dropCaret: null });
       return;
     }
     set({
       gestureBaseline: null,
+      dropCaret: null,
       past: [...past, gestureBaseline].slice(-100),
       future: [],
       saveStatus: "dirty",
@@ -444,10 +597,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   },
   cancelGesture: () => {
     const { gestureBaseline } = get();
-    if (!gestureBaseline) return;
-    set({ project: gestureBaseline, gestureBaseline: null });
+    if (!gestureBaseline) {
+      set({ dropCaret: null });
+      return;
+    }
+    set({
+      project: gestureBaseline,
+      gestureBaseline: null,
+      dropCaret: null,
+    });
   },
   undo: () => {
+    if (get().gestureBaseline) {
+      get().cancelGesture();
+      return;
+    }
     const { past, project, future } = get();
     if (!past.length || !project) return;
     const prev = past[past.length - 1]!;
@@ -492,10 +656,23 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ selectedClipId: null });
   },
   updateSelectedClipTransform: (partial) => {
-    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
-      get();
+    const {
+      project,
+      selectedClipId,
+      playhead,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
     if (!project || !selectedClipId) return;
-    const next = mapClip(project, selectedClipId, (clip) => {
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
+    const localT = Math.min(
+      Math.max(0, playhead - found.clip.start),
+      found.clip.duration,
+    );
+
+    let next = mapClip(project, selectedClipId, (clip) => {
       const crop = partial.crop
         ? {
             ...(clip.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 }),
@@ -507,21 +684,86 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         transform: { ...clip.transform, ...partial, crop },
       };
     });
+
+    const animProps: Array<{ prop: AnimProperty; value: number }> = [];
+    if (partial.x != null) animProps.push({ prop: "x", value: partial.x });
+    if (partial.y != null) animProps.push({ prop: "y", value: partial.y });
+    if (partial.scaleX != null)
+      animProps.push({ prop: "scaleX", value: partial.scaleX });
+    if (partial.scaleY != null)
+      animProps.push({ prop: "scaleY", value: partial.scaleY });
+    if (partial.rotation != null)
+      animProps.push({ prop: "rotation", value: partial.rotation });
+    if (partial.crop) {
+      const baseCrop = found.clip.transform.crop ?? {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+      };
+      animProps.push({
+        prop: "cropX",
+        value: partial.crop.x ?? baseCrop.x,
+      });
+      animProps.push({
+        prop: "cropY",
+        value: partial.crop.y ?? baseCrop.y,
+      });
+      animProps.push({
+        prop: "cropW",
+        value: partial.crop.w ?? baseCrop.w,
+      });
+      animProps.push({
+        prop: "cropH",
+        value: partial.crop.h ?? baseCrop.h,
+      });
+    }
+
+    for (const { prop, value } of animProps) {
+      if (trackHasKeyframes(found.clip.animation, prop)) {
+        next = upsertClipKeyframe(next, selectedClipId, prop, localT, value);
+      }
+    }
+
     if (gestureBaseline) applyEphemeral(next);
     else commit(next);
   },
   updateSelectedClipOpacity: (value) => {
-    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
-      get();
+    const {
+      project,
+      selectedClipId,
+      playhead,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
     if (!project || !selectedClipId) return;
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
     const clamped = Math.min(1, Math.max(0, value));
-    const next = mapClip(project, selectedClipId, (clip) => {
-      const without = clip.effects.filter((e) => e.type !== "opacity");
-      return {
-        ...clip,
-        effects: [...without, { type: "opacity" as const, value: clamped }],
-      };
-    });
+    const localT = Math.min(
+      Math.max(0, playhead - found.clip.start),
+      found.clip.duration,
+    );
+
+    let next: Project;
+    if (trackHasKeyframes(found.clip.animation, "opacity")) {
+      next = upsertClipKeyframe(
+        project,
+        selectedClipId,
+        "opacity",
+        localT,
+        clamped,
+      );
+    } else {
+      next = mapClip(project, selectedClipId, (clip) => {
+        const without = clip.effects.filter((e) => e.type !== "opacity");
+        return {
+          ...clip,
+          effects: [...without, { type: "opacity" as const, value: clamped }],
+        };
+      });
+    }
     if (gestureBaseline) applyEphemeral(next);
     else commit(next);
   },
@@ -564,30 +806,66 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     });
   },
   placeAssetOnTimeline: (asset, opts) => {
-    const { project, playhead, commit } = get();
+    const { project, playhead, commit, snapEnabled, timelineZoom } = get();
     if (!project) return;
     const duration = Math.max(1, asset.probe?.durationSec ?? 5);
-    const trackType =
-      asset.kind === "audio"
-        ? "audio"
-        : asset.kind === "image"
-          ? "overlay"
-          : "video";
+    const preferred = trackTypeForAssetKind(asset.kind);
     const track =
       (opts?.trackId
         ? project.tracks.find((t) => t.id === opts.trackId)
         : null) ??
-      project.tracks.find((t) => t.type === trackType) ??
-      project.tracks[0];
-    if (!track || track.locked) return;
-    const desired = Math.max(0, opts?.start ?? playhead);
+      project.tracks.find((t) => t.type === preferred) ??
+      null;
+    if (!track || track.locked) {
+      set({ editorNotice: "No hay una pista válida para este medio" });
+      return;
+    }
+    if (!assetFitsTrack(asset.kind, track.type)) {
+      set({
+        editorNotice: `Este medio no encaja en pistas «${track.type}»`,
+      });
+      window.setTimeout(() => {
+        if (useProjectStore.getState().editorNotice?.includes("no encaja")) {
+          useProjectStore.getState().setEditorNotice(null);
+        }
+      }, 3200);
+      return;
+    }
+
+    const threshold = pxThresholdToSec(timelineZoom, 8);
+    let desired = frameSnap(Math.max(0, opts?.start ?? playhead), project.fps);
+    if (snapEnabled) {
+      const targets = collectSnapTargets(project, {
+        playhead,
+        trackId: track.id,
+      });
+      desired = snapTime(desired, targets, threshold).time;
+      const end = desired + duration;
+      const snappedEnd = snapTime(end, targets, threshold);
+      if (snappedEnd.snapped) {
+        desired = Math.max(0, snappedEnd.time - duration);
+      }
+    }
+
     const clipId = createId();
-    const start = resolveNonOverlappingStart(
+    const mode = snapEnabled ? "snap-edge" : "strict";
+    const start = findNonOverlappingPlacement(
       track.clips,
       clipId,
       duration,
       desired,
+      mode,
+      threshold,
     );
+    if (start == null) {
+      set({
+        editorNotice: snapEnabled
+          ? "No hay hueco para colocar el clip"
+          : "Solape: activa el imán o suelta en un hueco libre",
+      });
+      return;
+    }
+
     const clip: Clip = {
       id: clipId,
       assetId: asset.id,
@@ -607,20 +885,66 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       ),
       updatedAt: new Date().toISOString(),
     });
-    set({ selectedClipId: clip.id });
+    set({ selectedClipId: clip.id, dropCaret: null });
   },
   moveClipTo: (clipId, target) => {
-    const { project, commit } = get();
+    const {
+      project,
+      snapEnabled,
+      timelineZoom,
+      playhead,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+      endGesture,
+      cancelGesture,
+    } = get();
     if (!project) return;
-    const result = moveClipResult(project, clipId, target);
+
+    // Commit from baseline so live preview does not skew final placement.
+    const base = gestureBaseline ?? project;
+    const threshold = pxThresholdToSec(timelineZoom, 8);
+    let start = frameSnap(Math.max(0, target.start), base.fps);
+    if (snapEnabled) {
+      const targets = collectSnapTargets(base, {
+        playhead,
+        excludeClipId: clipId,
+        trackId: target.trackId,
+      });
+      const snappedStart = snapTime(start, targets, threshold);
+      start = snappedStart.time;
+      if (!snappedStart.snapped) {
+        const found = findClip(base, clipId);
+        if (found) {
+          const end = start + found.clip.duration;
+          const snappedEnd = snapTime(end, targets, threshold);
+          if (snappedEnd.snapped) {
+            start = Math.max(0, snappedEnd.time - found.clip.duration);
+          }
+        }
+      }
+    }
+
+    const mode = snapEnabled ? "snap-edge" : "strict";
+    const result = moveClipResult(
+      base,
+      clipId,
+      { trackId: target.trackId, start },
+      { mode, edgeSnapThresholdSec: threshold },
+    );
     if (!result.ok) {
+      if (gestureBaseline) cancelGesture();
       const msg =
         result.reason === "type_mismatch"
           ? "No se puede mover a una pista de otro tipo"
           : result.reason === "locked"
             ? "La pista destino está bloqueada"
-            : "No se pudo mover el clip";
-      set({ editorNotice: msg });
+            : result.reason === "overlap"
+              ? snapEnabled
+                ? "No hay hueco válido cerca"
+                : "Solape: activa el imán o suelta en un hueco libre"
+              : "No se pudo mover el clip";
+      set({ editorNotice: msg, dropCaret: null });
       window.setTimeout(() => {
         if (useProjectStore.getState().editorNotice === msg) {
           useProjectStore.getState().setEditorNotice(null);
@@ -628,8 +952,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       }, 3200);
       return;
     }
-    commit(result.project);
-    set({ selectedClipId: clipId });
+
+    if (gestureBaseline) {
+      applyEphemeral(result.project);
+      endGesture();
+    } else {
+      commit(result.project);
+    }
+    set({ selectedClipId: clipId, dropCaret: null });
   },
   addCanvasElement: (el) => {
     const { project, commit } = get();
@@ -761,6 +1091,183 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       }),
     );
   },
+
+  setSelectedAnimProperty: (p) => set({ selectedAnimProperty: p }),
+  setGraphEditorOpen: (open) => set({ graphEditorOpen: open }),
+
+  toggleClipKeyframeAtPlayhead: (property) => {
+    const { project, selectedClipId, playhead, commit } = get();
+    if (!project || !selectedClipId) return;
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
+    const localT = Math.min(
+      Math.max(0, playhead - found.clip.start),
+      found.clip.duration,
+    );
+    const tr = findTrack(found.clip.animation, property);
+    const existing = tr?.keyframes.find((kf) => Math.abs(kf.t - localT) < 0.05);
+    if (existing) {
+      commit(
+        deleteClipKeyframe(project, selectedClipId, property, existing.id),
+      );
+      return;
+    }
+    const visual = resolveClipVisualAt(found.clip, playhead);
+    const value =
+      property === "opacity"
+        ? visual.opacity
+        : property === "gain"
+          ? visual.gain
+          : property === "x"
+            ? visual.transform.x
+            : property === "y"
+              ? visual.transform.y
+              : property === "scaleX"
+                ? visual.transform.scaleX
+                : property === "scaleY"
+                  ? visual.transform.scaleY
+                  : property === "rotation"
+                    ? visual.transform.rotation
+                    : property === "cropX"
+                      ? (visual.transform.crop?.x ?? 0)
+                      : property === "cropY"
+                        ? (visual.transform.crop?.y ?? 0)
+                        : property === "cropW"
+                          ? (visual.transform.crop?.w ?? 1)
+                          : property === "cropH"
+                            ? (visual.transform.crop?.h ?? 1)
+                            : getPropertyBaseValue(found.clip, property);
+    let next = project;
+    if (!trackHasKeyframes(found.clip.animation, property) && localT > 0.05) {
+      next = upsertClipKeyframe(
+        next,
+        selectedClipId,
+        property,
+        0,
+        getPropertyBaseValue(found.clip, property),
+      );
+    }
+    commit(upsertClipKeyframe(next, selectedClipId, property, localT, value));
+  },
+
+  upsertClipKeyframeAtPlayhead: (property, value) => {
+    const {
+      project,
+      selectedClipId,
+      playhead,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    if (!project || !selectedClipId) return;
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
+    const localT = Math.min(
+      Math.max(0, playhead - found.clip.start),
+      found.clip.duration,
+    );
+    const next = upsertClipKeyframe(
+      project,
+      selectedClipId,
+      property,
+      localT,
+      value,
+    );
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+
+  moveSelectedClipKeyframe: (property, keyframeId, nextLocalT) => {
+    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
+      get();
+    if (!project || !selectedClipId) return;
+    const next = moveClipKeyframe(
+      project,
+      selectedClipId,
+      property,
+      keyframeId,
+      nextLocalT,
+    );
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+
+  deleteSelectedClipKeyframe: (property, keyframeId) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(deleteClipKeyframe(project, selectedClipId, property, keyframeId));
+  },
+
+  setSelectedClipKeyframeEasing: (property, keyframeId, easing) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      setClipKeyframeEasing(
+        project,
+        selectedClipId,
+        property,
+        keyframeId,
+        easing,
+      ),
+    );
+  },
+
+  applyAnimationPreset: (preset) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(applyClipAnimationPreset(project, selectedClipId, preset));
+  },
+
+  addCompositionZoomFromRange: (startTime, endTime) => {
+    const { project, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const frag: ZoomFragment = {
+      id: createId(),
+      startTime,
+      endTime: Math.max(endTime, startTime + 0.2),
+      zoomLevel: 5,
+      speed: 5,
+      focusX: 50,
+      focusY: 50,
+      movementEnabled: false,
+    };
+    const tracks = zoomFragmentToTracks(frag);
+    const merged = [...(studio.animation ?? [])];
+    for (const tr of tracks) {
+      const idx = merged.findIndex((m) => m.property === tr.property);
+      if (idx >= 0) {
+        merged[idx] = {
+          ...merged[idx]!,
+          keyframes: [...merged[idx]!.keyframes, ...tr.keyframes].sort(
+            (a, b) => a.t - b.t,
+          ),
+        };
+      } else {
+        merged.push(tr);
+      }
+    }
+    commit(withStudio(project, { animation: merged, zoomFragments: [] }));
+  },
+
+  clearCompositionZoomAnimation: () => {
+    const { project, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const animation = (studio.animation ?? []).filter(
+      (tr) =>
+        tr.property !== "scaleX" &&
+        tr.property !== "scaleY" &&
+        tr.property !== "x" &&
+        tr.property !== "y",
+    );
+    commit(
+      withStudio(project, {
+        animation: animation.length ? animation : undefined,
+        zoomFragments: [],
+      }),
+    );
+  },
 }));
 
 export function emptyEditorProject(id: string): Project {
@@ -831,7 +1338,8 @@ export function getSelectedClip(project: Project | null, clipId: string | null) 
   return findClip(project, clipId);
 }
 
-export function getClipOpacity(clip: Clip): number {
+export function getClipOpacity(clip: Clip, timelineT?: number): number {
+  if (timelineT != null) return resolveClipVisualAt(clip, timelineT).opacity;
   const op = clip.effects.find((e) => e.type === "opacity");
   return op && op.type === "opacity" ? op.value : 1;
 }

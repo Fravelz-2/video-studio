@@ -10,70 +10,18 @@ import {
   IconSkipForward,
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
-import { MenuAction, StudioDialog } from "@/components/editor/StudioDialog";
+import {
+  formatTimecode,
+  TimecodeInput,
+} from "@/components/editor/TimecodeInput";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
+  nextVideoClipStart,
+  resolveClipVisualAt,
+  resolveLookAt,
   resolvePlaybackAt,
 } from "@video-studio/core";
-
-const ASPECT_OPTIONS = [
-  {
-    aspect: "16:9",
-    label: "16:9 Horizontal",
-    hint: "YouTube, landscape · 1920×1080",
-    w: 1920,
-    h: 1080,
-  },
-  {
-    aspect: "9:16",
-    label: "9:16 Vertical",
-    hint: "Reels, Stories, TikTok · 1080×1920",
-    w: 1080,
-    h: 1920,
-  },
-  {
-    aspect: "1:1",
-    label: "1:1 Cuadrado",
-    hint: "Feed cuadrado · 1080×1080",
-    w: 1080,
-    h: 1080,
-  },
-  {
-    aspect: "4:3",
-    label: "4:3 Clásico",
-    hint: "Formato clásico · 1440×1080",
-    w: 1440,
-    h: 1080,
-  },
-  {
-    aspect: "21:9",
-    label: "21:9 Ultrawide",
-    hint: "Cinemático · 2560×1080",
-    w: 2560,
-    h: 1080,
-  },
-] as const;
-
-const SIZE_PRESETS: Array<{ w: number; h: number; label: string; aspect: string }> = [
-  { w: 1920, h: 1080, label: "1080p", aspect: "16:9" },
-  { w: 1280, h: 720, label: "720p", aspect: "16:9" },
-  { w: 1080, h: 1920, label: "1080×1920", aspect: "9:16" },
-  { w: 1080, h: 1080, label: "1:1", aspect: "1:1" },
-  { w: 3840, h: 2160, label: "4K", aspect: "16:9" },
-];
-
-function formatTimecode(seconds: number, fps: number): string {
-  const totalFrames = Math.floor(Math.max(0, seconds) * fps);
-  const ff = totalFrames % fps;
-  const totalSec = Math.floor(totalFrames / fps);
-  const ss = totalSec % 60;
-  const totalMin = Math.floor(totalSec / 60);
-  const mm = totalMin % 60;
-  const hh = Math.floor(totalMin / 60);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(hh)}:${pad(mm)}:${pad(ss)}:${pad(ff)}`;
-}
 
 export function PreviewPlayer() {
   const project = useProjectStore((s) => s.project);
@@ -81,25 +29,21 @@ export function PreviewPlayer() {
   const playhead = useProjectStore((s) => s.playhead);
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const playing = useProjectStore((s) => s.playing);
-  const setPlaying = useProjectStore((s) => s.setPlaying);
   const togglePlay = useProjectStore((s) => s.togglePlay);
   const playbackRate = useProjectStore((s) => s.playbackRate);
   const seekRelative = useProjectStore((s) => s.seekRelative);
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
-  const colorEq = useProjectStore((s) => s.colorEq);
-  const setLook = useProjectStore((s) => s.setLook);
-  const commit = useProjectStore((s) => s.commit);
-  const requestSave = useProjectStore((s) => s.requestSave);
-  const openModule = useProjectStore((s) => s.openModule);
   const studio = getStudio(project);
 
   const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loop, setLoop] = useState(false);
-  const [aspectModalOpen, setAspectModalOpen] = useState(false);
   const scrubbing = useRef(false);
   const loopRef = useRef(loop);
   const primaryClipIdRef = useRef<string | null>(null);
+  const seekingRef = useRef(false);
+  /** While playing a video clip, playhead is driven by the element — not RAF. */
+  const videoDrivenRef = useRef(false);
 
   useEffect(() => {
     loopRef.current = loop;
@@ -117,86 +61,307 @@ export function PreviewPlayer() {
   const fps = project?.fps ?? 30;
   const frameW = project?.width ?? 1920;
   const frameH = project?.height ?? 1080;
-  const hasVideoEl = Boolean(previewSrc);
+  const muteVideo =
+    studio.look.muteOriginalAudio || frame.videoAudioMuted;
 
   useEffect(() => {
     setMediaDuration(duration);
   }, [duration, setMediaDuration]);
 
-  /** Map playhead → media time; switch source on clip change. */
+  /** If import probe failed, learn real duration from the element and fix the clip. */
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !primary || scrubbing.current) return;
-    const clipChanged = primaryClipIdRef.current !== primary.clip.id;
-    primaryClipIdRef.current = primary.clip.id;
-    const target = primary.mediaTime;
-    if (clipChanged || Math.abs(v.currentTime - target) > 0.08) {
-      v.currentTime = target;
-    }
-  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc]);
+    if (!v || !previewSrc || !primary || !primaryAsset) return;
 
+    const onMeta = () => {
+      const mediaDur = v.duration;
+      if (!Number.isFinite(mediaDur) || mediaDur <= 0) return;
+      const store = useProjectStore.getState();
+      const assets = store.assets.map((a) =>
+        a.id === primaryAsset.id
+          ? {
+              ...a,
+              probe: { ...a.probe, durationSec: mediaDur },
+            }
+          : a,
+      );
+      store.setAssets(assets);
+
+      const clip = primary.clip;
+      const looksLikeFallback =
+        clip.in === 0 &&
+        clip.duration <= 5.05 &&
+        Math.abs(clip.out - clip.duration) < 0.02 &&
+        mediaDur > clip.duration + 0.25;
+      if (looksLikeFallback) {
+        store.trimClipById(clip.id, { in: 0, out: mediaDur, start: clip.start });
+      }
+    };
+
+    v.addEventListener("loadedmetadata", onMeta);
+    if (v.readyState >= 1) onMeta();
+    return () => v.removeEventListener("loadedmetadata", onMeta);
+  }, [previewSrc, primary?.clip.id, primaryAsset?.id]);
+
+  /** Keep element props in sync (volume / rate / mute). */
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     v.loop = false;
-    v.volume = studio.look.masterVolume;
+    const look = resolveLookAt(studio, playhead);
+    const gain = primary
+      ? resolveClipVisualAt(primary.clip, playhead).gain
+      : 1;
+    v.volume = Math.min(1, Math.max(0, look.masterVolume * gain));
     v.playbackRate = playbackRate;
-    v.muted = studio.look.muteOriginalAudio || frame.videoAudioMuted;
-  }, [
-    studio.look.masterVolume,
-    studio.look.muteOriginalAudio,
-    playbackRate,
-    frame.videoAudioMuted,
-  ]);
+    v.muted = muteVideo;
+  }, [studio, playhead, primary, muteVideo, playbackRate, previewSrc]);
 
+  /**
+   * Seek video to mediaTime when paused / scrubbing / clip changes.
+   * While video-driven playback is active, do NOT fight the decoder with seeks.
+   */
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !hasVideoEl) return;
-    if (playing) {
-      if (v.paused) void v.play().catch(() => setPlaying(false));
-    } else if (!v.paused) {
-      v.pause();
-    }
-  }, [playing, setPlaying, hasVideoEl, previewSrc]);
+    if (!v || !primary || !previewSrc) return;
+    if (videoDrivenRef.current && playing && !scrubbing.current) return;
 
-  /** RAF clock drives playhead; video follows via mediaTime sync. */
+    const clipChanged = primaryClipIdRef.current !== primary.clip.id;
+    primaryClipIdRef.current = primary.clip.id;
+    const target = Math.max(0, primary.mediaTime);
+    const drift = Math.abs(v.currentTime - target);
+    if (!clipChanged && drift < 0.12) return;
+
+    seekingRef.current = true;
+    const onSeeked = () => {
+      seekingRef.current = false;
+      v.removeEventListener("seeked", onSeeked);
+    };
+    v.addEventListener("seeked", onSeeked);
+    try {
+      v.currentTime = target;
+    } catch {
+      seekingRef.current = false;
+      v.removeEventListener("seeked", onSeeked);
+    }
+  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing]);
+
+  /**
+   * Playback engine:
+   * - With a video clip under the playhead: let <video> play; map timeupdate → playhead.
+   * - Gaps / no video: RAF advances playhead until the next clip or end.
+   */
   useEffect(() => {
-    if (!playing) return;
+    if (!playing) {
+      videoDrivenRef.current = false;
+      const v = videoRef.current;
+      if (v && !v.paused) v.pause();
+      return;
+    }
+
     let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = ((now - last) / 1000) * playbackRate;
-      last = now;
+    let cancelled = false;
+    let attached = false;
+
+    const detachVideoListeners = () => {
+      const v = videoRef.current;
+      if (!v || !attached) return;
+      v.removeEventListener("timeupdate", onTimeUpdate);
+      v.removeEventListener("ended", onEnded);
+      attached = false;
+    };
+
+    const stopAtEnd = (at: number) => {
       const store = useProjectStore.getState();
-      let next = store.playhead + dt;
-      const dur = compositionDuration(store.project);
-      if (next >= dur) {
-        if (loopRef.current) {
-          next = 0;
-        } else {
-          store.setPlayhead(dur);
-          store.setPlaying(false);
+      if (loopRef.current) {
+        store.setPlayhead(0);
+        void startVideoDriven();
+        return;
+      }
+      store.setPlayhead(at);
+      store.setPlaying(false);
+    };
+
+    function onTimeUpdate() {
+      const v = videoRef.current;
+      const store = useProjectStore.getState();
+      if (!v || cancelled || scrubbing.current || seekingRef.current) return;
+      if (!videoDrivenRef.current) return;
+
+      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      const clip = layer?.clip;
+      if (!clip) {
+        detachVideoListeners();
+        if (v && !v.paused) v.pause();
+        runGapClock();
+        return;
+      }
+
+      const mediaT = v.currentTime;
+      const timelineT = clip.start + (mediaT - clip.in);
+      const clipEnd = clip.start + clip.duration;
+
+      if (mediaT >= clip.out - 0.05 || timelineT >= clipEnd - 0.05) {
+        const nextStart = nextVideoClipStart(store.project, clipEnd);
+        detachVideoListeners();
+        videoDrivenRef.current = false;
+        if (v && !v.paused) v.pause();
+        if (nextStart != null) {
+          store.setPlayhead(nextStart);
+          void startVideoDriven();
           return;
         }
+        stopAtEnd(Math.min(compositionDuration(store.project), clipEnd));
+        return;
       }
-      store.setPlayhead(next);
+
+      store.setPlayhead(Math.max(clip.start, Math.min(clipEnd, timelineT)));
+    }
+
+    function onEnded() {
+      const store = useProjectStore.getState();
+      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      detachVideoListeners();
+      videoDrivenRef.current = false;
+      if (!layer) {
+        stopAtEnd(compositionDuration(store.project));
+        return;
+      }
+      const clipEnd = layer.clip.start + layer.clip.duration;
+      const nextStart = nextVideoClipStart(store.project, clipEnd);
+      if (nextStart != null) {
+        store.setPlayhead(nextStart);
+        void startVideoDriven();
+        return;
+      }
+      stopAtEnd(clipEnd);
+    }
+
+    const runGapClock = () => {
+      videoDrivenRef.current = false;
+      cancelAnimationFrame(raf);
+      let last = performance.now();
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const store = useProjectStore.getState();
+        if (!store.playing) return;
+
+        const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+        const asset = layer
+          ? store.assets.find((a) => a.id === layer.clip.assetId)
+          : null;
+        if (layer && asset?.kind === "video") {
+          void startVideoDriven();
+          return;
+        }
+
+        const dt = ((now - last) / 1000) * store.playbackRate;
+        last = now;
+        const next = store.playhead + dt;
+        const dur = compositionDuration(store.project);
+        const nextClip = nextVideoClipStart(store.project, store.playhead + 1e-4);
+
+        if (nextClip != null && next >= nextClip) {
+          store.setPlayhead(nextClip);
+          void startVideoDriven();
+          return;
+        }
+        if (next >= dur) {
+          stopAtEnd(dur);
+          return;
+        }
+        store.setPlayhead(next);
+        raf = requestAnimationFrame(tick);
+      };
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, playbackRate]);
 
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    const onEnded = () => {
-      /* Clip ended early — RAF/composition handles timeline end. */
-    };
-    v.addEventListener("ended", onEnded);
+    async function startVideoDriven() {
+      if (cancelled) return;
+      cancelAnimationFrame(raf);
+      detachVideoListeners();
+
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+      if (cancelled) return;
+
+      const v = videoRef.current;
+      const store = useProjectStore.getState();
+      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      const asset = layer
+        ? store.assets.find((a) => a.id === layer.clip.assetId)
+        : null;
+      if (!v || !layer || asset?.kind !== "video") {
+        runGapClock();
+        return;
+      }
+
+      videoDrivenRef.current = true;
+      primaryClipIdRef.current = layer.clip.id;
+      const target = Math.max(0, layer.mediaTime);
+
+      await new Promise<void>((resolve) => {
+        if (v.readyState >= 2) {
+          resolve();
+          return;
+        }
+        const onReady = () => {
+          v.removeEventListener("loadeddata", onReady);
+          resolve();
+        };
+        v.addEventListener("loadeddata", onReady);
+        window.setTimeout(() => {
+          v.removeEventListener("loadeddata", onReady);
+          resolve();
+        }, 2000);
+      });
+      if (cancelled || !useProjectStore.getState().playing) return;
+
+      if (Math.abs(v.currentTime - target) > 0.04) {
+        seekingRef.current = true;
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            seekingRef.current = false;
+            v.removeEventListener("seeked", finish);
+            resolve();
+          };
+          v.addEventListener("seeked", finish);
+          try {
+            v.currentTime = target;
+          } catch {
+            finish();
+            return;
+          }
+          window.setTimeout(finish, 400);
+        });
+      }
+      if (cancelled || !useProjectStore.getState().playing) return;
+
+      v.addEventListener("timeupdate", onTimeUpdate);
+      v.addEventListener("ended", onEnded);
+      attached = true;
+      try {
+        await v.play();
+      } catch {
+        videoDrivenRef.current = false;
+        detachVideoListeners();
+        useProjectStore.getState().setPlaying(false);
+      }
+    }
+
+    void startVideoDriven();
+
     return () => {
-      v.removeEventListener("ended", onEnded);
+      cancelled = true;
+      videoDrivenRef.current = false;
+      cancelAnimationFrame(raf);
+      detachVideoListeners();
+      const v = videoRef.current;
+      if (v && !v.paused) v.pause();
     };
-  }, [previewSrc]);
+  }, [playing, playbackRate, previewSrc]);
 
   function step(frames: number) {
     seekRelative(frames / fps);
@@ -207,43 +372,6 @@ export function PreviewPlayer() {
       setPlayhead(0);
     }
     togglePlay();
-  }
-
-  function applyAspect(option: (typeof ASPECT_OPTIONS)[number]) {
-    if (!project) {
-      setLook({ aspectRatio: option.aspect });
-      setAspectModalOpen(false);
-      return;
-    }
-    commit({
-      ...project,
-      width: option.w,
-      height: option.h,
-      studio: {
-        ...studio,
-        look: { ...studio.look, aspectRatio: option.aspect },
-      },
-    });
-    requestSave();
-    setAspectModalOpen(false);
-  }
-
-  function cycleSize() {
-    if (!project) return;
-    const idx = SIZE_PRESETS.findIndex(
-      (p) => p.w === project.width && p.h === project.height,
-    );
-    const next = SIZE_PRESETS[(idx + 1) % SIZE_PRESETS.length] ?? SIZE_PRESETS[0]!;
-    commit({
-      ...project,
-      width: next.w,
-      height: next.h,
-      studio: {
-        ...studio,
-        look: { ...studio.look, aspectRatio: next.aspect },
-      },
-    });
-    requestSave();
   }
 
   async function toggleFullscreen() {
@@ -268,7 +396,8 @@ export function PreviewPlayer() {
     scrubbing.current = false;
   }
 
-  const filter = `brightness(${1 + colorEq.brightness}) contrast(${colorEq.contrast}) saturate(${colorEq.saturation})`;
+  const lookAtPlayhead = resolveLookAt(studio, playhead);
+  const filter = `brightness(${1 + lookAtPlayhead.colorGrade.brightness}) contrast(${lookAtPlayhead.colorGrade.contrast}) saturate(${lookAtPlayhead.colorGrade.saturation})`;
   const progress = duration > 0 ? Math.min(100, (playhead / duration) * 100) : 0;
 
   return (
@@ -290,6 +419,7 @@ export function PreviewPlayer() {
             previewSrc={previewSrc}
             filterCss={filter}
             activeClip={primary?.clip ?? null}
+            muted={muteVideo}
             emptyLabel={
               primaryAsset?.kind === "image"
                 ? "Imagen en timeline (preview de vídeo pendiente)"
@@ -334,9 +464,15 @@ export function PreviewPlayer() {
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-base text-muted" aria-hidden>
-            {formatTimecode(playhead, fps)}
-          </span>
+          <TimecodeInput
+            seconds={playhead}
+            fps={fps}
+            maxSeconds={duration}
+            onSeek={(t) => {
+              useProjectStore.setState({ playing: false, playbackRate: 1 });
+              setPlayhead(t);
+            }}
+          />
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -383,30 +519,18 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              title="Cambiar resolución del proyecto"
-              aria-label={`Resolución ${frameW} por ${frameH}`}
-              onClick={cycleSize}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                openModule("filtros");
-              }}
-              className="rounded border border-border px-1.5 py-0.5 font-mono text-base text-muted hover:border-accent hover:text-accent"
+            <span
+              title="Resolución del proyecto (cámbiala en Ajustes)"
+              className="rounded border border-transparent px-1.5 py-0.5 font-mono text-base text-muted"
             >
               {frameW}×{frameH}
-            </button>
-            <button
-              type="button"
-              title="Elegir relación de aspecto"
-              aria-label={`Relación de aspecto ${studio.look.aspectRatio}`}
-              aria-haspopup="dialog"
-              aria-expanded={aspectModalOpen}
-              onClick={() => setAspectModalOpen(true)}
-              className="rounded border border-border px-1.5 py-0.5 text-base text-muted hover:border-accent hover:text-accent"
+            </span>
+            <span
+              title="Relación de aspecto (cámbiala en Ajustes)"
+              className="rounded border border-transparent px-1.5 py-0.5 text-base text-muted"
             >
               {studio.look.aspectRatio}
-            </button>
+            </span>
             <button
               type="button"
               title="Pantalla completa del preview"
@@ -420,35 +544,6 @@ export function PreviewPlayer() {
         </div>
       </div>
 
-      <StudioDialog
-        open={aspectModalOpen}
-        title="Relación de aspecto"
-        onClose={() => setAspectModalOpen(false)}
-      >
-        <div className="space-y-2">
-          <p className="text-base text-muted">
-            Elige el formato del lienzo. También ajusta la resolución del
-            proyecto.
-          </p>
-          {ASPECT_OPTIONS.map((opt) => {
-            const active = studio.look.aspectRatio === opt.aspect;
-            return (
-              <div
-                key={opt.aspect}
-                className={
-                  active ? "rounded-lg ring-2 ring-accent ring-offset-0" : ""
-                }
-              >
-                <MenuAction
-                  label={active ? `${opt.label} · actual` : opt.label}
-                  hint={opt.hint}
-                  onClick={() => applyAspect(opt)}
-                />
-              </div>
-            );
-          })}
-        </div>
-      </StudioDialog>
     </section>
   );
 }

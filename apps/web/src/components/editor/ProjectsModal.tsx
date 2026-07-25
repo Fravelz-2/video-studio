@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import { StudioDialog } from "@/components/editor/StudioDialog";
+import { IconTrash2 } from "@/components/icons";
 import { useProjectStore } from "@/stores/project-store";
 
 type ProjectListItem = {
@@ -29,22 +31,35 @@ type ProjectDetail = {
 };
 
 export function ProjectsModal() {
+  const router = useRouter();
   const open = useProjectStore((s) => s.projectsModalOpen);
   const detailId = useProjectStore((s) => s.projectsModalDetailId);
   const closeProjectsModal = useProjectStore((s) => s.closeProjectsModal);
   const setProjectsModalDetailId = useProjectStore(
     (s) => s.setProjectsModalDetailId,
   );
+  const currentProjectId = useProjectStore((s) => s.project?.id ?? null);
 
   const [list, setList] = useState<ProjectListItem[]>([]);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [listReady, setListReady] = useState(false);
   const [detailReadyFor, setDetailReadyFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setListReady(false);
+      setDetail(null);
+      setDetailReadyFor(null);
+      setError(null);
+      setConfirmId(null);
+      setDeletingId(null);
+      return;
+    }
     let cancelled = false;
+    setListReady(false);
     void (async () => {
       try {
         const res = await fetch("/api/projects");
@@ -107,6 +122,36 @@ export function ProjectsModal() {
     };
   }, [open, detailId]);
 
+  async function deleteProject(id: string) {
+    setDeletingId(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const remaining = list.filter((p) => p.id !== id);
+      setList(remaining);
+      setConfirmId(null);
+      if (detailId === id) {
+        setDetail(null);
+        setDetailReadyFor(null);
+        setProjectsModalDetailId(null);
+      }
+      if (currentProjectId === id) {
+        closeProjectsModal();
+        if (remaining[0]) {
+          router.push(`/edit/${remaining[0].id}`);
+        } else {
+          router.push("/");
+          router.refresh();
+        }
+      }
+    } catch {
+      setError("No se pudo eliminar el proyecto.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const showDetail = Boolean(detailId);
   const detailReady =
     showDetail && detail && detailReadyFor === detailId && detail.id === detailId;
@@ -129,6 +174,7 @@ export function ProjectsModal() {
             onClick={() => {
               setDetail(null);
               setDetailReadyFor(null);
+              setConfirmId(null);
               setProjectsModalDetailId(null);
             }}
             className="text-base text-muted hover:text-accent"
@@ -146,13 +192,43 @@ export function ProjectsModal() {
                     {detail.width}×{detail.height} · {detail.fps} fps
                   </p>
                 </div>
-                <Link
-                  href={`/edit/${detail.id}`}
-                  onClick={closeProjectsModal}
-                  className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
-                >
-                  Abrir editor
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/edit/${detail.id}`}
+                    onClick={closeProjectsModal}
+                    className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+                  >
+                    Abrir editor
+                  </Link>
+                  {confirmId === detail.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={deletingId === detail.id}
+                        onClick={() => void deleteProject(detail.id)}
+                        className="rounded-md bg-danger px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                      >
+                        {deletingId === detail.id ? "Eliminando…" : "Confirmar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmId(null)}
+                        className="rounded-md border border-border px-3 py-1.5 text-xs text-muted hover:text-foreground"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmId(detail.id)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-danger/50 px-3 py-1.5 text-xs font-medium text-danger hover:bg-danger/10"
+                    >
+                      <IconTrash2 className="h-3.5 w-3.5" />
+                      Eliminar
+                    </button>
+                  )}
+                </div>
               </div>
 
               <section className="space-y-2">
@@ -226,8 +302,7 @@ export function ProjectsModal() {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-base text-muted">
-              Elige un proyecto o crea uno nuevo. Renombrar/eliminar desde aquí
-              — próximamente.
+              Elige un proyecto o crea uno nuevo.
             </p>
             <CreateProjectButton
               label="Nuevo"
@@ -242,16 +317,53 @@ export function ProjectsModal() {
             <ul className="max-h-[50vh] space-y-1.5 overflow-y-auto">
               {list.map((p) => (
                 <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={() => setProjectsModalDetailId(p.id)}
-                    className="flex w-full flex-col items-start rounded-md border border-border px-3 py-2.5 text-left hover:border-accent hover:bg-panel-elevated"
-                  >
-                    <span className="text-xs font-medium">{p.name}</span>
-                    <span className="mt-0.5 font-mono text-base text-muted">
-                      {p.width}×{p.height} · {p.id}
-                    </span>
-                  </button>
+                  <div className="flex items-stretch gap-1.5 rounded-md border border-border hover:border-accent hover:bg-panel-elevated">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmId(null);
+                        setProjectsModalDetailId(p.id);
+                      }}
+                      className="flex min-w-0 flex-1 flex-col items-start px-3 py-2.5 text-left"
+                    >
+                      <span className="text-xs font-medium">{p.name}</span>
+                      <span className="mt-0.5 font-mono text-base text-muted">
+                        {p.width}×{p.height} · {p.id}
+                      </span>
+                    </button>
+                    {confirmId === p.id ? (
+                      <div className="flex shrink-0 flex-col justify-center gap-1 py-1.5 pr-2">
+                        <button
+                          type="button"
+                          disabled={deletingId === p.id}
+                          onClick={() => void deleteProject(p.id)}
+                          className="rounded bg-danger px-2 py-1 text-base font-medium text-white disabled:opacity-50"
+                        >
+                          {deletingId === p.id ? "…" : "Sí"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmId(null)}
+                          className="rounded border border-border px-2 py-1 text-base text-muted"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        title={`Eliminar ${p.name}`}
+                        aria-label={`Eliminar ${p.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmId(p.id);
+                        }}
+                        className="shrink-0 self-center px-3 py-2 text-muted hover:text-danger"
+                      >
+                        <IconTrash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

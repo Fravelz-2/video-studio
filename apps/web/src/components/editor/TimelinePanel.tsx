@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   IconBookmark,
   IconEye,
@@ -8,6 +8,7 @@ import {
   IconLayers2,
   IconLock,
   IconLockOpen,
+  IconMagnet,
   IconRedo2,
   IconScissors,
   IconSplit,
@@ -16,7 +17,7 @@ import {
 } from "@/components/icons";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { useProjectStore } from "@/stores/project-store";
-import { compositionDuration } from "@video-studio/core";
+import { compositionDuration, frameSnap } from "@video-studio/core";
 
 function formatRuler(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -42,8 +43,23 @@ export function TimelinePanel() {
   const activeTool = useProjectStore((s) => s.activeTool);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const deleteContextual = useProjectStore((s) => s.deleteContextual);
+  const snapEnabled = useProjectStore((s) => s.snapEnabled);
+  const toggleSnap = useProjectStore((s) => s.toggleSnap);
+  const setSnapEnabled = useProjectStore((s) => s.setSnapEnabled);
+  const dropCaret = useProjectStore((s) => s.dropCaret);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [scrollLeft, setScrollLeft] = useState(0);
+  const timelineBodyRef = useRef<HTMLDivElement>(null);
+  const scrubbingRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem("vs.timeline.snap");
+      if (v === null) return;
+      setSnapEnabled(v !== "0" && v !== "false");
+    } catch {
+      /* ignore */
+    }
+  }, [setSnapEnabled]);
 
   function startResize(e: React.PointerEvent) {
     e.preventDefault();
@@ -68,7 +84,8 @@ export function TimelinePanel() {
 
   const duration = useMemo(() => {
     const base = compositionDuration(project);
-    return Math.max(base, Math.ceil(base / 10) * 10);
+    // Pad ruler a bit past the last clip for easier editing room.
+    return Math.max(base + 2, Math.ceil(base / 5) * 5);
   }, [project]);
 
   const widthPx = duration * timelineZoom;
@@ -78,6 +95,50 @@ export function TimelinePanel() {
     for (let t = 0; t <= duration; t += step) out.push(t);
     return out;
   }, [duration, timelineZoom]);
+
+  const caretTrackIndex = dropCaret
+    ? project?.tracks.findIndex((t) => t.id === dropCaret.trackId) ?? -1
+    : -1;
+
+  function clientXToTime(clientX: number): number {
+    const body = timelineBodyRef.current;
+    if (!body) return 0;
+    const x = clientX - body.getBoundingClientRect().left;
+    return Math.max(0, Math.min(duration, x / timelineZoom));
+  }
+
+  function scrubToClientX(clientX: number) {
+    const fps = project?.fps ?? 30;
+    const t = frameSnap(clientXToTime(clientX), fps);
+    useProjectStore.setState({ playing: false, playbackRate: 1 });
+    setPlayhead(t);
+  }
+
+  function startPlayheadScrub(e: React.PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    scrubbingRef.current = true;
+    scrubToClientX(e.clientX);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    function onMove(ev: PointerEvent) {
+      if (!scrubbingRef.current) return;
+      scrubToClientX(ev.clientX);
+    }
+    function onUp() {
+      scrubbingRef.current = false;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
 
   if (!project) return null;
 
@@ -141,6 +202,19 @@ export function TimelinePanel() {
           }`}
         >
           <IconScissors className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="Imán / pegar a bordes"
+          aria-pressed={snapEnabled}
+          onClick={() => toggleSnap()}
+          className={`rounded p-1.5 hover:bg-panel-elevated ${
+            snapEnabled
+              ? "bg-accent-soft text-accent"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          <IconMagnet className="h-4 w-4" />
         </button>
         <button
           type="button"
@@ -223,22 +297,21 @@ export function TimelinePanel() {
         <div
           ref={scrollRef}
           className="min-w-0 flex-1 overflow-auto"
-          onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
         >
-          <div style={{ width: widthPx, minWidth: "100%" }}>
+          <div
+            ref={timelineBodyRef}
+            className="relative"
+            style={{ width: widthPx, minWidth: "100%" }}
+          >
             <div
-              className="relative mb-[var(--layout-gap)] h-6 cursor-pointer bg-panel-elevated"
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const x =
-                  e.clientX - rect.left + (scrollRef.current?.scrollLeft ?? 0);
-                setPlayhead(Math.max(0, x / timelineZoom));
-              }}
+              className="relative mb-[var(--layout-gap)] h-6 cursor-col-resize bg-panel-elevated"
+              onPointerDown={startPlayheadScrub}
+              title="Arrastra para mover el playhead"
             >
               {ticks.map((t) => (
                 <span
                   key={t}
-                  className="absolute top-0 h-full border-l border-black/40 pl-0.5 font-mono text-base text-muted"
+                  className="pointer-events-none absolute top-0 h-full border-l border-black/40 pl-0.5 font-mono text-base text-muted"
                   style={{ left: t * timelineZoom }}
                 >
                   {formatRuler(t)}
@@ -250,7 +323,7 @@ export function TimelinePanel() {
                   <span
                     key={m.id}
                     title={m.label}
-                    className="absolute top-0 z-[1] h-full w-0.5 bg-accent"
+                    className="pointer-events-none absolute top-0 z-[1] h-full w-0.5 bg-accent"
                     style={{ left: m.time * timelineZoom }}
                   />
                 ))}
@@ -264,19 +337,69 @@ export function TimelinePanel() {
                   trackIndex={ti}
                   widthPx={widthPx}
                   timelineZoom={timelineZoom}
-                  scrollLeft={scrollLeft}
                 />
               ))}
 
-              <div
-                className="pointer-events-none absolute top-0 z-10 w-px bg-accent"
-                style={{
-                  left: playhead * timelineZoom,
-                  height: project.tracks.length * 40,
-                }}
+              {dropCaret && caretTrackIndex >= 0 ? (
+                <div
+                  className={`pointer-events-none absolute z-[11] w-0.5 ${
+                    dropCaret.valid ? "bg-accent" : "bg-danger"
+                  }`}
+                  style={{
+                    left: dropCaret.timeSec * timelineZoom,
+                    top: caretTrackIndex * 40,
+                    height: 40,
+                  }}
+                  aria-hidden
+                />
+              ) : null}
+            </div>
+
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label="Playhead"
+              aria-valuemin={0}
+              aria-valuemax={duration}
+              aria-valuenow={playhead}
+              aria-valuetext={`${Math.floor(playhead)}s`}
+              title="Arrastra el playhead"
+              onKeyDown={(e) => {
+                const fps = project.fps || 30;
+                if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setPlayhead(frameSnap(Math.max(0, playhead - 1 / fps), fps));
+                } else if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  setPlayhead(
+                    frameSnap(Math.min(duration, playhead + 1 / fps), fps),
+                  );
+                }
+              }}
+              className="pointer-events-none absolute top-0 z-20 outline-none focus-visible:ring-1 focus-visible:ring-accent"
+              style={{
+                left: playhead * timelineZoom,
+                height: `calc(1.5rem + var(--layout-gap) + ${project.tracks.length * 40}px)`,
+              }}
+            >
+              {/* Only the ruler head captures pointer — never block track DnD */}
+              <span
+                className="pointer-events-auto absolute -left-2 top-0 h-6 w-4 cursor-col-resize"
+                onPointerDown={startPlayheadScrub}
+                aria-hidden
+              />
+              <span
+                className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-accent"
+                aria-hidden
+              />
+              <span
+                className="pointer-events-auto absolute left-1/2 top-0 z-[1] flex -translate-x-1/2 cursor-col-resize flex-col items-center"
+                onPointerDown={startPlayheadScrub}
+                aria-hidden
               >
-                <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-accent" />
-              </div>
+                <span className="h-3 w-3 rotate-45 rounded-[2px] bg-accent shadow-sm ring-1 ring-white/25" />
+                <span className="mt-[-2px] h-1.5 w-0.5 bg-accent" />
+              </span>
             </div>
           </div>
         </div>

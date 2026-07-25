@@ -1,3 +1,4 @@
+import { resolveClipVisualAt } from "./resolve-animation";
 import { DEFAULT_TIMELINE_DURATION_SEC } from "./studio-extras";
 import type { Clip, Project, Track, Transform } from "./types";
 
@@ -20,14 +21,19 @@ export type PlaybackFrame = {
 };
 
 function clipContains(clip: Clip, t: number): boolean {
-  return t >= clip.start && t < clip.start + clip.duration;
+  // Inclusive end so the last frame of a clip still resolves.
+  return t >= clip.start && t <= clip.start + clip.duration + 1e-4;
 }
 
 function mediaTimeAt(clip: Clip, t: number): number {
-  return clip.in + (t - clip.start);
+  const local = Math.min(Math.max(0, t - clip.start), clip.duration);
+  return clip.in + local;
 }
 
-function opacityOf(clip: Clip): number {
+function opacityOf(clip: Clip, timelineT?: number): number {
+  if (timelineT != null) {
+    return resolveClipVisualAt(clip, timelineT).opacity;
+  }
   const fx = clip.effects.find((e) => e.type === "opacity");
   return fx && fx.type === "opacity" ? fx.value : 1;
 }
@@ -41,7 +47,28 @@ export function compositionDuration(project: Project | null | undefined): number
       max = Math.max(max, clip.start + clip.duration);
     }
   }
-  return Math.max(max, DEFAULT_TIMELINE_DURATION_SEC);
+  // Empty timeline keeps a default length for the ruler; otherwise use real end.
+  if (max <= 0) return DEFAULT_TIMELINE_DURATION_SEC;
+  return max;
+}
+
+/** First timeline time at/after `from` that has a visible video/overlay clip. */
+export function nextVideoClipStart(
+  project: Project | null | undefined,
+  from: number,
+): number | null {
+  if (!project) return null;
+  let best: number | null = null;
+  for (const track of project.tracks) {
+    if (track.hidden) continue;
+    if (track.type !== "video" && track.type !== "overlay") continue;
+    for (const clip of track.clips) {
+      if (clip.start + clip.duration <= from + 1e-4) continue;
+      const start = Math.max(from, clip.start);
+      if (best == null || start < best) best = start;
+    }
+  }
+  return best;
 }
 
 /**
@@ -68,7 +95,7 @@ export function resolvePlaybackAt(
     if (track.hidden) continue;
     for (const clip of track.clips) {
       if (!clipContains(clip, t)) continue;
-      if (opacityOf(clip) <= 0.001) continue;
+      if (opacityOf(clip, t) <= 0.001) continue;
       const layer: PlaybackLayer = {
         track,
         clip,
@@ -98,9 +125,22 @@ export function clipCssTransform(transform: Transform): string {
   return `translate(${x}%, ${y}%) scale(${scaleX}, ${scaleY}) rotate(${rotation}deg)`;
 }
 
-export function clipOpacity(clip: Clip): number {
-  return opacityOf(clip);
+export function clipOpacity(clip: Clip, timelineT?: number): number {
+  return opacityOf(clip, timelineT);
 }
+
+export {
+  resolveClipVisualAt,
+  resolveCanvasElementAt,
+  resolveLookAt,
+  clipLocalTime,
+  getPropertyBaseValue,
+  elementTimelineBounds,
+} from "./resolve-animation";
+export type {
+  ResolvedClipVisual,
+  ResolvedCanvasElement,
+} from "./resolve-animation";
 
 export function clipCropStyle(transform: Transform): {
   clipPath?: string;

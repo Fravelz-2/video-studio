@@ -37,10 +37,12 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 
 | Tool | Behavior | Phase |
 | --- | --- | --- |
-| Position / scale | Inspector + on-preview handles | P5 |
-| Crop | Rect crop in transform | P5 |
+| Position / scale | Inspector + on-preview handles + ◇ keyframes | Live |
+| Crop | Rect crop in transform (+ KF) | Live |
 | Fit vertical / horizontal | Preset crops | P4 |
-| Auto-zoom (AI) | Keyframed scale on speech | P6 |
+| Keyframe graph / presets | Inspector curvas; fade/zoom punch | Live |
+| Auto-zoom (AI) | Writes clip `animation` scale tracks | Live |
+| Composition zoom | Zoom module → `studio.animation` | Live |
 | Speed / reverse | Clip effect | P6 |
 
 ## Captions

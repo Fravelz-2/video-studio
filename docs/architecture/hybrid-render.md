@@ -2,12 +2,13 @@
 
 ## Preview (client)
 
-**Purpose:** Scrubbing, cut decisions, caption placement, zoom keyframes — interactive and approximate.
+**Purpose:** Scrubbing, cut decisions, caption placement, property keyframes — interactive and approximate.
 
 | Concern | Approach |
 | --- | --- |
 | Playback | HTML `<video>` / `<audio>` backed by blob or `/api/media/[assetId]` |
 | Overlays | Canvas or DOM overlays synced to `currentTime` |
+| Animated props | `resolveClipVisualAt` / `resolveLookAt` / composition zoom tracks |
 | Timeline edits | Pure `Project` mutations in Zustand; no re-encode |
 | Proxies (later) | Worker generates low-res proxy MP4 for heavy sources |
 | Accuracy | Frame-accurate enough for edit decisions; not color-managed |
@@ -53,6 +54,10 @@ FFmpeg `-progress pipe:1` parsed into `Job.progress` 0–100 within the current 
 - Missing codec → remux/transcode probe step fails with actionable error.
 - Disk full → job fails before write; tmp cleaned.
 - Cancelled job → kill FFmpeg process group; mark job `cancelled`.
+
+## Client Studio export
+
+Frame-accurate canvas path (`drawStudioFrame`) applies the **same** resolvers as preview (`resolveClipVisualAt`, canvas element bounds, look tracks, composition zoom). Worker FFmpeg export does **not** yet materialize arbitrary keyframe curves (v1 out of scope).
 
 ## Why not FFmpeg.wasm for export
 

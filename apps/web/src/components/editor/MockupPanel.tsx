@@ -5,9 +5,6 @@ import { Environment, OrbitControls, useGLTF } from "@react-three/drei";
 import { Suspense } from "react";
 import { MOCKUP_2D_IDS, MOCKUP_3D_DEVICES } from "@video-studio/core";
 import { getStudio, useProjectStore } from "@/stores/project-store";
-import { useThemeStore } from "@/stores/theme-store";
-import type { UiTheme } from "@/lib/theme";
-import { ClientExportInline } from "@/components/editor/ClientExportDialog";
 
 function DeviceModel({ url }: { url: string }) {
   const { scene } = useGLTF(url);
@@ -46,108 +43,106 @@ function PoseSlider({
   );
 }
 
-function ThemeSettingsSection() {
-  const theme = useThemeStore((s) => s.theme);
-  const setTheme = useThemeStore((s) => s.setTheme);
-  const options: Array<{ id: UiTheme; label: string; hint: string }> = [
-    { id: "dark", label: "Oscuro", hint: "Por defecto" },
-    { id: "light", label: "Claro", hint: "Paneles claros" },
-  ];
-
-  return (
-    <div className="space-y-2 rounded-lg border border-border bg-panel-elevated p-3">
-      <p className="text-base font-medium uppercase text-muted">Apariencia</p>
-      <p className="text-base text-muted">
-        Tema de la interfaz. Solo se cambia aquí; el valor se guarda en este
-        navegador.
-      </p>
-      <div className="grid grid-cols-2 gap-1.5">
-        {options.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            onClick={() => setTheme(opt.id)}
-            className={`rounded-md border px-2.5 py-2 text-left ${
-              theme === opt.id
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border text-muted hover:border-muted"
-            }`}
-          >
-            <span className="block text-xs font-medium">{opt.label}</span>
-            <span className="mt-0.5 block text-base opacity-80">{opt.hint}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function MockupPanel() {
   const project = useProjectStore((s) => s.project);
   const setMockup = useProjectStore((s) => s.setMockup);
   const studio = getStudio(project);
-  const device = MOCKUP_3D_DEVICES.find((d) => d.id === studio.mockup.mockup3dDevice);
+  const device = MOCKUP_3D_DEVICES.find(
+    (d) => d.id === studio.mockup.mockup3dDevice,
+  );
   const pose = studio.mockup.pose;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
-        <h2 className="text-sm font-medium">Ajustes / Mockups</h2>
+        <h2 className="text-sm font-medium">Mockups</h2>
+        <p className="mt-1 text-base text-muted">
+          Marcos 2D y dispositivos 3D para la composición.
+        </p>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
-        <ThemeSettingsSection />
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+        <section>
+          <p className="mb-2 text-base font-medium uppercase text-muted">
+            Mockup 2D
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+            {MOCKUP_2D_IDS.map((id) => {
+              const active =
+                !studio.mockup.mockup3dDevice && studio.mockup.mockup2dId === id;
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMockup({ mockup2dId: id, mockup3dDevice: null })
+                    }
+                    className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base capitalize ${
+                      active
+                        ? "bg-accent-soft text-accent"
+                        : "text-muted hover:bg-panel-elevated hover:text-foreground"
+                    }`}
+                  >
+                    <span>{id === "none" ? "Ninguno" : id}</span>
+                    {active ? (
+                      <span className="text-xs text-accent">Activo</span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
-        <p className="text-base font-medium uppercase text-muted">Mockup 2D</p>
-        <div className="grid grid-cols-2 gap-1">
-          {MOCKUP_2D_IDS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() =>
-                setMockup({ mockup2dId: id, mockup3dDevice: null })
-              }
-              className={`rounded border px-2 py-1.5 text-base capitalize ${
-                !studio.mockup.mockup3dDevice && studio.mockup.mockup2dId === id
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-border text-muted"
-              }`}
-            >
-              {id}
-            </button>
-          ))}
-        </div>
-
-        <p className="text-base font-medium uppercase text-muted">Mockup 3D</p>
-        <div className="grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={() => setMockup({ mockup3dDevice: null })}
-            className={`rounded border px-2 py-1.5 text-base ${
-              !studio.mockup.mockup3dDevice
-                ? "border-accent bg-accent-soft"
-                : "border-border text-muted"
-            }`}
-          >
-            Ninguno
-          </button>
-          {MOCKUP_3D_DEVICES.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => setMockup({ mockup3dDevice: d.id, mockup2dId: "none" })}
-              className={`rounded border px-2 py-1.5 text-base ${
-                studio.mockup.mockup3dDevice === d.id
-                  ? "border-accent bg-accent-soft"
-                  : "border-border text-muted"
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
+        <section>
+          <p className="mb-2 text-base font-medium uppercase text-muted">
+            Mockup 3D
+          </p>
+          <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+            <li>
+              <button
+                type="button"
+                onClick={() => setMockup({ mockup3dDevice: null })}
+                className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
+                  !studio.mockup.mockup3dDevice
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-panel-elevated hover:text-foreground"
+                }`}
+              >
+                <span>Ninguno</span>
+                {!studio.mockup.mockup3dDevice ? (
+                  <span className="text-xs text-accent">Activo</span>
+                ) : null}
+              </button>
+            </li>
+            {MOCKUP_3D_DEVICES.map((d) => {
+              const active = studio.mockup.mockup3dDevice === d.id;
+              return (
+                <li key={d.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMockup({ mockup3dDevice: d.id, mockup2dId: "none" })
+                    }
+                    className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
+                      active
+                        ? "bg-accent-soft text-accent"
+                        : "text-muted hover:bg-panel-elevated hover:text-foreground"
+                    }`}
+                  >
+                    <span>{d.label}</span>
+                    {active ? (
+                      <span className="text-xs text-accent">Activo</span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
 
         {device ? (
-          <>
+          <section className="space-y-2">
+            <p className="text-base font-medium uppercase text-muted">Pose 3D</p>
             <div className="h-40 overflow-hidden rounded border border-border bg-black">
               <Canvas camera={{ position: [0, 0, 3], fov: 40 }}>
                 <ambientLight intensity={0.6} />
@@ -167,7 +162,6 @@ export function MockupPanel() {
                 <OrbitControls enablePan={false} />
               </Canvas>
             </div>
-            <p className="text-base font-medium uppercase text-muted">Pose 3D</p>
             <div className="space-y-1.5 rounded border border-border p-2">
               <PoseSlider
                 label="Rot X"
@@ -202,10 +196,8 @@ export function MockupPanel() {
                 Reset pose
               </button>
             </div>
-          </>
+          </section>
         ) : null}
-
-        <ClientExportInline />
       </div>
     </div>
   );

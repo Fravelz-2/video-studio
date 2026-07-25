@@ -2,6 +2,12 @@
 
 import { useRef } from "react";
 import type { Clip, Track } from "@video-studio/core";
+import {
+  collectSnapTargets,
+  frameSnap,
+  pxThresholdToSec,
+  snapTime,
+} from "@video-studio/core";
 import { useClipDraggable } from "@/lib/drag-and-drop";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -35,14 +41,31 @@ export function TimelineClip({
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
+  const cancelGesture = useProjectStore((s) => s.cancelGesture);
   const trimClipById = useProjectStore((s) => s.trimClipById);
   const project = useProjectStore((s) => s.project);
-
+  const assets = useProjectStore((s) => s.assets);
   const enabled = !track.locked && activeTool === "select";
+  const widthPx = Math.max(16, clip.duration * timelineZoom);
+
   useClipDraggable(
     ref,
-    { clipId: clip.id, trackId: track.id },
+    {
+      clipId: clip.id,
+      trackId: track.id,
+      widthPx,
+      label: clip.label,
+    },
     enabled,
+    () => {
+      selectClip(clip.id);
+      beginGesture();
+    },
+    ({ droppedOnTrack }) => {
+      if (!droppedOnTrack) {
+        cancelGesture();
+      }
+    },
   );
 
   function startTrim(edge: "in" | "out", e: React.PointerEvent) {
@@ -54,22 +77,74 @@ export function TimelineClip({
     const startX = e.clientX;
     const orig = { ...clip };
     const zoom = timelineZoom;
+    const mediaDur =
+      assets.find((a) => a.id === clip.assetId)?.probe?.durationSec ?? null;
+    const fps = project.fps;
 
     function onMove(ev: PointerEvent) {
       const dx = (ev.clientX - startX) / zoom;
+      const state = useProjectStore.getState();
+      const p = state.project;
+      if (!p) return;
+      const threshold = pxThresholdToSec(zoom, 8);
+      const targets = collectSnapTargets(p, {
+        playhead: state.playhead,
+        excludeClipId: clip.id,
+        trackId: track.id,
+      });
+
       if (edge === "in") {
-        const maxIn = orig.out - 0.05;
-        const nextIn = Math.min(maxIn, Math.max(0, orig.in + dx));
-        const delta = nextIn - orig.in;
+        let nextIn = Math.min(orig.out - 0.05, Math.max(0, orig.in + dx));
+        let nextStart = orig.start + (nextIn - orig.in);
+
+        if (mediaDur != null) {
+          nextIn = Math.min(nextIn, Math.max(0, mediaDur - 0.05));
+          nextStart = orig.start + (nextIn - orig.in);
+        }
+
+        if (state.snapEnabled) {
+          const snapped = snapTime(nextStart, targets, threshold);
+          if (snapped.snapped) {
+            nextStart = snapped.time;
+            nextIn = orig.in + (nextStart - orig.start);
+          }
+        }
+        nextIn = frameSnap(Math.max(0, Math.min(orig.out - 0.05, nextIn)), fps);
+        nextStart = orig.start + (nextIn - orig.in);
+        if (nextStart < 0) {
+          nextIn = orig.in - orig.start;
+          nextStart = 0;
+        }
         trimClipById(clip.id, {
           in: nextIn,
-          start: orig.start + delta,
+          start: nextStart,
           out: orig.out,
         });
       } else {
-        const minOut = orig.in + 0.05;
-        const nextOut = Math.max(minOut, orig.out + dx);
-        trimClipById(clip.id, { out: nextOut, in: orig.in, start: orig.start });
+        let nextOut = Math.max(orig.in + 0.05, orig.out + dx);
+        if (mediaDur != null) {
+          nextOut = Math.min(nextOut, mediaDur);
+        }
+        let edgeTime = orig.start + (nextOut - orig.in);
+        if (state.snapEnabled) {
+          const snapped = snapTime(edgeTime, targets, threshold);
+          if (snapped.snapped) {
+            edgeTime = snapped.time;
+            nextOut = orig.in + (edgeTime - orig.start);
+          }
+        }
+        nextOut = frameSnap(
+          Math.max(orig.in + 0.05, nextOut),
+          fps,
+        );
+        if (mediaDur != null) {
+          nextOut = Math.min(nextOut, mediaDur);
+        }
+        trimClipById(clip.id, {
+          out: nextOut,
+          in: orig.in,
+          start: orig.start,
+        });
       }
     }
     function onUp() {
@@ -104,7 +179,7 @@ export function TimelineClip({
       }`}
       style={{
         left: clip.start * timelineZoom,
-        width: Math.max(16, clip.duration * timelineZoom),
+        width: widthPx,
       }}
       title={clip.label ?? clip.id}
     >

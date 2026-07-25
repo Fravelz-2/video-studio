@@ -1,11 +1,38 @@
 import type { ZoomFragment } from "@video-studio/core";
+import {
+  easeInOutQuart as coreEaseInOutQuart,
+  easeOutQuart as coreEaseOutQuart,
+  resolveCompositionZoomAt,
+  type CompositionZoomState,
+  type StudioExtras,
+} from "@video-studio/core";
 
 export function easeOutQuart(t: number): number {
-  return 1 - Math.pow(1 - t, 4);
+  return coreEaseOutQuart(t);
 }
 
 export function easeInOutQuart(t: number): number {
-  return t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+  return coreEaseInOutQuart(t);
+}
+
+export function resolveZoomVisualAt(
+  studio: StudioExtras,
+  time: number,
+  forExport = false,
+): CompositionZoomState | null {
+  const fromTracks = resolveCompositionZoomAt(studio, time);
+  if (fromTracks) return fromTracks;
+  const frag = activeZoomAt(studio.zoomFragments, time);
+  if (!frag) return null;
+  const z = calculateZoomPhaseState(frag, time, forExport);
+  return {
+    scale: z.scale,
+    focusX: z.focusX,
+    focusY: z.focusY,
+    rotateX: z.rotateX,
+    rotateY: z.rotateY,
+    perspective: z.perspective || 800,
+  };
 }
 
 export function zoomLevelToFactor(level: number): number {

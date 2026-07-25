@@ -55,7 +55,36 @@ export interface Clip {
   out: number;
   transform: Transform;
   effects: Effect[];
+  /** Per-property keyframe tracks (local time). See keyframes.ts */
+  animation?: KeyframeTrack[];
   label?: string;
+}
+
+/** Keyframe animation (source: packages/core/src/keyframes.ts) */
+export type EasingId =
+  | "linear"
+  | "easeIn"
+  | "easeOut"
+  | "easeInOut"
+  | "easeOutQuart"
+  | "easeInOutQuart";
+
+export interface Keyframe {
+  id: string;
+  t: number;
+  value: number;
+  easingOut: EasingId;
+}
+
+export type AnimProperty =
+  | "x" | "y" | "scaleX" | "scaleY" | "rotation" | "opacity"
+  | "cropX" | "cropY" | "cropW" | "cropH" | "gain"
+  | "width" | "height"
+  | "brightness" | "contrast" | "saturation" | "masterVolume";
+
+export interface KeyframeTrack {
+  property: AnimProperty;
+  keyframes: Keyframe[];
 }
 
 export interface Track {

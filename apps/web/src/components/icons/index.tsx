@@ -332,6 +332,36 @@ export function IconBookmark(props: IconProps) {
   );
 }
 
+export function IconMagnet(props: IconProps) {
+  return (
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M6 15V7a4 4 0 0 1 4-4h0a4 4 0 0 1 4 4v8m-8 0a4 4 0 0 0 4 4h0a4 4 0 0 0 4-4m-8 0H4m12 0h2M6 7H4m12 0h2"
+      />
+    </svg>
+  );
+}
+
+export function IconSmartphone(props: IconProps) {
+  return (
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M12 18h.01M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2"
+      />
+    </svg>
+  );
+}
+
 export function IconMaximize(props: IconProps) {
   return (
     <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
@@ -463,6 +493,21 @@ export function IconChevronRight(props: IconProps) {
         strokeLinejoin="round"
         strokeWidth="2"
         d="m9 18l6-6l-6-6"
+      />
+    </svg>
+  );
+}
+
+export function IconDiamond(props: IconProps) {
+  return (
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <path
+        fill="currentColor"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.5"
+        d="M12 3 21 12 12 21 3 12z"
       />
     </svg>
   );

@@ -29,13 +29,14 @@ Drop targets: timeline track lane (`trackId`), canvas layer.
 
 ## Core / store
 
-- `moveClip(project, clipId, { trackId, start })` — type-compatible tracks; resolve non-overlap v1.
-- `placeAssetOnTimeline(asset, { trackId?, start? })` — default playhead / auto track.
-- `applyEphemeral` / `beginGesture` / `endGesture` (or equivalent) so mid-drag does not flood undo.
+- `moveClip(project, clipId, { trackId, start }, { mode })` — type-compatible tracks; `snap-edge` | `strict` via `timeline-snap`.
+- `placeAssetOnTimeline(asset, { trackId?, start? })` — type check + snap/strict; default playhead / auto track.
+- `applyEphemeral` / `beginGesture` / `endGesture` / `cancelGesture` so mid-drag does not flood undo.
+- UI: `snapEnabled` toggle (imán) + drop caret.
 
 ## Out of scope v1
 
-Multi-select, full snap grid, ripple-move, track reorder, resize canvas via PDND.
+Multi-select, ripple-move / magnetic insert, Premiere overwrite, track reorder, resize canvas via PDND.
 
 ## Files
 

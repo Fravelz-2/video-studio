@@ -7,6 +7,7 @@ import { ElementsPanel } from "@/components/editor/ElementsPanel";
 import { InspectorPanel } from "@/components/editor/InspectorPanel";
 import { MediaLibrary } from "@/components/editor/MediaLibrary";
 import { MockupPanel } from "@/components/editor/MockupPanel";
+import { SettingsPanel } from "@/components/editor/SettingsPanel";
 import { ModuleNav } from "@/components/editor/ModuleNav";
 import { ModulePlaceholder } from "@/components/editor/ModulePlaceholder";
 import { PreviewPlayer } from "@/components/editor/PreviewPlayer";
@@ -49,8 +50,10 @@ export function StudioShell({ projectId, onExport }: Props) {
         return <ZoomPanel />;
       case "audio":
         return <AudioPanel />;
-      case "ajustes":
+      case "mockups":
         return <MockupPanel />;
+      case "ajustes":
+        return <SettingsPanel />;
       case "transiciones":
         return <ModulePlaceholder moduleId="transiciones" />;
       default:

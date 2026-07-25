@@ -68,8 +68,9 @@ Editable composition.
 | duration | number | timeline seconds |
 | in | number | source in |
 | out | number | source out |
-| transform | Transform | position, scale, crop |
-| effects | Effect[] | speed, opacity, audio gain, zoom keyframes |
+| transform | Transform | base position, scale, crop (overridden by animation tracks) |
+| effects | Effect[] | speed, opacity, audio gain; legacy `zoom` migrated on load |
+| animation | KeyframeTrack[]? | per-property keyframes (local clip time) |
 | label | string \| null | |
 
 ## Marker
