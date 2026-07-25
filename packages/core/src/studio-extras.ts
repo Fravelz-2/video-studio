@@ -101,9 +101,9 @@ export interface StudioExtras {
 }
 
 export const DEFAULT_EDITOR_LOOK: EditorLook = {
-  backgroundKind: "none",
+  backgroundKind: "color",
   wallpaperIndex: null,
-  backgroundColor: "#111111",
+  backgroundColor: "#000000",
   backgroundImageUrl: null,
   blur: 0,
   padding: 0,
@@ -113,6 +113,9 @@ export const DEFAULT_EDITOR_LOOK: EditorLook = {
   muteOriginalAudio: false,
   masterVolume: 1,
 };
+
+/** Empty project / no-media timeline length (seconds). */
+export const DEFAULT_TIMELINE_DURATION_SEC = 10;
 
 export const DEFAULT_MOCKUP_STATE: MockupState = {
   mockup2dId: "none",

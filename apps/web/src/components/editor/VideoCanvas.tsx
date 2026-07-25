@@ -8,6 +8,7 @@ import { useCanvasDropLayer } from "@/lib/drag-and-drop";
 import { CanvasElementView } from "@/components/editor/CanvasElementView";
 import { Mockup3DPreview } from "@/components/editor/Mockup3DPreview";
 import { getStudio, useProjectStore } from "@/stores/project-store";
+import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -150,19 +151,31 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
         }}
       >
         {hasWindowChrome ? <FrameChrome id={frameId} /> : null}
-        <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
+        <div
+          className="relative min-h-0 flex-1 overflow-hidden"
+          style={{
+            backgroundColor:
+              look.backgroundKind === "color" || look.backgroundKind === "none"
+                ? look.backgroundColor
+                : "#000",
+            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.1)",
+          }}
+        >
           {!hasWindowChrome ? <FrameChrome id={frameId} /> : null}
           {previewSrc ? (
             <video
               ref={videoRef}
               src={previewSrc}
               className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
-              style={{ filter: filterCss }}
+              style={{ filter: filterCss, backgroundColor: "#000" }}
               muted={look.muteOriginalAudio}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-sm text-muted">
-              Sin media
+            <div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-white/50">
+              <span>Sin media</span>
+              <span className="text-base text-white/35">
+                Fondo editable · {DEFAULT_TIMELINE_DURATION_SEC}s por defecto
+              </span>
             </div>
           )}
           {show3d && studio.mockup.mockup3dDevice ? (

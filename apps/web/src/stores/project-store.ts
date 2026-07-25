@@ -15,6 +15,7 @@ import type {
 import {
   createId,
   DEFAULT_STUDIO_EXTRAS,
+  DEFAULT_TIMELINE_DURATION_SEC,
   moveClip,
   resolveNonOverlappingStart,
   rippleDelete,
@@ -116,6 +117,7 @@ type EditorState = {
   nudgeTimelineZoom: (delta: number) => void;
   setTimelineHeight: (h: number) => void;
   setActiveModule: (m: EditorModuleId) => void;
+  openModule: (m: EditorModuleId) => void;
   setCatalogOpen: (open: boolean) => void;
   toggleCatalog: () => void;
   setInspectorOpen: (open: boolean) => void;
@@ -201,7 +203,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   playhead: 0,
   playing: false,
   playbackRate: 1,
-  mediaDuration: 60,
+  mediaDuration: DEFAULT_TIMELINE_DURATION_SEC,
   past: [],
   future: [],
   timelineZoom: 40,
@@ -269,7 +271,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ playhead: Math.max(0, mediaDuration), playing: false });
   },
   setMediaDuration: (sec) =>
-    set({ mediaDuration: Number.isFinite(sec) && sec > 0 ? sec : 60 }),
+    set({
+      mediaDuration:
+        Number.isFinite(sec) && sec > 0 ? sec : DEFAULT_TIMELINE_DURATION_SEC,
+    }),
   setTimelineZoom: (z) => set({ timelineZoom: Math.min(200, Math.max(8, z)) }),
   nudgeTimelineZoom: (delta) => {
     const { timelineZoom } = get();
@@ -284,6 +289,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       }
       return { activeModule: m, catalogOpen: true };
     }),
+  openModule: (m) => set({ activeModule: m, catalogOpen: true }),
   setCatalogOpen: (open) => set({ catalogOpen: open }),
   toggleCatalog: () => set((s) => ({ catalogOpen: !s.catalogOpen })),
   setInspectorOpen: (open) => set({ inspectorOpen: open }),

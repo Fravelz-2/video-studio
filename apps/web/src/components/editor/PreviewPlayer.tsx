@@ -11,6 +11,7 @@ import {
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
 import { getStudio, useProjectStore } from "@/stores/project-store";
+import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
 
 function formatTimecode(seconds: number, fps: number): string {
   const totalFrames = Math.floor(seconds * fps);
@@ -50,8 +51,13 @@ export function PreviewPlayer() {
     null;
 
   const fps = project?.fps ?? 30;
-  const duration = previewAsset?.probe?.durationSec ?? loadedDuration ?? 60;
+  const duration =
+    previewAsset?.probe?.durationSec ??
+    loadedDuration ??
+    DEFAULT_TIMELINE_DURATION_SEC;
   const previewSrc = previewAsset ? `/api/media/${previewAsset.id}` : null;
+  const frameW = project?.width ?? 1920;
+  const frameH = project?.height ?? 1080;
 
   useEffect(() => {
     setMediaDuration(duration);
@@ -128,12 +134,24 @@ export function PreviewPlayer() {
         ) : null}
       </div>
 
-      <div className="relative min-h-0 flex-1">
-        <VideoCanvas
-          videoRef={videoRef}
-          previewSrc={previewSrc}
-          filterCss={filter}
-        />
+      <div className="relative min-h-0 flex-1 p-3">
+        <div className="relative h-full min-h-0 overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
+          <VideoCanvas
+            videoRef={videoRef}
+            previewSrc={previewSrc}
+            filterCss={filter}
+          />
+          <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5">
+            <span className="rounded bg-black/55 px-1.5 py-0.5 font-mono text-base text-white/85">
+              {frameW}×{frameH}
+            </span>
+            {!previewSrc ? (
+              <span className="rounded bg-black/55 px-1.5 py-0.5 text-base text-white/70">
+                {DEFAULT_TIMELINE_DURATION_SEC}s
+              </span>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       <div className="mt-[var(--layout-gap)] shrink-0 rounded-b-[var(--panel-radius)] bg-panel-elevated px-3 py-2">
@@ -206,12 +224,30 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <span className="rounded border border-border px-1.5 py-0.5 font-mono text-base text-muted">
+              {frameW}×{frameH}
+            </span>
             <span className="rounded border border-border px-1.5 py-0.5 text-base text-muted">
               {studio.look.aspectRatio}
             </span>
             <button
               type="button"
               title="Pantalla completa"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    const el = videoRef.current?.closest("section");
+                    if (!el) return;
+                    if (!document.fullscreenElement) {
+                      await el.requestFullscreen();
+                    } else {
+                      await document.exitFullscreen();
+                    }
+                  } catch {
+                    /* ignore */
+                  }
+                })();
+              }}
               className="rounded p-1 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
               <IconMaximize className="h-4 w-4" />

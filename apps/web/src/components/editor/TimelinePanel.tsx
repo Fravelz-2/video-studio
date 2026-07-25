@@ -16,6 +16,7 @@ import {
 } from "@/components/icons";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { useProjectStore } from "@/stores/project-store";
+import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
 
 function formatRuler(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -64,14 +65,17 @@ export function TimelinePanel() {
   }
 
   const duration = useMemo(() => {
-    if (!project) return 40;
-    let max = 40;
+    if (!project) return DEFAULT_TIMELINE_DURATION_SEC;
+    let max = DEFAULT_TIMELINE_DURATION_SEC;
     for (const t of project.tracks) {
       for (const c of t.clips) {
         max = Math.max(max, c.start + c.duration);
       }
     }
-    return Math.max(40, Math.ceil(max / 10) * 10);
+    return Math.max(
+      DEFAULT_TIMELINE_DURATION_SEC,
+      Math.ceil(max / 10) * 10,
+    );
   }, [project]);
 
   const widthPx = duration * timelineZoom;
