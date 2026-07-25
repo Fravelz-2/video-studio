@@ -250,6 +250,66 @@ export function InspectorPanel() {
                 updateCanvasElement(selectedEl.id, { opacity: v / 100 })
               }
             />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="text-base text-muted">
+                <span className="mb-1 flex items-center justify-between">
+                  <span>Posición X</span>
+                  <EditableNumber
+                    value={Math.round(selectedEl.x)}
+                    display={`${Math.round(selectedEl.x)}%`}
+                    min={-50}
+                    max={150}
+                    step={1}
+                    onChange={(n) =>
+                      updateCanvasElement(selectedEl.id, { x: n })
+                    }
+                  />
+                </span>
+                <input
+                  type="range"
+                  min={-50}
+                  max={150}
+                  step={1}
+                  value={Math.round(selectedEl.x)}
+                  aria-label="Posición X"
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, {
+                      x: Number(e.target.value),
+                    })
+                  }
+                  className="studio-slider w-full"
+                />
+              </div>
+              <div className="text-base text-muted">
+                <span className="mb-1 flex items-center justify-between">
+                  <span>Posición Y</span>
+                  <EditableNumber
+                    value={Math.round(selectedEl.y)}
+                    display={`${Math.round(selectedEl.y)}%`}
+                    min={-50}
+                    max={150}
+                    step={1}
+                    onChange={(n) =>
+                      updateCanvasElement(selectedEl.id, { y: n })
+                    }
+                  />
+                </span>
+                <input
+                  type="range"
+                  min={-50}
+                  max={150}
+                  step={1}
+                  value={Math.round(selectedEl.y)}
+                  aria-label="Posición Y"
+                  onChange={(e) =>
+                    updateCanvasElement(selectedEl.id, {
+                      y: Number(e.target.value),
+                    })
+                  }
+                  className="studio-slider w-full"
+                />
+              </div>
+            </div>
             <SliderRow
               label="Rotación"
               value={selectedEl.rotation}
