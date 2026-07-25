@@ -15,8 +15,11 @@ import type {
 import {
   createId,
   DEFAULT_STUDIO_EXTRAS,
+  moveClip,
+  resolveNonOverlappingStart,
   rippleDelete,
   splitClip,
+  trimClip,
 } from "@video-studio/core";
 import { create } from "zustand";
 
@@ -127,7 +130,19 @@ type EditorState = {
   updateSelectedClipOpacity: (value: number) => void;
   setTrackFlags: (trackId: string, flags: TrackFlags) => void;
   addMarkerAtPlayhead: () => void;
-  placeAssetOnTimeline: (asset: EditorAsset) => void;
+  placeAssetOnTimeline: (
+    asset: EditorAsset,
+    opts?: { trackId?: string; start?: number },
+  ) => void;
+  moveClipTo: (clipId: string, target: { trackId: string; start: number }) => void;
+  trimClipById: (
+    clipId: string,
+    next: { in?: number; out?: number; start?: number },
+  ) => void;
+  beginGesture: () => void;
+  applyEphemeral: (next: Project) => void;
+  endGesture: () => void;
+  cancelGesture: () => void;
   addCanvasElement: (el: CanvasElement) => void;
   updateCanvasElement: (id: string, patch: Partial<CanvasElement>) => void;
   deleteCanvasElement: (id: string) => void;
@@ -142,6 +157,7 @@ type EditorState = {
     patch: Partial<Pick<EditorLook, "muteOriginalAudio" | "masterVolume">>,
   ) => void;
   trimSelectedClip: (next: { in?: number; out?: number }) => void;
+  gestureBaseline: Project | null;
 };
 
 function findClip(
@@ -188,6 +204,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   presetId: "talking-head-short-mvp",
   shortcutsHelpOpen: false,
   saveRequestNonce: 0,
+  gestureBaseline: null,
   setProject: (p) => set({ project: p }),
   load: (p, assets = []) =>
     set({
@@ -202,6 +219,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       saveStatus: "idle",
       activeTool: "select",
       shortcutsHelpOpen: false,
+      gestureBaseline: null,
     }),
   setAssets: (assets) => set({ assets }),
   selectClip: (id) => set({ selectedClipId: id }),
@@ -290,7 +308,11 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     }
   },
   commit: (next) => {
-    const { project, past } = get();
+    const { project, past, gestureBaseline } = get();
+    if (gestureBaseline) {
+      set({ project: next });
+      return;
+    }
     if (!project) {
       set({ project: next });
       return;
@@ -300,6 +322,31 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       past: [...past, project].slice(-100),
       future: [],
     });
+  },
+  beginGesture: () => {
+    const { project, gestureBaseline } = get();
+    if (!project || gestureBaseline) return;
+    set({ gestureBaseline: project });
+  },
+  applyEphemeral: (next) => {
+    set({ project: next });
+  },
+  endGesture: () => {
+    const { gestureBaseline, project, past } = get();
+    if (!gestureBaseline || !project) {
+      set({ gestureBaseline: null });
+      return;
+    }
+    set({
+      gestureBaseline: null,
+      past: [...past, gestureBaseline].slice(-100),
+      future: [],
+    });
+  },
+  cancelGesture: () => {
+    const { gestureBaseline } = get();
+    if (!gestureBaseline) return;
+    set({ project: gestureBaseline, gestureBaseline: null });
   },
   undo: () => {
     const { past, project, future } = get();
@@ -397,7 +444,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     });
   },
-  placeAssetOnTimeline: (asset) => {
+  placeAssetOnTimeline: (asset, opts) => {
     const { project, playhead, commit } = get();
     if (!project) return;
     const duration = Math.max(1, asset.probe?.durationSec ?? 5);
@@ -408,12 +455,24 @@ export const useProjectStore = create<EditorState>((set, get) => ({
           ? "overlay"
           : "video";
     const track =
-      project.tracks.find((t) => t.type === trackType) ?? project.tracks[0];
-    if (!track) return;
+      (opts?.trackId
+        ? project.tracks.find((t) => t.id === opts.trackId)
+        : null) ??
+      project.tracks.find((t) => t.type === trackType) ??
+      project.tracks[0];
+    if (!track || track.locked) return;
+    const desired = Math.max(0, opts?.start ?? playhead);
+    const clipId = createId();
+    const start = resolveNonOverlappingStart(
+      track.clips,
+      clipId,
+      duration,
+      desired,
+    );
     const clip: Clip = {
-      id: createId(),
+      id: clipId,
       assetId: asset.id,
-      start: playhead,
+      start,
       duration,
       in: 0,
       out: duration,
@@ -430,6 +489,19 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       updatedAt: new Date().toISOString(),
     });
     set({ selectedClipId: clip.id });
+  },
+  moveClipTo: (clipId, target) => {
+    const { project, commit } = get();
+    if (!project) return;
+    commit(moveClip(project, clipId, target));
+    set({ selectedClipId: clipId });
+  },
+  trimClipById: (clipId, next) => {
+    const { project, commit } = get();
+    if (!project) return;
+    const found = findClip(project, clipId);
+    if (!found) return;
+    commit(trimClip(project, found.track.id, clipId, next));
   },
   addCanvasElement: (el) => {
     const { project, commit } = get();

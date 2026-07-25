@@ -16,11 +16,22 @@
 
 Snap candidates: clip start/end, playhead, markers, other selected clip edges. Threshold: 8 px at current zoom (converted to time).
 
+## Drag and drop
+
+Uses `@atlaskit/pragmatic-drag-and-drop` (same stack as WEB-Marcadores).
+
+| Action | Behavior |
+| --- | --- |
+| Media → track | Drop asset on lane; `start` from cursor X / zoom |
+| Move clip | Drag clip onto a same-type track; non-overlap resolve v1 |
+| Trim | Edge grips (pointer); undo coalesced via `beginGesture` / `endGesture` |
+| Canvas element | PDND + monitor; position in %; one undo entry per drag |
+
 ## Undo / redo
 
 - Stack of `Project` snapshots or inverse patches (prefer patches for memory).
 - Max 100 entries.
-- Coalesce drag-trim updates while pointer down.
+- Coalesce drag-trim / canvas / continuous edits while a gesture is open (`gestureBaseline`).
 
 ## Keyboard map
 

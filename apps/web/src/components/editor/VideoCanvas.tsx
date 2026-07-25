@@ -3,8 +3,9 @@
 import type { CSSProperties, RefObject } from "react";
 import { useRef } from "react";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
-import { renderSvgShape } from "@/lib/openvid/canvas-elements.config";
 import { activeZoomAt, calculateZoomPhaseState } from "@/lib/openvid/zoom";
+import { useCanvasDropLayer } from "@/lib/drag-and-drop";
+import { CanvasElementView } from "@/components/editor/CanvasElementView";
 import { Mockup3DPreview } from "@/components/editor/Mockup3DPreview";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
@@ -74,13 +75,29 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
   const playhead = useProjectStore((s) => s.playhead);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
+  const beginGesture = useProjectStore((s) => s.beginGesture);
+  const endGesture = useProjectStore((s) => s.endGesture);
   const studio = getStudio(project);
   const look = studio.look;
-  const dragRef = useRef<{ id: string; ox: number; oy: number } | null>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
 
-  const wallpaper = look.wallpaperIndex != null
-    ? getWallpaperByIndex(look.wallpaperIndex)
-    : undefined;
+  useCanvasDropLayer(layerRef, {
+    onDragStart: (id) => {
+      selectCanvasElement(id);
+      beginGesture();
+    },
+    onMove: (id, x, y) => {
+      updateCanvasElement(id, { x, y });
+    },
+    onDragEnd: () => {
+      endGesture();
+    },
+  });
+
+  const wallpaper =
+    look.wallpaperIndex != null
+      ? getWallpaperByIndex(look.wallpaperIndex)
+      : undefined;
 
   const zoomFrag = activeZoomAt(studio.zoomFragments, playhead);
   const zoomState = zoomFrag
@@ -135,111 +152,40 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
         {hasWindowChrome ? <FrameChrome id={frameId} /> : null}
         <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
           {!hasWindowChrome ? <FrameChrome id={frameId} /> : null}
-        {previewSrc ? (
-          <video
-            ref={videoRef}
-            src={previewSrc}
-            className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
-            style={{ filter: filterCss }}
-            muted={look.muteOriginalAudio}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-sm text-muted">
-            Sin media
-          </div>
-        )}
-        {show3d && studio.mockup.mockup3dDevice ? (
-          <Mockup3DPreview
-            deviceId={studio.mockup.mockup3dDevice}
-            videoRef={videoRef}
-            pose={studio.mockup.pose}
-          />
-        ) : null}
+          {previewSrc ? (
+            <video
+              ref={videoRef}
+              src={previewSrc}
+              className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
+              style={{ filter: filterCss }}
+              muted={look.muteOriginalAudio}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm text-muted">
+              Sin media
+            </div>
+          )}
+          {show3d && studio.mockup.mockup3dDevice ? (
+            <Mockup3DPreview
+              deviceId={studio.mockup.mockup3dDevice}
+              videoRef={videoRef}
+              pose={studio.mockup.pose}
+            />
+          ) : null}
 
-        {/* Canvas elements layer (% coords) */}
-        <div className="pointer-events-none absolute inset-0">
-          {[...studio.canvasElements]
-            .filter((e) => e.visible !== false)
-            .sort((a, b) => a.zIndex - b.zIndex)
-            .map((el) => (
-              <div
-                key={el.id}
-                className={`pointer-events-auto absolute cursor-move ${
-                  studio.selectedElementId === el.id ? "ring-2 ring-accent" : ""
-                }`}
-                style={{
-                  left: `${el.x}%`,
-                  top: `${el.y}%`,
-                  width: `${el.width}%`,
-                  height: `${el.height}%`,
-                  opacity: el.opacity,
-                  transform: `rotate(${el.rotation}deg)`,
-                }}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  selectCanvasElement(el.id);
-                  const parent = e.currentTarget.parentElement;
-                  if (!parent) return;
-                  const rect = parent.getBoundingClientRect();
-                  dragRef.current = {
-                    id: el.id,
-                    ox: ((e.clientX - rect.left) / rect.width) * 100 - el.x,
-                    oy: ((e.clientY - rect.top) / rect.height) * 100 - el.y,
-                  };
-                  function onMove(ev: MouseEvent) {
-                    if (!dragRef.current || !parent) return;
-                    const r = parent.getBoundingClientRect();
-                    const x =
-                      ((ev.clientX - r.left) / r.width) * 100 -
-                      dragRef.current.ox;
-                    const y =
-                      ((ev.clientY - r.top) / r.height) * 100 -
-                      dragRef.current.oy;
-                    updateCanvasElement(dragRef.current.id, {
-                      x: Math.max(0, Math.min(90, x)),
-                      y: Math.max(0, Math.min(90, y)),
-                    });
-                  }
-                  function onUp() {
-                    dragRef.current = null;
-                    window.removeEventListener("mousemove", onMove);
-                    window.removeEventListener("mouseup", onUp);
-                  }
-                  window.addEventListener("mousemove", onMove);
-                  window.addEventListener("mouseup", onUp);
-                }}
-              >
-                {el.type === "image" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={el.imagePath}
-                    alt=""
-                    className="h-full w-full object-contain"
-                    draggable={false}
-                  />
-                ) : el.type === "svg" ? (
-                  renderSvgShape(el.svgId, el.color ?? "#fff")
-                ) : (
-                  <div
-                    className="flex h-full w-full items-center justify-center text-center"
-                    style={{
-                      color: el.color,
-                      fontSize: el.fontSize / 3,
-                      fontFamily: el.fontFamily,
-                      fontWeight:
-                        el.fontWeight === "bold"
-                          ? 700
-                          : el.fontWeight === "medium"
-                            ? 500
-                            : 400,
-                    }}
-                  >
-                    {el.content}
-                  </div>
-                )}
-              </div>
-            ))}
-        </div>
+          <div ref={layerRef} className="pointer-events-none absolute inset-0">
+            {[...studio.canvasElements]
+              .filter((e) => e.visible !== false)
+              .sort((a, b) => a.zIndex - b.zIndex)
+              .map((el) => (
+                <CanvasElementView
+                  key={el.id}
+                  el={el}
+                  selected={studio.selectedElementId === el.id}
+                  onSelect={() => selectCanvasElement(el.id)}
+                />
+              ))}
+          </div>
         </div>
       </div>
     </div>

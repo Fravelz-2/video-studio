@@ -13,6 +13,7 @@ import {
 import type { EditorAsset } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
 import { RecordingPanel } from "@/components/editor/RecordingPanel";
+import { useAssetDraggable } from "@/lib/drag-and-drop";
 
 type Props = { projectId: string };
 
@@ -41,6 +42,7 @@ function AssetThumb({ asset }: { asset: EditorAsset }) {
           src={`/api/media/${asset.id}`}
           alt={asset.originalName}
           className="h-full w-full object-cover"
+          draggable={false}
         />
         <span className="absolute right-1 top-1 rounded bg-black/60 p-0.5 text-white">
           <IconImage className="h-3 w-3" />
@@ -55,6 +57,7 @@ function AssetThumb({ asset }: { asset: EditorAsset }) {
         className="h-full w-full object-cover"
         muted
         preload="metadata"
+        draggable={false}
       />
       <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-base text-white">
         {formatDuration(asset.probe?.durationSec) || (
@@ -62,6 +65,34 @@ function AssetThumb({ asset }: { asset: EditorAsset }) {
         )}
       </span>
     </div>
+  );
+}
+
+function AssetCard({
+  asset,
+  onPlace,
+}: {
+  asset: EditorAsset;
+  onPlace: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useAssetDraggable(ref, asset.id, true);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onDoubleClick={onPlace}
+      className="group cursor-grab overflow-hidden rounded-md border border-border bg-panel-elevated text-left active:cursor-grabbing"
+      title={`${asset.originalName} — arrastra al timeline o doble clic`}
+    >
+      <div className="aspect-video">
+        <AssetThumb asset={asset} />
+      </div>
+      <p className="truncate px-1.5 py-1 text-base text-muted">
+        {asset.originalName}
+      </p>
+    </button>
   );
 }
 
@@ -194,70 +225,61 @@ export function MediaLibrary({ projectId }: Props) {
       {tab === "grabar" ? (
         <RecordingPanel projectId={projectId} />
       ) : (
-      <div
-        className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) void onImport(f);
-        }}
-      >
-        {filtered.length === 0 ? (
-          <button
-            type="button"
-            disabled={importing}
-            onClick={() => inputRef.current?.click()}
-            className={`flex min-h-[180px] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-8 text-center transition-colors ${
-              dragOver
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border text-muted hover:border-accent hover:text-accent"
-            }`}
-          >
-            <IconUpload className="h-8 w-8 opacity-70" />
-            <p className="text-sm font-medium text-foreground">
-              {importing ? "Importando…" : "Arrastra un video aquí"}
-            </p>
-            <p className="text-base">MP4 / MOV recomendado</p>
-            <span className="mt-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
-              Elegir archivo
-            </span>
-          </button>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            {filtered.map((asset) => (
-              <button
-                key={asset.id}
-                type="button"
-                onDoubleClick={() => placeAssetOnTimeline(asset)}
-                className="group overflow-hidden rounded-md border border-border bg-panel-elevated text-left"
-                title={`${asset.originalName} — doble clic para timeline`}
-              >
-                <div className="aspect-video">
-                  <AssetThumb asset={asset} />
-                </div>
-                <p className="truncate px-1.5 py-1 text-base text-muted">
-                  {asset.originalName}
-                </p>
-              </button>
-            ))}
+        <div
+          className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const f = e.dataTransfer.files?.[0];
+            if (f) void onImport(f);
+          }}
+        >
+          {filtered.length === 0 ? (
             <button
               type="button"
               disabled={importing}
               onClick={() => inputRef.current?.click()}
-              className="flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-base text-muted hover:border-accent hover:text-accent"
+              className={`flex min-h-[180px] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-8 text-center transition-colors ${
+                dragOver
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-border text-muted hover:border-accent hover:text-accent"
+              }`}
             >
-              <IconUpload className="h-5 w-5" />
-              {importing ? "…" : "Importar"}
+              <IconUpload className="h-8 w-8 opacity-70" />
+              <p className="text-sm font-medium text-foreground">
+                {importing ? "Importando…" : "Arrastra un video aquí"}
+              </p>
+              <p className="text-base">MP4 / MOV recomendado</p>
+              <span className="mt-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
+                Elegir archivo
+              </span>
             </button>
-          </div>
-        )}
-      </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {filtered.map((asset) => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  onPlace={() => placeAssetOnTimeline(asset)}
+                />
+              ))}
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => inputRef.current?.click()}
+                className="flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-base text-muted hover:border-accent hover:text-accent"
+              >
+                <IconUpload className="h-5 w-5" />
+                {importing ? "…" : "Importar"}
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

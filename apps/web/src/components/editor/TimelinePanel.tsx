@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   IconBookmark,
   IconEye,
@@ -14,6 +14,7 @@ import {
   IconTrash2,
   IconUndo2,
 } from "@/components/icons";
+import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { useProjectStore } from "@/stores/project-store";
 
 function formatRuler(sec: number): string {
@@ -22,18 +23,10 @@ function formatRuler(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function clipColor(trackType: string, index: number): string {
-  if (trackType === "audio") return index % 2 === 0 ? "bg-audio/80" : "bg-accent/70";
-  if (trackType === "overlay") return "bg-accent/80";
-  return "bg-accent-soft";
-}
-
 export function TimelinePanel() {
   const project = useProjectStore((s) => s.project);
   const playhead = useProjectStore((s) => s.playhead);
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
-  const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const selectClip = useProjectStore((s) => s.selectClip);
   const timelineZoom = useProjectStore((s) => s.timelineZoom);
   const setTimelineZoom = useProjectStore((s) => s.setTimelineZoom);
   const undo = useProjectStore((s) => s.undo);
@@ -44,6 +37,8 @@ export function TimelinePanel() {
   const activeTool = useProjectStore((s) => s.activeTool);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const deleteContextual = useProjectStore((s) => s.deleteContextual);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollLeft, setScrollLeft] = useState(0);
 
   const duration = useMemo(() => {
     if (!project) return 40;
@@ -147,7 +142,7 @@ export function TimelinePanel() {
         </div>
       </div>
 
-        <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
+      <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
         <div className="w-36 shrink-0">
           <div className="mb-[var(--layout-gap)] h-6 bg-panel-elevated" />
           {project.tracks.map((track) => (
@@ -188,13 +183,18 @@ export function TimelinePanel() {
           ))}
         </div>
 
-        <div className="min-w-0 flex-1 overflow-auto">
+        <div
+          ref={scrollRef}
+          className="min-w-0 flex-1 overflow-auto"
+          onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+        >
           <div style={{ width: widthPx, minWidth: "100%" }}>
             <div
               className="relative mb-[var(--layout-gap)] h-6 cursor-pointer bg-panel-elevated"
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
-                const x = e.clientX - rect.left + e.currentTarget.parentElement!.parentElement!.scrollLeft;
+                const x =
+                  e.clientX - rect.left + (scrollRef.current?.scrollLeft ?? 0);
                 setPlayhead(Math.max(0, x / timelineZoom));
               }}
             >
@@ -220,70 +220,16 @@ export function TimelinePanel() {
             </div>
 
             <div className="relative">
-              {project.tracks.map((track, ti) => {
-                const sorted = [...track.clips].sort((a, b) => a.start - b.start);
-                return (
-                  <div
-                    key={track.id}
-                    className={`relative mb-px h-10 ${
-                      track.hidden ? "opacity-40" : ""
-                    }`}
-                    style={{ width: widthPx }}
-                  >
-                    {sorted.map((clip, ci) => {
-                      const next = sorted[ci + 1];
-                      const adjacent =
-                        next &&
-                        Math.abs(next.start - (clip.start + clip.duration)) < 0.05;
-                      return (
-                        <div key={clip.id}>
-                          <button
-                            type="button"
-                            disabled={track.locked}
-                            onClick={() => {
-                              selectClip(clip.id);
-                              if (activeTool === "razor") {
-                                splitAtPlayhead();
-                              }
-                            }}
-                            className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-base ${clipColor(
-                              track.type,
-                              ti,
-                            )} ${
-                              selectedClipId === clip.id
-                                ? "ring-2 ring-accent ring-offset-1 ring-offset-panel"
-                                : ""
-                            }`}
-                            style={{
-                              left: clip.start * timelineZoom,
-                              width: Math.max(16, clip.duration * timelineZoom),
-                            }}
-                            title={clip.label ?? clip.id}
-                          >
-                            <span className="block truncate">
-                              {clip.label ?? clip.id.slice(0, 8)}
-                            </span>
-                            {track.type === "audio" ? (
-                              <span className="mt-0.5 block h-2 w-full rounded-sm bg-white/20" />
-                            ) : null}
-                          </button>
-                          {adjacent ? (
-                            <span
-                              className="absolute top-2 z-[1] text-white/80"
-                              style={{
-                                left:
-                                  (clip.start + clip.duration) * timelineZoom - 8,
-                              }}
-                            >
-                              <IconLayers2 className="h-3 w-3" />
-                            </span>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+              {project.tracks.map((track, ti) => (
+                <TimelineTrackLane
+                  key={track.id}
+                  track={track}
+                  trackIndex={ti}
+                  widthPx={widthPx}
+                  timelineZoom={timelineZoom}
+                  scrollLeft={scrollLeft}
+                />
+              ))}
 
               <div
                 className="pointer-events-none absolute top-0 z-10 w-px bg-accent"

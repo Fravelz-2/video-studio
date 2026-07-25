@@ -73,6 +73,76 @@ export function trimClip(
   };
 }
 
+/** Push `desiredStart` forward until the interval does not overlap other clips. */
+export function resolveNonOverlappingStart(
+  clips: Clip[],
+  excludeId: string,
+  duration: number,
+  desiredStart: number,
+): number {
+  let start = Math.max(0, desiredStart);
+  const others = clips
+    .filter((c) => c.id !== excludeId)
+    .sort((a, b) => a.start - b.start);
+  for (const o of others) {
+    const end = start + duration;
+    if (end <= o.start + 1e-6) break;
+    if (start < o.start + o.duration && end > o.start) {
+      start = o.start + o.duration;
+    }
+  }
+  return start;
+}
+
+export function moveClip(
+  project: Project,
+  clipId: string,
+  target: { trackId: string; start: number },
+): Project {
+  let moving: Clip | null = null;
+  let sourceTrack: Track | null = null;
+  for (const track of project.tracks) {
+    const clip = track.clips.find((c) => c.id === clipId);
+    if (clip) {
+      moving = clip;
+      sourceTrack = track;
+      break;
+    }
+  }
+  if (!moving || !sourceTrack) return project;
+
+  const dest = project.tracks.find((t) => t.id === target.trackId);
+  if (!dest || dest.locked) return project;
+  if (dest.type !== sourceTrack.type) return project;
+
+  const without = project.tracks.map((track) => ({
+    ...track,
+    clips:
+      track.id === sourceTrack!.id
+        ? track.clips.filter((c) => c.id !== clipId)
+        : track.clips,
+  }));
+
+  const destAfter = without.find((t) => t.id === dest.id)!;
+  const start = resolveNonOverlappingStart(
+    destAfter.clips,
+    clipId,
+    moving.duration,
+    target.start,
+  );
+  const placed: Clip = { ...moving, start };
+
+  return {
+    ...project,
+    tracks: without.map((track) =>
+      track.id === dest.id
+        ? { ...track, clips: [...track.clips, placed] }
+        : track,
+    ),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function rippleDelete(
   project: Project,
   trackId: string,
