@@ -13,8 +13,18 @@ import { VideoCanvas } from "@/components/editor/VideoCanvas";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
 
+const ASPECT_PRESETS = ["16:9", "9:16", "1:1", "4:3", "21:9"] as const;
+
+const SIZE_PRESETS: Array<{ w: number; h: number; label: string }> = [
+  { w: 1920, h: 1080, label: "1080p" },
+  { w: 1280, h: 720, label: "720p" },
+  { w: 1080, h: 1920, label: "1080×1920" },
+  { w: 1080, h: 1080, label: "1:1" },
+  { w: 3840, h: 2160, label: "4K" },
+];
+
 function formatTimecode(seconds: number, fps: number): string {
-  const totalFrames = Math.floor(seconds * fps);
+  const totalFrames = Math.floor(Math.max(0, seconds) * fps);
   const ff = totalFrames % fps;
   const totalSec = Math.floor(totalFrames / fps);
   const ss = totalSec % 60;
@@ -37,12 +47,19 @@ export function PreviewPlayer() {
   const seekRelative = useProjectStore((s) => s.seekRelative);
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
   const colorEq = useProjectStore((s) => s.colorEq);
+  const setLook = useProjectStore((s) => s.setLook);
+  const setProject = useProjectStore((s) => s.setProject);
+  const requestSave = useProjectStore((s) => s.requestSave);
+  const openModule = useProjectStore((s) => s.openModule);
   const studio = getStudio(project);
 
+  const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loop, setLoop] = useState(false);
   const [loadedDuration, setLoadedDuration] = useState<number | null>(null);
   const scrubbing = useRef(false);
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
 
   const previewAsset =
     assets.find((a) => a.kind === "video") ??
@@ -58,6 +75,7 @@ export function PreviewPlayer() {
   const previewSrc = previewAsset ? `/api/media/${previewAsset.id}` : null;
   const frameW = project?.width ?? 1920;
   const frameH = project?.height ?? 1080;
+  const hasVideoEl = Boolean(previewSrc);
 
   useEffect(() => {
     setMediaDuration(duration);
@@ -81,13 +99,40 @@ export function PreviewPlayer() {
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || !hasVideoEl) return;
     if (playing) {
       if (v.paused) void v.play().catch(() => setPlaying(false));
     } else if (!v.paused) {
       v.pause();
     }
-  }, [playing, setPlaying, previewSrc]);
+  }, [playing, setPlaying, hasVideoEl, previewSrc]);
+
+  /** Clock for empty / no-<video> playback over default duration. */
+  useEffect(() => {
+    if (!playing || hasVideoEl) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = ((now - last) / 1000) * playbackRate;
+      last = now;
+      const store = useProjectStore.getState();
+      let next = store.playhead + dt;
+      const dur = store.mediaDuration || DEFAULT_TIMELINE_DURATION_SEC;
+      if (next >= dur) {
+        if (loopRef.current) {
+          next = 0;
+        } else {
+          store.setPlayhead(dur);
+          store.setPlaying(false);
+          return;
+        }
+      }
+      store.setPlayhead(next);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, hasVideoEl, playbackRate]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -103,7 +148,14 @@ export function PreviewPlayer() {
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
-    const onEnded = () => setPlaying(false);
+    const onEnded = () => {
+      if (loopRef.current) {
+        v.currentTime = 0;
+        void v.play();
+        return;
+      }
+      setPlaying(false);
+    };
     v.addEventListener("loadedmetadata", onMeta);
     v.addEventListener("timeupdate", onTime);
     v.addEventListener("play", onPlay);
@@ -122,11 +174,55 @@ export function PreviewPlayer() {
     seekRelative(frames / fps);
   }
 
+  function handlePlayPause() {
+    if (!playing && playhead >= duration - 1 / fps) {
+      setPlayhead(0);
+      if (videoRef.current) videoRef.current.currentTime = 0;
+    }
+    togglePlay();
+  }
+
+  function cycleAspect() {
+    const cur = studio.look.aspectRatio;
+    const idx = ASPECT_PRESETS.indexOf(
+      cur as (typeof ASPECT_PRESETS)[number],
+    );
+    const next = ASPECT_PRESETS[(idx + 1) % ASPECT_PRESETS.length] ?? "16:9";
+    setLook({ aspectRatio: next });
+  }
+
+  function cycleSize() {
+    if (!project) return;
+    const idx = SIZE_PRESETS.findIndex(
+      (p) => p.w === project.width && p.h === project.height,
+    );
+    const next = SIZE_PRESETS[(idx + 1) % SIZE_PRESETS.length] ?? SIZE_PRESETS[0];
+    setProject({ ...project, width: next.w, height: next.h });
+    requestSave();
+  }
+
+  async function toggleFullscreen() {
+    const el = sectionRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
   const filter = `brightness(${1 + colorEq.brightness}) contrast(${colorEq.contrast}) saturate(${colorEq.saturation})`;
   const progress = duration > 0 ? Math.min(100, (playhead / duration) * 100) : 0;
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel">
+    <section
+      ref={sectionRef}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
+    >
       <div className="flex items-center px-3 py-1.5">
         <h2 className="text-xs font-medium text-muted">Reproductor</h2>
         {playbackRate !== 1 ? (
@@ -195,7 +291,7 @@ export function PreviewPlayer() {
             <button
               type="button"
               title={playing ? "Pausa" : "Play"}
-              onClick={() => togglePlay()}
+              onClick={handlePlayPause}
               className="rounded-full bg-accent p-2 text-white hover:bg-accent-hover"
             >
               {playing ? (
@@ -214,7 +310,7 @@ export function PreviewPlayer() {
             </button>
             <button
               type="button"
-              title="Loop"
+              title={loop ? "Loop activo" : "Activar loop"}
               onClick={() => setLoop((v) => !v)}
               className={`rounded p-1.5 hover:bg-panel-elevated ${
                 loop ? "text-accent" : "text-muted hover:text-foreground"
@@ -224,30 +320,30 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <span className="rounded border border-border px-1.5 py-0.5 font-mono text-base text-muted">
+            <button
+              type="button"
+              title="Cambiar resolución del proyecto (clic). Clic derecho: Filtros"
+              onClick={cycleSize}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openModule("filtros");
+              }}
+              className="rounded border border-border px-1.5 py-0.5 font-mono text-base text-muted hover:border-accent hover:text-accent"
+            >
               {frameW}×{frameH}
-            </span>
-            <span className="rounded border border-border px-1.5 py-0.5 text-base text-muted">
+            </button>
+            <button
+              type="button"
+              title="Cambiar relación de aspecto"
+              onClick={cycleAspect}
+              className="rounded border border-border px-1.5 py-0.5 text-base text-muted hover:border-accent hover:text-accent"
+            >
               {studio.look.aspectRatio}
-            </span>
+            </button>
             <button
               type="button"
               title="Pantalla completa"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    const el = videoRef.current?.closest("section");
-                    if (!el) return;
-                    if (!document.fullscreenElement) {
-                      await el.requestFullscreen();
-                    } else {
-                      await document.exitFullscreen();
-                    }
-                  } catch {
-                    /* ignore */
-                  }
-                })();
-              }}
+              onClick={() => void toggleFullscreen()}
               className="rounded p-1 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
               <IconMaximize className="h-4 w-4" />
