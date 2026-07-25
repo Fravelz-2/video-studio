@@ -5,6 +5,7 @@ import { OrbitControls } from "@react-three/drei";
 import {
   Component,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -60,10 +61,8 @@ function DeviceScene({
 
   // Keep latest callbacks without re-triggering GLTF load (unstable deps
   // revoke blob textures mid-decode → THREE.GLTFLoader spam).
-  const onReadyRef = useRef(onReady);
-  const onErrorRef = useRef(onError);
-  onReadyRef.current = onReady;
-  onErrorRef.current = onError;
+  const onReadyEvent = useEffectEvent(onReady);
+  const onErrorEvent = useEffectEvent(onError);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,7 +80,7 @@ function DeviceScene({
 
         const video = videoRef.current;
         if (!video) {
-          onErrorRef.current("No hay vídeo para proyectar en el mockup");
+          onErrorEvent("No hay vídeo para proyectar en el mockup");
           return;
         }
 
@@ -107,10 +106,10 @@ function DeviceScene({
         }
 
         setModel(root);
-        onReadyRef.current();
+        onReadyEvent();
       } catch (err) {
         if (cancelled) return;
-        onErrorRef.current(
+        onErrorEvent(
           err instanceof Error
             ? err.message
             : "No se pudo cargar el modelo 3D",

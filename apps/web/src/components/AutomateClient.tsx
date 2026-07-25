@@ -48,17 +48,21 @@ export function AutomateClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const [selected, setSelected] = useState<Record<number, boolean>>({});
+  const [selected, setSelected] = useState<Record<number, boolean> | null>(null);
 
   const presets = useMemo(
     () => (mode === "prompt" ? PRESETS.filter((p) => p.id === "prompt-to-video") : UPLOAD_PRESETS),
     [mode],
   );
 
-  useEffect(() => {
-    if (mode === "prompt") setPresetId("prompt-to-video");
-    else if (presetId === "prompt-to-video") setPresetId("talking-head-short");
-  }, [mode, presetId]);
+  const highlights = job?.result?.highlights ?? [];
+  const selection = selected ?? Object.fromEntries(highlights.map((_, i) => [i, true]));
+
+  function chooseMode(next: Mode) {
+    setMode(next);
+    if (next === "prompt") setPresetId("prompt-to-video");
+    else setPresetId((id) => (id === "prompt-to-video" ? "talking-head-short" : id));
+  }
 
   const pollJob = useCallback(async (id: string) => {
     const res = await fetch(`/api/jobs/${id}`);
@@ -84,25 +88,12 @@ export function AutomateClient() {
     return () => clearInterval(t);
   }, [job, pollJob]);
 
-  useEffect(() => {
-    const highlights = job?.result?.highlights;
-    if (!highlights?.length) return;
-    setSelected((prev) => {
-      if (Object.keys(prev).length) return prev;
-      const next: Record<number, boolean> = {};
-      highlights.forEach((_, i) => {
-        next[i] = true;
-      });
-      return next;
-    });
-  }, [job?.result?.highlights]);
-
   async function onProcessUpload() {
     if (!file) return;
     setBusy(true);
     setError(null);
     setJob(null);
-    setSelected({});
+    setSelected(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -137,6 +128,7 @@ export function AutomateClient() {
     setBusy(true);
     setError(null);
     setJob(null);
+    setSelected(null);
     try {
       const created = await fetch("/api/projects/from-prompt", {
         method: "POST",
@@ -195,7 +187,7 @@ export function AutomateClient() {
   async function onResume() {
     if (!job?.result?.highlights) return;
     const selectedHighlights = job.result.highlights.filter(
-      (_, i) => selected[i],
+      (_, i) => selection[i],
     );
     if (!selectedHighlights.length) {
       setError("Selecciona al menos un clip");
@@ -252,7 +244,7 @@ export function AutomateClient() {
       <div className="flex gap-2">
         <button
           type="button"
-          onClick={() => setMode("upload")}
+          onClick={() => chooseMode("upload")}
           className={`rounded-lg px-4 py-2 text-sm font-medium ${
             mode === "upload"
               ? "bg-accent text-background"
@@ -263,7 +255,7 @@ export function AutomateClient() {
         </button>
         <button
           type="button"
-          onClick={() => setMode("prompt")}
+          onClick={() => chooseMode("prompt")}
           className={`rounded-lg px-4 py-2 text-sm font-medium ${
             mode === "prompt"
               ? "bg-accent text-background"
@@ -445,12 +437,16 @@ export function AutomateClient() {
                   >
                     <input
                       type="checkbox"
-                      checked={Boolean(selected[i])}
+                      checked={Boolean(selection[i])}
                       onChange={(e) =>
-                        setSelected((prev) => ({
-                          ...prev,
-                          [i]: e.target.checked,
-                        }))
+                        setSelected((prev) => {
+                          const base =
+                            prev ??
+                            Object.fromEntries(
+                              highlights.map((_, idx) => [idx, true]),
+                            );
+                          return { ...base, [i]: e.target.checked };
+                        })
                       }
                     />
                     <div>

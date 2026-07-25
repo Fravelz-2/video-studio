@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 import { useCanvasDropLayer, catalogElementToCanvas } from "@/lib/drag-and-drop";
@@ -221,11 +221,6 @@ export function VideoCanvas({
     },
     [],
   );
-
-  useEffect(() => {
-    setMockup3dStatus("loading");
-    setMockup3dError(null);
-  }, [mockup3dDevice]);
 
   useCanvasDropLayer(layerRef, {
     onDragStart: (id) => {
