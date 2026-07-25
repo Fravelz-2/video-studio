@@ -226,7 +226,8 @@ export function ProjectsModal() {
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-base text-muted">
-              Elige un proyecto o crea uno nuevo.
+              Elige un proyecto o crea uno nuevo. Renombrar/eliminar desde aquí
+              — próximamente.
             </p>
             <CreateProjectButton
               label="Nuevo"

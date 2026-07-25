@@ -30,8 +30,7 @@ export const shortcutSections: ShortcutSection[] = [
     title: "Herramientas",
     rows: [
       { keys: "V", desc: "Herramienta seleccionar" },
-      { keys: "B", desc: "Herramienta razor (cortar)" },
-      { keys: "H", desc: "Herramienta mano (pan — stub)" },
+      { keys: "B", desc: "Herramienta razor (cortar en el clic)" },
     ],
   },
   {
@@ -47,9 +46,9 @@ export const shortcutSections: ShortcutSection[] = [
     title: "Archivo y UI",
     rows: [
       { keys: "Ctrl+S / Cmd+S", desc: "Guardar proyecto ahora" },
-      { keys: "Ctrl+E / Cmd+E", desc: "Abrir Ajustes / export" },
+      { keys: "Ctrl+E / Cmd+E", desc: "Abrir exportar MP4" },
       { keys: "? / Ctrl+/", desc: "Mostrar atajos" },
-      { keys: "Esc", desc: "Deseleccionar / cerrar ayuda" },
+      { keys: "Esc", desc: "Cerrar modal / cancelar gesto / deseleccionar" },
     ],
   },
 ];

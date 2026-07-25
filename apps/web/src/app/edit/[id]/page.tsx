@@ -1,6 +1,27 @@
+import type { Metadata } from "next";
 import { EditorClient } from "@/components/EditorClient";
+import { prisma } from "@video-studio/db";
 
 type Props = { params: Promise<{ id: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params;
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id },
+      select: { name: true },
+    });
+    return {
+      title: project?.name?.trim() || "Editor",
+      robots: { index: false, follow: false },
+    };
+  } catch {
+    return {
+      title: "Editor",
+      robots: { index: false, follow: false },
+    };
+  }
+}
 
 export default async function EditPage({ params }: Props) {
   const { id } = await params;

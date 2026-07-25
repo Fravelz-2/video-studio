@@ -7,7 +7,7 @@ import { MOCKUP_2D_IDS, MOCKUP_3D_DEVICES } from "@video-studio/core";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import { useThemeStore } from "@/stores/theme-store";
 import type { UiTheme } from "@/lib/theme";
-import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
+import { ClientExportInline } from "@/components/editor/ClientExportDialog";
 
 function DeviceModel({ url }: { url: string }) {
   const { scene } = useGLTF(url);
@@ -205,7 +205,7 @@ export function MockupPanel() {
           </>
         ) : null}
 
-        <ClientExportDialog />
+        <ClientExportInline />
       </div>
     </div>
   );

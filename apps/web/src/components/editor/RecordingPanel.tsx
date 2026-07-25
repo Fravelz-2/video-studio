@@ -8,11 +8,9 @@ type Props = { projectId: string };
 
 export function RecordingPanel({ projectId }: Props) {
   const setAssets = useProjectStore((s) => s.setAssets);
-  const assets = useProjectStore((s) => s.assets);
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [includeCamera, setIncludeCamera] = useState(false);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
@@ -30,23 +28,9 @@ export function RecordingPanel({ projectId }: Props) {
         video: true,
         audio: true,
       });
-      let stream: MediaStream = display;
-      if (includeCamera) {
-        try {
-          const cam = await navigator.mediaDevices.getUserMedia({
-            video: true,
-            audio: false,
-          });
-          // Keep screen as primary; camera tracks available for future PiP.
-          cam.getTracks().forEach((t) => display.addTrack(t));
-          stream = display;
-        } catch {
-          /* camera optional */
-        }
-      }
-      streamRef.current = stream;
+      streamRef.current = display;
       chunksRef.current = [];
-      const rec = new MediaRecorder(stream, {
+      const rec = new MediaRecorder(display, {
         mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
           ? "video/webm;codecs=vp9"
           : "video/webm",
@@ -85,7 +69,8 @@ export function RecordingPanel({ projectId }: Props) {
               audioCodec: null,
             },
           };
-          setAssets([next, ...assets.filter((a) => a.id !== next.id)]);
+          const current = useProjectStore.getState().assets;
+          setAssets([next, ...current.filter((a) => a.id !== next.id)]);
           placeAssetOnTimeline(next);
         })();
       };
@@ -100,17 +85,11 @@ export function RecordingPanel({ projectId }: Props) {
   return (
     <div className="space-y-3 p-2">
       <p className="text-base text-muted">
-        Graba pantalla (y cámara opcional). Se importa al proyecto y timeline.
+        Graba la pantalla. Se importa al proyecto y a la timeline.
       </p>
-      <label className="flex items-center justify-between text-base text-muted">
-        Incluir cámara
-        <input
-          type="checkbox"
-          checked={includeCamera}
-          onChange={(e) => setIncludeCamera(e.target.checked)}
-          className="accent-accent"
-        />
-      </label>
+      <p className="text-base text-muted opacity-70">
+        Overlay de cámara (PiP) — próximamente.
+      </p>
       {!recording ? (
         <button
           type="button"
@@ -129,7 +108,6 @@ export function RecordingPanel({ projectId }: Props) {
         </button>
       )}
       {error ? <p className="text-base text-danger">{error}</p> : null}
-      <p className="text-base text-muted">Atajos: usa el botón (Alt+S en OpenVid).</p>
     </div>
   );
 }

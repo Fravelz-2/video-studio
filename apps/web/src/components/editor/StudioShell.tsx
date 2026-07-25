@@ -60,6 +60,12 @@ export function StudioShell({ projectId, onExport }: Props) {
 
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      <a
+        href="#studio-main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-accent focus:px-3 focus:py-2 focus:text-xs focus:text-white"
+      >
+        Saltar al contenido principal
+      </a>
       <div className="flex items-center justify-center bg-accent-soft/80 px-3 py-1 text-base text-accent xl:hidden">
         Escritorio recomendado (≥1280px) para editar con comodidad.
       </div>
@@ -67,18 +73,25 @@ export function StudioShell({ projectId, onExport }: Props) {
       <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
         <ModuleNav />
         {catalogOpen ? (
-          <div className="relative flex w-[340px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-6 py-4">
+          <aside
+            className="relative flex w-[340px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-6 py-4"
+            aria-label="Catálogo"
+          >
             <button
               type="button"
               title="Ocultar panel"
               aria-label="Ocultar panel de catálogo"
+              aria-expanded={true}
+              aria-controls="catalog-panel"
               onClick={() => toggleCatalog()}
               className="absolute right-2 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
               <IconChevronLeft className="h-4 w-4" />
             </button>
-            {modulePanel()}
-          </div>
+            <div id="catalog-panel" className="min-h-0 flex-1 overflow-hidden">
+              {modulePanel()}
+            </div>
+          </aside>
         ) : (
           <button
             type="button"
@@ -91,7 +104,11 @@ export function StudioShell({ projectId, onExport }: Props) {
             <IconChevronRight className="h-4 w-4" />
           </button>
         )}
-        <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
+        <main
+          id="studio-main"
+          className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]"
+          tabIndex={-1}
+        >
           <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
             <PreviewPlayer />
             {inspectorOpen ? (
@@ -110,7 +127,7 @@ export function StudioShell({ projectId, onExport }: Props) {
             )}
           </div>
           <TimelinePanel />
-        </div>
+        </main>
       </div>
       <StatusBar />
       <ShortcutsHelpDialog />

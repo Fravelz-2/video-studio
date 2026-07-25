@@ -1,4 +1,4 @@
-import { absoluteFromStorage, exportsDir, thumbsDir } from "@video-studio/db";
+import { assertSafeId, exportsDir, thumbsDir } from "@video-studio/db";
 import { createReadStream } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
@@ -18,17 +18,29 @@ const ALLOWED = new Set([
 
 export async function GET(_req: Request, { params }: Params) {
   const { jobId, file } = await params;
+
+  try {
+    assertSafeId(jobId);
+  } catch {
+    return NextResponse.json({ error: "invalid job id" }, { status: 400 });
+  }
+
   const safe = path.basename(file);
-  if (!ALLOWED.has(safe) && !safe.endsWith(".mp4") && !safe.endsWith(".jpg")) {
+  if (!ALLOWED.has(safe)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const candidates = [
-    path.join(exportsDir(jobId), safe),
-    path.join(thumbsDir(jobId), safe),
-  ];
+  let exportsPath: string;
+  let thumbsPath: string;
+  try {
+    exportsPath = path.join(exportsDir(jobId), safe);
+    thumbsPath = path.join(thumbsDir(jobId), safe);
+  } catch {
+    return NextResponse.json({ error: "invalid path" }, { status: 400 });
+  }
+
   let abs: string | null = null;
-  for (const c of candidates) {
+  for (const c of [exportsPath, thumbsPath]) {
     try {
       await access(c);
       abs = c;
@@ -38,14 +50,7 @@ export async function GET(_req: Request, { params }: Params) {
     }
   }
   if (!abs) {
-    // also allow relative storage path decode
-    try {
-      const decoded = absoluteFromStorage(decodeURIComponent(safe));
-      await access(decoded);
-      abs = decoded;
-    } catch {
-      return NextResponse.json({ error: "not found" }, { status: 404 });
-    }
+    return NextResponse.json({ error: "not found" }, { status: 404 });
   }
 
   const st = await stat(abs);

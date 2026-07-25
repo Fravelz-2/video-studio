@@ -16,7 +16,7 @@ import {
 } from "@/components/icons";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { useProjectStore } from "@/stores/project-store";
-import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
+import { compositionDuration } from "@video-studio/core";
 
 function formatRuler(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -34,6 +34,8 @@ export function TimelinePanel() {
   const setTimelineHeight = useProjectStore((s) => s.setTimelineHeight);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
+  const past = useProjectStore((s) => s.past);
+  const future = useProjectStore((s) => s.future);
   const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
   const addMarkerAtPlayhead = useProjectStore((s) => s.addMarkerAtPlayhead);
   const setTrackFlags = useProjectStore((s) => s.setTrackFlags);
@@ -65,17 +67,8 @@ export function TimelinePanel() {
   }
 
   const duration = useMemo(() => {
-    if (!project) return DEFAULT_TIMELINE_DURATION_SEC;
-    let max = DEFAULT_TIMELINE_DURATION_SEC;
-    for (const t of project.tracks) {
-      for (const c of t.clips) {
-        max = Math.max(max, c.start + c.duration);
-      }
-    }
-    return Math.max(
-      DEFAULT_TIMELINE_DURATION_SEC,
-      Math.ceil(max / 10) * 10,
-    );
+    const base = compositionDuration(project);
+    return Math.max(base, Math.ceil(base / 10) * 10);
   }, [project]);
 
   const widthPx = duration * timelineZoom;
@@ -107,16 +100,20 @@ export function TimelinePanel() {
         <button
           type="button"
           title="Deshacer"
+          disabled={past.length === 0}
+          aria-disabled={past.length === 0}
           onClick={() => undo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
         >
           <IconUndo2 className="h-4 w-4" />
         </button>
         <button
           type="button"
           title="Rehacer"
+          disabled={future.length === 0}
+          aria-disabled={future.length === 0}
           onClick={() => redo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
         >
           <IconRedo2 className="h-4 w-4" />
         </button>

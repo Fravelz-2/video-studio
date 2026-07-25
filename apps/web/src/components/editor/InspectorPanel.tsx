@@ -19,6 +19,9 @@ function SliderRow({
   step,
   display,
   onChange,
+  onGestureStart,
+  onGestureEnd,
+  disabled,
 }: {
   label: string;
   value: number;
@@ -27,9 +30,12 @@ function SliderRow({
   step: number;
   display?: string;
   onChange: (v: number) => void;
+  onGestureStart?: () => void;
+  onGestureEnd?: () => void;
+  disabled?: boolean;
 }) {
   return (
-    <label className="block text-base text-muted">
+    <label className={`block text-base text-muted ${disabled ? "opacity-50" : ""}`}>
       <span className="mb-1 flex justify-between">
         <span>{label}</span>
         <span className="text-foreground">{display ?? value}</span>
@@ -40,6 +46,10 @@ function SliderRow({
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
+        onPointerDown={() => onGestureStart?.()}
+        onPointerUp={() => onGestureEnd?.()}
+        onPointerCancel={() => onGestureEnd?.()}
         onChange={(e) => onChange(Number(e.target.value))}
         className="studio-slider w-full"
         style={{
@@ -89,6 +99,8 @@ export function InspectorPanel() {
   const updateSelectedClipOpacity = useProjectStore(
     (s) => s.updateSelectedClipOpacity,
   );
+  const beginGesture = useProjectStore((s) => s.beginGesture);
+  const endGesture = useProjectStore((s) => s.endGesture);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
@@ -263,6 +275,8 @@ export function InspectorPanel() {
                 max={300}
                 step={1}
                 display={`${scale}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => {
                   const s = v / 100;
                   updateSelectedClipTransform({ scaleX: s, scaleY: s });
@@ -299,6 +313,8 @@ export function InspectorPanel() {
                 max={180}
                 step={1}
                 display={`${Math.round(clip.transform.rotation)}°`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => updateSelectedClipTransform({ rotation: v })}
               />
               <SliderRow
@@ -308,6 +324,8 @@ export function InspectorPanel() {
                 max={100}
                 step={1}
                 display={`${opacity}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => updateSelectedClipOpacity(v / 100)}
               />
             </Accordion>
@@ -319,6 +337,8 @@ export function InspectorPanel() {
                 max={40}
                 step={1}
                 display={`${cropLeft}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => {
                   const x = v / 100;
                   const w = Math.max(0.1, 1 - x - cropRight / 100);
@@ -334,6 +354,8 @@ export function InspectorPanel() {
                 max={40}
                 step={1}
                 display={`${cropRight}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => {
                   const right = v / 100;
                   const w = Math.max(0.1, 1 - crop.x - right);
@@ -349,6 +371,8 @@ export function InspectorPanel() {
                 max={40}
                 step={1}
                 display={`${cropTop}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => {
                   const y = v / 100;
                   const h = Math.max(0.1, 1 - y - cropBottom / 100);
@@ -364,6 +388,8 @@ export function InspectorPanel() {
                 max={40}
                 step={1}
                 display={`${cropBottom}%`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
                 onChange={(v) => {
                   const bottom = v / 100;
                   const h = Math.max(0.1, 1 - crop.y - bottom);
@@ -374,16 +400,29 @@ export function InspectorPanel() {
               />
             </Accordion>
             <Accordion title="Composición" defaultOpen={false}>
-              <label className="flex items-center justify-between text-base text-muted">
+              <label className="flex items-center justify-between text-base text-muted opacity-60">
                 Blend normal
-                <input type="checkbox" defaultChecked className="accent-accent" />
+                <input
+                  type="checkbox"
+                  checked
+                  disabled
+                  title="Próximamente"
+                  className="accent-accent"
+                />
               </label>
+              <p className="text-base text-muted">Próximamente</p>
             </Accordion>
             <Accordion title="Estabilización" defaultOpen={false}>
-              <label className="flex items-center justify-between text-base text-muted">
+              <label className="flex items-center justify-between text-base text-muted opacity-60">
                 Activar
-                <input type="checkbox" className="accent-accent" />
+                <input
+                  type="checkbox"
+                  disabled
+                  title="Próximamente"
+                  className="accent-accent"
+                />
               </label>
+              <p className="text-base text-muted">Próximamente</p>
             </Accordion>
           </>
         ) : null}
@@ -397,9 +436,13 @@ export function InspectorPanel() {
               max={12}
               step={0.5}
               display="0 dB"
+              disabled
               onChange={() => {}}
             />
-            <p className="text-base text-muted">Motor de audio — próximamente.</p>
+            <p className="text-base text-muted">
+              Motor de audio por clip — próximamente. Usa el módulo Audio para
+              mute/volumen maestro.
+            </p>
           </div>
         ) : null}
 
@@ -411,6 +454,8 @@ export function InspectorPanel() {
               min={-1}
               max={1}
               step={0.05}
+              onGestureStart={beginGesture}
+              onGestureEnd={endGesture}
               onChange={(v) => setColorEq((c) => ({ ...c, brightness: v }))}
             />
             <SliderRow
@@ -419,6 +464,8 @@ export function InspectorPanel() {
               min={0.5}
               max={2}
               step={0.05}
+              onGestureStart={beginGesture}
+              onGestureEnd={endGesture}
               onChange={(v) => setColorEq((c) => ({ ...c, contrast: v }))}
             />
             <SliderRow
@@ -427,6 +474,8 @@ export function InspectorPanel() {
               min={0}
               max={2}
               step={0.05}
+              onGestureStart={beginGesture}
+              onGestureEnd={endGesture}
               onChange={(v) => setColorEq((c) => ({ ...c, saturation: v }))}
             />
           </div>
@@ -434,7 +483,8 @@ export function InspectorPanel() {
 
         {tab === "efectos" ? (
           <div className="p-3 text-xs text-muted">
-            Arrastra efectos desde el módulo Efectos. Próximamente.
+            Efectos de clip aún no disponibles. El módulo Zoom gestiona zoom
+            cinemático de secuencia.
           </div>
         ) : null}
       </div>

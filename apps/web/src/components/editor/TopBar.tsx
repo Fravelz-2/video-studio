@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   IconMaximize,
   IconRedo2,
@@ -11,11 +11,12 @@ import {
 } from "@/components/icons";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
-  AccountDropdown,
   HeaderMenus,
   type HeaderMenuId,
 } from "@/components/editor/HeaderMenus";
+import { UserProfileModal } from "@/components/editor/UserProfileModal";
 import { useProjectStore } from "@/stores/project-store";
+import { useUserStore } from "@/stores/user-store";
 
 type Props = {
   onExport: () => void;
@@ -23,22 +24,34 @@ type Props = {
 
 export function TopBar({ onExport }: Props) {
   const [menu, setMenu] = useState<HeaderMenuId>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const project = useProjectStore((s) => s.project);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
+  const past = useProjectStore((s) => s.past);
+  const future = useProjectStore((s) => s.future);
   const saveStatus = useProjectStore((s) => s.saveStatus);
-  const setActiveModule = useProjectStore((s) => s.setActiveModule);
   const toggleShortcutsHelp = useProjectStore((s) => s.toggleShortcutsHelp);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
+  const hydrateUser = useUserStore((s) => s.hydrate);
+  const avatarDataUrl = useUserStore((s) => s.avatarDataUrl);
+  const displayName = useUserStore((s) => s.displayName);
+  const openProfileModal = useUserStore((s) => s.openProfileModal);
+
+  useEffect(() => {
+    hydrateUser();
+  }, [hydrateUser]);
 
   const statusLabel =
     saveStatus === "saving"
       ? "Guardando…"
       : saveStatus === "saved"
-        ? "Guardado automáticamente"
-        : saveStatus === "error"
-          ? "Error al guardar"
-          : "Listo";
+        ? "Guardado"
+        : saveStatus === "dirty"
+          ? "Sin guardar"
+          : saveStatus === "error"
+            ? "Error al guardar"
+            : "Listo";
 
   async function toggleFullscreen() {
     try {
@@ -86,6 +99,45 @@ export function TopBar({ onExport }: Props) {
             Proyectos
           </button>
         </div>
+        <div className="relative md:hidden">
+          <button
+            type="button"
+            title="Más acciones"
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen((v) => !v)}
+            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
+          >
+            ···
+          </button>
+          {mobileOpen ? (
+            <div className="absolute left-0 top-full z-40 mt-1 min-w-[160px] rounded-md border border-border bg-panel py-1 shadow-lg">
+              <CreateProjectButton
+                label="Nuevo"
+                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated disabled:opacity-50"
+              />
+              <button
+                type="button"
+                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated"
+                onClick={() => {
+                  setMobileOpen(false);
+                  openProjectsModal();
+                }}
+              >
+                Proyectos
+              </button>
+              <button
+                type="button"
+                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated"
+                onClick={() => {
+                  setMobileOpen(false);
+                  toggleShortcutsHelp();
+                }}
+              >
+                Atajos
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-col items-center text-center">
@@ -99,22 +151,26 @@ export function TopBar({ onExport }: Props) {
         <button
           type="button"
           title="Deshacer"
+          disabled={past.length === 0}
+          aria-disabled={past.length === 0}
           onClick={() => undo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
         >
           <IconUndo2 className="h-4 w-4" />
         </button>
         <button
           type="button"
           title="Rehacer"
+          disabled={future.length === 0}
+          aria-disabled={future.length === 0}
           onClick={() => redo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
         >
           <IconRedo2 className="h-4 w-4" />
         </button>
         <button
           type="button"
-          title="Pantalla completa"
+          title="Pantalla completa de la app"
           onClick={() => void toggleFullscreen()}
           className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
         >
@@ -122,33 +178,34 @@ export function TopBar({ onExport }: Props) {
         </button>
         <button
           type="button"
-          onClick={() => {
-            setActiveModule("ajustes");
-            onExport();
-          }}
+          onClick={() => onExport()}
           className="ml-1 inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
         >
           <IconUpload className="h-3.5 w-3.5" />
           Exportar
         </button>
-        <div className="relative ml-1">
-          <button
-            type="button"
-            title="Cuenta"
-            aria-haspopup="menu"
-            aria-expanded={menu === "cuenta"}
-            onClick={() =>
-              setMenu(menu === "cuenta" ? null : "cuenta")
-            }
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-accent hover:ring-2 hover:ring-accent/40"
-          >
+        <button
+          type="button"
+          title={displayName.trim() || "Perfil local"}
+          aria-label={displayName.trim() || "Perfil de usuario local"}
+          onClick={() => {
+            setMenu(null);
+            openProfileModal();
+          }}
+          className="relative ml-1 flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-accent-soft text-accent hover:ring-2 hover:ring-accent/40"
+        >
+          {avatarDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarDataUrl}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
             <IconUser className="h-4 w-4" />
-          </button>
-          <AccountDropdown
-            open={menu === "cuenta"}
-            onClose={() => setMenu(null)}
-          />
-        </div>
+          )}
+        </button>
+        <UserProfileModal />
       </div>
     </header>
   );

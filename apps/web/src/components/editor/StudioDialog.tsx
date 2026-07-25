@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -11,6 +12,56 @@ type Props = {
 };
 
 export function StudioDialog({ open, title, onClose, children, wide }: Props) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const lastFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    lastFocusRef.current = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const focusables = () =>
+      panel?.querySelectorAll<HTMLElement>(
+        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+      ) ?? [];
+
+    const id = requestAnimationFrame(() => {
+      const list = focusables();
+      (list[0] ?? panel)?.focus();
+    });
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !panel) return;
+      const list = Array.from(focusables());
+      if (list.length === 0) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = list[0]!;
+      const last = list[list.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      cancelAnimationFrame(id);
+      document.removeEventListener("keydown", onKeyDown, true);
+      lastFocusRef.current?.focus?.();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -18,15 +69,14 @@ export function StudioDialog({ open, title, onClose, children, wide }: Props) {
       className="fixed inset-0 z-50 flex cursor-pointer items-center justify-center bg-black/60 p-4"
       role="presentation"
       onClick={onClose}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`max-h-[85vh] w-full cursor-default overflow-y-auto rounded-[var(--panel-radius)] border border-border bg-panel shadow-2xl ${
+        tabIndex={-1}
+        className={`max-h-[85vh] w-full cursor-default overflow-y-auto rounded-[var(--panel-radius)] border border-border bg-panel shadow-2xl outline-none ${
           wide ? "max-w-lg" : "max-w-md"
         }`}
         onClick={(e) => e.stopPropagation()}

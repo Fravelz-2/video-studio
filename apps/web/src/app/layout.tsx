@@ -14,9 +14,35 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Video Studio",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  ),
+  title: {
+    default: "Video Studio",
+    template: "%s · Video Studio",
+  },
   description:
-    "Automation-first hybrid video editor — upload, preset, export.",
+    "Editor de vídeo híbrido local — automatización, timeline y export.",
+  applicationName: "Video Studio",
+  robots: {
+    index: false,
+    follow: false,
+    googleBot: { index: false, follow: false },
+  },
+  openGraph: {
+    type: "website",
+    locale: "es",
+    siteName: "Video Studio",
+    title: "Video Studio",
+    description:
+      "Editor de vídeo híbrido local — automatización, timeline y export.",
+  },
+  twitter: {
+    card: "summary",
+    title: "Video Studio",
+    description:
+      "Editor de vídeo híbrido local — automatización, timeline y export.",
+  },
 };
 
 /** Avoid FOUC: apply stored theme before paint (default dark). */

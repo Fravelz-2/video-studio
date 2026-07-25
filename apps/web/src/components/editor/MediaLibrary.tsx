@@ -98,12 +98,12 @@ function AssetCard({
 
 export function MediaLibrary({ projectId }: Props) {
   const assets = useProjectStore((s) => s.assets);
-  const setAssets = useProjectStore((s) => s.setAssets);
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
   const [tab, setTab] = useState<"importar" | "grabar">("importar");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
   const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -115,16 +115,41 @@ export function MediaLibrary({ projectId }: Props) {
     });
   }, [assets, kindFilter, query]);
 
+  async function probeDuration(
+    assetId: string,
+    kind: EditorAsset["kind"],
+  ): Promise<number | null> {
+    if (kind !== "video" && kind !== "audio") return kind === "image" ? 5 : null;
+    return new Promise((resolve) => {
+      const el = document.createElement(kind === "audio" ? "audio" : "video");
+      el.preload = "metadata";
+      el.src = `/api/media/${assetId}`;
+      const done = (v: number | null) => {
+        el.removeAttribute("src");
+        el.load();
+        resolve(v);
+      };
+      el.onloadedmetadata = () =>
+        done(Number.isFinite(el.duration) ? el.duration : null);
+      el.onerror = () => done(null);
+      setTimeout(() => done(null), 8000);
+    });
+  }
+
   async function onImport(file: File) {
     setImporting(true);
+    setImportError(null);
     try {
       const fd = new FormData();
       fd.set("file", file);
       fd.set("projectId", projectId);
       const res = await fetch("/api/assets", { method: "POST", body: fd });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setImportError("No se pudo importar el archivo");
+        return;
+      }
       const data = await res.json();
-      const next: EditorAsset = {
+      let next: EditorAsset = {
         id: data.asset.id,
         kind: data.asset.kind,
         originalName: data.asset.originalName,
@@ -139,7 +164,19 @@ export function MediaLibrary({ projectId }: Props) {
           audioCodec: null,
         },
       };
-      setAssets([next, ...assets.filter((a) => a.id !== next.id)]);
+      if (next.probe.durationSec == null) {
+        const durationSec = await probeDuration(next.id, next.kind);
+        if (durationSec != null) {
+          next = {
+            ...next,
+            probe: { ...next.probe, durationSec },
+          };
+        }
+      }
+      const current = useProjectStore.getState().assets;
+      useProjectStore
+        .getState()
+        .setAssets([next, ...current.filter((a) => a.id !== next.id)]);
       placeAssetOnTimeline(next);
     } finally {
       setImporting(false);
@@ -204,11 +241,15 @@ export function MediaLibrary({ projectId }: Props) {
           <button
             type="button"
             className="rounded-md border border-border p-1.5 text-muted hover:text-foreground"
-            title="Filtros"
+            title="Mostrar solo vídeo"
+            onClick={() => setKindFilter("video")}
           >
             <IconFilter className="h-3.5 w-3.5" />
           </button>
         </div>
+        {importError ? (
+          <p className="text-base text-danger">{importError}</p>
+        ) : null}
         <input
           ref={inputRef}
           type="file"

@@ -75,6 +75,11 @@ export interface EditorLook {
   aspectRatio: string;
   muteOriginalAudio: boolean;
   masterVolume: number;
+  colorGrade: {
+    brightness: number;
+    contrast: number;
+    saturation: number;
+  };
 }
 
 export interface MockupState {
@@ -112,6 +117,7 @@ export const DEFAULT_EDITOR_LOOK: EditorLook = {
   aspectRatio: "16:9",
   muteOriginalAudio: false,
   masterVolume: 1,
+  colorGrade: { brightness: 0, contrast: 1, saturation: 1 },
 };
 
 /** Empty project / no-media timeline length (seconds). */

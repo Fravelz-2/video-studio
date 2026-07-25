@@ -6,11 +6,26 @@ import {
   type PipelineStepKey,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const rl = rateLimit(`jobs:${clientKey(req)}`, {
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "rate limit exceeded" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSec) },
+      },
+    );
+  }
+
   const body = createJobBodySchema.parse(await req.json());
   const project = await prisma.project.findUnique({
     where: { id: body.projectId },

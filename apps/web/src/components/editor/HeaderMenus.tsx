@@ -16,7 +16,6 @@ export type HeaderMenuId =
   | "ver"
   | "exportar"
   | "ayuda"
-  | "cuenta"
   | null;
 
 type Props = {
@@ -37,6 +36,8 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const project = useProjectStore((s) => s.project);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
+  const past = useProjectStore((s) => s.past);
+  const future = useProjectStore((s) => s.future);
   const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
   const deleteContextual = useProjectStore((s) => s.deleteContextual);
   const clearSelection = useProjectStore((s) => s.clearSelection);
@@ -46,7 +47,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
   const openModule = useProjectStore((s) => s.openModule);
   const requestSave = useProjectStore((s) => s.requestSave);
-  const setProject = useProjectStore((s) => s.setProject);
+  const commit = useProjectStore((s) => s.commit);
   const toggleShortcutsHelp = useProjectStore((s) => s.toggleShortcutsHelp);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
 
@@ -68,7 +69,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
 
   function renameAndSave() {
     if (!project || !nameDraft.trim()) return;
-    setProject({ ...project, name: nameDraft.trim() });
+    commit({ ...project, name: nameDraft.trim() });
     requestSave();
     close();
   }
@@ -166,12 +167,18 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Deshacer"
                   hint="Ctrl+Z"
-                  onClick={() => run(undo)}
+                  onClick={() => {
+                    if (past.length) run(undo);
+                    else close();
+                  }}
                 />
                 <DropdownItem
                   label="Rehacer"
                   hint="Ctrl+Shift+Z"
-                  onClick={() => run(redo)}
+                  onClick={() => {
+                    if (future.length) run(redo);
+                    else close();
+                  }}
                 />
                 <DropdownSeparator />
                 <DropdownItem
@@ -180,8 +187,8 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   onClick={() => run(splitAtPlayhead)}
                 />
                 <DropdownItem
-                  label="Eliminar selección"
-                  hint="Delete"
+                  label="Eliminar y compactar pista"
+                  hint="Delete · empaqueta clips en la pista"
                   danger
                   onClick={() => run(deleteContextual)}
                 />
@@ -216,7 +223,15 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   }
                 />
                 <DropdownItem
-                  label="Pantalla completa"
+                  label="Abrir IA"
+                  onClick={() =>
+                    run(() => {
+                      openModule("ia");
+                    })
+                  }
+                />
+                <DropdownItem
+                  label="Pantalla completa (app)"
                   onClick={() => void toggleFullscreen()}
                 />
               </StudioDropdown>
@@ -225,20 +240,15 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             {id === "exportar" ? (
               <StudioDropdown open={menu === "exportar"} onClose={close}>
                 <DropdownItem
-                  label="Abrir Ajustes / export"
+                  label="Exportar MP4…"
                   hint="Ctrl+E"
+                  onClick={() => run(onExport)}
+                />
+                <DropdownItem
+                  label="Ajustes / mockups"
                   onClick={() =>
                     run(() => {
                       openModule("ajustes");
-                      onExport();
-                    })
-                  }
-                />
-                <DropdownItem
-                  label="Abrir IA / automatizar"
-                  onClick={() =>
-                    run(() => {
-                      openModule("ia");
                     })
                   }
                 />
@@ -259,10 +269,10 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownSeparator />
                 <div className="max-w-[260px] px-3 py-2 text-base text-muted">
                   <p className="text-xs font-medium text-foreground">
-                    Acerca de Video Studio
+                    Almacenamiento local
                   </p>
                   <p className="mt-1">
-                    Editor híbrido: automatización + timeline. Worker local con{" "}
+                    Sin cuenta: proyectos y assets viven en este equipo. Worker:{" "}
                     <code className="text-foreground">pnpm worker</code>.
                   </p>
                 </div>
@@ -274,25 +284,5 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
 
       <ProjectsModal />
     </>
-  );
-}
-
-export function AccountDropdown({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
-  return (
-    <StudioDropdown open={open} onClose={onClose} align="right">
-      <div className="max-w-[240px] px-3 py-2 text-base text-muted">
-        <p>
-          Sesión local: no hay login. Los proyectos se guardan en SQLite
-          (`storage/dev.db`).
-        </p>
-      </div>
-      <DropdownItem label="Cerrar" onClick={onClose} />
-    </StudioDropdown>
   );
 }

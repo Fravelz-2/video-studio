@@ -8,12 +8,19 @@ import { useCanvasDropLayer } from "@/lib/drag-and-drop";
 import { CanvasElementView } from "@/components/editor/CanvasElementView";
 import { Mockup3DPreview } from "@/components/editor/Mockup3DPreview";
 import { getStudio, useProjectStore } from "@/stores/project-store";
-import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
+import {
+  clipCropStyle,
+  clipCssTransform,
+  clipOpacity,
+  type Clip,
+} from "@video-studio/core";
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
   previewSrc: string | null;
   filterCss: string;
+  activeClip?: Clip | null;
+  emptyLabel?: string | null;
 };
 
 const FRAME_STYLES: Record<string, string> = {
@@ -71,7 +78,13 @@ function FrameChrome({ id }: { id: string }) {
   return null;
 }
 
-export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
+export function VideoCanvas({
+  videoRef,
+  previewSrc,
+  filterCss,
+  activeClip = null,
+  emptyLabel = null,
+}: Props) {
   const project = useProjectStore((s) => s.project);
   const playhead = useProjectStore((s) => s.playhead);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
@@ -84,8 +97,8 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
 
   useCanvasDropLayer(layerRef, {
     onDragStart: (id) => {
-      selectCanvasElement(id);
       beginGesture();
+      selectCanvasElement(id);
     },
     onMove: (id, x, y) => {
       updateCanvasElement(id, { x, y });
@@ -94,6 +107,15 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
       endGesture();
     },
   });
+
+  const clipStyle: CSSProperties = activeClip
+    ? {
+        transform: clipCssTransform(activeClip.transform),
+        opacity: clipOpacity(activeClip),
+        transformOrigin: "center center",
+        ...clipCropStyle(activeClip.transform),
+      }
+    : {};
 
   const wallpaper =
     look.wallpaperIndex != null
@@ -167,14 +189,18 @@ export function VideoCanvas({ videoRef, previewSrc, filterCss }: Props) {
               ref={videoRef}
               src={previewSrc}
               className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
-              style={{ filter: filterCss, backgroundColor: "#000" }}
+              style={{
+                filter: filterCss,
+                backgroundColor: "#000",
+                ...clipStyle,
+              }}
               muted={look.muteOriginalAudio}
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-white/50">
-              <span>Sin media</span>
+              <span>{emptyLabel ?? "Sin media en el playhead"}</span>
               <span className="text-base text-white/35">
-                Fondo editable · {DEFAULT_TIMELINE_DURATION_SEC}s por defecto
+                Arrastra un vídeo a la timeline
               </span>
             </div>
           )}

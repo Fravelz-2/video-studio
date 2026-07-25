@@ -2,8 +2,10 @@
 
 import {
   useEffect,
+  useId,
   useRef,
   type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
 type DropdownProps = {
@@ -12,6 +14,10 @@ type DropdownProps = {
   children: ReactNode;
   align?: "left" | "right";
   className?: string;
+  /** DOM id of this menu panel (for aria-controls on the trigger) */
+  id?: string;
+  /** id of the trigger for aria-labelledby */
+  triggerId?: string;
 };
 
 export function StudioDropdown({
@@ -20,14 +26,60 @@ export function StudioDropdown({
   children,
   align = "left",
   className = "",
+  id: idProp,
+  triggerId,
 }: DropdownProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const autoId = useId();
+  const menuId = idProp ?? autoId;
 
   useEffect(() => {
     if (!open) return;
+
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      const panel = panelRef.current;
+      if (!panel) return;
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      );
+      if (items.length === 0) return;
+
+      const currentIndex = items.findIndex((el) => el === document.activeElement);
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[0]
+            : items[(currentIndex + 1) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[items.length - 1]
+            : items[(currentIndex - 1 + items.length) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        items[0]?.focus();
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      }
     }
+
     function onPointer(e: MouseEvent) {
       const el = panelRef.current;
       if (!el) return;
@@ -40,11 +92,16 @@ export function StudioDropdown({
         onClose();
       }
     }
+
     window.addEventListener("keydown", onKey);
-    // Defer so the opening click does not immediately close.
     const t = window.setTimeout(() => {
       window.addEventListener("mousedown", onPointer);
+      const first = panelRef.current?.querySelector<HTMLElement>(
+        '[role="menuitem"]',
+      );
+      first?.focus();
     }, 0);
+
     return () => {
       window.clearTimeout(t);
       window.removeEventListener("keydown", onKey);
@@ -57,7 +114,9 @@ export function StudioDropdown({
   return (
     <div
       ref={panelRef}
+      id={menuId}
       role="menu"
+      aria-labelledby={triggerId}
       className={`absolute top-full z-50 mt-1 min-w-[220px] rounded-[var(--panel-radius)] border border-border bg-panel py-1 shadow-xl ${
         align === "right" ? "right-0" : "left-0"
       } ${className}`}
@@ -83,7 +142,13 @@ export function DropdownItem({
       type="button"
       role="menuitem"
       onClick={onClick}
-      className={`flex w-full flex-col items-start px-3 py-2 text-left hover:bg-panel-elevated ${
+      onKeyDown={(e: ReactKeyboardEvent) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      className={`flex w-full flex-col items-start px-3 py-2 text-left outline-none hover:bg-panel-elevated focus-visible:bg-panel-elevated ${
         danger ? "text-danger" : "text-foreground"
       }`}
     >
@@ -97,4 +162,10 @@ export function DropdownItem({
 
 export function DropdownSeparator() {
   return <div className="my-1 border-t border-border" role="separator" />;
+}
+
+/** Expose generated menu id pairing — consumers can pass triggerId into StudioDropdown. */
+export function useMenuIds() {
+  const triggerId = useId();
+  return { triggerId };
 }

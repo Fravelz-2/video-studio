@@ -94,7 +94,7 @@ export function useEditorHotkeys(options: Options = {}) {
         return;
       }
       if (key === "e") {
-        store.setActiveModule("ajustes");
+        store.openExportModal();
       }
     },
     { enabled: active },
@@ -150,7 +150,7 @@ export function useEditorHotkeys(options: Options = {}) {
       const store = useProjectStore.getState();
       if (key === "v") store.setActiveTool("select");
       if (key === "b") store.setActiveTool("razor");
-      if (key === "h") store.setActiveTool("hand");
+      // Hand tool (H) reserved — not implemented; ignore to avoid fake state.
     },
     { enabled: active },
     [active],
@@ -173,6 +173,14 @@ export function useEditorHotkeys(options: Options = {}) {
       const store = useProjectStore.getState();
       if (store.shortcutsHelpOpen) {
         store.setShortcutsHelpOpen(false);
+        return;
+      }
+      if (store.exportModalOpen) {
+        store.closeExportModal();
+        return;
+      }
+      if (store.projectsModalOpen) {
+        store.closeProjectsModal();
         return;
       }
       store.clearSelection();

@@ -13,10 +13,11 @@ import type {
   ZoomFragment,
 } from "@video-studio/core";
 import {
+  compositionDuration,
   createId,
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
-  moveClip,
+  moveClipResult,
   resolveNonOverlappingStart,
   rippleDelete,
   splitClip,
@@ -55,7 +56,14 @@ function ensureStudio(project: Project): StudioExtras {
   return {
     ...DEFAULT_STUDIO_EXTRAS,
     ...project.studio,
-    look: { ...DEFAULT_STUDIO_EXTRAS.look, ...project.studio?.look },
+    look: {
+      ...DEFAULT_STUDIO_EXTRAS.look,
+      ...project.studio?.look,
+      colorGrade: {
+        ...DEFAULT_STUDIO_EXTRAS.look.colorGrade,
+        ...project.studio?.look?.colorGrade,
+      },
+    },
     mockup: {
       ...DEFAULT_STUDIO_EXTRAS.mockup,
       ...project.studio?.mockup,
@@ -96,11 +104,13 @@ type EditorState = {
   inspectorOpen: boolean;
   activeTool: EditorToolId;
   colorEq: ColorEq;
-  saveStatus: "idle" | "saving" | "saved" | "error";
+  saveStatus: "idle" | "dirty" | "saving" | "saved" | "error";
   presetId: string;
   shortcutsHelpOpen: boolean;
   projectsModalOpen: boolean;
   projectsModalDetailId: string | null;
+  exportModalOpen: boolean;
+  editorNotice: string | null;
   saveRequestNonce: number;
   setProject: (p: Project) => void;
   load: (p: Project, assets?: EditorAsset[]) => void;
@@ -133,7 +143,12 @@ type EditorState = {
   openProjectsModal: (detailId?: string | null) => void;
   closeProjectsModal: () => void;
   setProjectsModalDetailId: (id: string | null) => void;
+  openExportModal: () => void;
+  closeExportModal: () => void;
+  setEditorNotice: (msg: string | null) => void;
   requestSave: () => void;
+  markDirty: () => void;
+  splitAtTime: (time: number) => void;
   clearSelection: () => void;
   deleteContextual: () => void;
   commit: (next: Project) => void;
@@ -223,12 +238,20 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   shortcutsHelpOpen: false,
   projectsModalOpen: false,
   projectsModalDetailId: null,
+  exportModalOpen: false,
+  editorNotice: null,
   saveRequestNonce: 0,
   gestureBaseline: null,
-  setProject: (p) => set({ project: p }),
-  load: (p, assets = []) =>
+  setProject: (p) => set({ project: p, saveStatus: "dirty" }),
+  load: (p, assets = []) => {
+    const studio = ensureStudio(p);
+    const grade = studio.look.colorGrade ?? {
+      brightness: 0,
+      contrast: 1,
+      saturation: 1,
+    };
     set({
-      project: { ...p, studio: ensureStudio(p) },
+      project: { ...p, studio },
       assets,
       past: [],
       future: [],
@@ -240,7 +263,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       activeTool: "select",
       shortcutsHelpOpen: false,
       gestureBaseline: null,
-    }),
+      exportModalOpen: false,
+      editorNotice: null,
+      colorEq: grade,
+      mediaDuration: compositionDuration(p),
+    });
+  },
   setAssets: (assets) => set({ assets }),
   selectClip: (id) => set({ selectedClipId: id }),
   setPlayhead: (t) => set({ playhead: Math.max(0, t) }),
@@ -258,7 +286,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     }
     const idx = [...steps].reverse().findIndex((s) => s < playbackRate - 0.01);
     if (idx === -1) {
-      // Already at slowest: nudge back 1s
       const { playhead } = get();
       set({ playhead: Math.max(0, playhead - 1), playing: false, playbackRate: 1 });
       return;
@@ -267,15 +294,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ playbackRate: next, playing: playing || next > 0 });
   },
   seekRelative: (deltaSec) => {
-    const { playhead, mediaDuration } = get();
+    const { playhead, project } = get();
+    const dur = compositionDuration(project);
     set({
-      playhead: Math.min(mediaDuration, Math.max(0, playhead + deltaSec)),
+      playhead: Math.min(dur, Math.max(0, playhead + deltaSec)),
     });
   },
   seekToStart: () => set({ playhead: 0, playing: false }),
   seekToEnd: () => {
-    const { mediaDuration } = get();
-    set({ playhead: Math.max(0, mediaDuration), playing: false });
+    const { project } = get();
+    set({ playhead: Math.max(0, compositionDuration(project)), playing: false });
   },
   setMediaDuration: (sec) =>
     set({
@@ -302,10 +330,22 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setInspectorOpen: (open) => set({ inspectorOpen: open }),
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
   setActiveTool: (tool) => set({ activeTool: tool }),
-  setColorEq: (eq) =>
-    set((s) => ({
-      colorEq: typeof eq === "function" ? eq(s.colorEq) : eq,
-    })),
+  setColorEq: (eq) => {
+    const { project, gestureBaseline, commit, applyEphemeral } = get();
+    const colorEq =
+      typeof eq === "function" ? eq(get().colorEq) : eq;
+    if (!project) {
+      set({ colorEq });
+      return;
+    }
+    const studio = ensureStudio(project);
+    const next = withStudio(project, {
+      look: { ...studio.look, colorGrade: colorEq },
+    });
+    set({ colorEq });
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
   setSaveStatus: (saveStatus) => set({ saveStatus }),
   setPresetId: (presetId) => set({ presetId }),
   setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open }),
@@ -319,10 +359,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   closeProjectsModal: () =>
     set({ projectsModalOpen: false, projectsModalDetailId: null }),
   setProjectsModalDetailId: (id) => set({ projectsModalDetailId: id }),
+  openExportModal: () => set({ exportModalOpen: true }),
+  closeExportModal: () => set({ exportModalOpen: false }),
+  setEditorNotice: (msg) => set({ editorNotice: msg }),
+  markDirty: () =>
+    set((s) =>
+      s.saveStatus === "saving" ? s : { saveStatus: "dirty" as const },
+    ),
   requestSave: () =>
     set((s) => ({ saveRequestNonce: s.saveRequestNonce + 1 })),
   clearSelection: () => {
-    const { project } = get();
+    const { project, gestureBaseline } = get();
+    if (gestureBaseline) {
+      get().cancelGesture();
+      return;
+    }
     if (!project) {
       set({ selectedClipId: null });
       return;
@@ -358,13 +409,15 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       return;
     }
     if (!project) {
-      set({ project: next });
+      set({ project: next, saveStatus: "dirty" });
       return;
     }
     set({
       project: next,
       past: [...past, project].slice(-100),
       future: [],
+      saveStatus: "dirty",
+      mediaDuration: compositionDuration(next),
     });
   },
   beginGesture: () => {
@@ -385,6 +438,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       gestureBaseline: null,
       past: [...past, gestureBaseline].slice(-100),
       future: [],
+      saveStatus: "dirty",
+      mediaDuration: compositionDuration(project),
     });
   },
   cancelGesture: () => {
@@ -395,29 +450,38 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   undo: () => {
     const { past, project, future } = get();
     if (!past.length || !project) return;
-    const prev = past[past.length - 1];
+    const prev = past[past.length - 1]!;
     set({
       project: prev,
       past: past.slice(0, -1),
       future: [project, ...future],
+      saveStatus: "dirty",
+      mediaDuration: compositionDuration(prev),
     });
   },
   redo: () => {
     const { future, project, past } = get();
     if (!future.length || !project) return;
-    const next = future[0];
+    const next = future[0]!;
     set({
       project: next,
       future: future.slice(1),
       past: [...past, project],
+      saveStatus: "dirty",
+      mediaDuration: compositionDuration(next),
     });
   },
   splitAtPlayhead: () => {
-    const { project, selectedClipId, playhead, commit } = get();
+    const { playhead } = get();
+    get().splitAtTime(playhead);
+  },
+  splitAtTime: (time) => {
+    const { project, selectedClipId, commit } = get();
     if (!project || !selectedClipId) return;
     const found = findClip(project, selectedClipId);
     if (!found) return;
-    commit(splitClip(project, found.track.id, selectedClipId, playhead));
+    commit(splitClip(project, found.track.id, selectedClipId, time));
+    set({ selectedClipId });
   },
   deleteSelectedRipple: () => {
     const { project, selectedClipId, commit } = get();
@@ -428,36 +492,47 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ selectedClipId: null });
   },
   updateSelectedClipTransform: (partial) => {
-    const { project, selectedClipId, commit } = get();
+    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
+      get();
     if (!project || !selectedClipId) return;
-    commit(
-      mapClip(project, selectedClipId, (clip) => {
-        const crop = partial.crop
-          ? {
-              ...(clip.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 }),
-              ...partial.crop,
-            }
-          : clip.transform.crop;
-        return {
-          ...clip,
-          transform: { ...clip.transform, ...partial, crop },
-        };
-      }),
-    );
+    const next = mapClip(project, selectedClipId, (clip) => {
+      const crop = partial.crop
+        ? {
+            ...(clip.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 }),
+            ...partial.crop,
+          }
+        : clip.transform.crop;
+      return {
+        ...clip,
+        transform: { ...clip.transform, ...partial, crop },
+      };
+    });
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
   },
   updateSelectedClipOpacity: (value) => {
-    const { project, selectedClipId, commit } = get();
+    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
+      get();
     if (!project || !selectedClipId) return;
     const clamped = Math.min(1, Math.max(0, value));
-    commit(
-      mapClip(project, selectedClipId, (clip) => {
-        const without = clip.effects.filter((e) => e.type !== "opacity");
-        return {
-          ...clip,
-          effects: [...without, { type: "opacity" as const, value: clamped }],
-        };
-      }),
-    );
+    const next = mapClip(project, selectedClipId, (clip) => {
+      const without = clip.effects.filter((e) => e.type !== "opacity");
+      return {
+        ...clip,
+        effects: [...without, { type: "opacity" as const, value: clamped }],
+      };
+    });
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+  trimClipById: (clipId, next) => {
+    const { project, commit, applyEphemeral, gestureBaseline } = get();
+    if (!project) return;
+    const found = findClip(project, clipId);
+    if (!found) return;
+    const updated = trimClip(project, found.track.id, clipId, next);
+    if (gestureBaseline) applyEphemeral(updated);
+    else commit(updated);
   },
   setTrackFlags: (trackId, flags) => {
     const { project, commit } = get();
@@ -537,15 +612,24 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   moveClipTo: (clipId, target) => {
     const { project, commit } = get();
     if (!project) return;
-    commit(moveClip(project, clipId, target));
+    const result = moveClipResult(project, clipId, target);
+    if (!result.ok) {
+      const msg =
+        result.reason === "type_mismatch"
+          ? "No se puede mover a una pista de otro tipo"
+          : result.reason === "locked"
+            ? "La pista destino está bloqueada"
+            : "No se pudo mover el clip";
+      set({ editorNotice: msg });
+      window.setTimeout(() => {
+        if (useProjectStore.getState().editorNotice === msg) {
+          useProjectStore.getState().setEditorNotice(null);
+        }
+      }, 3200);
+      return;
+    }
+    commit(result.project);
     set({ selectedClipId: clipId });
-  },
-  trimClipById: (clipId, next) => {
-    const { project, commit } = get();
-    if (!project) return;
-    const found = findClip(project, clipId);
-    if (!found) return;
-    commit(trimClip(project, found.track.id, clipId, next));
   },
   addCanvasElement: (el) => {
     const { project, commit } = get();
@@ -559,16 +643,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     );
   },
   updateCanvasElement: (id, patch) => {
-    const { project, commit } = get();
+    const { project, applyEphemeral, gestureBaseline, commit } = get();
     if (!project) return;
     const studio = ensureStudio(project);
-    commit(
-      withStudio(project, {
-        canvasElements: studio.canvasElements.map((e) =>
-          e.id === id ? ({ ...e, ...patch } as CanvasElement) : e,
-        ),
-      }),
-    );
+    const next = withStudio(project, {
+      canvasElements: studio.canvasElements.map((e) =>
+        e.id === id ? ({ ...e, ...patch } as CanvasElement) : e,
+      ),
+    });
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
   },
   deleteCanvasElement: (id) => {
     const { project, commit } = get();
@@ -583,9 +667,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     );
   },
   selectCanvasElement: (id) => {
-    const { project, commit } = get();
+    const { project } = get();
     if (!project) return;
-    commit(withStudio(project, { selectedElementId: id }));
+    set({
+      selectedClipId: null,
+      project: withStudio(project, { selectedElementId: id, selectedZoomId: null }),
+    });
   },
   setLook: (patch) => {
     const { project, commit } = get();
@@ -629,9 +716,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     );
   },
   selectZoom: (id) => {
-    const { project, commit } = get();
+    const { project } = get();
     if (!project) return;
-    commit(withStudio(project, { selectedZoomId: id }));
+    set({
+      selectedClipId: null,
+      project: withStudio(project, { selectedZoomId: id, selectedElementId: null }),
+    });
   },
   setMockup: (patch) => {
     const { project, commit } = get();

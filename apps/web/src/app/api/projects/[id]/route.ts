@@ -1,4 +1,4 @@
-import { patchProjectBodySchema } from "@video-studio/core";
+import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 
@@ -23,9 +23,42 @@ export async function GET(_req: Request, { params }: Params) {
   if (!project) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
+
+  const timeline = safeJsonParse<Record<string, unknown>>(project.timelineJson);
+  if (!timeline.ok) {
+    return NextResponse.json(
+      { error: "corrupt timeline json" },
+      { status: 400 },
+    );
+  }
+
+  const assets = [];
+  for (const a of project.assets) {
+    const probe = safeJsonParse(a.asset.probeJson);
+    if (!probe.ok) {
+      return NextResponse.json(
+        { error: "corrupt asset probe json", assetId: a.asset.id },
+        { status: 400 },
+      );
+    }
+    assets.push({ ...a.asset, probe: probe.value });
+  }
+
+  let transcript = null;
+  if (project.transcripts[0]) {
+    const words = safeJsonParse(project.transcripts[0].wordsJson);
+    if (!words.ok) {
+      return NextResponse.json(
+        { error: "corrupt transcript json" },
+        { status: 400 },
+      );
+    }
+    transcript = { ...project.transcripts[0], words: words.value };
+  }
+
   return NextResponse.json({
     project: {
-      ...JSON.parse(project.timelineJson),
+      ...timeline.value,
       id: project.id,
       name: project.name,
       fps: project.fps,
@@ -33,17 +66,9 @@ export async function GET(_req: Request, { params }: Params) {
       height: project.height,
       transcriptId: project.transcriptId,
     },
-    assets: project.assets.map((a: { asset: { id: string; originalName: string; bytes: number; probeJson: string; [k: string]: unknown } }) => ({
-      ...a.asset,
-      probe: JSON.parse(a.asset.probeJson),
-    })),
+    assets,
     jobs: project.jobs,
-    transcript: project.transcripts[0]
-      ? {
-          ...project.transcripts[0],
-          words: JSON.parse(project.transcripts[0].wordsJson),
-        }
-      : null,
+    transcript,
   });
 }
 
@@ -54,9 +79,19 @@ export async function PATCH(req: Request, { params }: Params) {
   if (!existing) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const timeline = body.timeline
-    ? body.timeline
-    : JSON.parse(existing.timelineJson);
+
+  let timeline = body.timeline;
+  if (!timeline) {
+    const parsed = safeJsonParse(existing.timelineJson);
+    if (!parsed.ok) {
+      return NextResponse.json(
+        { error: "corrupt timeline json" },
+        { status: 400 },
+      );
+    }
+    timeline = parsed.value as typeof body.timeline;
+  }
+
   const updated = await prisma.project.update({
     where: { id },
     data: {
@@ -67,7 +102,13 @@ export async function PATCH(req: Request, { params }: Params) {
       timelineJson: JSON.stringify(timeline),
     },
   });
-  return NextResponse.json({
-    project: JSON.parse(updated.timelineJson),
-  });
+
+  const out = safeJsonParse(updated.timelineJson);
+  if (!out.ok) {
+    return NextResponse.json(
+      { error: "corrupt timeline after save" },
+      { status: 500 },
+    );
+  }
+  return NextResponse.json({ project: out.value });
 }

@@ -14,31 +14,39 @@ export function CreateProjectButton({
 }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   return (
-    <button
-      type="button"
-      disabled={busy}
-      className={className}
-      onClick={() => {
-        void (async () => {
-          setBusy(true);
-          try {
-            const res = await fetch("/api/projects", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: "Proyecto sin título" }),
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = (await res.json()) as { project: { id: string } };
-            router.push(`/edit/${data.project.id}`);
-          } catch {
-            setBusy(false);
-          }
-        })();
-      }}
-    >
-      {busy ? "Creando…" : label}
-    </button>
+    <span className="relative inline-flex flex-col">
+      <button
+        type="button"
+        disabled={busy}
+        className={className}
+        onClick={() => {
+          void (async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const res = await fetch("/api/projects", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: "Proyecto sin título" }),
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = (await res.json()) as { project: { id: string } };
+              router.push(`/edit/${data.project.id}`);
+            } catch {
+              setError("No se pudo crear el proyecto");
+              setBusy(false);
+            }
+          })();
+        }}
+      >
+        {busy ? "Creando…" : label}
+      </button>
+      {error ? (
+        <span className="mt-0.5 px-2 text-base text-danger">{error}</span>
+      ) : null}
+    </span>
   );
 }

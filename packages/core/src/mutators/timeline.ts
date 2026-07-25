@@ -24,7 +24,6 @@ export function splitClip(
         }
         const left: Clip = {
           ...clip,
-          id: createId(),
           duration: local,
           out: clip.in + local,
         };
@@ -143,6 +142,7 @@ export function moveClip(
   };
 }
 
+/** Pack clips on one track to t=0 with no gaps (not multi-track ripple). */
 export function rippleDelete(
   project: Project,
   trackId: string,
@@ -152,8 +152,6 @@ export function rippleDelete(
     ...project,
     tracks: project.tracks.map((track) => {
       if (track.id !== trackId) return track;
-      const target = track.clips.find((c) => c.id === clipId);
-      if (!target) return track;
       const remaining = track.clips
         .filter((c) => c.id !== clipId)
         .sort((a, b) => a.start - b.start);
@@ -163,12 +161,44 @@ export function rippleDelete(
         cursor += c.duration;
         return next;
       });
-      // shift other tracks after delete point
-      void target;
       return { ...track, clips: compacted };
     }),
     updatedAt: new Date().toISOString(),
   };
+}
+
+export type MoveClipResult =
+  | { ok: true; project: Project }
+  | { ok: false; reason: "not_found" | "locked" | "type_mismatch"; project: Project };
+
+export function moveClipResult(
+  project: Project,
+  clipId: string,
+  target: { trackId: string; start: number },
+): MoveClipResult {
+  let moving: Clip | null = null;
+  let sourceTrack: Track | null = null;
+  for (const track of project.tracks) {
+    const clip = track.clips.find((c) => c.id === clipId);
+    if (clip) {
+      moving = clip;
+      sourceTrack = track;
+      break;
+    }
+  }
+  if (!moving || !sourceTrack) {
+    return { ok: false, reason: "not_found", project };
+  }
+
+  const dest = project.tracks.find((t) => t.id === target.trackId);
+  if (!dest || dest.locked) {
+    return { ok: false, reason: "locked", project };
+  }
+  if (dest.type !== sourceTrack.type) {
+    return { ok: false, reason: "type_mismatch", project };
+  }
+
+  return { ok: true, project: moveClip(project, clipId, target) };
 }
 
 export function addMarker(

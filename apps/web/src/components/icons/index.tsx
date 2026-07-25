@@ -3,9 +3,17 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
+function withIconDefaults(props: IconProps): IconProps {
+  return {
+    "aria-hidden": true,
+    focusable: false,
+    ...props,
+  };
+}
+
 export function IconClapperboard(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -20,7 +28,7 @@ export function IconClapperboard(props: IconProps) {
 
 export function IconType(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -35,7 +43,7 @@ export function IconType(props: IconProps) {
 
 export function IconLayers2(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -50,7 +58,7 @@ export function IconLayers2(props: IconProps) {
 
 export function IconSparkles(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594zM20 2v4m2-2h-4" />
         <circle cx="4" cy="20" r="2" />
@@ -62,7 +70,7 @@ export function IconSparkles(props: IconProps) {
 /** Lucide bot — AI module */
 export function IconBot(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M12 8V4H8" />
         <rect width="16" height="12" x="4" y="8" rx="2" />
@@ -74,7 +82,7 @@ export function IconBot(props: IconProps) {
 
 export function IconSlidersHorizontal(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -89,7 +97,7 @@ export function IconSlidersHorizontal(props: IconProps) {
 
 export function IconShapes(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z" />
         <rect width="7" height="7" x="3" y="14" rx="1" />
@@ -101,7 +109,7 @@ export function IconShapes(props: IconProps) {
 
 export function IconMusic(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M9 18V5l12-2v13" />
         <circle cx="6" cy="18" r="3" />
@@ -113,7 +121,7 @@ export function IconMusic(props: IconProps) {
 
 export function IconSettings(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0a2.34 2.34 0 0 0 3.319 1.915a2.34 2.34 0 0 1 2.33 4.033a2.34 2.34 0 0 0 0 3.831a2.34 2.34 0 0 1-2.33 4.033a2.34 2.34 0 0 0-3.319 1.915a2.34 2.34 0 0 1-4.659 0a2.34 2.34 0 0 0-3.32-1.915a2.34 2.34 0 0 1-2.33-4.033a2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
         <circle cx="12" cy="12" r="3" />
@@ -124,7 +132,7 @@ export function IconSettings(props: IconProps) {
 
 export function IconUndo2(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M9 14L4 9l5-5" />
         <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
@@ -135,7 +143,7 @@ export function IconUndo2(props: IconProps) {
 
 export function IconRedo2(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="m15 14l5-5l-5-5" />
         <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
@@ -146,7 +154,7 @@ export function IconRedo2(props: IconProps) {
 
 export function IconScissors(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <circle cx="6" cy="6" r="3" />
         <path d="M8.12 8.12L12 12m8-8L8.12 15.88" />
@@ -159,7 +167,7 @@ export function IconScissors(props: IconProps) {
 
 export function IconSplit(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M16 3h5v5M8 3H3v5" />
         <path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6" />
@@ -170,7 +178,7 @@ export function IconSplit(props: IconProps) {
 
 export function IconPlay(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -185,7 +193,7 @@ export function IconPlay(props: IconProps) {
 
 export function IconPause(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <rect width="5" height="18" x="14" y="3" rx="1" />
         <rect width="5" height="18" x="5" y="3" rx="1" />
@@ -196,7 +204,7 @@ export function IconPause(props: IconProps) {
 
 export function IconSkipBack(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -211,7 +219,7 @@ export function IconSkipBack(props: IconProps) {
 
 export function IconSkipForward(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -226,7 +234,7 @@ export function IconSkipForward(props: IconProps) {
 
 export function IconEye(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M2.062 12.348a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 19.876 0a1 1 0 0 1 0 .696a10.75 10.75 0 0 1-19.876 0" />
         <circle cx="12" cy="12" r="3" />
@@ -237,7 +245,7 @@ export function IconEye(props: IconProps) {
 
 export function IconEyeOff(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575a1 1 0 0 1 0 .696a10.8 10.8 0 0 1-1.444 2.49m-6.41-.679a3 3 0 0 1-4.242-4.242" />
         <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 4.446-5.143M2 2l20 20" />
@@ -248,7 +256,7 @@ export function IconEyeOff(props: IconProps) {
 
 export function IconLock(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
         <path d="M7 11V7a5 5 0 0 1 10 0v4" />
@@ -259,7 +267,7 @@ export function IconLock(props: IconProps) {
 
 export function IconLockOpen(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
         <path d="M7 11V7a5 5 0 0 1 9.9-1" />
@@ -270,7 +278,7 @@ export function IconLockOpen(props: IconProps) {
 
 export function IconUpload(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -285,7 +293,7 @@ export function IconUpload(props: IconProps) {
 
 export function IconUser(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
         <circle cx="12" cy="7" r="4" />
@@ -296,7 +304,7 @@ export function IconUser(props: IconProps) {
 
 export function IconTrash2(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -311,7 +319,7 @@ export function IconTrash2(props: IconProps) {
 
 export function IconBookmark(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -326,7 +334,7 @@ export function IconBookmark(props: IconProps) {
 
 export function IconMaximize(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -341,7 +349,7 @@ export function IconMaximize(props: IconProps) {
 
 export function IconRepeat(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="m17 2l4 4l-4 4" />
         <path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4l4-4" />
@@ -353,7 +361,7 @@ export function IconRepeat(props: IconProps) {
 
 export function IconSearch(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <path d="m21 21l-4.34-4.34" />
         <circle cx="11" cy="11" r="8" />
@@ -364,7 +372,7 @@ export function IconSearch(props: IconProps) {
 
 export function IconFilter(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -379,7 +387,7 @@ export function IconFilter(props: IconProps) {
 
 export function IconImage(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
         <circle cx="9" cy="9" r="2" />
@@ -391,7 +399,7 @@ export function IconImage(props: IconProps) {
 
 export function IconFilm(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2">
         <rect width="18" height="18" x="3" y="3" rx="2" />
         <path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18m0-13.5h4m-4 9h4" />
@@ -402,7 +410,7 @@ export function IconFilm(props: IconProps) {
 
 export function IconPlus(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -417,7 +425,7 @@ export function IconPlus(props: IconProps) {
 
 export function IconChevronDown(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -432,7 +440,7 @@ export function IconChevronDown(props: IconProps) {
 
 export function IconChevronLeft(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"
@@ -447,7 +455,7 @@ export function IconChevronLeft(props: IconProps) {
 
 export function IconChevronRight(props: IconProps) {
   return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
       <path
         fill="none"
         stroke="currentColor"

@@ -39,6 +39,15 @@ Production UI: [https://video-studio-nu.vercel.app](https://video-studio-nu.verc
 
 Worker/FFmpeg **must** run locally (`pnpm worker`). Vercel only hosts the Next.js UI/API shell (uploads on Vercel need remote storage in a later phase — use local for media jobs).
 
+## Security (local-first)
+
+Trust boundary is the **host**. APIs (`/api/*`) are unauthenticated by design for a single-user local studio:
+
+- Prefer binding the app to `127.0.0.1` (e.g. `next dev -H 127.0.0.1`).
+- **Do not** expose the Next.js server or SQLite/`storage/` to the public Internet without a reverse proxy and authentication.
+- Uploads are size-capped (`MAX_UPLOAD_BYTES`, default 500 MiB) and MIME-allowlisted; export/media paths reject `../` traversal.
+- A future networked deploy should add something like `STUDIO_API_TOKEN` (Bearer) before opening ports.
+
 ## Packages
 
 | Path | Package | Role |

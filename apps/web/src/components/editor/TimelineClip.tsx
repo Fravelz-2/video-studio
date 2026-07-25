@@ -31,7 +31,8 @@ export function TimelineClip({
   const ref = useRef<HTMLDivElement>(null);
   const selectClip = useProjectStore((s) => s.selectClip);
   const activeTool = useProjectStore((s) => s.activeTool);
-  const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
+  const splitAtTime = useProjectStore((s) => s.splitAtTime);
+  const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
   const trimClipById = useProjectStore((s) => s.trimClipById);
@@ -85,9 +86,15 @@ export function TimelineClip({
       ref={ref}
       role="button"
       tabIndex={0}
-      onClick={() => {
+      onClick={(e) => {
         selectClip(clip.id);
-        if (activeTool === "razor") splitAtPlayhead();
+        if (activeTool === "razor" && ref.current) {
+          const rect = ref.current.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const t = clip.start + x / timelineZoom;
+          setPlayhead(t);
+          splitAtTime(t);
+        }
       }}
       className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-base ${clipColor(
         track.type,

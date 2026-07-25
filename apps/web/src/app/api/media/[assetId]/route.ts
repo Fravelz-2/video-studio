@@ -1,4 +1,4 @@
-import { absoluteFromStorage, prisma } from "@video-studio/db";
+import { absoluteFromStorage, assertSafeId, prisma } from "@video-studio/db";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
@@ -10,11 +10,24 @@ type Params = { params: Promise<{ assetId: string }> };
 
 export async function GET(_req: Request, { params }: Params) {
   const { assetId } = await params;
+  try {
+    assertSafeId(assetId);
+  } catch {
+    return NextResponse.json({ error: "invalid asset id" }, { status: 400 });
+  }
+
   const asset = await prisma.asset.findUnique({ where: { id: assetId } });
   if (!asset) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const abs = absoluteFromStorage(asset.storagePath);
+
+  let abs: string;
+  try {
+    abs = absoluteFromStorage(asset.storagePath);
+  } catch {
+    return NextResponse.json({ error: "invalid storage path" }, { status: 400 });
+  }
+
   const st = await stat(abs);
   const stream = createReadStream(abs);
   const webStream = Readable.toWeb(stream) as unknown as ReadableStream;

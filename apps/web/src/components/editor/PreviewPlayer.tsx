@@ -11,16 +11,19 @@ import {
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
 import { getStudio, useProjectStore } from "@/stores/project-store";
-import { DEFAULT_TIMELINE_DURATION_SEC } from "@video-studio/core";
+import {
+  compositionDuration,
+  resolvePlaybackAt,
+} from "@video-studio/core";
 
 const ASPECT_PRESETS = ["16:9", "9:16", "1:1", "4:3", "21:9"] as const;
 
-const SIZE_PRESETS: Array<{ w: number; h: number; label: string }> = [
-  { w: 1920, h: 1080, label: "1080p" },
-  { w: 1280, h: 720, label: "720p" },
-  { w: 1080, h: 1920, label: "1080×1920" },
-  { w: 1080, h: 1080, label: "1:1" },
-  { w: 3840, h: 2160, label: "4K" },
+const SIZE_PRESETS: Array<{ w: number; h: number; label: string; aspect: string }> = [
+  { w: 1920, h: 1080, label: "1080p", aspect: "16:9" },
+  { w: 1280, h: 720, label: "720p", aspect: "16:9" },
+  { w: 1080, h: 1920, label: "1080×1920", aspect: "9:16" },
+  { w: 1080, h: 1080, label: "1:1", aspect: "1:1" },
+  { w: 3840, h: 2160, label: "4K", aspect: "16:9" },
 ];
 
 function formatTimecode(seconds: number, fps: number): string {
@@ -48,7 +51,7 @@ export function PreviewPlayer() {
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
   const colorEq = useProjectStore((s) => s.colorEq);
   const setLook = useProjectStore((s) => s.setLook);
-  const setProject = useProjectStore((s) => s.setProject);
+  const commit = useProjectStore((s) => s.commit);
   const requestSave = useProjectStore((s) => s.requestSave);
   const openModule = useProjectStore((s) => s.openModule);
   const studio = getStudio(project);
@@ -56,26 +59,24 @@ export function PreviewPlayer() {
   const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loop, setLoop] = useState(false);
-  const [loadedDuration, setLoadedDuration] = useState<number | null>(null);
   const scrubbing = useRef(false);
   const loopRef = useRef(loop);
+  const primaryClipIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     loopRef.current = loop;
   }, [loop]);
 
-  const previewAsset =
-    assets.find((a) => a.kind === "video") ??
-    assets.find((a) => a.kind === "audio") ??
-    assets[0] ??
-    null;
-
+  const duration = compositionDuration(project);
+  const frame = resolvePlaybackAt(project, playhead);
+  const primary = frame.primary;
+  const primaryAsset = primary
+    ? assets.find((a) => a.id === primary.clip.assetId) ?? null
+    : null;
+  const isVideoAsset = primaryAsset?.kind === "video";
+  const previewSrc =
+    isVideoAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
   const fps = project?.fps ?? 30;
-  const duration =
-    previewAsset?.probe?.durationSec ??
-    loadedDuration ??
-    DEFAULT_TIMELINE_DURATION_SEC;
-  const previewSrc = previewAsset ? `/api/media/${previewAsset.id}` : null;
   const frameW = project?.width ?? 1920;
   const frameH = project?.height ?? 1080;
   const hasVideoEl = Boolean(previewSrc);
@@ -84,21 +85,31 @@ export function PreviewPlayer() {
     setMediaDuration(duration);
   }, [duration, setMediaDuration]);
 
+  /** Map playhead → media time; switch source on clip change. */
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || scrubbing.current) return;
-    if (Math.abs(v.currentTime - playhead) > 0.08) {
-      v.currentTime = playhead;
+    if (!v || !primary || scrubbing.current) return;
+    const clipChanged = primaryClipIdRef.current !== primary.clip.id;
+    primaryClipIdRef.current = primary.clip.id;
+    const target = primary.mediaTime;
+    if (clipChanged || Math.abs(v.currentTime - target) > 0.08) {
+      v.currentTime = target;
     }
-  }, [playhead]);
+  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    v.loop = loop;
+    v.loop = false;
     v.volume = studio.look.masterVolume;
     v.playbackRate = playbackRate;
-  }, [loop, studio.look.masterVolume, playbackRate]);
+    v.muted = studio.look.muteOriginalAudio || frame.videoAudioMuted;
+  }, [
+    studio.look.masterVolume,
+    studio.look.muteOriginalAudio,
+    playbackRate,
+    frame.videoAudioMuted,
+  ]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -110,9 +121,9 @@ export function PreviewPlayer() {
     }
   }, [playing, setPlaying, hasVideoEl, previewSrc]);
 
-  /** Clock for empty / no-<video> playback over default duration. */
+  /** RAF clock drives playhead; video follows via mediaTime sync. */
   useEffect(() => {
-    if (!playing || hasVideoEl) return;
+    if (!playing) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -120,7 +131,7 @@ export function PreviewPlayer() {
       last = now;
       const store = useProjectStore.getState();
       let next = store.playhead + dt;
-      const dur = store.mediaDuration || DEFAULT_TIMELINE_DURATION_SEC;
+      const dur = compositionDuration(store.project);
       if (next >= dur) {
         if (loopRef.current) {
           next = 0;
@@ -135,43 +146,19 @@ export function PreviewPlayer() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, hasVideoEl, playbackRate]);
+  }, [playing, playbackRate]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    const onMeta = () => {
-      if (Number.isFinite(v.duration)) {
-        setLoadedDuration(v.duration);
-        setMediaDuration(v.duration);
-      }
-    };
-    const onTime = () => {
-      if (!scrubbing.current) setPlayhead(v.currentTime);
-    };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
     const onEnded = () => {
-      if (loopRef.current) {
-        v.currentTime = 0;
-        void v.play();
-        return;
-      }
-      setPlaying(false);
+      /* Clip ended early — RAF/composition handles timeline end. */
     };
-    v.addEventListener("loadedmetadata", onMeta);
-    v.addEventListener("timeupdate", onTime);
-    v.addEventListener("play", onPlay);
-    v.addEventListener("pause", onPause);
     v.addEventListener("ended", onEnded);
     return () => {
-      v.removeEventListener("loadedmetadata", onMeta);
-      v.removeEventListener("timeupdate", onTime);
-      v.removeEventListener("play", onPlay);
-      v.removeEventListener("pause", onPause);
       v.removeEventListener("ended", onEnded);
     };
-  }, [previewSrc, setPlayhead, setPlaying, setMediaDuration]);
+  }, [previewSrc]);
 
   function step(frames: number) {
     seekRelative(frames / fps);
@@ -180,7 +167,6 @@ export function PreviewPlayer() {
   function handlePlayPause() {
     if (!playing && playhead >= duration - 1 / fps) {
       setPlayhead(0);
-      if (videoRef.current) videoRef.current.currentTime = 0;
     }
     togglePlay();
   }
@@ -191,7 +177,23 @@ export function PreviewPlayer() {
       cur as (typeof ASPECT_PRESETS)[number],
     );
     const next = ASPECT_PRESETS[(idx + 1) % ASPECT_PRESETS.length] ?? "16:9";
-    setLook({ aspectRatio: next });
+    const size =
+      SIZE_PRESETS.find((p) => p.aspect === next) ??
+      SIZE_PRESETS[0]!;
+    if (!project) {
+      setLook({ aspectRatio: next });
+      return;
+    }
+    commit({
+      ...project,
+      width: size.w,
+      height: size.h,
+      studio: {
+        ...studio,
+        look: { ...studio.look, aspectRatio: next },
+      },
+    });
+    requestSave();
   }
 
   function cycleSize() {
@@ -199,8 +201,16 @@ export function PreviewPlayer() {
     const idx = SIZE_PRESETS.findIndex(
       (p) => p.w === project.width && p.h === project.height,
     );
-    const next = SIZE_PRESETS[(idx + 1) % SIZE_PRESETS.length] ?? SIZE_PRESETS[0];
-    setProject({ ...project, width: next.w, height: next.h });
+    const next = SIZE_PRESETS[(idx + 1) % SIZE_PRESETS.length] ?? SIZE_PRESETS[0]!;
+    commit({
+      ...project,
+      width: next.w,
+      height: next.h,
+      studio: {
+        ...studio,
+        look: { ...studio.look, aspectRatio: next.aspect },
+      },
+    });
     requestSave();
   }
 
@@ -216,6 +226,14 @@ export function PreviewPlayer() {
     } catch {
       /* ignore */
     }
+  }
+
+  function onScrubPointerDown() {
+    scrubbing.current = true;
+  }
+
+  function onScrubPointerUp() {
+    scrubbing.current = false;
   }
 
   const filter = `brightness(${1 + colorEq.brightness}) contrast(${colorEq.contrast}) saturate(${colorEq.saturation})`;
@@ -239,6 +257,14 @@ export function PreviewPlayer() {
             videoRef={videoRef}
             previewSrc={previewSrc}
             filterCss={filter}
+            activeClip={primary?.clip ?? null}
+            emptyLabel={
+              primaryAsset?.kind === "image"
+                ? "Imagen en timeline (preview de vídeo pendiente)"
+                : !primary
+                  ? "Sin clip en el playhead"
+                  : null
+            }
           />
           <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5">
             <span className="rounded bg-black/55 px-1.5 py-0.5 font-mono text-base text-white/85">
@@ -246,7 +272,7 @@ export function PreviewPlayer() {
             </span>
             {!previewSrc ? (
               <span className="rounded bg-black/55 px-1.5 py-0.5 text-base text-white/70">
-                {DEFAULT_TIMELINE_DURATION_SEC}s
+                {Math.round(duration)}s
               </span>
             ) : null}
           </div>
@@ -261,16 +287,13 @@ export function PreviewPlayer() {
             max={Math.max(duration, 0.01)}
             step={1 / fps}
             value={Math.min(playhead, duration || playhead)}
-            onMouseDown={() => {
-              scrubbing.current = true;
-            }}
-            onMouseUp={() => {
-              scrubbing.current = false;
-            }}
+            aria-label="Posición de reproducción"
+            aria-valuetext={formatTimecode(playhead, fps)}
+            onPointerDown={onScrubPointerDown}
+            onPointerUp={onScrubPointerUp}
+            onPointerCancel={onScrubPointerUp}
             onChange={(e) => {
-              const t = Number(e.target.value);
-              setPlayhead(t);
-              if (videoRef.current) videoRef.current.currentTime = t;
+              setPlayhead(Number(e.target.value));
             }}
             className="studio-slider w-full"
             style={{
@@ -279,13 +302,14 @@ export function PreviewPlayer() {
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-base text-muted">
+          <span className="font-mono text-base text-muted" aria-hidden>
             {formatTimecode(playhead, fps)}
           </span>
           <div className="flex items-center gap-1">
             <button
               type="button"
               title="Frame anterior"
+              aria-label="Frame anterior"
               onClick={() => step(-1)}
               className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
@@ -294,6 +318,7 @@ export function PreviewPlayer() {
             <button
               type="button"
               title={playing ? "Pausa" : "Play"}
+              aria-label={playing ? "Pausa" : "Reproducir"}
               onClick={handlePlayPause}
               className="rounded-full bg-accent p-2 text-white hover:bg-accent-hover"
             >
@@ -306,6 +331,7 @@ export function PreviewPlayer() {
             <button
               type="button"
               title="Frame siguiente"
+              aria-label="Frame siguiente"
               onClick={() => step(1)}
               className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
             >
@@ -314,6 +340,8 @@ export function PreviewPlayer() {
             <button
               type="button"
               title={loop ? "Loop activo" : "Activar loop"}
+              aria-label={loop ? "Desactivar loop" : "Activar loop"}
+              aria-pressed={loop}
               onClick={() => setLoop((v) => !v)}
               className={`rounded p-1.5 hover:bg-panel-elevated ${
                 loop ? "text-accent" : "text-muted hover:text-foreground"
@@ -325,7 +353,8 @@ export function PreviewPlayer() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              title="Cambiar resolución del proyecto (clic). Clic derecho: Filtros"
+              title="Cambiar resolución del proyecto"
+              aria-label={`Resolución ${frameW} por ${frameH}`}
               onClick={cycleSize}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -337,7 +366,8 @@ export function PreviewPlayer() {
             </button>
             <button
               type="button"
-              title="Cambiar relación de aspecto"
+              title="Cambiar relación de aspecto y resolución"
+              aria-label={`Relación de aspecto ${studio.look.aspectRatio}`}
               onClick={cycleAspect}
               className="rounded border border-border px-1.5 py-0.5 text-base text-muted hover:border-accent hover:text-accent"
             >
@@ -345,7 +375,8 @@ export function PreviewPlayer() {
             </button>
             <button
               type="button"
-              title="Pantalla completa"
+              title="Pantalla completa del preview"
+              aria-label="Pantalla completa del preview"
               onClick={() => void toggleFullscreen()}
               className="rounded p-1 text-muted hover:bg-panel-elevated hover:text-foreground"
             >

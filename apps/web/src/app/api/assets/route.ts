@@ -1,17 +1,106 @@
-import { createId, emptyProbe } from "@video-studio/core";
+import { createId, emptyProbe, safeJsonParse } from "@video-studio/core";
 import type { Project } from "@video-studio/core";
-import { prisma, relativeToStorage, uploadsDir } from "@video-studio/db";
+import {
+  assertSafeId,
+  prisma,
+  relativeToStorage,
+  uploadsDir,
+} from "@video-studio/db";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
+const DEFAULT_MAX_UPLOAD_BYTES = 524_288_000; // 500 MiB
+
+const EXT_BY_MIME: Record<string, { ext: string; kind: "video" | "audio" | "image" }> = {
+  "video/mp4": { ext: ".mp4", kind: "video" },
+  "video/webm": { ext: ".webm", kind: "video" },
+  "video/quicktime": { ext: ".mov", kind: "video" },
+  "audio/mpeg": { ext: ".mp3", kind: "audio" },
+  "audio/mp4": { ext: ".m4a", kind: "audio" },
+  "audio/wav": { ext: ".wav", kind: "audio" },
+  "audio/x-wav": { ext: ".wav", kind: "audio" },
+  "audio/webm": { ext: ".webm", kind: "audio" },
+  "image/jpeg": { ext: ".jpg", kind: "image" },
+  "image/png": { ext: ".png", kind: "image" },
+  "image/webp": { ext: ".webp", kind: "image" },
+};
+
+const EXT_FALLBACK: Record<string, { mime: string; kind: "video" | "audio" | "image" }> = {
+  ".mp4": { mime: "video/mp4", kind: "video" },
+  ".webm": { mime: "video/webm", kind: "video" },
+  ".mov": { mime: "video/quicktime", kind: "video" },
+  ".mp3": { mime: "audio/mpeg", kind: "audio" },
+  ".m4a": { mime: "audio/mp4", kind: "audio" },
+  ".wav": { mime: "audio/wav", kind: "audio" },
+  ".jpg": { mime: "image/jpeg", kind: "image" },
+  ".jpeg": { mime: "image/jpeg", kind: "image" },
+  ".png": { mime: "image/png", kind: "image" },
+  ".webp": { mime: "image/webp", kind: "image" },
+};
+
+function maxUploadBytes(): number {
+  const raw = process.env.MAX_UPLOAD_BYTES;
+  if (!raw) return DEFAULT_MAX_UPLOAD_BYTES;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_UPLOAD_BYTES;
+}
+
+function resolveUploadMeta(file: File): {
+  ext: string;
+  kind: "video" | "audio" | "image";
+  mimeType: string;
+} | null {
+  const byMime = EXT_BY_MIME[file.type];
+  if (byMime) {
+    return { ...byMime, mimeType: file.type };
+  }
+  const ext = path.extname(file.name).toLowerCase();
+  const byExt = EXT_FALLBACK[ext];
+  if (byExt) {
+    return { ext, kind: byExt.kind, mimeType: byExt.mime };
+  }
+  return null;
+}
+
 export async function POST(req: Request) {
+  const rl = rateLimit(`assets:${clientKey(req)}`, {
+    limit: 20,
+    windowMs: 60_000,
+  });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: "rate limit exceeded" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rl.retryAfterSec) },
+      },
+    );
+  }
+
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "file required" }, { status: 400 });
+  }
+
+  const limit = maxUploadBytes();
+  if (file.size > limit) {
+    return NextResponse.json(
+      { error: "file too large", maxBytes: limit },
+      { status: 413 },
+    );
+  }
+
+  const meta = resolveUploadMeta(file);
+  if (!meta) {
+    return NextResponse.json(
+      { error: "unsupported media type" },
+      { status: 415 },
+    );
   }
 
   const existingProjectId = form.get("projectId");
@@ -20,28 +109,35 @@ export async function POST(req: Request) {
       ? existingProjectId
       : null;
 
+  if (linkToProject) {
+    try {
+      assertSafeId(linkToProject);
+    } catch {
+      return NextResponse.json({ error: "invalid project id" }, { status: 400 });
+    }
+  }
+
   const id = createId();
-  const ext = path.extname(file.name) || ".mp4";
   const dir = uploadsDir(id);
   await mkdir(dir, { recursive: true });
-  const abs = path.join(dir, `source${ext}`);
+  const abs = path.join(dir, `source${meta.ext}`);
   const buf = Buffer.from(await file.arrayBuffer());
+  if (buf.length > limit) {
+    return NextResponse.json(
+      { error: "file too large", maxBytes: limit },
+      { status: 413 },
+    );
+  }
   await writeFile(abs, buf);
-
-  const kind = file.type.startsWith("audio/")
-    ? "audio"
-    : file.type.startsWith("image/")
-      ? "image"
-      : "video";
 
   const storagePath = relativeToStorage(abs);
   await prisma.asset.create({
     data: {
       id,
-      kind,
+      kind: meta.kind,
       originalName: file.name,
       storagePath,
-      mimeType: file.type || "application/octet-stream",
+      mimeType: meta.mimeType,
       bytes: buf.length,
       probeJson: JSON.stringify(emptyProbe()),
     },
@@ -49,23 +145,32 @@ export async function POST(req: Request) {
 
   const assetPayload = {
     id,
-    kind,
+    kind: meta.kind,
     originalName: file.name,
     storagePath,
-    mimeType: file.type,
+    mimeType: meta.mimeType,
     bytes: buf.length,
     probe: emptyProbe(),
   };
 
   if (linkToProject) {
-    const project = await prisma.project.findUnique({ where: { id: linkToProject } });
+    const project = await prisma.project.findUnique({
+      where: { id: linkToProject },
+    });
     if (!project) {
       return NextResponse.json({ error: "project not found" }, { status: 404 });
     }
     await prisma.projectAsset.create({
       data: { projectId: linkToProject, assetId: id },
     });
-    const timeline = JSON.parse(project.timelineJson) as Project;
+    const timelineParsed = safeJsonParse<Project>(project.timelineJson);
+    if (!timelineParsed.ok) {
+      return NextResponse.json(
+        { error: "corrupt timeline json" },
+        { status: 400 },
+      );
+    }
+    const timeline = timelineParsed.value;
     const assetIds = Array.from(new Set([...(timeline.assetIds ?? []), id]));
     const nextTimeline = { ...timeline, assetIds, id: project.id };
     await prisma.project.update({

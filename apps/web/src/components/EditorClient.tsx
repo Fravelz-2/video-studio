@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { StudioShell } from "@/components/editor/StudioShell";
+import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
 import {
   emptyEditorProject,
   useProjectStore,
@@ -13,114 +14,92 @@ type Props = { projectId: string };
 export function EditorClient({ projectId }: Props) {
   const project = useProjectStore((s) => s.project);
   const load = useProjectStore((s) => s.load);
-  const colorEq = useProjectStore((s) => s.colorEq);
-  const setColorEq = useProjectStore((s) => s.setColorEq);
   const setSaveStatus = useProjectStore((s) => s.setSaveStatus);
-  const setActiveModule = useProjectStore((s) => s.setActiveModule);
   const saveRequestNonce = useProjectStore((s) => s.saveRequestNonce);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSerialized = useRef<string>("");
   const saveNowRef = useRef<() => Promise<void>>(async () => {});
+  const savingRef = useRef(false);
+  const pendingForceRef = useRef(false);
 
   useEffect(() => {
+    const ac = new AbortController();
     void (async () => {
-      const res = await fetch(`/api/projects/${projectId}`);
-      if (!res.ok) {
-        load(emptyEditorProject(projectId), []);
-        return;
-      }
-      const data = await res.json();
-      const assets: EditorAsset[] = (data.assets ?? []).map(
-        (a: EditorAsset & { probeJson?: string }) => ({
-          id: a.id,
-          kind: a.kind,
-          originalName: a.originalName,
-          mimeType: a.mimeType,
-          bytes: a.bytes,
-          probe:
-            a.probe ??
-            (typeof a.probeJson === "string"
-              ? JSON.parse(a.probeJson)
-              : {
-                  durationSec: null,
-                  width: null,
-                  height: null,
-                  fps: null,
-                  videoCodec: null,
-                  audioCodec: null,
-                }),
-        }),
-      );
-      load(data.project, assets);
-      lastSerialized.current = JSON.stringify({
-        timeline: {
-          ...data.project,
-          markers: [
-            ...(data.project.markers ?? []).filter(
-              (m: { label: string }) => m.label !== "__color",
-            ),
-            {
-              id: "color-grade",
-              time: 0,
-              label: "__color",
-              color: JSON.stringify(
-                (() => {
-                  try {
-                    const colorMarker = (data.project.markers ?? []).find(
-                      (m: { label: string }) => m.label === "__color",
-                    );
-                    return colorMarker?.color
-                      ? JSON.parse(colorMarker.color)
-                      : { brightness: 0, contrast: 1, saturation: 1 };
-                  } catch {
-                    return { brightness: 0, contrast: 1, saturation: 1 };
-                  }
-                })(),
-              ),
-              kind: "manual" as const,
-            },
-          ],
-        },
-      });
-
-      const colorMarker = (data.project.markers ?? []).find(
-        (m: { label: string }) => m.label === "__color",
-      );
-      if (colorMarker?.color) {
-        try {
-          setColorEq(JSON.parse(colorMarker.color));
-        } catch {
-          /* ignore */
+      try {
+        const res = await fetch(`/api/projects/${projectId}`, {
+          signal: ac.signal,
+        });
+        if (!res.ok) {
+          if (!ac.signal.aborted) load(emptyEditorProject(projectId), []);
+          return;
         }
+        const data = await res.json();
+        if (ac.signal.aborted) return;
+        const assets: EditorAsset[] = (data.assets ?? []).map(
+          (a: EditorAsset & { probeJson?: string }) => ({
+            id: a.id,
+            kind: a.kind,
+            originalName: a.originalName,
+            mimeType: a.mimeType,
+            bytes: a.bytes,
+            probe:
+              a.probe ??
+              (typeof a.probeJson === "string"
+                ? JSON.parse(a.probeJson)
+                : {
+                    durationSec: null,
+                    width: null,
+                    height: null,
+                    fps: null,
+                    videoCodec: null,
+                    audioCodec: null,
+                  }),
+          }),
+        );
+        load(data.project, assets);
+        const p = data.project;
+        lastSerialized.current = JSON.stringify({
+          name: p.name,
+          width: p.width,
+          height: p.height,
+          fps: p.fps,
+          timeline: p,
+        });
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        if (!ac.signal.aborted) load(emptyEditorProject(projectId), []);
       }
     })();
-  }, [projectId, load, setColorEq]);
+    return () => ac.abort();
+  }, [projectId, load]);
 
   function buildPayload() {
     const p = useProjectStore.getState().project;
-    const eq = useProjectStore.getState().colorEq;
     if (!p) return null;
     return JSON.stringify({
-      timeline: {
-        ...p,
-        markers: [
-          ...p.markers.filter((m) => m.label !== "__color"),
-          {
-            id: "color-grade",
-            time: 0,
-            label: "__color",
-            color: JSON.stringify(eq),
-            kind: "manual" as const,
-          },
-        ],
-      },
+      name: p.name,
+      width: p.width,
+      height: p.height,
+      fps: p.fps,
+      timeline: p,
     });
   }
 
   async function saveProjectNow(force = false) {
+    if (savingRef.current) {
+      pendingForceRef.current = pendingForceRef.current || force;
+      return;
+    }
     const payload = buildPayload();
     if (!payload) return;
-    if (!force && payload === lastSerialized.current) return;
+    if (!force && payload === lastSerialized.current) {
+      if (useProjectStore.getState().saveStatus === "dirty") {
+        setSaveStatus("saved");
+      }
+      return;
+    }
+    savingRef.current = true;
     setSaveStatus("saving");
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
@@ -130,9 +109,16 @@ export function EditorClient({ projectId }: Props) {
       });
       if (!res.ok) throw new Error("save failed");
       lastSerialized.current = payload;
-      setSaveStatus("saved");
+      const current = buildPayload();
+      setSaveStatus(current === payload ? "saved" : "dirty");
     } catch {
       setSaveStatus("error");
+    } finally {
+      savingRef.current = false;
+      if (pendingForceRef.current) {
+        pendingForceRef.current = false;
+        void saveProjectNow(true);
+      }
     }
   }
 
@@ -144,6 +130,9 @@ export function EditorClient({ projectId }: Props) {
     if (!project) return;
     const payload = buildPayload();
     if (!payload || payload === lastSerialized.current) return;
+    if (useProjectStore.getState().saveStatus !== "dirty") {
+      setSaveStatus("dirty");
+    }
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       void saveProjectNow(false);
@@ -151,17 +140,25 @@ export function EditorClient({ projectId }: Props) {
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on project/colorEq
-  }, [project, colorEq, projectId, setSaveStatus]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on project
+  }, [project, projectId, setSaveStatus]);
 
   useEffect(() => {
     if (saveRequestNonce === 0) return;
     void saveNowRef.current();
   }, [saveRequestNonce]);
 
-  async function exportAgain() {
-    setActiveModule("ajustes");
-  }
+  useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      const status = useProjectStore.getState().saveStatus;
+      if (status === "dirty" || status === "error" || status === "saving") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, []);
 
   if (!project) {
     return (
@@ -171,5 +168,18 @@ export function EditorClient({ projectId }: Props) {
     );
   }
 
-  return <StudioShell projectId={projectId} onExport={() => void exportAgain()} />;
+  return (
+    <>
+      <StudioShell
+        projectId={projectId}
+        onExport={() => useProjectStore.getState().openExportModal()}
+      />
+      <ClientExportDialog />
+      {saveStatus === "error" ? (
+        <div className="pointer-events-none fixed bottom-12 left-1/2 z-40 -translate-x-1/2 rounded-md bg-danger px-3 py-1.5 text-xs text-white">
+          Error al guardar — Ctrl+S para reintentar
+        </div>
+      ) : null}
+    </>
+  );
 }

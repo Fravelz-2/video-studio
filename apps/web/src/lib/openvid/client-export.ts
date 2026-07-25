@@ -6,7 +6,11 @@ import {
   Mp4OutputFormat,
   Output,
 } from "mediabunny";
-import type { StudioExtras } from "@video-studio/core";
+import type { Project, StudioExtras } from "@video-studio/core";
+import {
+  compositionDuration,
+  resolvePlaybackAt,
+} from "@video-studio/core";
 import {
   downloadBlob,
   drawStudioFrame,
@@ -31,9 +35,11 @@ export const EXPORT_QUALITIES: Array<{
 ];
 
 export type ClientExportOptions = {
-  mediaUrl: string;
+  project: Project;
+  resolveMediaUrl: (assetId: string) => string;
   studio: StudioExtras;
   quality: ExportQualityId;
+  durationSec?: number;
   onProgress?: (pct: number, message: string) => void;
   signal?: AbortSignal;
 };
@@ -68,7 +74,9 @@ async function muxAudioWithFFmpeg(
 ): Promise<Blob> {
   if (muteOriginal) return videoBlob;
   onProgress?.(92, "Mezclando audio…");
-  const ffmpeg = await getFFmpeg((p) => onProgress?.(92 + Math.round(p * 0.06), "Mezclando audio…"));
+  const ffmpeg = await getFFmpeg((p) =>
+    onProgress?.(92 + Math.round(p * 0.06), "Mezclando audio…"),
+  );
   const silent = new Uint8Array(await videoBlob.arrayBuffer());
   const src = await fetchFile(mediaUrl);
   await ffmpeg.writeFile("silent.mp4", silent);
@@ -105,30 +113,44 @@ async function muxAudioWithFFmpeg(
   return new Blob([bytes.buffer as ArrayBuffer], { type: "video/mp4" });
 }
 
-/** Frame-accurate client export: canvas draw + Mediabunny AVC + optional FFmpeg audio. */
-export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> {
-  const q =
-    EXPORT_QUALITIES.find((x) => x.id === opts.quality) ?? EXPORT_QUALITIES[0];
-  const report = (pct: number, message: string) => opts.onProgress?.(pct, message);
-
-  report(2, "Cargando vídeo…");
-  const video = document.createElement("video");
-  video.crossOrigin = "anonymous";
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = "auto";
-  video.src = opts.mediaUrl;
-
+async function ensureVideoSource(
+  video: HTMLVideoElement,
+  url: string,
+): Promise<void> {
+  if (video.dataset.srcUrl === url && video.readyState >= 1) return;
+  video.dataset.srcUrl = url;
+  video.src = url;
   await new Promise<void>((resolve, reject) => {
     video.onloadedmetadata = () => resolve();
     video.onerror = () => reject(new Error("No se pudo cargar el vídeo"));
     setTimeout(() => reject(new Error("Timeout cargando vídeo")), 30000);
   });
+}
+
+/** Frame-accurate client export driven by timeline composition. */
+export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> {
+  const q =
+    EXPORT_QUALITIES.find((x) => x.id === opts.quality) ?? EXPORT_QUALITIES[0]!;
+  const report = (pct: number, message: string) =>
+    opts.onProgress?.(pct, message);
+
+  const duration =
+    opts.durationSec ?? compositionDuration(opts.project);
+  if (duration <= 0) throw new Error("Duración de timeline inválida");
+
+  report(2, "Preparando…");
+  const video = document.createElement("video");
+  video.crossOrigin = "anonymous";
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+
+  const first = resolvePlaybackAt(opts.project, 0).primary;
+  if (!first) throw new Error("No hay clip de vídeo en la timeline");
+  const firstUrl = opts.resolveMediaUrl(first.clip.assetId);
+  await ensureVideoSource(video, firstUrl);
 
   if (opts.signal?.aborted) throw new Error("Export cancelado");
-
-  const duration = Number.isFinite(video.duration) ? video.duration : 0;
-  if (duration <= 0) throw new Error("Duración de vídeo inválida");
 
   report(5, "Precargando recursos…");
   const images = await preloadStudioImages(opts.studio);
@@ -194,16 +216,22 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   await output.start();
 
   video.pause();
-  video.currentTime = 0;
-  await waitForVideoFrame(video);
+  let audioUrl = firstUrl;
 
   try {
     for (let i = 0; i < totalFrames; i++) {
       if (opts.signal?.aborted) throw new Error("Export cancelado");
       const t = Math.min(duration - 0.001, i / fps);
-      if (Math.abs(video.currentTime - t) > 0.01) {
-        video.currentTime = t;
-        await waitForVideoFrame(video);
+      const frame = resolvePlaybackAt(opts.project, t);
+      if (frame.primary) {
+        const url = opts.resolveMediaUrl(frame.primary.clip.assetId);
+        await ensureVideoSource(video, url);
+        audioUrl = url;
+        const mediaT = frame.primary.mediaTime;
+        if (Math.abs(video.currentTime - mediaT) > 0.01) {
+          video.currentTime = mediaT;
+          await waitForVideoFrame(video);
+        }
       }
       if (baker) {
         baker.applyPose(opts.studio.mockup.pose);
@@ -240,7 +268,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   let blob = new Blob([buffer], { type: "video/mp4" });
   blob = await muxAudioWithFFmpeg(
     blob,
-    opts.mediaUrl,
+    audioUrl,
     opts.studio.look.muteOriginalAudio,
     opts.studio.look.masterVolume,
     report,
@@ -252,20 +280,30 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   video.load();
 }
 
-/** Fast path: scale/pad only via FFmpeg WASM (no look composite). */
+/** Fast path: scale/pad (+ optional trim) via FFmpeg WASM. */
 export async function exportFastFfmpeg(opts: {
   mediaUrl: string;
   quality: ExportQualityId;
+  trim?: { start: number; end: number };
   onProgress?: (pct: number, message: string) => void;
 }): Promise<void> {
   const q =
-    EXPORT_QUALITIES.find((x) => x.id === opts.quality) ?? EXPORT_QUALITIES[0];
+    EXPORT_QUALITIES.find((x) => x.id === opts.quality) ?? EXPORT_QUALITIES[0]!;
   opts.onProgress?.(5, "Cargando FFmpeg…");
   const ffmpeg = await getFFmpeg((p) => opts.onProgress?.(p, "Codificando…"));
   const src = await fetchFile(opts.mediaUrl);
   await ffmpeg.writeFile("input.bin", src);
   opts.onProgress?.(20, "Reescalando…");
-  await ffmpeg.exec([
+  const args: string[] = [];
+  if (opts.trim) {
+    args.push(
+      "-ss",
+      String(Math.max(0, opts.trim.start)),
+      "-to",
+      String(Math.max(opts.trim.start + 0.05, opts.trim.end)),
+    );
+  }
+  args.push(
     "-i",
     "input.bin",
     "-vf",
@@ -278,7 +316,8 @@ export async function exportFastFfmpeg(opts: {
     "aac",
     "-y",
     "out.mp4",
-  ]);
+  );
+  await ffmpeg.exec(args);
   const data = await ffmpeg.readFile("out.mp4");
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(0);
   downloadBlob(
