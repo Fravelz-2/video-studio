@@ -9,6 +9,8 @@ import {
   snapTime,
 } from "@video-studio/core";
 import { useClipDraggable } from "@/lib/drag-and-drop";
+import { downloadMediaAsset } from "@/lib/download-media";
+import { openStudioContextMenu } from "@/stores/context-menu-store";
 import { useProjectStore } from "@/stores/project-store";
 
 function clipColor(trackType: string, index: number): string {
@@ -156,11 +158,67 @@ export function TimelineClip({
     window.addEventListener("pointerup", onUp);
   }
 
+  function openMenu(e: React.MouseEvent) {
+    e.stopPropagation();
+    selectClip(clip.id);
+    const asset = assets.find((a) => a.id === clip.assetId);
+    const items = [
+      {
+        id: "select",
+        label: "Seleccionar clip",
+        onSelect: () => selectClip(clip.id),
+      },
+      {
+        id: "split",
+        label: "Dividir en playhead",
+        hint: "Si el playhead está sobre el clip",
+        onSelect: () => {
+          const { playhead, splitAtTime } = useProjectStore.getState();
+          if (playhead > clip.start && playhead < clip.start + clip.duration) {
+            splitAtTime(playhead);
+          }
+        },
+      },
+      ...(asset
+        ? [
+            {
+              id: "download",
+              label: "Descargar medio",
+              hint: asset.originalName,
+              separatorBefore: true,
+              onSelect: () => {
+                void downloadMediaAsset(asset.id, asset.originalName).catch(
+                  () => undefined,
+                );
+              },
+            },
+          ]
+        : []),
+      {
+        id: "delete",
+        label: "Eliminar clip",
+        danger: true,
+        separatorBefore: true,
+        disabled: track.locked,
+        onSelect: () => {
+          selectClip(clip.id);
+          useProjectStore.getState().deleteSelectedRipple();
+        },
+      },
+    ];
+    openStudioContextMenu(e, {
+      title: clip.label ?? asset?.originalName ?? "Clip",
+      items,
+    });
+  }
+
   return (
     <div
       ref={ref}
       role="button"
       tabIndex={0}
+      data-studio-context-menu="clip"
+      onContextMenu={openMenu}
       onClick={(e) => {
         selectClip(clip.id);
         if (activeTool === "razor" && ref.current) {

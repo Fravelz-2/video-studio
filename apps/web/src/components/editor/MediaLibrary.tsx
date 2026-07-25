@@ -16,6 +16,8 @@ import { RecordingPanel } from "@/components/editor/RecordingPanel";
 import { StudioConfirmDialog } from "@/components/editor/StudioConfirmDialog";
 import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
 import { useAssetDraggable } from "@/lib/drag-and-drop";
+import { downloadMediaAsset } from "@/lib/download-media";
+import { openStudioContextMenu } from "@/stores/context-menu-store";
 
 type Props = { projectId: string };
 
@@ -57,10 +59,18 @@ function AssetRow({
   asset,
   onPlace,
   indented,
+  folders,
+  folderId,
+  onMoveToFolder,
+  onRemoveFromLibrary,
 }: {
   asset: EditorAsset;
   onPlace: () => void;
   indented?: boolean;
+  folders: Array<{ id: string; name: string }>;
+  folderId: string | null;
+  onMoveToFolder: (folderId: string | null) => void;
+  onRemoveFromLibrary: () => void;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useAssetDraggable(
@@ -69,8 +79,62 @@ function AssetRow({
     true,
   );
 
+  function openMenu(e: React.MouseEvent) {
+    e.stopPropagation();
+    const items = [
+      {
+        id: "place",
+        label: "Añadir a timeline",
+        hint: "Coloca el medio en una pista",
+        onSelect: onPlace,
+      },
+      {
+        id: "download",
+        label: "Descargar medio",
+        hint: asset.originalName,
+        onSelect: () => {
+          void downloadMediaAsset(asset.id, asset.originalName).catch(() => {
+            /* ignore */
+          });
+        },
+      },
+      ...(folderId != null
+        ? [
+            {
+              id: "to-root",
+              label: "Mover a raíz",
+              separatorBefore: true,
+              onSelect: () => onMoveToFolder(null),
+            },
+          ]
+        : []),
+      ...folders
+        .filter((f) => f.id !== folderId)
+        .map((f, i) => ({
+          id: `move-${f.id}`,
+          label: `Mover a «${f.name}»`,
+          separatorBefore: folderId == null && i === 0,
+          onSelect: () => onMoveToFolder(f.id),
+        })),
+      {
+        id: "remove",
+        label: "Quitar de biblioteca",
+        hint: "No borra el archivo del disco",
+        danger: true,
+        separatorBefore: true,
+        onSelect: onRemoveFromLibrary,
+      },
+    ];
+    openStudioContextMenu(e, {
+      title: asset.originalName,
+      items,
+    });
+  }
+
   return (
     <div
+      data-studio-context-menu="media"
+      onContextMenu={openMenu}
       className={`flex items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-1.5 ${
         indented ? "ml-5 border-l-2 border-l-accent/30" : ""
       }`}
@@ -182,6 +246,7 @@ export function MediaLibrary({ projectId }: Props) {
   const createMediaFolder = useProjectStore((s) => s.createMediaFolder);
   const deleteMediaFolder = useProjectStore((s) => s.deleteMediaFolder);
   const moveAssetToFolder = useProjectStore((s) => s.moveAssetToFolder);
+  const setAssets = useProjectStore((s) => s.setAssets);
   const studio = getStudio(project);
   const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
 
@@ -484,7 +549,20 @@ export function MediaLibrary({ projectId }: Props) {
                             key={asset.id}
                             asset={asset}
                             indented
+                            folders={lib.folders}
+                            folderId={folder.id}
                             onPlace={() => placeAssetOnTimeline(asset)}
+                            onMoveToFolder={(fid) =>
+                              moveAssetToFolder(asset.id, fid)
+                            }
+                            onRemoveFromLibrary={() => {
+                              setAssets(
+                                useProjectStore
+                                  .getState()
+                                  .assets.filter((a) => a.id !== asset.id),
+                              );
+                              moveAssetToFolder(asset.id, null);
+                            }}
                           />
                         ))
                       )
@@ -497,7 +575,18 @@ export function MediaLibrary({ projectId }: Props) {
                 <AssetRow
                   key={asset.id}
                   asset={asset}
+                  folders={lib.folders}
+                  folderId={null}
                   onPlace={() => placeAssetOnTimeline(asset)}
+                  onMoveToFolder={(fid) => moveAssetToFolder(asset.id, fid)}
+                  onRemoveFromLibrary={() => {
+                    setAssets(
+                      useProjectStore
+                        .getState()
+                        .assets.filter((a) => a.id !== asset.id),
+                    );
+                    moveAssetToFolder(asset.id, null);
+                  }}
                 />
               ))}
 
