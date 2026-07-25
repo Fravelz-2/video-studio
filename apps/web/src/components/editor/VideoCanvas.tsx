@@ -276,6 +276,12 @@ export function VideoCanvas({
           backgroundSize: "cover",
           backgroundPosition: "center",
         }
+      : look.backgroundKind === "image" && look.backgroundImageUrl
+        ? {
+            backgroundImage: `url(${look.backgroundImageUrl})`,
+            backgroundSize: "cover",
+            backgroundPosition: "center",
+          }
       : look.backgroundKind === "color"
         ? { backgroundColor: look.backgroundColor }
         : { backgroundColor: "#000" };

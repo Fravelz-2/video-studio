@@ -61,14 +61,19 @@ function maxUploadBytes(): number {
 
 function resolveUploadMeta(file: File): {
   ext: string;
-  kind: "video" | "audio" | "image";
+  kind: "video" | "audio" | "image" | "model";
   mimeType: string;
 } | null {
+  const ext = path.extname(file.name).toLowerCase();
+  // Prefer extension for glTF — browsers often send octet-stream
+  if (ext === ".glb" || ext === ".gltf") {
+    const byExt = EXT_FALLBACK[ext];
+    return { ext, kind: byExt.kind, mimeType: byExt.mime };
+  }
   const byMime = EXT_BY_MIME[file.type];
   if (byMime) {
     return { ...byMime, mimeType: file.type };
   }
-  const ext = path.extname(file.name).toLowerCase();
   const byExt = EXT_FALLBACK[ext];
   if (byExt) {
     return { ext, kind: byExt.kind, mimeType: byExt.mime };

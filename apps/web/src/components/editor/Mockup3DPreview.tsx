@@ -17,7 +17,7 @@ import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
-import { MOCKUP_3D_DEVICES, type MockupState } from "@video-studio/core";
+import { type MockupState } from "@video-studio/core";
 import {
   applyVideoToMeshes,
   findScreenMeshes,

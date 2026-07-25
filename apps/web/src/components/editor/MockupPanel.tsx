@@ -6,7 +6,11 @@ import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MOCKUP_2D_IDS, MOCKUP_3D_DEVICES } from "@video-studio/core";
+import {
+  DEFAULT_MOCKUP_POSE,
+  MOCKUP_2D_IDS,
+  MOCKUP_3D_DEVICES,
+} from "@video-studio/core";
 import { fitPerspectiveCameraToObject } from "@/lib/openvid/mockup3d-layout";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
@@ -34,7 +38,6 @@ function Fit({ object }: { object: THREE.Object3D }) {
 
 function DeviceThumbnail({ url }: { url: string }) {
   const [scene, setScene] = useState<THREE.Object3D | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,13 +49,10 @@ function DeviceThumbnail({ url }: { url: string }) {
       .loadAsync(url)
       .then((gltf) => {
         if (cancelled) return;
-        const root = gltf.scene.clone(true);
-        setScene(root);
+        setScene(gltf.scene.clone(true));
       })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Error GLB");
-        }
+      .catch(() => {
+        if (!cancelled) setScene(null);
       });
     return () => {
       cancelled = true;
@@ -60,7 +60,7 @@ function DeviceThumbnail({ url }: { url: string }) {
     };
   }, [url]);
 
-  if (error) {
+  if (!scene) {
     return (
       <mesh>
         <boxGeometry args={[0.6, 1.2, 0.08]} />
@@ -68,7 +68,6 @@ function DeviceThumbnail({ url }: { url: string }) {
       </mesh>
     );
   }
-  if (!scene) return null;
   return (
     <group>
       <primitive object={scene} />
@@ -82,25 +81,27 @@ function PoseSlider({
   value,
   min,
   max,
+  step = 1,
   onChange,
 }: {
   label: string;
   value: number;
   min: number;
   max: number;
+  step?: number;
   onChange: (v: number) => void;
 }) {
   return (
     <label className="block text-base text-muted">
       <span className="mb-0.5 flex justify-between">
         <span>{label}</span>
-        <span>{Math.round(value)}</span>
+        <span>{step < 1 ? value.toFixed(2) : Math.round(value)}</span>
       </span>
       <input
         type="range"
         min={min}
         max={max}
-        step={1}
+        step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="studio-slider w-full"
@@ -113,18 +114,48 @@ export function MockupPanel() {
   const project = useProjectStore((s) => s.project);
   const setMockup = useProjectStore((s) => s.setMockup);
   const studio = getStudio(project);
-  const device = MOCKUP_3D_DEVICES.find(
-    (d) => d.id === studio.mockup.mockup3dDevice,
-  );
   const pose = studio.mockup.pose;
   const mode3d = Boolean(studio.mockup.mockup3dDevice);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const thumbUrl =
+    studio.mockup.mockup3dDevice === "custom"
+      ? studio.mockup.customModelUrl
+      : MOCKUP_3D_DEVICES.find((d) => d.id === studio.mockup.mockup3dDevice)
+          ?.model;
+
+  async function onCustomModel(file: File | null) {
+    if (!file || !project) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("projectId", project.id);
+      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      const url = `/api/media/${data.asset.id}`;
+      setMockup({
+        mockup3dDevice: "custom",
+        mockup2dId: "none",
+        customModelUrl: url,
+        customModelLabel: file.name,
+      });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Mockups</h2>
         <p className="mt-1 text-base text-muted">
-          Elige un marco 2D o un dispositivo 3D (no ambos a la vez).
+          Marco 2D o dispositivo 3D (uno a la vez). Puedes subir tu propio GLB.
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
@@ -203,31 +234,103 @@ export function MockupPanel() {
                 </li>
               );
             })}
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  if (studio.mockup.customModelUrl) {
+                    setMockup({
+                      mockup3dDevice: "custom",
+                      mockup2dId: "none",
+                    });
+                  }
+                }}
+                className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
+                  studio.mockup.mockup3dDevice === "custom"
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-panel-elevated hover:text-foreground"
+                }`}
+              >
+                <span className="truncate">
+                  {studio.mockup.customModelLabel
+                    ? `Propio: ${studio.mockup.customModelLabel}`
+                    : "Propio (sube un GLB)"}
+                </span>
+                {studio.mockup.mockup3dDevice === "custom" ? (
+                  <span className="text-xs text-accent">Activo</span>
+                ) : null}
+              </button>
+            </li>
           </ul>
+          <label className="mt-2 flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-2 text-base text-muted hover:border-accent hover:text-accent">
+            {uploading ? "Subiendo…" : "Subir GLB / GLTF propio"}
+            <input
+              type="file"
+              accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+              className="hidden"
+              disabled={uploading}
+              onChange={(e) => {
+                void onCustomModel(e.target.files?.[0] ?? null);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {uploadError ? (
+            <p className="mt-1 text-xs text-red-400">{uploadError}</p>
+          ) : null}
         </section>
 
-        {device ? (
+        {mode3d && thumbUrl ? (
           <section className="space-y-2">
-            <p className="text-base font-medium uppercase text-muted">Pose 3D</p>
+            <p className="text-base font-medium uppercase text-muted">
+              Transformar 3D
+            </p>
             <div className="h-40 overflow-hidden rounded border border-border bg-[#111]">
               <Canvas camera={{ position: [0, 0, 2.5], fov: 35 }}>
                 <ambientLight intensity={0.7} />
                 <directionalLight position={[2, 2, 2]} intensity={1} />
                 <Suspense fallback={null}>
                   <group
+                    position={[pose.x * 0.01, pose.y * 0.01, pose.z * 0.01]}
                     rotation={[
                       (pose.rotX * Math.PI) / 180,
                       (pose.rotY * Math.PI) / 180,
                       (pose.rotZ * Math.PI) / 180,
                     ]}
+                    scale={Math.max(0.15, pose.scale ?? 1)}
                   >
-                    <DeviceThumbnail url={device.model} />
+                    <DeviceThumbnail url={thumbUrl} />
                   </group>
                 </Suspense>
                 <OrbitControls enablePan={false} />
               </Canvas>
             </div>
             <div className="space-y-1.5 rounded border border-border p-2">
+              <p className="text-xs font-medium uppercase text-muted">Mover</p>
+              <PoseSlider
+                label="Pos X"
+                value={pose.x}
+                min={-80}
+                max={80}
+                onChange={(x) => setMockup({ pose: { ...pose, x } })}
+              />
+              <PoseSlider
+                label="Pos Y"
+                value={pose.y}
+                min={-80}
+                max={80}
+                onChange={(y) => setMockup({ pose: { ...pose, y } })}
+              />
+              <PoseSlider
+                label="Pos Z"
+                value={pose.z}
+                min={-80}
+                max={80}
+                onChange={(z) => setMockup({ pose: { ...pose, z } })}
+              />
+              <p className="pt-1 text-xs font-medium uppercase text-muted">
+                Rotar
+              </p>
               <PoseSlider
                 label="Rot X"
                 value={pose.rotX}
@@ -249,16 +352,23 @@ export function MockupPanel() {
                 max={30}
                 onChange={(rotZ) => setMockup({ pose: { ...pose, rotZ } })}
               />
+              <p className="pt-1 text-xs font-medium uppercase text-muted">
+                Escala
+              </p>
+              <PoseSlider
+                label="Tamaño"
+                value={pose.scale ?? 1}
+                min={0.25}
+                max={2.5}
+                step={0.05}
+                onChange={(scale) => setMockup({ pose: { ...pose, scale } })}
+              />
               <button
                 type="button"
                 className="w-full rounded border border-border py-1 text-base text-muted"
-                onClick={() =>
-                  setMockup({
-                    pose: { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0 },
-                  })
-                }
+                onClick={() => setMockup({ pose: { ...DEFAULT_MOCKUP_POSE } })}
               >
-                Reset pose
+                Reset transformar
               </button>
             </div>
           </section>

@@ -1,6 +1,10 @@
 "use client";
 
-import { getWallpaperByIndex, WALLPAPER_CATEGORIES } from "@/lib/openvid/wallpaper.catalog";
+import { useState } from "react";
+import {
+  getWallpaperByIndex,
+  WALLPAPER_CATEGORIES,
+} from "@/lib/openvid/wallpaper.catalog";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
 export function BackgroundsPanel() {
@@ -8,12 +12,40 @@ export function BackgroundsPanel() {
   const setLook = useProjectStore((s) => s.setLook);
   const studio = getStudio(project);
   const look = studio.look;
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  async function onCustomImage(file: File | null) {
+    if (!file || !project) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("projectId", project.id);
+      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      const url = `/api/media/${data.asset.id}`;
+      setLook({
+        backgroundKind: "image",
+        backgroundImageUrl: url,
+        wallpaperIndex: null,
+      });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Filtros / Fondos</h2>
-        <p className="text-base text-muted">Look del canvas (OpenVid)</p>
+        <p className="text-base text-muted">
+          Look del canvas — incluye imagen propia
+        </p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
         <div className="flex flex-wrap gap-1">
@@ -22,6 +54,7 @@ export function BackgroundsPanel() {
               ["none", "Ninguno"],
               ["color", "Color"],
               ["wallpaper", "Wallpaper"],
+              ["image", "Imagen"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -65,6 +98,7 @@ export function BackgroundsPanel() {
                         setLook({
                           backgroundKind: "wallpaper",
                           wallpaperIndex: item.index,
+                          backgroundImageUrl: null,
                         })
                       }
                       className={`aspect-video overflow-hidden rounded border ${
@@ -88,6 +122,41 @@ export function BackgroundsPanel() {
               <p className="truncate text-base text-muted">
                 {getWallpaperByIndex(look.wallpaperIndex)?.filename}
               </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {look.backgroundKind === "image" ? (
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-6 text-base text-muted hover:border-accent hover:text-accent">
+              {uploading ? "Subiendo…" : "Subir imagen de fondo"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                className="hidden"
+                disabled={uploading}
+                onChange={(e) => {
+                  void onCustomImage(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {look.backgroundImageUrl ? (
+              <div className="overflow-hidden rounded border border-border">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={look.backgroundImageUrl}
+                  alt="Fondo personalizado"
+                  className="max-h-40 w-full object-cover"
+                />
+              </div>
+            ) : (
+              <p className="text-base text-muted">
+                Elige una imagen JPG/PNG/WebP para el lienzo.
+              </p>
+            )}
+            {uploadError ? (
+              <p className="text-xs text-red-400">{uploadError}</p>
             ) : null}
           </div>
         ) : null}
