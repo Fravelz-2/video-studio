@@ -12,6 +12,7 @@ pnpm db:push
 pnpm dev      # http://localhost:3000 — CapCut-style studio
 pnpm worker   # second terminal — FFmpeg/AI jobs
 pnpm doctor
+pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + build)
 ```
 
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.

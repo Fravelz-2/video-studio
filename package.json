@@ -9,6 +9,7 @@
     "doctor": "pnpm --filter @video-studio/web doctor",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm --filter @video-studio/web lint",
+    "ci:check": "pnpm db:generate && pnpm typecheck && pnpm lint && pnpm build",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4"
