@@ -56,6 +56,10 @@ export type ClientExportOptions = {
   quality: ExportQualityId;
   assets: ExportAssetInfo[];
   durationSec?: number;
+  /** Inclusive timeline start for range export (seconds). */
+  rangeStartSec?: number;
+  /** Exclusive timeline end for range export (seconds). */
+  rangeEndSec?: number;
   onProgress?: (pct: number, message: string) => void;
   signal?: AbortSignal;
 };
@@ -273,6 +277,8 @@ async function muxTimelineAudio(opts: {
   muteOriginal: boolean;
   masterVolume: number;
   durationSec: number;
+  rangeStartSec?: number;
+  rangeEndSec?: number;
   onProgress?: (pct: number, message: string) => void;
 }): Promise<Blob> {
   const jobs = collectAudioJobs(
@@ -281,6 +287,12 @@ async function muxTimelineAudio(opts: {
     opts.muteOriginal,
   );
   if (jobs.length === 0) return opts.videoBlob;
+
+  const rangeStart = Math.max(0, opts.rangeStartSec ?? 0);
+  const rangeEnd =
+    opts.rangeEndSec != null
+      ? Math.max(rangeStart + 0.05, opts.rangeEndSec)
+      : rangeStart + opts.durationSec;
 
   opts.onProgress?.(92, "Mezclando audio…");
   const ffmpeg = await getFFmpeg((p) =>
@@ -305,22 +317,42 @@ async function muxTimelineAudio(opts: {
 
   for (let ji = 0; ji < jobs.length; ji++) {
     const job = jobs[ji]!;
+    const clipEnd = job.clip.start + job.clip.duration;
+    const overlapStart = Math.max(job.clip.start, rangeStart);
+    const overlapEnd = Math.min(clipEnd, rangeEnd);
+    if (overlapEnd - overlapStart < 0.05) continue;
+
     const inputIdx = assetIndex.get(job.assetId)!;
-    const visual = resolveClipVisualAt(job.clip, job.timelineT);
+    const visual = resolveClipVisualAt(job.clip, overlapStart);
     const vol = Math.max(0, visual.gain * master);
-    const trimStart = Math.max(0, job.clip.in);
-    const trimEnd = Math.max(trimStart + 0.05, job.clip.out);
-    const delayMs = Math.max(0, Math.round(job.clip.start * 1000));
-    const label = jobs.length === 1 ? "aout" : `a${ji}`;
-    filterParts.push(
-      `[${inputIdx}:a]atrim=${trimStart}:${trimEnd},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs},volume=${vol.toFixed(4)}[${label}]`,
+    const localIn = Math.max(0, job.clip.in + (overlapStart - job.clip.start));
+    const localOut = Math.max(
+      localIn + 0.05,
+      job.clip.in + (overlapEnd - job.clip.start),
     );
-    if (jobs.length > 1) mixLabels.push(`[${label}]`);
+    const delayMs = Math.max(0, Math.round((overlapStart - rangeStart) * 1000));
+    const label = `a${ji}`;
+    filterParts.push(
+      `[${inputIdx}:a]atrim=${localIn}:${localOut},asetpts=PTS-STARTPTS,adelay=${delayMs}|${delayMs},volume=${vol.toFixed(4)}[${label}]`,
+    );
+    mixLabels.push(`[${label}]`);
   }
 
-  const filterComplex =
-    jobs.length === 1
-      ? filterParts[0]!
+  if (filterParts.length === 0) {
+    try {
+      await ffmpeg.deleteFile("silent.mp4");
+      for (let i = 0; i < uniqueAssets.length; i++) {
+        await ffmpeg.deleteFile(`src${i}.bin`);
+      }
+    } catch {
+      /* ignore */
+    }
+    return opts.videoBlob;
+  }
+
+  const filterFinal =
+    filterParts.length === 1
+      ? filterParts[0]!.replace(/\[a\d+\]$/, "[aout]")
       : filterParts.join(";") +
         ";" +
         `${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=longest:dropout_transition=0[aout]`;
@@ -331,7 +363,7 @@ async function muxTimelineAudio(opts: {
   }
   args.push(
     "-filter_complex",
-    filterComplex,
+    filterFinal,
     "-map",
     "0:v:0",
     "-map",
@@ -349,7 +381,6 @@ async function muxTimelineAudio(opts: {
   try {
     await ffmpeg.exec(args);
   } catch {
-    // Some sources lack audio streams; fall back to silent video.
     try {
       await ffmpeg.deleteFile("silent.mp4");
       for (let i = 0; i < uniqueAssets.length; i++) {
@@ -405,9 +436,16 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   const report = (pct: number, message: string) =>
     opts.onProgress?.(pct, message);
 
-  const duration =
+  const fullDuration =
     opts.durationSec ?? compositionDuration(opts.project);
-  if (duration <= 0) throw new Error("Duración de timeline inválida");
+  if (fullDuration <= 0) throw new Error("Duración de timeline inválida");
+
+  const rangeStart = Math.max(0, opts.rangeStartSec ?? 0);
+  const rangeEnd = Math.min(
+    fullDuration,
+    Math.max(rangeStart + 0.05, opts.rangeEndSec ?? fullDuration),
+  );
+  const duration = Math.max(0.05, rangeEnd - rangeStart);
 
   const segs = flattenVideoSegments(opts.project);
   if (segs.length === 0) {
@@ -515,7 +553,8 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   const totalFrames = Math.ceil(duration * fps);
   const frameDuration = 1 / fps;
 
-  async function composeFrameAt(t: number): Promise<void> {
+  async function composeFrameAt(timelineT: number): Promise<void> {
+    const t = timelineT;
     const frame = resolvePlaybackAt(opts.project, t);
     const layers: DrawMediaLayer[] = [];
     for (const layer of frame.videoLayers) {
@@ -571,17 +610,21 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
       images,
       mockup3dCanvas: baker?.canvas ?? null,
       layers,
-      compositionDurationSec: duration,
+      compositionDurationSec: fullDuration,
     });
   }
 
   for (const v of videoPool.values()) v.pause();
 
+  async function composeExportFrame(localT: number): Promise<void> {
+    await composeFrameAt(rangeStart + localT);
+  }
+
   let blob: Blob;
   try {
     blob = await encodeWithWebCodecs({
       canvas,
-      composeFrameAt,
+      composeFrameAt: composeExportFrame,
       totalFrames,
       fps,
       frameDuration,
@@ -602,7 +645,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     report(8, "Encoder interno (ffmpeg)…");
     blob = await encodeWithFfmpegFrames({
       canvas,
-      composeFrameAt,
+      composeFrameAt: composeExportFrame,
       totalFrames,
       fps,
       duration,
@@ -629,11 +672,17 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     muteOriginal: opts.studio.look.muteOriginalAudio,
     masterVolume: opts.studio.look.masterVolume,
     durationSec: duration,
+    rangeStartSec: rangeStart,
+    rangeEndSec: rangeEnd,
     onProgress: report,
   });
 
   report(100, "Listo");
-  downloadBlob(blob, `studio-export-${opts.quality}.mp4`);
+  const tag =
+    rangeStart > 0.01 || rangeEnd < fullDuration - 0.01
+      ? `clip-${rangeStart.toFixed(1)}-${rangeEnd.toFixed(1)}`
+      : opts.quality;
+  downloadBlob(blob, `studio-export-${tag}.mp4`);
 }
 
 function canvasToJpegBytes(

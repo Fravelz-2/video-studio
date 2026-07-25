@@ -15,16 +15,32 @@ import {
 } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 
+function formatRange(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const ms = Math.floor((sec % 1) * 10);
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${ms}`;
+}
+
 export function ClientExportPanel() {
   const assets = useProjectStore((s) => s.assets);
   const project = useProjectStore((s) => s.project);
+  const workArea = useProjectStore((s) => s.workArea);
   const [quality, setQuality] = useState<ExportQualityId>("1080p");
   const [mode, setMode] = useState<"studio" | "fast">("studio");
+  const [useRange, setUseRange] = useState(true);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const fullDuration = project ? compositionDuration(project) : 0;
+  const rangeActive = Boolean(workArea && useRange);
+  const exportDuration =
+    rangeActive && workArea
+      ? Math.max(0.05, workArea.end - workArea.start)
+      : fullDuration;
 
   async function runExport() {
     if (!project) {
@@ -65,7 +81,13 @@ export function ClientExportPanel() {
       assets: assets.map((a) => ({ id: a.id, kind: a.kind })),
       onProgress,
       signal: abortRef.current.signal,
-      durationSec: compositionDuration(project),
+      durationSec: fullDuration,
+      ...(rangeActive && workArea
+        ? {
+            rangeStartSec: workArea.start,
+            rangeEndSec: workArea.end,
+          }
+        : {}),
     };
 
     try {
@@ -94,6 +116,28 @@ export function ClientExportPanel() {
           : ""}
         .
       </p>
+      {workArea ? (
+        <label className="flex cursor-pointer items-start gap-2 rounded border border-border bg-panel-elevated px-2 py-1.5 text-xs">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={useRange}
+            onChange={(e) => setUseRange(e.target.checked)}
+            disabled={busy}
+          />
+          <span>
+            <span className="font-medium text-foreground">Solo rango marcado</span>
+            <span className="mt-0.5 block text-muted">
+              {formatRange(workArea.start)} → {formatRange(workArea.end)} (
+              {exportDuration.toFixed(1)}s)
+            </span>
+          </span>
+        </label>
+      ) : (
+        <p className="text-base text-muted">
+          Tip: marca un rango arriba del timeline para exportar solo un clip.
+        </p>
+      )}
       <div className="flex gap-1">
         <button
           type="button"
@@ -143,7 +187,11 @@ export function ClientExportPanel() {
         onClick={() => void runExport()}
         className="w-full rounded-md bg-accent py-1.5 text-xs font-semibold text-white disabled:opacity-40"
       >
-        {busy ? `${message || "Exportando…"} ${progress}%` : "Descargar MP4"}
+        {busy
+          ? `${message || "Exportando…"} ${progress}%`
+          : rangeActive
+            ? `Descargar clip (${exportDuration.toFixed(1)}s)`
+            : "Descargar MP4"}
       </button>
       {busy ? (
         <button

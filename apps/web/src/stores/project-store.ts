@@ -145,6 +145,8 @@ type EditorState = {
   editorNotice: string | null;
   snapEnabled: boolean;
   dropCaret: DropCaretState;
+  /** In/out work area on the timeline ruler (seconds). */
+  workArea: { start: number; end: number } | null;
   saveRequestNonce: number;
   selectedAnimProperty: AnimProperty | null;
   graphEditorOpen: boolean;
@@ -186,6 +188,8 @@ type EditorState = {
   toggleSnap: () => void;
   setSnapEnabled: (on: boolean) => void;
   setDropCaret: (caret: DropCaretState) => void;
+  setWorkArea: (area: { start: number; end: number } | null) => void;
+  clearWorkArea: () => void;
   previewMoveClip: (
     clipId: string,
     target: { trackId: string; start: number },
@@ -315,6 +319,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   editorNotice: null,
   snapEnabled: true,
   dropCaret: null,
+  workArea: null,
   saveRequestNonce: 0,
   gestureBaseline: null,
   selectedAnimProperty: null,
@@ -346,6 +351,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       gestureBaseline: null,
       exportModalOpen: false,
       editorNotice: null,
+      workArea: null,
       colorEq: grade,
       mediaDuration: compositionDuration(migrated),
       selectedAnimProperty: null,
@@ -448,6 +454,16 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   closeExportModal: () => set({ exportModalOpen: false }),
   setEditorNotice: (msg) => set({ editorNotice: msg }),
   setDropCaret: (caret) => set({ dropCaret: caret }),
+  setWorkArea: (area) => {
+    if (!area) {
+      set({ workArea: null });
+      return;
+    }
+    const start = Math.max(0, Math.min(area.start, area.end));
+    const end = Math.max(start + 0.05, Math.max(area.start, area.end));
+    set({ workArea: { start, end } });
+  },
+  clearWorkArea: () => set({ workArea: null }),
   setSnapEnabled: (on) => {
     set({ snapEnabled: on });
     try {

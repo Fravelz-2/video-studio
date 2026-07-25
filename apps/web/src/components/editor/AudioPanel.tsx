@@ -1,5 +1,6 @@
 "use client";
 
+import { EditableNumber } from "@/components/editor/EditableNumber";
 import {
   getSelectedClip,
   getStudio,
@@ -38,10 +39,17 @@ export function AudioPanel() {
             className="accent-accent"
           />
         </label>
-        <label className="block text-base text-muted">
+        <div className="block text-base text-muted">
           <span className="mb-1 flex justify-between">
             <span>Master</span>
-            <span>{Math.round(studio.look.masterVolume * 100)}%</span>
+            <EditableNumber
+              value={Math.round(studio.look.masterVolume * 100)}
+              display={`${Math.round(studio.look.masterVolume * 100)}%`}
+              min={0}
+              max={100}
+              step={1}
+              onChange={(v) => setAudioMix({ masterVolume: v / 100 })}
+            />
           </span>
           <input
             type="range"
@@ -49,22 +57,30 @@ export function AudioPanel() {
             max={1}
             step={0.01}
             value={studio.look.masterVolume}
+            aria-label="Master"
             onChange={(e) =>
               setAudioMix({ masterVolume: Number(e.target.value) })
             }
             className="studio-slider w-full"
           />
-        </label>
+        </div>
 
         {selectedAudio ? (
           <div className="space-y-2 rounded border border-border p-2">
             <p className="text-base font-medium uppercase text-muted">
               Trim clip seleccionado
             </p>
-            <label className="block text-base text-muted">
+            <div className="block text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>In (s)</span>
-                <span>{selectedAudio.in.toFixed(2)}</span>
+                <EditableNumber
+                  value={selectedAudio.in}
+                  display={selectedAudio.in.toFixed(2)}
+                  min={0}
+                  max={Math.max(0.1, selectedAudio.out - 0.05)}
+                  step={0.05}
+                  onChange={(v) => trimSelectedClip({ in: v })}
+                />
               </span>
               <input
                 type="range"
@@ -72,16 +88,24 @@ export function AudioPanel() {
                 max={Math.max(0.1, selectedAudio.out - 0.05)}
                 step={0.05}
                 value={selectedAudio.in}
+                aria-label="In"
                 onChange={(e) =>
                   trimSelectedClip({ in: Number(e.target.value) })
                 }
                 className="studio-slider w-full"
               />
-            </label>
-            <label className="block text-base text-muted">
+            </div>
+            <div className="block text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>Out (s)</span>
-                <span>{selectedAudio.out.toFixed(2)}</span>
+                <EditableNumber
+                  value={selectedAudio.out}
+                  display={selectedAudio.out.toFixed(2)}
+                  min={selectedAudio.in + 0.05}
+                  max={Math.max(selectedAudio.out, selectedAudio.in + 30)}
+                  step={0.05}
+                  onChange={(v) => trimSelectedClip({ out: v })}
+                />
               </span>
               <input
                 type="range"
@@ -89,12 +113,13 @@ export function AudioPanel() {
                 max={Math.max(selectedAudio.out, selectedAudio.in + 30)}
                 step={0.05}
                 value={selectedAudio.out}
+                aria-label="Out"
                 onChange={(e) =>
                   trimSelectedClip({ out: Number(e.target.value) })
                 }
                 className="studio-slider w-full"
               />
-            </label>
+            </div>
             <p className="text-base text-muted">
               Duración: {selectedAudio.duration.toFixed(2)}s
             </p>

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { IconChevronRight } from "@/components/icons";
+import { EditableNumber } from "@/components/editor/EditableNumber";
 import { KeyframeToggle } from "@/components/editor/KeyframeToggle";
 import {
   getSelectedClip,
@@ -22,12 +23,6 @@ const INSPECTOR_TABS: Array<{ id: Tab; label: string }> = [
   { id: "efectos", label: "Efectos" },
 ];
 
-function parseOptionalNumber(raw: string): number | null {
-  if (raw.trim() === "") return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
-}
-
 function SliderRow({
   label,
   value,
@@ -35,6 +30,7 @@ function SliderRow({
   max,
   step,
   display,
+  suffix,
   onChange,
   onGestureStart,
   onGestureEnd,
@@ -47,6 +43,7 @@ function SliderRow({
   max: number;
   step: number;
   display?: string;
+  suffix?: string;
   onChange: (v: number) => void;
   onGestureStart?: () => void;
   onGestureEnd?: () => void;
@@ -54,7 +51,7 @@ function SliderRow({
   keyframeProperty?: AnimProperty;
 }) {
   return (
-    <label className={`block text-base text-muted ${disabled ? "opacity-50" : ""}`}>
+    <div className={`block text-base text-muted ${disabled ? "opacity-50" : ""}`}>
       <span className="mb-1 flex items-center justify-between gap-1">
         <span className="flex items-center gap-1">
           {keyframeProperty ? (
@@ -62,7 +59,18 @@ function SliderRow({
           ) : null}
           <span>{label}</span>
         </span>
-        <span className="text-foreground">{display ?? value}</span>
+        <EditableNumber
+          value={value}
+          display={display}
+          min={min}
+          max={max}
+          step={step}
+          suffix={suffix}
+          disabled={disabled}
+          onChange={onChange}
+          onGestureStart={onGestureStart}
+          onGestureEnd={onGestureEnd}
+        />
       </span>
       <input
         type="range"
@@ -71,6 +79,7 @@ function SliderRow({
         step={step}
         value={value}
         disabled={disabled}
+        aria-label={label}
         onPointerDown={() => onGestureStart?.()}
         onPointerUp={() => onGestureEnd?.()}
         onPointerCancel={() => onGestureEnd?.()}
@@ -82,7 +91,7 @@ function SliderRow({
           }%, var(--border) ${((value - min) / (max - min)) * 100}%)`,
         }}
       />
-    </label>
+    </div>
   );
 }
 
@@ -253,32 +262,36 @@ export function InspectorPanel() {
               }
             />
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-base text-muted">
-                Ancho %
-                <input
-                  type="number"
-                  value={Math.round(selectedEl.width)}
-                  onChange={(e) => {
-                    const n = parseOptionalNumber(e.target.value);
-                    if (n == null) return;
-                    updateCanvasElement(selectedEl.id, { width: n });
-                  }}
-                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
-                />
-              </label>
-              <label className="text-base text-muted">
-                Alto %
-                <input
-                  type="number"
-                  value={Math.round(selectedEl.height)}
-                  onChange={(e) => {
-                    const n = parseOptionalNumber(e.target.value);
-                    if (n == null) return;
-                    updateCanvasElement(selectedEl.id, { height: n });
-                  }}
-                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
-                />
-              </label>
+              <div className="text-base text-muted">
+                <span className="mb-1 flex items-center justify-between">
+                  <span>Ancho</span>
+                  <EditableNumber
+                    value={Math.round(selectedEl.width)}
+                    display={`${Math.round(selectedEl.width)}%`}
+                    min={1}
+                    max={200}
+                    step={1}
+                    onChange={(n) =>
+                      updateCanvasElement(selectedEl.id, { width: n })
+                    }
+                  />
+                </span>
+              </div>
+              <div className="text-base text-muted">
+                <span className="mb-1 flex items-center justify-between">
+                  <span>Alto</span>
+                  <EditableNumber
+                    value={Math.round(selectedEl.height)}
+                    display={`${Math.round(selectedEl.height)}%`}
+                    min={1}
+                    max={200}
+                    step={1}
+                    onChange={(n) =>
+                      updateCanvasElement(selectedEl.id, { height: n })
+                    }
+                  />
+                </span>
+              </div>
             </div>
             {selectedEl.type === "text" ? (
               <label className="block text-base text-muted">
@@ -374,40 +387,73 @@ export function InspectorPanel() {
                 }}
               />
               <div className="grid grid-cols-2 gap-2">
-                <label className="text-base text-muted">
-                  <span className="mb-1 flex items-center gap-1">
-                    <KeyframeToggle property="x" label="Posición X" />
-                    Posición X
+                <div className="text-base text-muted">
+                  <span className="mb-1 flex items-center justify-between gap-1">
+                    <span className="flex items-center gap-1">
+                      <KeyframeToggle property="x" label="Posición X" />
+                      Posición X
+                    </span>
+                    <EditableNumber
+                      value={posX}
+                      display={`${posX}%`}
+                      min={-100}
+                      max={100}
+                      step={1}
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(n) => updateSelectedClipTransform({ x: n })}
+                    />
                   </span>
                   <input
-                    type="number"
+                    type="range"
+                    min={-100}
+                    max={100}
+                    step={1}
                     value={posX}
-                    onChange={(e) => {
-                      const n = parseOptionalNumber(e.target.value);
-                      if (n == null) return;
-                      updateSelectedClipTransform({ x: n });
-                    }}
-                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                    aria-label="Posición X"
+                    onPointerDown={() => beginGesture()}
+                    onPointerUp={() => endGesture()}
+                    onPointerCancel={() => endGesture()}
+                    onChange={(e) =>
+                      updateSelectedClipTransform({ x: Number(e.target.value) })
+                    }
+                    className="studio-slider w-full"
                   />
-                </label>
-                <label className="text-base text-muted">
-                  <span className="mb-1 flex items-center gap-1">
-                    <KeyframeToggle property="y" label="Posición Y" />
-                    Posición Y
+                </div>
+                <div className="text-base text-muted">
+                  <span className="mb-1 flex items-center justify-between gap-1">
+                    <span className="flex items-center gap-1">
+                      <KeyframeToggle property="y" label="Posición Y" />
+                      Posición Y
+                    </span>
+                    <EditableNumber
+                      value={posY}
+                      display={`${posY}%`}
+                      min={-100}
+                      max={100}
+                      step={1}
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(n) => updateSelectedClipTransform({ y: n })}
+                    />
                   </span>
                   <input
-                    type="number"
+                    type="range"
+                    min={-100}
+                    max={100}
+                    step={1}
                     value={posY}
-                    onChange={(e) => {
-                      const n = parseOptionalNumber(e.target.value);
-                      if (n == null) return;
-                      updateSelectedClipTransform({ y: n });
-                    }}
-                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                    aria-label="Posición Y"
+                    onPointerDown={() => beginGesture()}
+                    onPointerUp={() => endGesture()}
+                    onPointerCancel={() => endGesture()}
+                    onChange={(e) =>
+                      updateSelectedClipTransform({ y: Number(e.target.value) })
+                    }
+                    className="studio-slider w-full"
                   />
-                </label>
-              </div>
-              <SliderRow
+                </div>
+              </div>              <SliderRow
                 label="Rotación"
                 keyframeProperty="rotation"
                 value={rotation}
@@ -437,14 +483,14 @@ export function InspectorPanel() {
                 label="Izquierda"
                 value={cropLeft}
                 min={0}
-                max={40}
+                max={90}
                 step={1}
                 display={`${cropLeft}%`}
                 onGestureStart={beginGesture}
                 onGestureEnd={endGesture}
                 onChange={(v) => {
                   const x = v / 100;
-                  const w = Math.max(0.1, 1 - x - cropRight / 100);
+                  const w = Math.max(0.05, 1 - x - cropRight / 100);
                   updateSelectedClipTransform({
                     crop: { x, y: crop.y, w, h: crop.h },
                   });
@@ -454,14 +500,14 @@ export function InspectorPanel() {
                 label="Derecha"
                 value={cropRight}
                 min={0}
-                max={40}
+                max={90}
                 step={1}
                 display={`${cropRight}%`}
                 onGestureStart={beginGesture}
                 onGestureEnd={endGesture}
                 onChange={(v) => {
                   const right = v / 100;
-                  const w = Math.max(0.1, 1 - crop.x - right);
+                  const w = Math.max(0.05, 1 - crop.x - right);
                   updateSelectedClipTransform({
                     crop: { x: crop.x, y: crop.y, w, h: crop.h },
                   });
@@ -471,14 +517,14 @@ export function InspectorPanel() {
                 label="Arriba"
                 value={cropTop}
                 min={0}
-                max={40}
+                max={90}
                 step={1}
                 display={`${cropTop}%`}
                 onGestureStart={beginGesture}
                 onGestureEnd={endGesture}
                 onChange={(v) => {
                   const y = v / 100;
-                  const h = Math.max(0.1, 1 - y - cropBottom / 100);
+                  const h = Math.max(0.05, 1 - y - cropBottom / 100);
                   updateSelectedClipTransform({
                     crop: { x: crop.x, y, w: crop.w, h },
                   });
@@ -488,14 +534,14 @@ export function InspectorPanel() {
                 label="Abajo"
                 value={cropBottom}
                 min={0}
-                max={40}
+                max={90}
                 step={1}
                 display={`${cropBottom}%`}
                 onGestureStart={beginGesture}
                 onGestureEnd={endGesture}
                 onChange={(v) => {
                   const bottom = v / 100;
-                  const h = Math.max(0.1, 1 - crop.y - bottom);
+                  const h = Math.max(0.05, 1 - crop.y - bottom);
                   updateSelectedClipTransform({
                     crop: { x: crop.x, y: crop.y, w: crop.w, h },
                   });

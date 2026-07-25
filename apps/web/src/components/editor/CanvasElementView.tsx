@@ -214,10 +214,11 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
         renderSvgShape(el.svgId, el.color ?? "#fff")
       ) : (
         <div
-          className="flex h-full w-full items-center justify-center text-center"
+          className="flex h-full w-full items-start justify-start whitespace-pre-wrap text-left leading-tight"
           style={{
             color: el.color,
-            fontSize: el.fontSize / 3,
+            // Match draw-frame intent better than legacy /3 (too small on 9:16).
+            fontSize: `min(100%, ${Math.max(10, el.fontSize * 0.55)}px)`,
             fontFamily: el.fontFamily,
             fontWeight:
               el.fontWeight === "bold"
@@ -225,6 +226,7 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
                 : el.fontWeight === "medium"
                   ? 500
                   : 400,
+            textShadow: "0 1px 2px rgba(0,0,0,0.65)",
           }}
         >
           {el.content}

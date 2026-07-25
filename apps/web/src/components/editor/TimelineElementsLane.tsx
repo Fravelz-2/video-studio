@@ -8,31 +8,42 @@ import {
 } from "@video-studio/core";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
-function elementLabel(el: CanvasElement): string {
-  if (el.type === "text") return el.content.trim() || "Texto";
+export function elementLabel(el: CanvasElement): string {
+  if (el.type === "text") {
+    const t = el.content.trim().replace(/\s+/g, " ");
+    return t.length > 28 ? `${t.slice(0, 28)}…` : t || "Texto";
+  }
   if (el.type === "svg") return el.svgId || "Forma";
   const parts = el.imagePath.split("/");
   return parts[parts.length - 1] || "Imagen";
 }
 
-type Props = {
+/** One timeline row per canvas element (top = higher zIndex). */
+export function sortedElementLanes(
+  elements: CanvasElement[],
+): CanvasElement[] {
+  return [...elements].sort((a, b) => b.zIndex - a.zIndex || a.id.localeCompare(b.id));
+}
+
+type LaneProps = {
+  el: CanvasElement;
   widthPx: number;
   timelineZoom: number;
+  compDur: number;
 };
 
-export function TimelineElementsLane({ widthPx, timelineZoom }: Props) {
+function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
   const project = useProjectStore((s) => s.project);
-  const studio = getStudio(project);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
-  const selectedElementId = studio.selectedElementId;
-  const compDur = compositionDuration(project);
+  const selectedElementId = getStudio(project).selectedElementId;
+  const selected = selectedElementId === el.id;
+  const { start, duration } = elementTimelineBounds(el, compDur);
+  const w = Math.max(16, duration * timelineZoom);
 
-  if (!project || studio.canvasElements.length === 0) return null;
-
-  function startMove(el: CanvasElement, e: React.PointerEvent) {
+  function startMove(e: React.PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -56,11 +67,7 @@ export function TimelineElementsLane({ widthPx, timelineZoom }: Props) {
     window.addEventListener("pointerup", onUp);
   }
 
-  function startTrim(
-    el: CanvasElement,
-    edge: "in" | "out",
-    e: React.PointerEvent,
-  ) {
+  function startTrim(edge: "in" | "out", e: React.PointerEvent) {
     e.preventDefault();
     e.stopPropagation();
     selectCanvasElement(el.id);
@@ -99,46 +106,67 @@ export function TimelineElementsLane({ widthPx, timelineZoom }: Props) {
     <div
       className="relative mb-px bg-panel"
       style={{ width: widthPx, height: 36 }}
-      aria-label="Pista de elementos"
+      aria-label={`Pista elemento: ${elementLabel(el)}`}
     >
-      {studio.canvasElements.map((el) => {
-        const { start, duration } = elementTimelineBounds(el, compDur);
-        const selected = selectedElementId === el.id;
-        const w = Math.max(16, duration * timelineZoom);
-        return (
-          <div
-            key={el.id}
-            role="button"
-            tabIndex={0}
-            title={elementLabel(el)}
-            onClick={(e) => {
-              e.stopPropagation();
-              selectCanvasElement(el.id);
-            }}
-            onPointerDown={(e) => startMove(el, e)}
-            className={`absolute top-1 flex h-7 cursor-grab items-center overflow-hidden rounded px-1.5 text-base text-white active:cursor-grabbing ${
-              selected
-                ? "bg-violet-500 ring-2 ring-white/80"
-                : "bg-violet-500/80 hover:bg-violet-500"
-            }`}
-            style={{ left: start * timelineZoom, width: w }}
-          >
-            <span
-              className="absolute inset-y-0 left-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
-              onPointerDown={(e) => startTrim(el, "in", e)}
-              aria-hidden
-            />
-            <span className="pointer-events-none truncate pl-1 pr-1">
-              {elementLabel(el)}
-            </span>
-            <span
-              className="absolute inset-y-0 right-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
-              onPointerDown={(e) => startTrim(el, "out", e)}
-              aria-hidden
-            />
-          </div>
-        );
-      })}
+      <div
+        role="button"
+        tabIndex={0}
+        title={elementLabel(el)}
+        onClick={(e) => {
+          e.stopPropagation();
+          selectCanvasElement(el.id);
+        }}
+        onPointerDown={startMove}
+        className={`absolute top-1 flex h-7 cursor-grab items-center overflow-hidden rounded px-1.5 text-base text-white active:cursor-grabbing ${
+          selected
+            ? "bg-violet-500 ring-2 ring-white/80"
+            : "bg-violet-500/80 hover:bg-violet-500"
+        }`}
+        style={{ left: start * timelineZoom, width: w }}
+      >
+        <span
+          className="absolute inset-y-0 left-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
+          onPointerDown={(e) => startTrim("in", e)}
+          aria-hidden
+        />
+        <span className="pointer-events-none truncate pl-1 pr-1">
+          {elementLabel(el)}
+        </span>
+        <span
+          className="absolute inset-y-0 right-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
+          onPointerDown={(e) => startTrim("out", e)}
+          aria-hidden
+        />
+      </div>
+    </div>
+  );
+}
+
+type Props = {
+  widthPx: number;
+  timelineZoom: number;
+};
+
+export function TimelineElementsLane({ widthPx, timelineZoom }: Props) {
+  const project = useProjectStore((s) => s.project);
+  const studio = getStudio(project);
+  const compDur = compositionDuration(project);
+
+  if (!project || studio.canvasElements.length === 0) return null;
+
+  const lanes = sortedElementLanes(studio.canvasElements);
+
+  return (
+    <div className="flex flex-col">
+      {lanes.map((el) => (
+        <ElementLaneRow
+          key={el.id}
+          el={el}
+          widthPx={widthPx}
+          timelineZoom={timelineZoom}
+          compDur={compDur}
+        />
+      ))}
     </div>
   );
 }

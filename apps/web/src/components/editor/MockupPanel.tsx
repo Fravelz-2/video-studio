@@ -6,6 +6,7 @@ import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { EditableNumber } from "@/components/editor/EditableNumber";
 import {
   DEFAULT_MOCKUP_POSE,
   MOCKUP_2D_IDS,
@@ -92,10 +93,16 @@ function PoseSlider({
   onChange: (v: number) => void;
 }) {
   return (
-    <label className="block text-base text-muted">
+    <div className="block text-base text-muted">
       <span className="mb-0.5 flex justify-between">
         <span>{label}</span>
-        <span>{step < 1 ? value.toFixed(2) : Math.round(value)}</span>
+        <EditableNumber
+          value={value}
+          min={min}
+          max={max}
+          step={step}
+          onChange={onChange}
+        />
       </span>
       <input
         type="range"
@@ -103,10 +110,11 @@ function PoseSlider({
         max={max}
         step={step}
         value={value}
+        aria-label={label}
         onChange={(e) => onChange(Number(e.target.value))}
         className="studio-slider w-full"
       />
-    </label>
+    </div>
   );
 }
 

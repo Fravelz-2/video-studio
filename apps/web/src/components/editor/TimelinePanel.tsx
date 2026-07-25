@@ -18,8 +18,9 @@ import {
   IconTrash2,
   IconUndo2,
 } from "@/components/icons";
-import { TimelineElementsLane } from "@/components/editor/TimelineElementsLane";
+import { TimelineElementsLane, elementLabel, sortedElementLanes } from "@/components/editor/TimelineElementsLane";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
+import { TimelineWorkArea } from "@/components/editor/TimelineWorkArea";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import { compositionDuration, frameSnap } from "@video-studio/core";
 
@@ -149,8 +150,10 @@ export function TimelinePanel() {
   if (!project) return null;
 
   const studio = getStudio(project);
-  const hasElements = studio.canvasElements.length > 0;
-  const elementsLaneH = hasElements ? 36 : 0;
+  const elementLanes = sortedElementLanes(studio.canvasElements);
+  const hasElements = elementLanes.length > 0;
+  const ELEMENT_ROW_H = 36;
+  const elementsLaneH = elementLanes.length * ELEMENT_ROW_H;
   const tracksH = project.tracks.length * 40 + elementsLaneH;
 
   return (
@@ -267,13 +270,24 @@ export function TimelinePanel() {
 
       <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
         <div className="w-36 shrink-0">
+          <div className="mb-0.5 flex h-4 items-center px-2 text-[10px] text-muted">
+            In/Out
+          </div>
           <div className="mb-[var(--layout-gap)] h-6 bg-panel-elevated" />
-          {hasElements ? (
-            <div className="mb-px flex h-9 items-center gap-1 bg-panel px-2">
-              <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
-              <span className="truncate text-base text-muted">Elementos</span>
-            </div>
-          ) : null}
+          {hasElements
+            ? elementLanes.map((el, i) => (
+                <div
+                  key={el.id}
+                  className="mb-px flex h-9 items-center gap-1 bg-panel px-2"
+                  title={elementLabel(el)}
+                >
+                  <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                  <span className="truncate text-base text-muted">
+                    E{i + 1} · {elementLabel(el)}
+                  </span>
+                </div>
+              ))
+            : null}
           {project.tracks.map((track) => (
             <div
               key={track.id}
@@ -361,6 +375,11 @@ export function TimelinePanel() {
             className="relative"
             style={{ width: widthPx, minWidth: "100%" }}
           >
+            <TimelineWorkArea
+              duration={compositionDuration(project)}
+              timelineZoom={timelineZoom}
+              fps={project.fps}
+            />
             <div
               className="relative mb-[var(--layout-gap)] h-6 cursor-col-resize bg-panel-elevated"
               onPointerDown={startPlayheadScrub}
@@ -441,7 +460,7 @@ export function TimelinePanel() {
               className="pointer-events-none absolute top-0 z-20 outline-none focus-visible:ring-1 focus-visible:ring-accent"
               style={{
                 left: playhead * timelineZoom,
-                height: `calc(1.5rem + var(--layout-gap) + ${tracksH}px)`,
+                height: `calc(1rem + 0.125rem + 1.5rem + var(--layout-gap) + ${tracksH}px)`,
               }}
             >
               {/* Only the ruler head captures pointer — never block track DnD */}

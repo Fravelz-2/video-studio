@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { EditableNumber } from "@/components/editor/EditableNumber";
 import {
   getWallpaperByIndex,
   WALLPAPER_CATEGORIES,
@@ -169,22 +170,28 @@ export function BackgroundsPanel() {
             ["shadow", "Shadow", 0, 40],
           ] as const
         ).map(([key, label, min, max]) => (
-          <label key={key} className="block text-base text-muted">
+          <div key={key} className="block text-base text-muted">
             <span className="mb-1 flex justify-between">
               <span>{label}</span>
-              <span>{look[key]}</span>
+              <EditableNumber
+                value={look[key]}
+                min={min}
+                max={max}
+                step={1}
+                onChange={(v) => setLook({ [key]: v })}
+              />
             </span>
             <input
               type="range"
               min={min}
               max={max}
               value={look[key]}
+              aria-label={label}
               onChange={(e) => setLook({ [key]: Number(e.target.value) })}
               className="studio-slider w-full"
             />
-          </label>
-        ))}
-      </div>
+          </div>
+        ))}      </div>
     </div>
   );
 }
