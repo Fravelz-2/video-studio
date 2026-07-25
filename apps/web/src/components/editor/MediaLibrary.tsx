@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   IconChevronRight,
   IconFilm,
@@ -15,7 +15,10 @@ import { getStudio, useProjectStore } from "@/stores/project-store";
 import { RecordingPanel } from "@/components/editor/RecordingPanel";
 import { StudioConfirmDialog } from "@/components/editor/StudioConfirmDialog";
 import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
-import { useAssetDraggable } from "@/lib/drag-and-drop";
+import {
+  useAssetDraggable,
+  useLibraryFolderDropTarget,
+} from "@/lib/drag-and-drop";
 import { downloadMediaAsset } from "@/lib/download-media";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
 
@@ -180,6 +183,7 @@ function FolderRow({
   count,
   expanded,
   selected,
+  dropHighlight,
   onToggle,
   onSelect,
   onDelete,
@@ -188,16 +192,19 @@ function FolderRow({
   count: number;
   expanded: boolean;
   selected: boolean;
+  dropHighlight: boolean;
   onToggle: () => void;
   onSelect: () => void;
   onDelete: () => void;
 }) {
   return (
     <div
-      className={`flex w-full items-center gap-1 rounded-md border px-1.5 py-1.5 text-xs ${
-        selected
-          ? "border-accent bg-accent-soft"
-          : "border-border bg-panel-elevated"
+      className={`flex w-full items-center gap-1 rounded-md border px-1.5 py-1.5 text-xs transition-colors ${
+        dropHighlight
+          ? "border-accent bg-accent-soft ring-1 ring-accent"
+          : selected
+            ? "border-accent bg-accent-soft"
+            : "border-border bg-panel-elevated"
       }`}
     >
       <button
@@ -222,7 +229,11 @@ function FolderRow({
         className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-foreground"
         title="Seleccionar carpeta (imports van aquí)"
       >
-        <IconFolder className="h-4 w-4 shrink-0 text-muted" />
+        <IconFolder
+          className={`h-4 w-4 shrink-0 ${
+            dropHighlight ? "text-accent" : "text-muted"
+          }`}
+        />
         <span className="truncate font-medium">{name}</span>
         <span className="shrink-0 text-base text-muted">
           {count} {count === 1 ? "archivo" : "archivos"}
@@ -235,6 +246,80 @@ function FolderRow({
       >
         Eliminar
       </button>
+    </div>
+  );
+}
+
+function FolderDropSection({
+  folderId,
+  getAssetFolderId,
+  onMoveAsset,
+  onExpand,
+  children,
+}: {
+  folderId: string;
+  getAssetFolderId: (assetId: string) => string | null;
+  onMoveAsset: (assetId: string, folderId: string) => void;
+  onExpand: () => void;
+  children: (isOver: boolean) => ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { isOver } = useLibraryFolderDropTarget(ref, folderId, {
+    getAssetFolderId,
+    onAssetDrop: (assetId) => {
+      onMoveAsset(assetId, folderId);
+      onExpand();
+    },
+  });
+
+  return (
+    <div
+      ref={ref}
+      className={`space-y-1 rounded-md transition-colors ${
+        isOver ? "bg-accent-soft/50 ring-1 ring-accent/60" : ""
+      }`}
+    >
+      {children(isOver)}
+    </div>
+  );
+}
+
+function RootDropSection({
+  getAssetFolderId,
+  onMoveAssetToRoot,
+  showLabel,
+  children,
+}: {
+  getAssetFolderId: (assetId: string) => string | null;
+  onMoveAssetToRoot: (assetId: string) => void;
+  showLabel: boolean;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { isOver } = useLibraryFolderDropTarget(ref, null, {
+    getAssetFolderId,
+    onAssetDrop: onMoveAssetToRoot,
+  });
+
+  return (
+    <div
+      ref={ref}
+      className={`space-y-1 rounded-md p-0.5 transition-colors ${
+        isOver ? "bg-accent-soft/50 ring-1 ring-accent/60" : ""
+      }`}
+    >
+      {showLabel ? (
+        <div
+          className={`rounded-md border border-dashed px-2 py-1.5 text-base transition-colors ${
+            isOver
+              ? "border-accent text-accent"
+              : "border-border/60 text-muted"
+          }`}
+        >
+          Raíz / — suelta aquí para sacar de la carpeta
+        </div>
+      ) : null}
+      {children}
     </div>
   );
 }
@@ -525,70 +610,106 @@ export function MediaLibrary({ projectId }: Props) {
                 const children = assetsByFolder.byFolder.get(folder.id) ?? [];
                 const expanded = isExpanded(folder.id);
                 return (
-                  <div key={folder.id} className="space-y-1">
-                    <FolderRow
-                      name={folder.name}
-                      count={children.length}
-                      expanded={expanded}
-                      selected={selectedFolderId === folder.id}
-                      onToggle={() => toggleFolder(folder.id)}
-                      onSelect={() => setSelectedFolderId(folder.id)}
-                      onDelete={() => {
-                        setPendingDeleteFolderId(folder.id);
-                        setFolderDeleteOpen(true);
-                      }}
-                    />
-                    {expanded ? (
-                      children.length === 0 ? (
-                        <p className="ml-5 py-1 text-base text-muted">
-                          Vacía — importa archivos aquí
-                        </p>
-                      ) : (
-                        children.map((asset) => (
-                          <AssetRow
-                            key={asset.id}
-                            asset={asset}
-                            indented
-                            folders={lib.folders}
-                            folderId={folder.id}
-                            onPlace={() => placeAssetOnTimeline(asset)}
-                            onMoveToFolder={(fid) =>
-                              moveAssetToFolder(asset.id, fid)
-                            }
-                            onRemoveFromLibrary={() => {
-                              setAssets(
-                                useProjectStore
-                                  .getState()
-                                  .assets.filter((a) => a.id !== asset.id),
-                              );
-                              moveAssetToFolder(asset.id, null);
-                            }}
-                          />
-                        ))
-                      )
-                    ) : null}
-                  </div>
+                  <FolderDropSection
+                    key={folder.id}
+                    folderId={folder.id}
+                    getAssetFolderId={(assetId) =>
+                      lib.assetFolderIds[assetId] ?? null
+                    }
+                    onMoveAsset={(assetId, fid) =>
+                      moveAssetToFolder(assetId, fid)
+                    }
+                    onExpand={() => {
+                      setExpandedFolderIds((prev) => ({
+                        ...prev,
+                        [folder.id]: true,
+                      }));
+                    }}
+                  >
+                    {(isOver) => (
+                      <>
+                        <FolderRow
+                          name={folder.name}
+                          count={children.length}
+                          expanded={expanded}
+                          selected={selectedFolderId === folder.id}
+                          dropHighlight={isOver}
+                          onToggle={() => toggleFolder(folder.id)}
+                          onSelect={() => setSelectedFolderId(folder.id)}
+                          onDelete={() => {
+                            setPendingDeleteFolderId(folder.id);
+                            setFolderDeleteOpen(true);
+                          }}
+                        />
+                        {expanded ? (
+                          children.length === 0 ? (
+                            <p
+                              className={`ml-5 py-1 text-base ${
+                                isOver ? "text-accent" : "text-muted"
+                              }`}
+                            >
+                              {isOver
+                                ? "Suelta para mover aquí"
+                                : "Vacía — importa o arrastra archivos aquí"}
+                            </p>
+                          ) : (
+                            children.map((asset) => (
+                              <AssetRow
+                                key={asset.id}
+                                asset={asset}
+                                indented
+                                folders={lib.folders}
+                                folderId={folder.id}
+                                onPlace={() => placeAssetOnTimeline(asset)}
+                                onMoveToFolder={(fid) =>
+                                  moveAssetToFolder(asset.id, fid)
+                                }
+                                onRemoveFromLibrary={() => {
+                                  setAssets(
+                                    useProjectStore
+                                      .getState()
+                                      .assets.filter((a) => a.id !== asset.id),
+                                  );
+                                  moveAssetToFolder(asset.id, null);
+                                }}
+                              />
+                            ))
+                          )
+                        ) : null}
+                      </>
+                    )}
+                  </FolderDropSection>
                 );
               })}
 
-              {assetsByFolder.root.map((asset) => (
-                <AssetRow
-                  key={asset.id}
-                  asset={asset}
-                  folders={lib.folders}
-                  folderId={null}
-                  onPlace={() => placeAssetOnTimeline(asset)}
-                  onMoveToFolder={(fid) => moveAssetToFolder(asset.id, fid)}
-                  onRemoveFromLibrary={() => {
-                    setAssets(
-                      useProjectStore
-                        .getState()
-                        .assets.filter((a) => a.id !== asset.id),
-                    );
-                    moveAssetToFolder(asset.id, null);
-                  }}
-                />
-              ))}
+              <RootDropSection
+                getAssetFolderId={(assetId) =>
+                  lib.assetFolderIds[assetId] ?? null
+                }
+                onMoveAssetToRoot={(assetId) =>
+                  moveAssetToFolder(assetId, null)
+                }
+                showLabel={visibleFolders.length > 0}
+              >
+                {assetsByFolder.root.map((asset) => (
+                  <AssetRow
+                    key={asset.id}
+                    asset={asset}
+                    folders={lib.folders}
+                    folderId={null}
+                    onPlace={() => placeAssetOnTimeline(asset)}
+                    onMoveToFolder={(fid) => moveAssetToFolder(asset.id, fid)}
+                    onRemoveFromLibrary={() => {
+                      setAssets(
+                        useProjectStore
+                          .getState()
+                          .assets.filter((a) => a.id !== asset.id),
+                      );
+                      moveAssetToFolder(asset.id, null);
+                    }}
+                  />
+                ))}
+              </RootDropSection>
 
               <button
                 type="button"

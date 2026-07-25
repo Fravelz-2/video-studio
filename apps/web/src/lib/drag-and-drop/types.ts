@@ -6,6 +6,7 @@ export const STUDIO_CANVAS_DRAG = "studio-canvas-element" as const;
 export const STUDIO_CATALOG_ELEMENT_DRAG = "studio-catalog-element" as const;
 export const STUDIO_TRACK_DROP = "studio-track-drop" as const;
 export const STUDIO_CANVAS_DROP = "studio-canvas-drop" as const;
+export const STUDIO_LIBRARY_FOLDER_DROP = "studio-library-folder-drop" as const;
 
 export type StudioAssetDragData = {
   type: typeof STUDIO_ASSET_DRAG;
@@ -56,6 +57,11 @@ export type StudioTrackDropData = {
 
 export type StudioCanvasDropData = {
   type: typeof STUDIO_CANVAS_DROP;
+};
+
+export type StudioLibraryFolderDropData = {
+  type: typeof STUDIO_LIBRARY_FOLDER_DROP;
+  folderId: string | null;
 };
 
 export function isStudioAssetDrag(
