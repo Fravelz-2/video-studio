@@ -4,6 +4,7 @@ import { AutomatePanel } from "@/components/editor/AutomatePanel";
 import { AudioPanel } from "@/components/editor/AudioPanel";
 import { BackgroundsPanel } from "@/components/editor/BackgroundsPanel";
 import { ElementsPanel } from "@/components/editor/ElementsPanel";
+import { GraphEditorPanel } from "@/components/editor/GraphEditorPanel";
 import { InspectorPanel } from "@/components/editor/InspectorPanel";
 import { MediaLibrary } from "@/components/editor/MediaLibrary";
 import { MockupPanel } from "@/components/editor/MockupPanel";
@@ -129,6 +130,7 @@ export function StudioShell({ projectId, onExport }: Props) {
               </button>
             )}
           </div>
+          <GraphEditorPanel />
           <TimelinePanel />
         </main>
       </div>

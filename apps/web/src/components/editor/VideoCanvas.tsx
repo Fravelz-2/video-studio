@@ -3,15 +3,17 @@
 import type { CSSProperties, RefObject } from "react";
 import { useRef } from "react";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
-import { activeZoomAt, calculateZoomPhaseState } from "@/lib/openvid/zoom";
-import { useCanvasDropLayer } from "@/lib/drag-and-drop";
+import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
+import { useCanvasDropLayer, catalogElementToCanvas } from "@/lib/drag-and-drop";
 import { CanvasElementView } from "@/components/editor/CanvasElementView";
 import { Mockup3DPreview } from "@/components/editor/Mockup3DPreview";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   clipCropStyle,
   clipCssTransform,
-  clipOpacity,
+  compositionDuration,
+  resolveCanvasElementAt,
+  resolveClipVisualAt,
   type Clip,
 } from "@video-studio/core";
 
@@ -91,6 +93,7 @@ export function VideoCanvas({
   const playhead = useProjectStore((s) => s.playhead);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
+  const addCanvasElement = useProjectStore((s) => s.addCanvasElement);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
   const studio = getStudio(project);
@@ -108,14 +111,26 @@ export function VideoCanvas({
     onDragEnd: () => {
       endGesture();
     },
+    onCatalogDrop: (data, x, y) => {
+      const el = catalogElementToCanvas(data, {
+        start: playhead,
+        x,
+        y,
+        zIndex: studio.canvasElements.length + 1,
+      });
+      addCanvasElement(el);
+    },
   });
 
-  const clipStyle: CSSProperties = activeClip
+  const clipVisual = activeClip
+    ? resolveClipVisualAt(activeClip, playhead)
+    : null;
+  const clipStyle: CSSProperties = clipVisual
     ? {
-        transform: clipCssTransform(activeClip.transform),
-        opacity: clipOpacity(activeClip),
+        transform: clipCssTransform(clipVisual.transform),
+        opacity: clipVisual.opacity,
         transformOrigin: "center center",
-        ...clipCropStyle(activeClip.transform),
+        ...clipCropStyle(clipVisual.transform),
       }
     : {};
 
@@ -124,10 +139,8 @@ export function VideoCanvas({
       ? getWallpaperByIndex(look.wallpaperIndex)
       : undefined;
 
-  const zoomFrag = activeZoomAt(studio.zoomFragments, playhead);
-  const zoomState = zoomFrag
-    ? calculateZoomPhaseState(zoomFrag, playhead, true)
-    : null;
+  const zoomState = resolveZoomVisualAt(studio, playhead, true);
+  const compositionDur = compositionDuration(project);
 
   const bgStyle: CSSProperties =
     look.backgroundKind === "wallpaper" && wallpaper
@@ -149,19 +162,15 @@ export function VideoCanvas({
   const show3d = Boolean(studio.mockup.mockup3dDevice);
 
   return (
-    <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden"
-      style={{
-        ...bgStyle,
-        padding: look.padding,
-        filter: look.blur ? `blur(${look.blur / 20}px)` : undefined,
-      }}
-    >
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#1a1a1a]">
       <div
         className={`relative flex flex-col overflow-hidden ${frameClass}`}
         style={{
           width: "min(100%, 920px)",
           aspectRatio: look.aspectRatio.replace(":", " / ") || "16 / 9",
+          ...bgStyle,
+          padding: look.padding,
+          filter: look.blur ? `blur(${look.blur / 20}px)` : undefined,
           borderRadius: look.cornerRadius || undefined,
           boxShadow: look.shadow
             ? `0 ${look.shadow / 2}px ${look.shadow}px rgba(0,0,0,0.55)`
@@ -181,7 +190,7 @@ export function VideoCanvas({
             backgroundColor:
               look.backgroundKind === "color" || look.backgroundKind === "none"
                 ? look.backgroundColor
-                : "#000",
+                : "transparent",
             boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.1)",
           }}
         >
@@ -220,6 +229,10 @@ export function VideoCanvas({
           <div ref={layerRef} className="pointer-events-none absolute inset-0">
             {[...studio.canvasElements]
               .filter((e) => e.visible !== false)
+              .map((el) =>
+                resolveCanvasElementAt(el, playhead, compositionDur),
+              )
+              .filter((el) => el.active)
               .sort((a, b) => a.zIndex - b.zIndex)
               .map((el) => (
                 <CanvasElementView

@@ -2,12 +2,16 @@
 
 import { useState, type ReactNode } from "react";
 import { IconChevronRight } from "@/components/icons";
+import { KeyframeToggle } from "@/components/editor/KeyframeToggle";
 import {
-  getClipOpacity,
   getSelectedClip,
   getStudio,
   useProjectStore,
 } from "@/stores/project-store";
+import {
+  resolveClipVisualAt,
+  type AnimProperty,
+} from "@video-studio/core";
 
 type Tab = "video" | "audio" | "color" | "efectos";
 
@@ -22,6 +26,7 @@ function SliderRow({
   onGestureStart,
   onGestureEnd,
   disabled,
+  keyframeProperty,
 }: {
   label: string;
   value: number;
@@ -33,11 +38,17 @@ function SliderRow({
   onGestureStart?: () => void;
   onGestureEnd?: () => void;
   disabled?: boolean;
+  keyframeProperty?: AnimProperty;
 }) {
   return (
     <label className={`block text-base text-muted ${disabled ? "opacity-50" : ""}`}>
-      <span className="mb-1 flex justify-between">
-        <span>{label}</span>
+      <span className="mb-1 flex items-center justify-between gap-1">
+        <span className="flex items-center gap-1">
+          {keyframeProperty ? (
+            <KeyframeToggle property={keyframeProperty} label={label} />
+          ) : null}
+          <span>{label}</span>
+        </span>
         <span className="text-foreground">{display ?? value}</span>
       </span>
       <input
@@ -105,6 +116,8 @@ export function InspectorPanel() {
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
+  const playhead = useProjectStore((s) => s.playhead);
+  const applyAnimationPreset = useProjectStore((s) => s.applyAnimationPreset);
 
   const studio = getStudio(project);
   const selectedEl = studio.canvasElements.find(
@@ -113,9 +126,15 @@ export function InspectorPanel() {
 
   const found = getSelectedClip(project, selectedClipId);
   const clip = found?.clip;
-  const scale = clip ? Math.round(((clip.transform.scaleX + clip.transform.scaleY) / 2) * 100) : 100;
-  const opacity = clip ? Math.round(getClipOpacity(clip) * 100) : 100;
-  const crop = clip?.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const visual = clip ? resolveClipVisualAt(clip, playhead) : null;
+  const scale = visual
+    ? Math.round(((visual.transform.scaleX + visual.transform.scaleY) / 2) * 100)
+    : 100;
+  const opacity = visual ? Math.round(visual.opacity * 100) : 100;
+  const crop = visual?.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const posX = visual ? Math.round(visual.transform.x) : 0;
+  const posY = visual ? Math.round(visual.transform.y) : 0;
+  const rotation = visual?.transform.rotation ?? 0;
   const cropLeft = Math.round(crop.x * 100);
   const cropRight = Math.round((1 - crop.x - crop.w) * 100);
   const cropTop = Math.round(crop.y * 100);
@@ -268,8 +287,32 @@ export function InspectorPanel() {
         {tab === "video" && clip ? (
           <>
             <Accordion title="Transformar">
+              <div className="mb-2 flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("fadeIn")}
+                >
+                  Fade in
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("fadeOut")}
+                >
+                  Fade out
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("zoomPunch")}
+                >
+                  Zoom punch
+                </button>
+              </div>
               <SliderRow
                 label="Escala"
+                keyframeProperty="scaleX"
                 value={scale}
                 min={10}
                 max={300}
@@ -284,10 +327,13 @@ export function InspectorPanel() {
               />
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-base text-muted">
-                  Posición X
+                  <span className="mb-1 flex items-center gap-1">
+                    <KeyframeToggle property="x" label="Posición X" />
+                    Posición X
+                  </span>
                   <input
                     type="number"
-                    value={Math.round(clip.transform.x)}
+                    value={posX}
                     onChange={(e) =>
                       updateSelectedClipTransform({ x: Number(e.target.value) })
                     }
@@ -295,10 +341,13 @@ export function InspectorPanel() {
                   />
                 </label>
                 <label className="text-base text-muted">
-                  Posición Y
+                  <span className="mb-1 flex items-center gap-1">
+                    <KeyframeToggle property="y" label="Posición Y" />
+                    Posición Y
+                  </span>
                   <input
                     type="number"
-                    value={Math.round(clip.transform.y)}
+                    value={posY}
                     onChange={(e) =>
                       updateSelectedClipTransform({ y: Number(e.target.value) })
                     }
@@ -308,17 +357,19 @@ export function InspectorPanel() {
               </div>
               <SliderRow
                 label="Rotación"
-                value={clip.transform.rotation}
+                keyframeProperty="rotation"
+                value={rotation}
                 min={-180}
                 max={180}
                 step={1}
-                display={`${Math.round(clip.transform.rotation)}°`}
+                display={`${Math.round(rotation)}°`}
                 onGestureStart={beginGesture}
                 onGestureEnd={endGesture}
                 onChange={(v) => updateSelectedClipTransform({ rotation: v })}
               />
               <SliderRow
                 label="Opacidad"
+                keyframeProperty="opacity"
                 value={opacity}
                 min={0}
                 max={100}

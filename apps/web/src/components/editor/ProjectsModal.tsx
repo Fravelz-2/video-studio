@@ -49,17 +49,8 @@ export function ProjectsModal() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) {
-      setListReady(false);
-      setDetail(null);
-      setDetailReadyFor(null);
-      setError(null);
-      setConfirmId(null);
-      setDeletingId(null);
-      return;
-    }
+    if (!open) return;
     let cancelled = false;
-    setListReady(false);
     void (async () => {
       try {
         const res = await fetch("/api/projects");

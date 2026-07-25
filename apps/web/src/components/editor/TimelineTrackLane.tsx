@@ -9,9 +9,10 @@ import {
   collectSnapTargets,
   snapTime,
 } from "@video-studio/core";
-import { useTrackDropTarget } from "@/lib/drag-and-drop";
-import { useProjectStore } from "@/stores/project-store";
+import { useTrackDropTarget, catalogElementToCanvas } from "@/lib/drag-and-drop";
+import { useProjectStore, getStudio } from "@/stores/project-store";
 import { TimelineClip } from "@/components/editor/TimelineClip";
+import { KeyframeLanes } from "@/components/editor/KeyframeLane";
 import { IconLayers2 } from "@/components/icons";
 
 type Props = {
@@ -38,6 +39,7 @@ export function TimelineTrackLane({
   const setDropCaret = useProjectStore((s) => s.setDropCaret);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const playhead = useProjectStore((s) => s.playhead);
+  const addCanvasElement = useProjectStore((s) => s.addCanvasElement);
 
   const { isOver, isValid } = useTrackDropTarget(
     ref,
@@ -61,6 +63,14 @@ export function TimelineTrackLane({
       onDragOver: ({ startSec, source, clipId, assetId }) => {
         if (source === "clip" && clipId) {
           previewMoveClip(clipId, { trackId: track.id, start: startSec });
+          return;
+        }
+        if (source === "catalog") {
+          setDropCaret({
+            trackId: track.id,
+            timeSec: startSec,
+            valid: true,
+          });
           return;
         }
         if (!project) return;
@@ -110,23 +120,38 @@ export function TimelineTrackLane({
         moveClipTo(clipId, { trackId: track.id, start: startSec });
         selectClip(clipId);
       },
+      onCatalogElementDrop: (data, startSec) => {
+        setDropCaret(null);
+        const studio = getStudio(project);
+        const el = catalogElementToCanvas(data, {
+          start: Math.max(0, startSec),
+          x: 20,
+          y: 20,
+          zIndex: studio.canvasElements.length + 1,
+        });
+        addCanvasElement(el);
+      },
     },
     !track.locked,
   );
 
   const sorted = [...track.clips].sort((a, b) => a.start - b.start);
+  const selectedClip = sorted.find((c) => c.id === selectedClipId);
+  const kfTrackCount =
+    selectedClip?.animation?.filter((t) => t.keyframes.length > 0).length ?? 0;
+  const extraKfHeight = kfTrackCount > 0 ? 4 + kfTrackCount * 18 : 0;
 
   return (
     <div
       ref={ref}
-      className={`relative mb-px h-10 ${track.hidden ? "opacity-40" : ""} ${
+      className={`relative mb-px ${track.hidden ? "opacity-40" : ""} ${
         isOver
           ? isValid
             ? "bg-accent/10 ring-1 ring-inset ring-accent/50"
             : "bg-danger/10 ring-1 ring-inset ring-danger/50"
           : ""
       }`}
-      style={{ width: widthPx }}
+      style={{ width: widthPx, height: 40 + extraKfHeight }}
     >
       {sorted.map((clip, ci) => {
         const next = sorted[ci + 1];
@@ -151,6 +176,14 @@ export function TimelineTrackLane({
               >
                 <IconLayers2 className="h-3 w-3" />
               </span>
+            ) : null}
+            {selectedClipId === clip.id && kfTrackCount > 0 ? (
+              <div
+                className="absolute top-10 z-[1]"
+                style={{ left: clip.start * timelineZoom }}
+              >
+                <KeyframeLanes clip={clip} pxPerSec={timelineZoom} scrollLeft={0} />
+              </div>
             ) : null}
           </div>
         );

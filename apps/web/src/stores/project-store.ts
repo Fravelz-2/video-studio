@@ -81,17 +81,6 @@ export type DropCaretState = {
 
 const SNAP_STORAGE_KEY = "vs.timeline.snap";
 
-function readSnapEnabled(): boolean {
-  if (typeof window === "undefined") return true;
-  try {
-    const v = window.localStorage.getItem(SNAP_STORAGE_KEY);
-    if (v === null) return true;
-    return v !== "0" && v !== "false";
-  } catch {
-    return true;
-  }
-}
-
 function ensureStudio(project: Project): StudioExtras {
   return {
     ...DEFAULT_STUDIO_EXTRAS,
@@ -238,6 +227,9 @@ type EditorState = {
   setAudioMix: (
     patch: Partial<Pick<EditorLook, "muteOriginalAudio" | "masterVolume">>,
   ) => void;
+  createMediaFolder: (name: string) => void;
+  deleteMediaFolder: (folderId: string) => void;
+  moveAssetToFolder: (assetId: string, folderId: string | null) => void;
   trimSelectedClip: (next: { in?: number; out?: number }) => void;
   setSelectedAnimProperty: (p: AnimProperty | null) => void;
   setGraphEditorOpen: (open: boolean) => void;
@@ -1072,6 +1064,56 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (!project) return;
     const studio = ensureStudio(project);
     commit(withStudio(project, { look: { ...studio.look, ...patch } }));
+  },
+
+  createMediaFolder: (name) => {
+    const { project, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
+    const trimmed = name.trim() || "Nueva carpeta";
+    commit(
+      withStudio(project, {
+        mediaLibrary: {
+          ...lib,
+          folders: [...lib.folders, { id: createId(), name: trimmed }],
+        },
+      }),
+    );
+  },
+
+  deleteMediaFolder: (folderId) => {
+    const { project, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
+    const assetFolderIds = { ...lib.assetFolderIds };
+    for (const [assetId, fid] of Object.entries(assetFolderIds)) {
+      if (fid === folderId) assetFolderIds[assetId] = null;
+    }
+    commit(
+      withStudio(project, {
+        mediaLibrary: {
+          folders: lib.folders.filter((f) => f.id !== folderId),
+          assetFolderIds,
+        },
+      }),
+    );
+  },
+
+  moveAssetToFolder: (assetId, folderId) => {
+    const { project, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
+    commit(
+      withStudio(project, {
+        mediaLibrary: {
+          ...lib,
+          assetFolderIds: { ...lib.assetFolderIds, [assetId]: folderId },
+        },
+      }),
+    );
   },
 
   trimSelectedClip: (next) => {

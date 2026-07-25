@@ -112,6 +112,12 @@ export interface StudioExtras {
   selectedZoomId: string | null;
   /** Composition-level look animation tracks. */
   animation?: import("./keyframes").KeyframeTrack[];
+  /** Imported media folders (flat, one level). */
+  mediaLibrary?: {
+    folders: Array<{ id: string; name: string }>;
+    /** assetId → folderId | null (root). Missing keys = root. */
+    assetFolderIds: Record<string, string | null>;
+  };
 }
 
 export const DEFAULT_EDITOR_LOOK: EditorLook = {

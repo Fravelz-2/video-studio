@@ -84,10 +84,6 @@ export function TimecodeInput({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!editing) setDraft(formatTimecode(seconds, fps));
-  }, [seconds, fps, editing]);
-
-  useEffect(() => {
     if (editing) {
       inputRef.current?.select();
     }

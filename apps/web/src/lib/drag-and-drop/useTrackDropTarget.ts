@@ -6,17 +6,23 @@ import type { AssetKind, TrackType } from "@video-studio/core";
 import { assetFitsTrack, clipFitsTrack } from "@video-studio/core";
 import {
   isStudioAssetDrag,
+  isStudioCatalogElementDrag,
   isStudioClipDrag,
   STUDIO_TRACK_DROP,
+  type StudioCatalogElementDragData,
 } from "@/lib/drag-and-drop/types";
 import { useLiveRef } from "@/lib/drag-and-drop/useLiveRef";
 
 type DropHandlers = {
   onAssetDrop: (assetId: string, startSec: number) => void;
   onClipDrop: (clipId: string, startSec: number) => void;
+  onCatalogElementDrop?: (
+    data: StudioCatalogElementDragData,
+    startSec: number,
+  ) => void;
   onDragOver?: (args: {
     startSec: number;
-    source: "asset" | "clip";
+    source: "asset" | "clip" | "catalog";
     assetId?: string;
     clipId?: string;
   }) => void;
@@ -70,6 +76,7 @@ export function useTrackDropTarget(
       canDrop: ({ source }) => {
         const t = trackRef.current;
         if (t.locked) return false;
+        if (isStudioCatalogElementDrag(source)) return true;
         if (isStudioAssetDrag(source)) {
           const kind =
             handlersRef.current.getAssetKind?.(source.data.assetId) ?? null;
@@ -88,7 +95,9 @@ export function useTrackDropTarget(
         setIsOver(true);
         const t = trackRef.current;
         let valid = true;
-        if (isStudioAssetDrag(source)) {
+        if (isStudioCatalogElementDrag(source)) {
+          valid = true;
+        } else if (isStudioAssetDrag(source)) {
           const kind =
             handlersRef.current.getAssetKind?.(source.data.assetId) ?? null;
           valid = !kind || assetFitsTrack(kind, t.type);
@@ -101,7 +110,12 @@ export function useTrackDropTarget(
       },
       onDrag: ({ source, location }) => {
         const startSec = resolveStartSec(source, location.current.input.clientX);
-        if (isStudioAssetDrag(source)) {
+        if (isStudioCatalogElementDrag(source)) {
+          handlersRef.current.onDragOver?.({
+            startSec,
+            source: "catalog",
+          });
+        } else if (isStudioAssetDrag(source)) {
           handlersRef.current.onDragOver?.({
             startSec,
             source: "asset",
@@ -124,7 +138,9 @@ export function useTrackDropTarget(
         setIsOver(false);
         setIsValid(true);
         const startSec = resolveStartSec(source, location.current.input.clientX);
-        if (isStudioAssetDrag(source)) {
+        if (isStudioCatalogElementDrag(source)) {
+          handlersRef.current.onCatalogElementDrop?.(source.data, startSec);
+        } else if (isStudioAssetDrag(source)) {
           handlersRef.current.onAssetDrop(source.data.assetId, startSec);
         } else if (isStudioClipDrag(source)) {
           handlersRef.current.onClipDrop(source.data.clipId, startSec);

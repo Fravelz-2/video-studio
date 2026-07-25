@@ -2,22 +2,19 @@
 
 import { useMemo, useRef, useState } from "react";
 import {
-  IconChevronDown,
   IconFilm,
-  IconFilter,
+  IconFolder,
   IconImage,
   IconMusic,
   IconSearch,
   IconUpload,
 } from "@/components/icons";
 import type { EditorAsset } from "@/stores/project-store";
-import { useProjectStore } from "@/stores/project-store";
+import { getStudio, useProjectStore } from "@/stores/project-store";
 import { RecordingPanel } from "@/components/editor/RecordingPanel";
 import { useAssetDraggable } from "@/lib/drag-and-drop";
 
 type Props = { projectId: string };
-
-type KindFilter = "all" | "video" | "audio" | "image";
 
 function formatDuration(sec: number | null | undefined): string {
   if (sec == null || !Number.isFinite(sec)) return "";
@@ -26,54 +23,22 @@ function formatDuration(sec: number | null | undefined): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function AssetThumb({ asset }: { asset: EditorAsset }) {
-  if (asset.kind === "audio") {
-    return (
-      <div className="flex h-full w-full items-center justify-center bg-audio-soft text-audio">
-        <IconMusic className="h-8 w-8" />
-      </div>
-    );
-  }
-  if (asset.kind === "image") {
-    return (
-      <div className="relative h-full w-full bg-panel-elevated">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={`/api/media/${asset.id}`}
-          alt={asset.originalName}
-          className="h-full w-full object-cover"
-          draggable={false}
-        />
-        <span className="absolute right-1 top-1 rounded bg-black/60 p-0.5 text-white">
-          <IconImage className="h-3 w-3" />
-        </span>
-      </div>
-    );
-  }
-  return (
-    <div className="relative h-full w-full bg-black">
-      <video
-        src={`/api/media/${asset.id}`}
-        className="h-full w-full object-cover"
-        muted
-        preload="metadata"
-        draggable={false}
-      />
-      <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-base text-white">
-        {formatDuration(asset.probe?.durationSec) || (
-          <IconFilm className="inline h-3 w-3" />
-        )}
-      </span>
-    </div>
-  );
+function KindIcon({ kind }: { kind: EditorAsset["kind"] }) {
+  if (kind === "audio") return <IconMusic className="h-4 w-4 text-audio" />;
+  if (kind === "image") return <IconImage className="h-4 w-4 text-muted" />;
+  return <IconFilm className="h-4 w-4 text-accent" />;
 }
 
-function AssetCard({
+function AssetRow({
   asset,
   onPlace,
+  onMoveToFolder,
+  folders,
 }: {
   asset: EditorAsset;
   onPlace: () => void;
+  onMoveToFolder: (folderId: string | null) => void;
+  folders: Array<{ id: string; name: string }>;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   useAssetDraggable(
@@ -83,41 +48,97 @@ function AssetCard({
   );
 
   return (
-    <button
-      ref={ref}
-      type="button"
-      onDoubleClick={onPlace}
-      className="group cursor-grab overflow-hidden rounded-md border border-border bg-panel-elevated text-left active:cursor-grabbing"
-      title={`${asset.originalName} — arrastra al timeline o doble clic`}
-    >
-      <div className="aspect-video">
-        <AssetThumb asset={asset} />
-      </div>
-      <p className="truncate px-1.5 py-1 text-base text-muted">
-        {asset.originalName}
-      </p>
-    </button>
+    <div className="flex items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-1.5">
+      <button
+        ref={ref}
+        type="button"
+        onDoubleClick={onPlace}
+        className="flex min-w-0 flex-1 cursor-grab items-center gap-2 text-left active:cursor-grabbing"
+        title={`${asset.originalName} — arrastra al timeline o doble clic`}
+      >
+        <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
+          {asset.kind === "image" || asset.kind === "video" ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/media/${asset.id}`}
+              alt=""
+              className="h-full w-full object-cover"
+              draggable={false}
+            />
+          ) : (
+            <KindIcon kind={asset.kind} />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs text-foreground">
+            {asset.originalName}
+          </span>
+          <span className="text-base text-muted">
+            {asset.kind}
+            {formatDuration(asset.probe?.durationSec)
+              ? ` · ${formatDuration(asset.probe?.durationSec)}`
+              : ""}
+          </span>
+        </span>
+      </button>
+      {folders.length > 0 ? (
+        <select
+          aria-label="Mover a carpeta"
+          className="max-w-[7rem] shrink-0 rounded border border-border bg-panel px-1 py-0.5 text-base text-muted"
+          defaultValue=""
+          onChange={(e) => {
+            const v = e.target.value;
+            onMoveToFolder(v === "" ? null : v === "__root__" ? null : v);
+            e.target.value = "";
+          }}
+        >
+          <option value="" disabled>
+            Mover…
+          </option>
+          <option value="__root__">Raíz</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
+    </div>
   );
 }
 
 export function MediaLibrary({ projectId }: Props) {
   const assets = useProjectStore((s) => s.assets);
+  const project = useProjectStore((s) => s.project);
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
+  const createMediaFolder = useProjectStore((s) => s.createMediaFolder);
+  const deleteMediaFolder = useProjectStore((s) => s.deleteMediaFolder);
+  const moveAssetToFolder = useProjectStore((s) => s.moveAssetToFolder);
+  const studio = getStudio(project);
+  const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
+
   const [tab, setTab] = useState<"importar" | "grabar">("importar");
-  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [query, setQuery] = useState("");
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const currentFolder = lib.folders.find((f) => f.id === folderId) ?? null;
+
   const filtered = useMemo(() => {
     return assets.filter((a) => {
-      if (kindFilter !== "all" && a.kind !== kindFilter) return false;
+      const assigned = lib.assetFolderIds[a.id] ?? null;
+      if (folderId == null) {
+        if (assigned != null) return false;
+      } else if (assigned !== folderId) {
+        return false;
+      }
       if (!query.trim()) return true;
       return a.originalName.toLowerCase().includes(query.toLowerCase());
     });
-  }, [assets, kindFilter, query]);
+  }, [assets, folderId, lib.assetFolderIds, query]);
 
   async function probeDuration(
     assetId: string,
@@ -181,6 +202,9 @@ export function MediaLibrary({ projectId }: Props) {
       useProjectStore
         .getState()
         .setAssets([next, ...current.filter((a) => a.id !== next.id)]);
+      if (folderId) {
+        moveAssetToFolder(next.id, folderId);
+      }
       placeAssetOnTimeline(next);
     } finally {
       setImporting(false);
@@ -191,6 +215,16 @@ export function MediaLibrary({ projectId }: Props) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Biblioteca</h2>
+        <button
+          type="button"
+          className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+          onClick={() => {
+            const name = window.prompt("Nombre de carpeta", "Nueva carpeta");
+            if (name != null) createMediaFolder(name);
+          }}
+        >
+          Nueva carpeta
+        </button>
       </div>
 
       <div className="flex border-b border-border">
@@ -219,37 +253,37 @@ export function MediaLibrary({ projectId }: Props) {
       </div>
 
       <div className="flex flex-col gap-2 border-b border-border px-6 py-4">
-        <div className="relative">
-          <select
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value as KindFilter)}
-            className="w-full appearance-none rounded-md border border-border bg-panel-elevated py-1.5 pl-2 pr-7 text-xs outline-none focus:border-accent"
-          >
-            <option value="all">Todos los medios</option>
-            <option value="video">Video</option>
-            <option value="audio">Audio</option>
-            <option value="image">Imágenes</option>
-          </select>
-          <IconChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-        </div>
-        <div className="flex gap-1">
-          <div className="relative flex-1">
-            <IconSearch className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar…"
-              className="w-full rounded-md border border-border bg-panel-elevated py-1.5 pl-7 pr-2 text-xs outline-none focus:border-accent"
-            />
+        {currentFolder ? (
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              className="text-accent hover:underline"
+              onClick={() => setFolderId(null)}
+            >
+              ← Raíz
+            </button>
+            <span className="text-muted">/</span>
+            <span className="truncate text-foreground">{currentFolder.name}</span>
+            <button
+              type="button"
+              className="ml-auto text-danger hover:underline"
+              onClick={() => {
+                deleteMediaFolder(currentFolder.id);
+                setFolderId(null);
+              }}
+            >
+              Eliminar
+            </button>
           </div>
-          <button
-            type="button"
-            className="rounded-md border border-border p-1.5 text-muted hover:text-foreground"
-            title="Mostrar solo vídeo"
-            onClick={() => setKindFilter("video")}
-          >
-            <IconFilter className="h-3.5 w-3.5" />
-          </button>
+        ) : null}
+        <div className="relative">
+          <IconSearch className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar…"
+            className="w-full rounded-md border border-border bg-panel-elevated py-1.5 pl-7 pr-2 text-xs outline-none focus:border-accent"
+          />
         </div>
         {importError ? (
           <p className="text-base text-danger">{importError}</p>
@@ -271,7 +305,7 @@ export function MediaLibrary({ projectId }: Props) {
         <RecordingPanel projectId={projectId} />
       ) : (
         <div
-          className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
+          className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-6 py-4"
           onDragOver={(e) => {
             e.preventDefault();
             setDragOver(true);
@@ -284,12 +318,26 @@ export function MediaLibrary({ projectId }: Props) {
             if (f) void onImport(f);
           }}
         >
-          {filtered.length === 0 ? (
+          {folderId == null
+            ? lib.folders.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFolderId(f.id)}
+                  className="flex w-full items-center gap-2 rounded-md border border-border bg-panel-elevated px-2 py-2 text-left text-xs hover:border-accent"
+                >
+                  <IconFolder className="h-4 w-4 text-muted" />
+                  <span className="truncate">{f.name}</span>
+                </button>
+              ))
+            : null}
+
+          {filtered.length === 0 && (folderId != null || lib.folders.length === 0) ? (
             <button
               type="button"
               disabled={importing}
               onClick={() => inputRef.current?.click()}
-              className={`flex min-h-[180px] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-8 text-center transition-colors ${
+              className={`flex min-h-[140px] w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-8 text-center transition-colors ${
                 dragOver
                   ? "border-accent bg-accent-soft text-accent"
                   : "border-border text-muted hover:border-accent hover:text-accent"
@@ -300,29 +348,28 @@ export function MediaLibrary({ projectId }: Props) {
                 {importing ? "Importando…" : "Arrastra un video aquí"}
               </p>
               <p className="text-base">MP4 / MOV recomendado</p>
-              <span className="mt-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
-                Elegir archivo
-              </span>
             </button>
           ) : (
-            <div className="grid grid-cols-2 gap-2">
+            <>
               {filtered.map((asset) => (
-                <AssetCard
+                <AssetRow
                   key={asset.id}
                   asset={asset}
+                  folders={lib.folders}
                   onPlace={() => placeAssetOnTimeline(asset)}
+                  onMoveToFolder={(fid) => moveAssetToFolder(asset.id, fid)}
                 />
               ))}
               <button
                 type="button"
                 disabled={importing}
                 onClick={() => inputRef.current?.click()}
-                className="flex aspect-video flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-base text-muted hover:border-accent hover:text-accent"
+                className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-border py-2 text-base text-muted hover:border-accent hover:text-accent"
               >
-                <IconUpload className="h-5 w-5" />
+                <IconUpload className="h-4 w-4" />
                 {importing ? "…" : "Importar"}
               </button>
-            </div>
+            </>
           )}
         </div>
       )}

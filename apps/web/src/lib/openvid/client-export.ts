@@ -9,6 +9,7 @@ import {
 import type { Project, StudioExtras } from "@video-studio/core";
 import {
   compositionDuration,
+  resolveClipVisualAt,
   resolvePlaybackAt,
 } from "@video-studio/core";
 import {
@@ -237,6 +238,9 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
         baker.applyPose(opts.studio.mockup.pose);
         baker.renderFrame();
       }
+      const clipVisual = frame.primary
+        ? resolveClipVisualAt(frame.primary.clip, t)
+        : null;
       drawStudioFrame({
         ctx,
         width: targetW,
@@ -246,6 +250,8 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
         timeSec: t,
         images,
         mockup3dCanvas: baker?.canvas ?? null,
+        clipVisual,
+        compositionDurationSec: duration,
       });
       await videoSource.add(i / fps, frameDuration);
       if (i % 8 === 0 || i === totalFrames - 1) {

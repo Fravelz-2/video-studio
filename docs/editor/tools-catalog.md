@@ -37,11 +37,11 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 
 | Tool | Behavior | Phase |
 | --- | --- | --- |
-| Position / scale | Inspector + on-preview handles + ◇ keyframes | Live |
-| Crop | Rect crop in transform (+ KF) | Live |
+| Position / scale | Inspector + ◇ keyframes (preview/export Studio) | Live |
+| Crop | Rect crop in transform (+ KF diamonds) | Live |
 | Fit vertical / horizontal | Preset crops | P4 |
-| Keyframe graph / presets | Inspector curvas; fade/zoom punch | Live |
-| Auto-zoom (AI) | Writes clip `animation` scale tracks | Live |
+| Keyframe graph / presets | Graph panel + fade/zoom punch in Inspector | Live |
+| Auto-zoom (AI) | Worker writes clip/composition `animation` tracks | Live |
 | Composition zoom | Zoom module → `studio.animation` | Live |
 | Speed / reverse | Clip effect | P6 |
 

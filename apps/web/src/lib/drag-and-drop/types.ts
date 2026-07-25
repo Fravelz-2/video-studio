@@ -3,6 +3,7 @@ import type { ElementDragPayload } from "@atlaskit/pragmatic-drag-and-drop/eleme
 export const STUDIO_ASSET_DRAG = "studio-asset" as const;
 export const STUDIO_CLIP_DRAG = "studio-clip" as const;
 export const STUDIO_CANVAS_DRAG = "studio-canvas-element" as const;
+export const STUDIO_CATALOG_ELEMENT_DRAG = "studio-catalog-element" as const;
 export const STUDIO_TRACK_DROP = "studio-track-drop" as const;
 export const STUDIO_CANVAS_DROP = "studio-canvas-drop" as const;
 
@@ -23,6 +24,30 @@ export type StudioCanvasDragData = {
   type: typeof STUDIO_CANVAS_DRAG;
   elementId: string;
 };
+
+export type StudioCatalogElementDragData =
+  | {
+      type: typeof STUDIO_CATALOG_ELEMENT_DRAG;
+      kind: "image";
+      category: string;
+      imagePath: string;
+      label?: string;
+    }
+  | {
+      type: typeof STUDIO_CATALOG_ELEMENT_DRAG;
+      kind: "svg";
+      category: string;
+      svgId: string;
+      label?: string;
+    }
+  | {
+      type: typeof STUDIO_CATALOG_ELEMENT_DRAG;
+      kind: "text";
+      content: string;
+      fontSize: number;
+      fontWeight: "normal" | "medium" | "bold";
+      label?: string;
+    };
 
 export type StudioTrackDropData = {
   type: typeof STUDIO_TRACK_DROP;
@@ -49,6 +74,12 @@ export function isStudioCanvasDrag(
   source: Pick<ElementDragPayload, "data">,
 ): source is ElementDragPayload & { data: StudioCanvasDragData } {
   return source.data.type === STUDIO_CANVAS_DRAG;
+}
+
+export function isStudioCatalogElementDrag(
+  source: Pick<ElementDragPayload, "data">,
+): source is ElementDragPayload & { data: StudioCatalogElementDragData } {
+  return source.data.type === STUDIO_CATALOG_ELEMENT_DRAG;
 }
 
 export function isStudioTrackDrop(

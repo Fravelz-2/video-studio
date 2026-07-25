@@ -8,8 +8,10 @@ import {
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import {
   isStudioCanvasDrag,
+  isStudioCatalogElementDrag,
   STUDIO_CANVAS_DRAG,
   STUDIO_CANVAS_DROP,
+  type StudioCatalogElementDragData,
 } from "@/lib/drag-and-drop/types";
 import { useLiveRef } from "@/lib/drag-and-drop/useLiveRef";
 
@@ -37,6 +39,11 @@ type CanvasLayerHandlers = {
   onMove: (elementId: string, xPct: number, yPct: number) => void;
   onDragStart: (elementId: string) => void;
   onDragEnd: () => void;
+  onCatalogDrop?: (
+    data: StudioCatalogElementDragData,
+    xPct: number,
+    yPct: number,
+  ) => void;
 };
 
 export function useCanvasDropLayer(
@@ -53,11 +60,13 @@ export function useCanvasDropLayer(
     const drop = dropTargetForElements({
       element: layer,
       getData: () => ({ type: STUDIO_CANVAS_DROP }),
-      canDrop: ({ source }) => isStudioCanvasDrag(source),
+      canDrop: ({ source }) =>
+        isStudioCanvasDrag(source) || isStudioCatalogElementDrag(source),
     });
 
     const monitor = monitorForElements({
-      canMonitor: ({ source }) => isStudioCanvasDrag(source),
+      canMonitor: ({ source }) =>
+        isStudioCanvasDrag(source) || isStudioCatalogElementDrag(source),
       onDragStart: ({ source, location }) => {
         if (!isStudioCanvasDrag(source)) return;
         const el = document.querySelector(
@@ -93,7 +102,22 @@ export function useCanvasDropLayer(
           Math.max(0, Math.min(90, y)),
         );
       },
-      onDrop: () => {
+      onDrop: ({ source, location }) => {
+        if (isStudioCatalogElementDrag(source)) {
+          const rect = layer.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const x =
+              ((location.current.input.clientX - rect.left) / rect.width) * 100;
+            const y =
+              ((location.current.input.clientY - rect.top) / rect.height) * 100;
+            handlersRef.current.onCatalogDrop?.(
+              source.data,
+              Math.max(0, Math.min(90, x - 9)),
+              Math.max(0, Math.min(90, y - 9)),
+            );
+          }
+          return;
+        }
         handlersRef.current.onDragEnd();
       },
     });
