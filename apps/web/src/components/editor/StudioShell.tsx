@@ -63,7 +63,7 @@ export function StudioShell({ projectId, onExport }: Props) {
       <div className="flex items-center justify-center bg-accent-soft/80 px-3 py-1 text-base text-accent xl:hidden">
         Escritorio recomendado (≥1280px) para editar con comodidad.
       </div>
-      <TopBar projectId={projectId} onExport={onExport} />
+      <TopBar onExport={onExport} />
       <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
         <ModuleNav />
         {catalogOpen ? (

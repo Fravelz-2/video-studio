@@ -18,11 +18,10 @@ import {
 import { useProjectStore } from "@/stores/project-store";
 
 type Props = {
-  projectId?: string;
   onExport: () => void;
 };
 
-export function TopBar({ projectId: _projectId, onExport }: Props) {
+export function TopBar({ onExport }: Props) {
   const [menu, setMenu] = useState<HeaderMenuId>(null);
   const project = useProjectStore((s) => s.project);
   const undo = useProjectStore((s) => s.undo);

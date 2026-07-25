@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { useProjectStore } from "@/stores/project-store";
@@ -38,79 +38,83 @@ export function ProjectsModal() {
 
   const [list, setList] = useState<ProjectListItem[]>([]);
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
-  const [loadingList, setLoadingList] = useState(false);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [listReady, setListReady] = useState(false);
+  const [detailReadyFor, setDetailReadyFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadList = useCallback(async () => {
-    setLoadingList(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/projects");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { projects: ProjectListItem[] };
-      setList(data.projects);
-    } catch {
-      setError("No se pudo cargar la lista de proyectos.");
-    } finally {
-      setLoadingList(false);
-    }
-  }, []);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/projects");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { projects: ProjectListItem[] };
+        if (cancelled) return;
+        setList(data.projects);
+        setListReady(true);
+        setError(null);
+      } catch {
+        if (cancelled) return;
+        setError("No se pudo cargar la lista de proyectos.");
+        setListReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
-  const loadDetail = useCallback(async (id: string) => {
-    setLoadingDetail(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/projects/${id}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as {
-        project: {
-          id: string;
-          name: string;
-          width: number;
-          height: number;
-          fps: number;
+  useEffect(() => {
+    if (!open || !detailId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/projects/${detailId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as {
+          project: {
+            id: string;
+            name: string;
+            width: number;
+            height: number;
+            fps: number;
+          };
+          assets: Array<{ id: string; originalName: string; bytes: number }>;
+          jobs: Array<{ id: string; status: string; progress: number }>;
         };
-        assets: Array<{ id: string; originalName: string; bytes: number }>;
-        jobs: Array<{ id: string; status: string; progress: number }>;
-      };
-      setDetail({
-        id: data.project.id,
-        name: data.project.name,
-        width: data.project.width,
-        height: data.project.height,
-        fps: data.project.fps,
-        assets: data.assets,
-        jobs: data.jobs,
-      });
-    } catch {
-      setError("No se pudo cargar el proyecto.");
-      setDetail(null);
-    } finally {
-      setLoadingDetail(false);
-    }
-  }, []);
+        if (cancelled) return;
+        setDetail({
+          id: data.project.id,
+          name: data.project.name,
+          width: data.project.width,
+          height: data.project.height,
+          fps: data.project.fps,
+          assets: data.assets,
+          jobs: data.jobs,
+        });
+        setDetailReadyFor(detailId);
+        setError(null);
+      } catch {
+        if (cancelled) return;
+        setError("No se pudo cargar el proyecto.");
+        setDetail(null);
+        setDetailReadyFor(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, detailId]);
 
-  useEffect(() => {
-    if (!open) {
-      setDetail(null);
-      return;
-    }
-    void loadList();
-  }, [open, loadList]);
-
-  useEffect(() => {
-    if (!open || !detailId) {
-      if (!detailId) setDetail(null);
-      return;
-    }
-    void loadDetail(detailId);
-  }, [open, detailId, loadDetail]);
+  const showDetail = Boolean(detailId);
+  const detailReady =
+    showDetail && detail && detailReadyFor === detailId && detail.id === detailId;
 
   return (
     <StudioDialog
       open={open}
-      title={detail ? detail.name : "Proyectos"}
+      title={detailReady ? detail.name : "Proyectos"}
       onClose={closeProjectsModal}
       wide
     >
@@ -118,16 +122,20 @@ export function ProjectsModal() {
         <p className="mb-3 text-base text-danger">{error}</p>
       ) : null}
 
-      {detailId && detail ? (
+      {showDetail ? (
         <div className="space-y-4">
           <button
             type="button"
-            onClick={() => setProjectsModalDetailId(null)}
+            onClick={() => {
+              setDetail(null);
+              setDetailReadyFor(null);
+              setProjectsModalDetailId(null);
+            }}
             className="text-base text-muted hover:text-accent"
           >
             ← Volver a la lista
           </button>
-          {loadingDetail ? (
+          {!detailReady ? (
             <p className="text-base text-muted">Cargando…</p>
           ) : (
             <>
@@ -225,7 +233,7 @@ export function ProjectsModal() {
               className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             />
           </div>
-          {loadingList ? (
+          {!listReady ? (
             <p className="text-base text-muted">Cargando…</p>
           ) : list.length === 0 ? (
             <p className="text-base text-muted">Aún no hay proyectos.</p>

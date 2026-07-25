@@ -59,7 +59,10 @@ export function PreviewPlayer() {
   const [loadedDuration, setLoadedDuration] = useState<number | null>(null);
   const scrubbing = useRef(false);
   const loopRef = useRef(loop);
-  loopRef.current = loop;
+
+  useEffect(() => {
+    loopRef.current = loop;
+  }, [loop]);
 
   const previewAsset =
     assets.find((a) => a.kind === "video") ??

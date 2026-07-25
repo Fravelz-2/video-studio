@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   DropdownItem,
@@ -51,10 +51,11 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
 
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
-
-  useEffect(() => {
+  const [nameMenu, setNameMenu] = useState(menu);
+  if (menu !== nameMenu) {
+    setNameMenu(menu);
     if (menu === "proyecto") setNameDraft(project?.name ?? "");
-  }, [menu, project?.name]);
+  }
 
   function close() {
     setMenu(null);
