@@ -277,6 +277,20 @@ function findClip(
   return null;
 }
 
+/** Select a timeline clip and clear canvas/zoom selection. */
+function clipSelectionPatch(
+  project: Project,
+  clipId: string | null,
+): Partial<EditorState> {
+  return {
+    selectedClipId: clipId,
+    project: withStudio(project, {
+      selectedElementId: null,
+      selectedZoomId: null,
+    }),
+  };
+}
+
 function mapClip(
   project: Project,
   clipId: string,
@@ -359,7 +373,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     });
   },
   setAssets: (assets) => set({ assets }),
-  selectClip: (id) => set({ selectedClipId: id }),
+  selectClip: (id) => {
+    const { project } = get();
+    if (!project) {
+      set({ selectedClipId: id });
+      return;
+    }
+    set(clipSelectionPatch(project, id));
+  },
   setPlayhead: (t) => set({ playhead: Math.max(0, t) }),
   setPlaying: (playing) => set({ playing }),
   togglePlay: () => set((s) => ({ playing: !s.playing })),
@@ -523,7 +544,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     applyEphemeral(result.project);
     set({
       dropCaret: { trackId: target.trackId, timeSec: start, valid: true },
-      selectedClipId: clipId,
+      ...clipSelectionPatch(result.project, clipId),
     });
     return true;
   },
@@ -911,7 +932,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       ),
       updatedAt: new Date().toISOString(),
     });
-    set({ selectedClipId: clip.id, dropCaret: null });
+    const after = useProjectStore.getState().project ?? project;
+    set({ ...clipSelectionPatch(after, clip.id), dropCaret: null });
   },
   moveClipTo: (clipId, target) => {
     const {
@@ -985,7 +1007,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     } else {
       commit(result.project);
     }
-    set({ selectedClipId: clipId, dropCaret: null });
+    set({ ...clipSelectionPatch(result.project, clipId), dropCaret: null });
   },
   addCanvasElement: (el) => {
     const { project, commit } = get();
@@ -995,8 +1017,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       withStudio(project, {
         canvasElements: [...studio.canvasElements, el],
         selectedElementId: el.id,
+        selectedZoomId: null,
       }),
     );
+    set({ selectedClipId: null });
   },
   updateCanvasElement: (id, patch) => {
     const { project, applyEphemeral, gestureBaseline, commit } = get();
@@ -1412,6 +1436,34 @@ export function emptyEditorProject(id: string): Project {
 export function getSelectedClip(project: Project | null, clipId: string | null) {
   if (!project || !clipId) return null;
   return findClip(project, clipId);
+}
+
+/**
+ * True when `clipId` is the selected clip, or its linked A/V partner
+ * (same asset, overlapping time, video↔audio tracks).
+ */
+export function isLinkedAvSelected(
+  project: Project | null,
+  selectedClipId: string | null,
+  clipId: string,
+): boolean {
+  if (!project || !selectedClipId) return false;
+  if (selectedClipId === clipId) return true;
+  const selected = findClip(project, selectedClipId);
+  const candidate = findClip(project, clipId);
+  if (!selected || !candidate) return false;
+  const aType = selected.track.type;
+  const bType = candidate.track.type;
+  const isAvPair =
+    (aType === "video" && bType === "audio") ||
+    (aType === "audio" && bType === "video");
+  if (!isAvPair) return false;
+  if (selected.clip.assetId !== candidate.clip.assetId) return false;
+  const a0 = selected.clip.start;
+  const a1 = a0 + selected.clip.duration;
+  const b0 = candidate.clip.start;
+  const b1 = b0 + candidate.clip.duration;
+  return a0 < b1 - 0.01 && b0 < a1 - 0.01;
 }
 
 export function getClipOpacity(clip: Clip, timelineT?: number): number {

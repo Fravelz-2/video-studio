@@ -10,7 +10,7 @@ import {
   snapTime,
 } from "@video-studio/core";
 import { useTrackDropTarget, catalogElementToCanvas } from "@/lib/drag-and-drop";
-import { useProjectStore, getStudio } from "@/stores/project-store";
+import { useProjectStore, getStudio, isLinkedAvSelected } from "@/stores/project-store";
 import { TimelineClip } from "@/components/editor/TimelineClip";
 import { KeyframeLanes } from "@/components/editor/KeyframeLane";
 import { IconLayers2 } from "@/components/icons";
@@ -164,7 +164,7 @@ export function TimelineTrackLane({
               track={track}
               trackIndex={trackIndex}
               timelineZoom={timelineZoom}
-              selected={selectedClipId === clip.id}
+              selected={isLinkedAvSelected(project, selectedClipId, clip.id)}
               adjacent={Boolean(adjacent)}
             />
             {adjacent ? (
