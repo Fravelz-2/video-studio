@@ -11,6 +11,7 @@ import {
 } from "@/stores/project-store";
 import {
   resolveClipVisualAt,
+  FONT_FAMILIES,
   type AnimProperty,
 } from "@video-studio/core";
 
@@ -354,19 +355,76 @@ export function InspectorPanel() {
               </div>
             </div>
             {selectedEl.type === "text" ? (
-              <label className="block text-base text-muted">
-                Texto
-                <input
-                  type="text"
-                  value={selectedEl.content}
-                  onChange={(e) =>
-                    updateCanvasElement(selectedEl.id, {
-                      content: e.target.value,
-                    })
+              <>
+                <label className="block text-base text-muted">
+                  Texto
+                  <input
+                    type="text"
+                    value={selectedEl.content}
+                    onChange={(e) =>
+                      updateCanvasElement(selectedEl.id, {
+                        content: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  />
+                </label>
+                <SliderRow
+                  label="Tamaño de letra"
+                  value={selectedEl.fontSize}
+                  min={8}
+                  max={200}
+                  step={1}
+                  display={`${Math.round(selectedEl.fontSize)}`}
+                  onChange={(v) =>
+                    updateCanvasElement(selectedEl.id, { fontSize: v })
                   }
-                  className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                 />
-              </label>
+                <label className="block text-base text-muted">
+                  Fuente
+                  <select
+                    value={selectedEl.fontFamily}
+                    onChange={(e) =>
+                      updateCanvasElement(selectedEl.id, {
+                        fontFamily: e.target.value,
+                      })
+                    }
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  >
+                    {FONT_FAMILIES.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
+                    {!FONT_FAMILIES.includes(
+                      selectedEl.fontFamily as (typeof FONT_FAMILIES)[number],
+                    ) ? (
+                      <option value={selectedEl.fontFamily}>
+                        {selectedEl.fontFamily}
+                      </option>
+                    ) : null}
+                  </select>
+                </label>
+                <label className="block text-base text-muted">
+                  Grosor
+                  <select
+                    value={selectedEl.fontWeight}
+                    onChange={(e) =>
+                      updateCanvasElement(selectedEl.id, {
+                        fontWeight: e.target.value as
+                          | "normal"
+                          | "medium"
+                          | "bold",
+                      })
+                    }
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="medium">Medium</option>
+                    <option value="bold">Negrita</option>
+                  </select>
+                </label>
+              </>
             ) : null}
             {(selectedEl.type === "text" || selectedEl.type === "svg") &&
             "color" in selectedEl ? (
