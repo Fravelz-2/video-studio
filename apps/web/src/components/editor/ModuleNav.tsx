@@ -24,7 +24,7 @@ const MODULES: Array<{
   { id: "medios", label: "Medios", Icon: IconClapperboard },
   { id: "ia", label: "IA", Icon: IconBot },
   { id: "texto", label: "Texto", Icon: IconType },
-  { id: "transiciones", label: "Transiciones", Icon: IconLayers2, disabled: true },
+  { id: "transiciones", label: "Transiciones", Icon: IconLayers2 },
   { id: "efectos", label: "Zoom", Icon: IconSparkles },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },

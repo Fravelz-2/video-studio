@@ -15,8 +15,9 @@ import {
   IconTrash2,
   IconUndo2,
 } from "@/components/icons";
+import { TimelineElementsLane } from "@/components/editor/TimelineElementsLane";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
-import { useProjectStore } from "@/stores/project-store";
+import { getStudio, useProjectStore } from "@/stores/project-store";
 import { compositionDuration, frameSnap } from "@video-studio/core";
 
 function formatRuler(sec: number): string {
@@ -142,6 +143,11 @@ export function TimelinePanel() {
 
   if (!project) return null;
 
+  const studio = getStudio(project);
+  const hasElements = studio.canvasElements.length > 0;
+  const elementsLaneH = hasElements ? 36 : 0;
+  const tracksH = project.tracks.length * 40 + elementsLaneH;
+
   return (
     <div
       className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
@@ -257,6 +263,12 @@ export function TimelinePanel() {
       <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
         <div className="w-36 shrink-0">
           <div className="mb-[var(--layout-gap)] h-6 bg-panel-elevated" />
+          {hasElements ? (
+            <div className="mb-px flex h-9 items-center gap-1 bg-panel px-2">
+              <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+              <span className="truncate text-base text-muted">Elementos</span>
+            </div>
+          ) : null}
           {project.tracks.map((track) => (
             <div
               key={track.id}
@@ -331,6 +343,10 @@ export function TimelinePanel() {
             </div>
 
             <div className="relative">
+              <TimelineElementsLane
+                widthPx={widthPx}
+                timelineZoom={timelineZoom}
+              />
               {project.tracks.map((track, ti) => (
                 <TimelineTrackLane
                   key={track.id}
@@ -348,7 +364,7 @@ export function TimelinePanel() {
                   }`}
                   style={{
                     left: dropCaret.timeSec * timelineZoom,
-                    top: caretTrackIndex * 40,
+                    top: elementsLaneH + caretTrackIndex * 40,
                     height: 40,
                   }}
                   aria-hidden
@@ -380,7 +396,7 @@ export function TimelinePanel() {
               className="pointer-events-none absolute top-0 z-20 outline-none focus-visible:ring-1 focus-visible:ring-accent"
               style={{
                 left: playhead * timelineZoom,
-                height: `calc(1.5rem + var(--layout-gap) + ${project.tracks.length * 40}px)`,
+                height: `calc(1.5rem + var(--layout-gap) + ${tracksH}px)`,
               }}
             >
               {/* Only the ruler head captures pointer — never block track DnD */}

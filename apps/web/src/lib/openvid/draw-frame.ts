@@ -7,19 +7,29 @@ import { resolveCanvasElementAt, resolveLookAt } from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 
+export type DrawMediaLayer = {
+  source: CanvasImageSource;
+  naturalW: number;
+  naturalH: number;
+  clipVisual?: ResolvedClipVisual | null;
+};
+
 export type DrawFrameInput = {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
-  video: HTMLVideoElement;
+  /** @deprecated Prefer `layers`. Kept for single-source callers. */
+  video?: HTMLVideoElement | null;
   studio: StudioExtras;
   timeSec: number;
   images: Map<string, HTMLImageElement>;
   filterCss?: string;
   /** When set, composites 3D bake instead of 2D chrome+video. */
   mockup3dCanvas?: HTMLCanvasElement | null;
-  /** Resolved clip transform/opacity at timeSec (preview/export parity). */
+  /** Resolved clip transform/opacity at timeSec (with legacy `video`). */
   clipVisual?: ResolvedClipVisual | null;
+  /** Bottom→top media layers (video/image). */
+  layers?: DrawMediaLayer[];
   /** Full project duration for canvas element bounds. */
   compositionDurationSec?: number;
 };
@@ -221,7 +231,7 @@ function drawElement(
   ctx.restore();
 }
 
-/** Composites look + video + mockup chrome + zoom + canvas elements onto ctx. */
+/** Composites look + video layers + mockup chrome + zoom + canvas elements onto ctx. */
 export function drawStudioFrame(input: DrawFrameInput): void {
   const {
     ctx,
@@ -293,6 +303,19 @@ export function drawStudioFrame(input: DrawFrameInput): void {
 
   const zoom = resolveZoomVisualAt(studio, timeSec, true);
 
+  const mediaLayers: DrawMediaLayer[] =
+    input.layers ??
+    (video
+      ? [
+          {
+            source: video,
+            naturalW: video.videoWidth || 16,
+            naturalH: video.videoHeight || 9,
+            clipVisual: clipVisual ?? null,
+          },
+        ]
+      : []);
+
   ctx.save();
   if (look.shadow > 0) {
     ctx.shadowColor = "rgba(0,0,0,0.55)";
@@ -357,49 +380,21 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       ctx.translate(-ox, -oy);
     }
 
-    const vw = video.videoWidth || 16;
-    const vh = video.videoHeight || 9;
-    const fit = Math.min(contentW / vw, videoAreaH / vh);
-    const dw = vw * fit;
-    const dh = vh * fit;
-    const dx = contentX + (contentW - dw) / 2;
-    const dy = videoAreaY + (videoAreaH - dh) / 2;
-
     const gradeFilter =
       filterCss ??
       `brightness(${1 + look.colorGrade.brightness}) contrast(${look.colorGrade.contrast}) saturate(${look.colorGrade.saturation})`;
 
-    ctx.save();
-    const cx = dx + dw / 2;
-    const cy = dy + dh / 2;
-    if (clipVisual) {
-      const { transform, opacity } = clipVisual;
-      ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
-      ctx.translate(cx, cy);
-      ctx.translate((transform.x / 100) * dw, (transform.y / 100) * dh);
-      ctx.rotate((transform.rotation * Math.PI) / 180);
-      ctx.scale(transform.scaleX, transform.scaleY);
-      ctx.translate(-cx, -cy);
-      if (transform.crop) {
-        const c = transform.crop;
-        const sx = c.x * vw;
-        const sy = c.y * vh;
-        const sw = Math.max(1, c.w * vw);
-        const sh = Math.max(1, c.h * vh);
-        ctx.filter = gradeFilter;
-        ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh);
-        ctx.filter = "none";
-      } else {
-        ctx.filter = gradeFilter;
-        ctx.drawImage(video, dx, dy, dw, dh);
-        ctx.filter = "none";
-      }
-    } else {
-      ctx.filter = gradeFilter;
-      ctx.drawImage(video, dx, dy, dw, dh);
-      ctx.filter = "none";
+    for (const layer of mediaLayers) {
+      drawMediaLayer(
+        ctx,
+        layer,
+        contentX,
+        videoAreaY,
+        contentW,
+        videoAreaH,
+        gradeFilter,
+      );
     }
-    ctx.restore();
     ctx.restore();
   }
 
@@ -428,6 +423,58 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     );
   }
 
+  ctx.restore();
+}
+
+function drawMediaLayer(
+  ctx: CanvasRenderingContext2D,
+  layer: DrawMediaLayer,
+  contentX: number,
+  videoAreaY: number,
+  contentW: number,
+  videoAreaH: number,
+  gradeFilter: string,
+) {
+  const vw = Math.max(1, layer.naturalW || 16);
+  const vh = Math.max(1, layer.naturalH || 9);
+  const fit = Math.min(contentW / vw, videoAreaH / vh);
+  const dw = vw * fit;
+  const dh = vh * fit;
+  const dx = contentX + (contentW - dw) / 2;
+  const dy = videoAreaY + (videoAreaH - dh) / 2;
+  const source = layer.source;
+  const clipVisual = layer.clipVisual;
+
+  ctx.save();
+  const cx = dx + dw / 2;
+  const cy = dy + dh / 2;
+  if (clipVisual) {
+    const { transform, opacity } = clipVisual;
+    ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+    ctx.translate(cx, cy);
+    ctx.translate((transform.x / 100) * dw, (transform.y / 100) * dh);
+    ctx.rotate((transform.rotation * Math.PI) / 180);
+    ctx.scale(transform.scaleX, transform.scaleY);
+    ctx.translate(-cx, -cy);
+    if (transform.crop) {
+      const c = transform.crop;
+      const sx = c.x * vw;
+      const sy = c.y * vh;
+      const sw = Math.max(1, c.w * vw);
+      const sh = Math.max(1, c.h * vh);
+      ctx.filter = gradeFilter;
+      ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+      ctx.filter = "none";
+    } else {
+      ctx.filter = gradeFilter;
+      ctx.drawImage(source, dx, dy, dw, dh);
+      ctx.filter = "none";
+    }
+  } else {
+    ctx.filter = gradeFilter;
+    ctx.drawImage(source, dx, dy, dw, dh);
+    ctx.filter = "none";
+  }
   ctx.restore();
 }
 

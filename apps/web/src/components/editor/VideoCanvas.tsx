@@ -20,6 +20,8 @@ import {
 type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
   previewSrc: string | null;
+  /** Still image when the active timeline clip is an image asset. */
+  stillImageSrc?: string | null;
   filterCss: string;
   activeClip?: Clip | null;
   emptyLabel?: string | null;
@@ -84,6 +86,7 @@ function FrameChrome({ id }: { id: string }) {
 export function VideoCanvas({
   videoRef,
   previewSrc,
+  stillImageSrc = null,
   filterCss,
   activeClip = null,
   emptyLabel = null,
@@ -209,6 +212,19 @@ export function VideoCanvas({
                 ...clipStyle,
               }}
               muted={muted}
+            />
+          ) : stillImageSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={stillImageSrc}
+              alt=""
+              className="h-full w-full object-contain"
+              style={{
+                filter: filterCss,
+                backgroundColor: "#000",
+                ...clipStyle,
+              }}
+              draggable={false}
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-white/50">

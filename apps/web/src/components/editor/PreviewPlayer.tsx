@@ -56,8 +56,11 @@ export function PreviewPlayer() {
     ? assets.find((a) => a.id === primary.clip.assetId) ?? null
     : null;
   const isVideoAsset = primaryAsset?.kind === "video";
+  const isImageAsset = primaryAsset?.kind === "image";
   const previewSrc =
     isVideoAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
+  const stillImageSrc =
+    isImageAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
   const fps = project?.fps ?? 30;
   const frameW = project?.width ?? 1920;
   const frameH = project?.height ?? 1080;
@@ -421,15 +424,12 @@ export function PreviewPlayer() {
           <VideoCanvas
             videoRef={videoRef}
             previewSrc={previewSrc}
+            stillImageSrc={stillImageSrc}
             filterCss={filter}
             activeClip={primary?.clip ?? null}
             muted={muteVideo}
             emptyLabel={
-              primaryAsset?.kind === "image"
-                ? "Imagen en timeline (preview de vídeo pendiente)"
-                : !primary
-                  ? "Sin clip en el playhead"
-                  : null
+              !primary ? "Sin clip en el playhead" : null
             }
           />
           <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5">

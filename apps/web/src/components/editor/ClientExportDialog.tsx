@@ -33,12 +33,15 @@ export function ClientExportPanel() {
     }
     const segs = flattenVideoSegments(project);
     if (segs.length === 0) {
-      setError("Añade un clip de vídeo a la timeline");
+      setError("Añade un clip de vídeo o imagen a la timeline");
       return;
     }
-    const firstAsset = assets.find((a) => a.id === segs[0]!.clip.assetId);
-    if (!firstAsset || firstAsset.kind !== "video") {
-      setError("El primer clip de la timeline no es un vídeo exportable");
+    const hasVisual = segs.some((s) => {
+      const a = assets.find((x) => x.id === s.clip.assetId);
+      return a?.kind === "video" || a?.kind === "image";
+    });
+    if (!hasVisual) {
+      setError("La timeline no tiene clips de vídeo o imagen exportables");
       return;
     }
 
@@ -54,34 +57,22 @@ export function ClientExportPanel() {
       setMessage(msg);
     };
 
+    const exportOpts = {
+      project,
+      resolveMediaUrl,
+      studio: getStudio(project),
+      quality: mode === "fast" && quality === "1080p" ? ("720p" as const) : quality,
+      assets: assets.map((a) => ({ id: a.id, kind: a.kind })),
+      onProgress,
+      signal: abortRef.current.signal,
+      durationSec: compositionDuration(project),
+    };
+
     try {
       if (mode === "fast") {
-        const sameAsset = segs.every((s) => s.clip.assetId === firstAsset.id);
-        if (!sameAsset) {
-          setError(
-            "Export rápido solo soporta un asset; usa Studio o un solo vídeo en la timeline",
-          );
-          return;
-        }
-        await exportFastFfmpeg({
-          mediaUrl: resolveMediaUrl(firstAsset.id),
-          quality,
-          onProgress,
-          trim: {
-            start: segs[0]!.clip.in,
-            end: segs[segs.length - 1]!.clip.out,
-          },
-        });
+        await exportFastFfmpeg(exportOpts);
       } else {
-        await exportStudioMp4({
-          project,
-          resolveMediaUrl,
-          studio: getStudio(project),
-          quality,
-          onProgress,
-          signal: abortRef.current.signal,
-          durationSec: compositionDuration(project),
-        });
+        await exportStudioMp4(exportOpts);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -113,11 +104,14 @@ export function ClientExportPanel() {
               : "border border-border text-muted"
           }`}
         >
-          Studio (look)
+          Studio
         </button>
         <button
           type="button"
-          onClick={() => setMode("fast")}
+          onClick={() => {
+            setMode("fast");
+            if (quality === "1080p") setQuality("720p");
+          }}
           className={`flex-1 rounded px-2 py-1 text-base ${
             mode === "fast"
               ? "bg-accent text-white"
@@ -162,8 +156,8 @@ export function ClientExportPanel() {
       ) : null}
       {error ? <p className="text-base text-danger">{error}</p> : null}
       <p className="text-base text-muted">
-        Studio recorre la timeline (clips, look, zoom). Rápido: un solo asset con
-        trim.
+        Ambos modos exportan la composición (clips, look, elementos, audio).
+        Rápido sugiere 720p para ir más ágil.
       </p>
     </div>
   );
