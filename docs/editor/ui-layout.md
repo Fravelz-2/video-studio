@@ -27,7 +27,7 @@ OpenVid assets viven en `/openvid/*` (PolyForm Noncommercial).
 
 ## Automate home (`/`)
 
-`/` opens the **Studio Edit** CapCut chrome on the **most recently updated** project (creates one only if the DB is empty). **Nuevo** (TopBar and `/projects`) creates a draft and opens `/edit/[id]`. Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
+`/` opens the **Studio Edit** CapCut chrome on the **most recently updated** project (creates one only if the DB is empty). **Nuevo** (TopBar) creates a draft and opens `/edit/[id]`. **Proyectos** opens an in-editor modal (list + nested detail). Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
 
 Legacy linear upload+preset page is replaced by this shell.
 
@@ -35,11 +35,9 @@ Legacy linear upload+preset page is replaced by this shell.
 
 | Route | Surface |
 | --- | --- |
-| `/` | Automate |
-| `/projects` | Project list |
-| `/projects/[id]` | Project hub (artifacts + open editor) |
+| `/` | Resume latest project → editor |
 | `/edit/[id]` | Timeline editor |
-| `/jobs/[id]` | Job detail / logs |
+| `/projects`, `/projects/[id]` | **404** (use Proyectos modal) |
 
 ## Responsive
 

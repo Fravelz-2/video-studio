@@ -182,9 +182,9 @@ export function AutomateClient() {
             {projectId ? (
               <Link
                 className="text-sm text-accent"
-                href={`/projects/${projectId}`}
+                href={`/edit/${projectId}`}
               >
-                Ver proyecto
+                Abrir editor
               </Link>
             ) : null}
           </div>
@@ -246,8 +246,8 @@ export function AutomateClient() {
       ) : null}
 
       <footer className="flex flex-wrap gap-4 border-t border-border pt-6 text-sm text-muted">
-        <Link className="hover:text-accent" href="/projects">
-          Proyectos
+        <Link className="hover:text-accent" href="/">
+          Editor
         </Link>
         <span>Worker local requerido para jobs</span>
       </footer>

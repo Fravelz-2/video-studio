@@ -1,7 +1,6 @@
 "use client";
 
 import { PRESETS } from "@video-studio/core";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -29,6 +28,7 @@ export function AutomatePanel({ projectId }: Props) {
   const assets = useProjectStore((s) => s.assets);
   const presetId = useProjectStore((s) => s.presetId);
   const setPresetId = useProjectStore((s) => s.setPresetId);
+  const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -172,12 +172,13 @@ export function AutomatePanel({ projectId }: Props) {
           </div>
         ) : null}
 
-        <Link
-          href="/projects"
-          className="block pt-2 text-center text-base text-accent hover:underline"
+        <button
+          type="button"
+          onClick={() => openProjectsModal(projectId)}
+          className="block w-full pt-2 text-center text-base text-accent hover:underline"
         >
           Ver proyectos
-        </Link>
+        </button>
       </div>
     </div>
   );

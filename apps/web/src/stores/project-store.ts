@@ -99,6 +99,8 @@ type EditorState = {
   saveStatus: "idle" | "saving" | "saved" | "error";
   presetId: string;
   shortcutsHelpOpen: boolean;
+  projectsModalOpen: boolean;
+  projectsModalDetailId: string | null;
   saveRequestNonce: number;
   setProject: (p: Project) => void;
   load: (p: Project, assets?: EditorAsset[]) => void;
@@ -128,6 +130,9 @@ type EditorState = {
   setPresetId: (id: string) => void;
   setShortcutsHelpOpen: (open: boolean) => void;
   toggleShortcutsHelp: () => void;
+  openProjectsModal: (detailId?: string | null) => void;
+  closeProjectsModal: () => void;
+  setProjectsModalDetailId: (id: string | null) => void;
   requestSave: () => void;
   clearSelection: () => void;
   deleteContextual: () => void;
@@ -216,6 +221,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   saveStatus: "idle",
   presetId: "talking-head-short-mvp",
   shortcutsHelpOpen: false,
+  projectsModalOpen: false,
+  projectsModalDetailId: null,
   saveRequestNonce: 0,
   gestureBaseline: null,
   setProject: (p) => set({ project: p }),
@@ -304,6 +311,14 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   setShortcutsHelpOpen: (open) => set({ shortcutsHelpOpen: open }),
   toggleShortcutsHelp: () =>
     set((s) => ({ shortcutsHelpOpen: !s.shortcutsHelpOpen })),
+  openProjectsModal: (detailId = null) =>
+    set({
+      projectsModalOpen: true,
+      projectsModalDetailId: detailId ?? null,
+    }),
+  closeProjectsModal: () =>
+    set({ projectsModalOpen: false, projectsModalDetailId: null }),
+  setProjectsModalDetailId: (id) => set({ projectsModalDetailId: id }),
   requestSave: () =>
     set((s) => ({ saveRequestNonce: s.saveRequestNonce + 1 })),
   clearSelection: () => {
