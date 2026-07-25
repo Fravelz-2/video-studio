@@ -8,6 +8,7 @@ import {
   IconUpload,
   IconUser,
 } from "@/components/icons";
+import { CreateProjectButton } from "@/components/CreateProjectButton";
 import { useProjectStore } from "@/stores/project-store";
 
 type Props = {
@@ -70,6 +71,10 @@ export function TopBar({ projectId, onExport }: Props) {
           >
             ?
           </button>
+          <CreateProjectButton
+            label="Nuevo"
+            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-50"
+          />
           <Link
             href={projectId ? `/projects/${projectId}` : "/projects"}
             className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"

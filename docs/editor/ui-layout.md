@@ -27,7 +27,7 @@ OpenVid assets viven en `/openvid/*` (PolyForm Noncommercial).
 
 ## Automate home (`/`)
 
-`/` opens the **Studio Edit** CapCut chrome immediately (creates a draft project). Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
+`/` opens the **Studio Edit** CapCut chrome on the **most recently updated** project (creates one only if the DB is empty). **Nuevo** (TopBar and `/projects`) creates a draft and opens `/edit/[id]`. Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
 
 Legacy linear upload+preset page is replaced by this shell.
 
