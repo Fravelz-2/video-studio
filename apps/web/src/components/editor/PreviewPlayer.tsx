@@ -10,13 +10,50 @@ import {
   IconSkipForward,
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
+import { MenuAction, StudioDialog } from "@/components/editor/StudioDialog";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
   resolvePlaybackAt,
 } from "@video-studio/core";
 
-const ASPECT_PRESETS = ["16:9", "9:16", "1:1", "4:3", "21:9"] as const;
+const ASPECT_OPTIONS = [
+  {
+    aspect: "16:9",
+    label: "16:9 Horizontal",
+    hint: "YouTube, landscape · 1920×1080",
+    w: 1920,
+    h: 1080,
+  },
+  {
+    aspect: "9:16",
+    label: "9:16 Vertical",
+    hint: "Reels, Stories, TikTok · 1080×1920",
+    w: 1080,
+    h: 1920,
+  },
+  {
+    aspect: "1:1",
+    label: "1:1 Cuadrado",
+    hint: "Feed cuadrado · 1080×1080",
+    w: 1080,
+    h: 1080,
+  },
+  {
+    aspect: "4:3",
+    label: "4:3 Clásico",
+    hint: "Formato clásico · 1440×1080",
+    w: 1440,
+    h: 1080,
+  },
+  {
+    aspect: "21:9",
+    label: "21:9 Ultrawide",
+    hint: "Cinemático · 2560×1080",
+    w: 2560,
+    h: 1080,
+  },
+] as const;
 
 const SIZE_PRESETS: Array<{ w: number; h: number; label: string; aspect: string }> = [
   { w: 1920, h: 1080, label: "1080p", aspect: "16:9" },
@@ -59,6 +96,7 @@ export function PreviewPlayer() {
   const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loop, setLoop] = useState(false);
+  const [aspectModalOpen, setAspectModalOpen] = useState(false);
   const scrubbing = useRef(false);
   const loopRef = useRef(loop);
   const primaryClipIdRef = useRef<string | null>(null);
@@ -171,29 +209,23 @@ export function PreviewPlayer() {
     togglePlay();
   }
 
-  function cycleAspect() {
-    const cur = studio.look.aspectRatio;
-    const idx = ASPECT_PRESETS.indexOf(
-      cur as (typeof ASPECT_PRESETS)[number],
-    );
-    const next = ASPECT_PRESETS[(idx + 1) % ASPECT_PRESETS.length] ?? "16:9";
-    const size =
-      SIZE_PRESETS.find((p) => p.aspect === next) ??
-      SIZE_PRESETS[0]!;
+  function applyAspect(option: (typeof ASPECT_OPTIONS)[number]) {
     if (!project) {
-      setLook({ aspectRatio: next });
+      setLook({ aspectRatio: option.aspect });
+      setAspectModalOpen(false);
       return;
     }
     commit({
       ...project,
-      width: size.w,
-      height: size.h,
+      width: option.w,
+      height: option.h,
       studio: {
         ...studio,
-        look: { ...studio.look, aspectRatio: next },
+        look: { ...studio.look, aspectRatio: option.aspect },
       },
     });
     requestSave();
+    setAspectModalOpen(false);
   }
 
   function cycleSize() {
@@ -366,9 +398,11 @@ export function PreviewPlayer() {
             </button>
             <button
               type="button"
-              title="Cambiar relación de aspecto y resolución"
+              title="Elegir relación de aspecto"
               aria-label={`Relación de aspecto ${studio.look.aspectRatio}`}
-              onClick={cycleAspect}
+              aria-haspopup="dialog"
+              aria-expanded={aspectModalOpen}
+              onClick={() => setAspectModalOpen(true)}
               className="rounded border border-border px-1.5 py-0.5 text-base text-muted hover:border-accent hover:text-accent"
             >
               {studio.look.aspectRatio}
@@ -385,6 +419,36 @@ export function PreviewPlayer() {
           </div>
         </div>
       </div>
+
+      <StudioDialog
+        open={aspectModalOpen}
+        title="Relación de aspecto"
+        onClose={() => setAspectModalOpen(false)}
+      >
+        <div className="space-y-2">
+          <p className="text-base text-muted">
+            Elige el formato del lienzo. También ajusta la resolución del
+            proyecto.
+          </p>
+          {ASPECT_OPTIONS.map((opt) => {
+            const active = studio.look.aspectRatio === opt.aspect;
+            return (
+              <div
+                key={opt.aspect}
+                className={
+                  active ? "rounded-lg ring-2 ring-accent ring-offset-0" : ""
+                }
+              >
+                <MenuAction
+                  label={active ? `${opt.label} · actual` : opt.label}
+                  hint={opt.hint}
+                  onClick={() => applyAspect(opt)}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </StudioDialog>
     </section>
   );
 }
