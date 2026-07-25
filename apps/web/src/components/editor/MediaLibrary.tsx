@@ -12,6 +12,8 @@ import {
 import type { EditorAsset } from "@/stores/project-store";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import { RecordingPanel } from "@/components/editor/RecordingPanel";
+import { StudioConfirmDialog } from "@/components/editor/StudioConfirmDialog";
+import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
 import { useAssetDraggable } from "@/lib/drag-and-drop";
 
 type Props = { projectId: string };
@@ -144,6 +146,8 @@ export function MediaLibrary({ projectId }: Props) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [folderPromptOpen, setFolderPromptOpen] = useState(false);
+  const [folderDeleteOpen, setFolderDeleteOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const currentFolder = lib.folders.find((f) => f.id === folderId) ?? null;
@@ -213,15 +217,40 @@ export function MediaLibrary({ projectId }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      <StudioPromptDialog
+        open={folderPromptOpen}
+        title="Nueva carpeta"
+        label="Nombre de carpeta"
+        defaultValue="Nueva carpeta"
+        confirmLabel="Crear"
+        onClose={() => setFolderPromptOpen(false)}
+        onConfirm={(name) => {
+          createMediaFolder(name);
+        }}
+      />
+      <StudioConfirmDialog
+        open={folderDeleteOpen}
+        title="Eliminar carpeta"
+        message={
+          currentFolder
+            ? `¿Eliminar la carpeta «${currentFolder.name}»? Los archivos vuelven a la raíz.`
+            : "¿Eliminar esta carpeta?"
+        }
+        confirmLabel="Eliminar"
+        danger
+        onClose={() => setFolderDeleteOpen(false)}
+        onConfirm={() => {
+          if (!currentFolder) return;
+          deleteMediaFolder(currentFolder.id);
+          setFolderId(null);
+        }}
+      />
       <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Biblioteca</h2>
         <button
           type="button"
           className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
-          onClick={() => {
-            const name = window.prompt("Nombre de carpeta", "Nueva carpeta");
-            if (name != null) createMediaFolder(name);
-          }}
+          onClick={() => setFolderPromptOpen(true)}
         >
           Nueva carpeta
         </button>
@@ -267,10 +296,7 @@ export function MediaLibrary({ projectId }: Props) {
             <button
               type="button"
               className="ml-auto text-danger hover:underline"
-              onClick={() => {
-                deleteMediaFolder(currentFolder.id);
-                setFolderId(null);
-              }}
+              onClick={() => setFolderDeleteOpen(true)}
             >
               Eliminar
             </button>
