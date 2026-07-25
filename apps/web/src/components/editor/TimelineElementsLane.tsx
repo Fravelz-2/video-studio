@@ -38,6 +38,9 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
+  const activeTool = useProjectStore((s) => s.activeTool);
+  const splitAtTime = useProjectStore((s) => s.splitAtTime);
+  const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const selectedElementId = getStudio(project).selectedElementId;
   const selected = selectedElementId === el.id;
   const { start, duration } = elementTimelineBounds(el, compDur);
@@ -45,6 +48,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
 
   function startMove(e: React.PointerEvent) {
     if (e.button !== 0) return;
+    if (activeTool === "razor") return;
     e.preventDefault();
     e.stopPropagation();
     selectCanvasElement(el.id);
@@ -114,10 +118,27 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
         title={elementLabel(el)}
         onClick={(e) => {
           e.stopPropagation();
+          if (activeTool === "razor") return;
           selectCanvasElement(el.id);
         }}
-        onPointerDown={startMove}
-        className={`absolute top-1 flex h-7 cursor-grab items-center overflow-hidden rounded px-1.5 text-base text-white active:cursor-grabbing ${
+        onPointerDown={(e) => {
+          if (activeTool === "razor" && e.button === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            const x = Math.max(0, e.clientX - rect.left);
+            const t = start + x / timelineZoom;
+            setPlayhead(t);
+            splitAtTime(t, { elementId: el.id, allowMidpoint: false });
+            return;
+          }
+          startMove(e);
+        }}
+        className={`absolute top-1 flex h-7 items-center overflow-hidden rounded px-1.5 text-base text-white ${
+          activeTool === "razor"
+            ? "cursor-col-resize"
+            : "cursor-grab active:cursor-grabbing"
+        } ${
           selected
             ? "bg-violet-500 ring-2 ring-white/80"
             : "bg-violet-500/80 hover:bg-violet-500"

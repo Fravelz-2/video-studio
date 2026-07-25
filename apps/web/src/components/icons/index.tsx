@@ -165,6 +165,38 @@ export function IconScissors(props: IconProps) {
   );
 }
 
+/** Lucide mouse-pointer — select tool */
+export function IconMousePointer(props: IconProps) {
+  return (
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M12.586 12.586L19 19M3.688 3.037a.497.497 0 0 0-.651.651l6.5 15.999a.501.501 0 0 0 .947-.062l1.569-6.083a2 2 0 0 1 1.448-1.479l6.124-1.579a.5.5 0 0 0 .063-.947z"
+      />
+    </svg>
+  );
+}
+
+/** Lucide square-dashed-mouse-pointer — multi-select tool */
+export function IconSquareDashedMousePointer(props: IconProps) {
+  return (
+    <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+      <path
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="2"
+        d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033zM5 3a2 2 0 0 0-2 2m16-2a2 2 0 0 1 2 2M5 21a2 2 0 0 1-2-2M9 3h1M9 21h2m3-18h1M3 9v1m18-1v2M3 14v1"
+      />
+    </svg>
+  );
+}
+
 export function IconSplit(props: IconProps) {
   return (
     <svg {...withIconDefaults(props)} xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">

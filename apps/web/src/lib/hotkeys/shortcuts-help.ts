@@ -19,7 +19,7 @@ export const shortcutSections: ShortcutSection[] = [
   {
     title: "Edición",
     rows: [
-      { keys: "S", desc: "Dividir clip en el playhead" },
+      { keys: "S", desc: "Dividir selección en el playhead (o a la mitad si el playhead está fuera)" },
       { keys: "Delete / Backspace", desc: "Eliminar selección (elemento → zoom → clip)" },
       { keys: "M", desc: "Añadir marcador en el playhead" },
       { keys: "Ctrl+Z / Cmd+Z", desc: "Deshacer" },
@@ -30,7 +30,10 @@ export const shortcutSections: ShortcutSection[] = [
     title: "Herramientas",
     rows: [
       { keys: "V", desc: "Herramienta seleccionar" },
-      { keys: "B", desc: "Herramienta razor (cortar en el clic)" },
+      { keys: "A", desc: "Multi-selección (clic alterna clips)" },
+      { keys: "B", desc: "Razor: línea de corte sigue el cursor; clic divide el clip" },
+      { keys: "Ctrl/Cmd+clic", desc: "Añadir / quitar clip de la selección" },
+      { keys: "Shift+clic", desc: "Seleccionar rango en la misma pista" },
     ],
   },
   {

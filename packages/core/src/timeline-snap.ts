@@ -23,9 +23,15 @@ export function collectSnapTargets(
   opts: {
     playhead?: number;
     excludeClipId?: string | null;
+    excludeClipIds?: string[] | null;
     trackId?: string | null;
   } = {},
 ): SnapTarget[] {
+  const excluded = new Set<string>();
+  if (opts.excludeClipId) excluded.add(opts.excludeClipId);
+  if (opts.excludeClipIds) {
+    for (const id of opts.excludeClipIds) excluded.add(id);
+  }
   const targets: SnapTarget[] = [{ time: 0, kind: "origin" }];
   if (opts.playhead != null && Number.isFinite(opts.playhead)) {
     targets.push({ time: Math.max(0, opts.playhead), kind: "playhead" });
@@ -37,7 +43,7 @@ export function collectSnapTargets(
   for (const track of project.tracks) {
     if (opts.trackId && track.id !== opts.trackId) continue;
     for (const clip of track.clips) {
-      if (opts.excludeClipId && clip.id === opts.excludeClipId) continue;
+      if (excluded.has(clip.id)) continue;
       targets.push({ time: clip.start, kind: "clip-edge" });
       targets.push({ time: clip.start + clip.duration, kind: "clip-edge" });
     }

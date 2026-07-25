@@ -28,8 +28,46 @@ const MODULES: Array<{
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },
   { id: "mockups", label: "Mockups", Icon: IconSmartphone },
+];
+
+const FOOTER_MODULES: typeof MODULES = [
   { id: "ajustes", label: "Ajustes", Icon: IconSettings },
 ];
+
+function ModuleButton({
+  id,
+  label,
+  Icon,
+  disabled,
+  active,
+  onSelect,
+}: {
+  id: EditorModuleId;
+  label: string;
+  Icon: typeof IconClapperboard;
+  disabled?: boolean;
+  active: boolean;
+  onSelect: (id: EditorModuleId) => void;
+}) {
+  return (
+    <button
+      type="button"
+      title={disabled ? `${label} (próximamente)` : label}
+      disabled={disabled}
+      onClick={() => onSelect(id)}
+      className={`flex min-w-0 flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+        active
+          ? "bg-accent-soft text-accent"
+          : "text-muted hover:bg-panel-elevated hover:text-foreground"
+      }`}
+    >
+      <Icon className="h-5 w-5 shrink-0" aria-hidden />
+      <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
+        {label}
+      </span>
+    </button>
+  );
+}
 
 export function ModuleNav() {
   const activeModule = useProjectStore((s) => s.activeModule);
@@ -40,28 +78,25 @@ export function ModuleNav() {
       className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-y-auto rounded-[var(--panel-radius)] bg-panel px-1.5 py-4"
       aria-label="Módulos"
     >
-      {MODULES.map(({ id, label, Icon, disabled }) => {
-        const active = activeModule === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            title={disabled ? `${label} (próximamente)` : label}
-            disabled={disabled}
-            onClick={() => setActiveModule(id)}
-            className={`flex min-w-0 flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-              active
-                ? "bg-accent-soft text-accent"
-                : "text-muted hover:bg-panel-elevated hover:text-foreground"
-            }`}
-          >
-            <Icon className="h-5 w-5 shrink-0" aria-hidden />
-            <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
-              {label}
-            </span>
-          </button>
-        );
-      })}
+      {MODULES.map((m) => (
+        <ModuleButton
+          key={m.id}
+          {...m}
+          active={activeModule === m.id}
+          onSelect={setActiveModule}
+        />
+      ))}
+      <div className="mt-auto flex flex-col gap-1 pt-2">
+        {FOOTER_MODULES.map((m) => (
+          <ModuleButton
+            key={m.id}
+            {...m}
+            active={activeModule === m.id}
+            onSelect={setActiveModule}
+          />
+        ))}
+      </div>
     </nav>
   );
 }
+

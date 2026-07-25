@@ -9,6 +9,6 @@ export const EDITOR_FILE_HOTKEYS =
 export const EDITOR_TIMELINE_ZOOM_HOTKEYS = "=,shift+=,-";
 export const EDITOR_NAVIGATE_HOTKEYS =
   "home,end,left,right,shift+left,shift+right";
-export const EDITOR_TOOL_HOTKEYS = "v,b";
+export const EDITOR_TOOL_HOTKEYS = "v,b,a";
 export const EDITOR_HELP_HOTKEYS = "shift+/,ctrl+/,command+/,?";
 export const EDITOR_UI_HOTKEYS = "esc";

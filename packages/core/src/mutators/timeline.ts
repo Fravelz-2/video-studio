@@ -2,6 +2,8 @@ import { createId } from "../id";
 import type { Clip, Project, Track } from "../types";
 import {
   findNonOverlappingPlacement,
+  getClipOnProject,
+  wouldOverlap,
   type PlacementMode,
 } from "../timeline-snap";
 import {
@@ -237,6 +239,111 @@ export function moveClipResult(
     return { ok: false, reason: "overlap", project };
   }
   return { ok: true, project: next };
+}
+
+/**
+ * Move a group of clips by the same time delta as the leader.
+ * Leader may change tracks; others stay on their tracks.
+ */
+export function moveClipGroup(
+  project: Project,
+  leaderId: string,
+  selectedIds: string[],
+  target: { trackId: string; start: number },
+): MoveClipResult {
+  const ids = [
+    ...new Set(
+      selectedIds.includes(leaderId) ? selectedIds : [leaderId],
+    ),
+  ];
+  if (ids.length <= 1) {
+    return moveClipResult(project, leaderId, target, { mode: "strict" });
+  }
+
+  const leaderFound = getClipOnProject(project, leaderId);
+  if (!leaderFound) return { ok: false, reason: "not_found", project };
+
+  const moving: Array<{ track: Track; clip: Clip }> = [];
+  let minStart = Infinity;
+  for (const id of ids) {
+    const found = getClipOnProject(project, id);
+    if (!found) return { ok: false, reason: "not_found", project };
+    if (found.track.locked) return { ok: false, reason: "locked", project };
+    moving.push(found);
+    minStart = Math.min(minStart, found.clip.start);
+  }
+
+  const rawDelta = target.start - leaderFound.clip.start;
+  const delta = Math.max(rawDelta, -minStart);
+  const idSet = new Set(ids);
+
+  let next: Project = {
+    ...project,
+    tracks: project.tracks.map((t) => ({
+      ...t,
+      clips: t.clips.filter((c) => !idSet.has(c.id)),
+    })),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const placements = moving.map(({ track, clip }) => ({
+    trackId: clip.id === leaderId ? target.trackId : track.id,
+    sourceType: track.type,
+    clip: { ...clip, start: Math.max(0, clip.start + delta) },
+  }));
+
+  for (const p of placements) {
+    const dest = next.tracks.find((t) => t.id === p.trackId);
+    if (!dest || dest.locked) {
+      return { ok: false, reason: "locked", project };
+    }
+    if (dest.type !== p.sourceType) {
+      return { ok: false, reason: "type_mismatch", project };
+    }
+    if (
+      wouldOverlap(dest.clips, p.clip.id, p.clip.duration, p.clip.start)
+    ) {
+      return { ok: false, reason: "overlap", project };
+    }
+  }
+
+  for (const p of placements) {
+    next = {
+      ...next,
+      tracks: next.tracks.map((t) =>
+        t.id === p.trackId
+          ? { ...t, clips: [...t.clips, p.clip] }
+          : t,
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  return { ok: true, project: next };
+}
+
+/** Ripple-delete many clips (compact each affected track). */
+export function rippleDeleteMany(
+  project: Project,
+  clipIds: string[],
+): Project {
+  const idSet = new Set(clipIds);
+  return {
+    ...project,
+    tracks: project.tracks.map((track) => {
+      const remaining = track.clips
+        .filter((c) => !idSet.has(c.id))
+        .sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      const compacted: Clip[] = remaining.map((c) => {
+        const next = { ...c, start: cursor };
+        cursor += c.duration;
+        return next;
+      });
+      return { ...track, clips: compacted };
+    }),
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 export function addMarker(

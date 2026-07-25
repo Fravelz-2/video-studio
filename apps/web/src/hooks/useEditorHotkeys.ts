@@ -150,7 +150,7 @@ export function useEditorHotkeys(options: Options = {}) {
       const store = useProjectStore.getState();
       if (key === "v") store.setActiveTool("select");
       if (key === "b") store.setActiveTool("razor");
-      // Hand tool (H) reserved — not implemented; ignore to avoid fake state.
+      if (key === "a") store.setActiveTool("multi");
     },
     { enabled: active },
     [active],

@@ -10,7 +10,7 @@ import {
   snapTime,
 } from "@video-studio/core";
 import { useTrackDropTarget, catalogElementToCanvas } from "@/lib/drag-and-drop";
-import { useProjectStore, getStudio, isLinkedAvSelected } from "@/stores/project-store";
+import { useProjectStore, getStudio } from "@/stores/project-store";
 import { TimelineClip } from "@/components/editor/TimelineClip";
 import { KeyframeLanes } from "@/components/editor/KeyframeLane";
 import { IconLayers2 } from "@/components/icons";
@@ -34,8 +34,9 @@ export function TimelineTrackLane({
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
   const moveClipTo = useProjectStore((s) => s.moveClipTo);
   const previewMoveClip = useProjectStore((s) => s.previewMoveClip);
-  const selectClip = useProjectStore((s) => s.selectClip);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedClipIds = useProjectStore((s) => s.selectedClipIds);
+  const clearSelection = useProjectStore((s) => s.clearSelection);
   const setDropCaret = useProjectStore((s) => s.setDropCaret);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
   const playhead = useProjectStore((s) => s.playhead);
@@ -118,7 +119,6 @@ export function TimelineTrackLane({
         // Esc / cancelGesture clears the baseline; ignore the trailing native drop.
         if (!useProjectStore.getState().gestureBaseline) return;
         moveClipTo(clipId, { trackId: track.id, start: startSec });
-        selectClip(clipId);
       },
       onCatalogElementDrop: (data, startSec) => {
         setDropCaret(null);
@@ -144,6 +144,9 @@ export function TimelineTrackLane({
   return (
     <div
       ref={ref}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) clearSelection();
+      }}
       className={`relative mb-px ${track.hidden ? "opacity-40" : ""} ${
         isOver
           ? isValid
@@ -164,7 +167,7 @@ export function TimelineTrackLane({
               track={track}
               trackIndex={trackIndex}
               timelineZoom={timelineZoom}
-              selected={isLinkedAvSelected(project, selectedClipId, clip.id)}
+              selected={selectedClipIds.includes(clip.id)}
               adjacent={Boolean(adjacent)}
             />
             {adjacent ? (

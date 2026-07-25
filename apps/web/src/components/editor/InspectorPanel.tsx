@@ -125,6 +125,7 @@ export function InspectorPanel() {
   const [tab, setTab] = useState<Tab>("video");
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const selectedClipIds = useProjectStore((s) => s.selectedClipIds);
   const colorEq = useProjectStore((s) => s.colorEq);
   const setColorEq = useProjectStore((s) => s.setColorEq);
   const updateSelectedClipTransform = useProjectStore(
@@ -151,6 +152,8 @@ export function InspectorPanel() {
 
   const found = getSelectedClip(project, selectedClipId);
   const clip = found?.clip;
+  const multiCount = selectedClipIds.length;
+  const multiSelect = multiCount > 1;
   const visual = clip ? resolveClipVisualAt(clip, playhead) : null;
   const scale = visual
     ? Math.round(((visual.transform.scaleX + visual.transform.scaleY) / 2) * 100)
@@ -465,6 +468,12 @@ export function InspectorPanel() {
 
         {tab === "video" && clip ? (
           <>
+            {multiSelect ? (
+              <p className="mb-2 rounded border border-accent/30 bg-accent/10 px-2 py-1.5 text-xs text-accent">
+                {multiCount} clips seleccionados — transformaciones se aplican a
+                todos
+              </p>
+            ) : null}
             <Accordion title="Transformar">
               <div className="mb-2 flex flex-wrap gap-1">
                 <button

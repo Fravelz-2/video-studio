@@ -47,8 +47,19 @@ export function TimelineClip({
   const trimClipById = useProjectStore((s) => s.trimClipById);
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
-  const enabled = !track.locked && activeTool === "select";
+  const enabled =
+    !track.locked && (activeTool === "select" || activeTool === "multi");
   const widthPx = Math.max(16, clip.duration * timelineZoom);
+
+  function selectionModeFromEvent(e: {
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+  }): "replace" | "toggle" | "range" {
+    if (e.shiftKey) return "range";
+    if (e.metaKey || e.ctrlKey || activeTool === "multi") return "toggle";
+    return "replace";
+  }
 
   useClipDraggable(
     ref,
@@ -60,7 +71,10 @@ export function TimelineClip({
     },
     enabled,
     () => {
-      selectClip(clip.id);
+      const ids = useProjectStore.getState().selectedClipIds;
+      if (!ids.includes(clip.id)) {
+        selectClip(clip.id);
+      }
       beginGesture();
     },
     ({ droppedOnTrack }) => {
@@ -219,27 +233,39 @@ export function TimelineClip({
       tabIndex={0}
       data-studio-context-menu="clip"
       onContextMenu={openMenu}
+      onPointerDown={(e) => {
+        if (activeTool !== "razor" || e.button !== 0 || !ref.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = ref.current.getBoundingClientRect();
+        const x = Math.max(0, e.clientX - rect.left);
+        const t = clip.start + x / timelineZoom;
+        setPlayhead(t);
+        splitAtTime(t, { clipIds: [clip.id], allowMidpoint: false });
+      }}
       onClick={(e) => {
-        selectClip(clip.id);
-        if (activeTool === "razor" && ref.current) {
-          const rect = ref.current.getBoundingClientRect();
-          const x = e.clientX - rect.left;
-          const t = clip.start + x / timelineZoom;
-          setPlayhead(t);
-          splitAtTime(t);
+        e.stopPropagation();
+        if (activeTool === "razor") {
+          // Handled on pointerdown so the cut isn't lost to drag/click quirks.
+          return;
         }
+        selectClip(clip.id, { mode: selectionModeFromEvent(e) });
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          selectClip(clip.id);
+          selectClip(clip.id, { mode: selectionModeFromEvent(e) });
         }
       }}
       className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-base ${clipColor(
         track.type,
         trackIndex,
       )} ${selected ? "ring-2 ring-accent ring-offset-1 ring-offset-panel" : ""} ${
-        enabled ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+        activeTool === "razor"
+          ? "cursor-col-resize"
+          : enabled
+            ? "cursor-grab active:cursor-grabbing"
+            : "cursor-default"
       }`}
       style={{
         left: clip.start * timelineZoom,

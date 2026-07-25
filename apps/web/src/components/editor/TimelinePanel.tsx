@@ -10,11 +10,13 @@ import {
   IconLock,
   IconLockOpen,
   IconMagnet,
+  IconMousePointer,
   IconMusic,
   IconPlus,
   IconRedo2,
   IconScissors,
   IconSplit,
+  IconSquareDashedMousePointer,
   IconTrash2,
   IconUndo2,
 } from "@/components/icons";
@@ -68,6 +70,11 @@ export function TimelinePanel() {
   const timelineBodyRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [razorHoverSec, setRazorHoverSec] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (activeTool !== "razor") setRazorHoverSec(null);
+  }, [activeTool]);
 
   useEffect(() => {
     try {
@@ -227,7 +234,19 @@ export function TimelinePanel() {
               : "text-muted hover:text-foreground"
           }`}
         >
-          <IconLayers2 className="h-4 w-4" />
+          <IconMousePointer className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          title="Multi-selección (A)"
+          onClick={() => setActiveTool("multi")}
+          className={`rounded p-1.5 hover:bg-panel-elevated ${
+            activeTool === "multi"
+              ? "bg-accent-soft text-accent"
+              : "text-muted hover:text-foreground"
+          }`}
+        >
+          <IconSquareDashedMousePointer className="h-4 w-4" />
         </button>
         <button
           type="button"
@@ -256,7 +275,7 @@ export function TimelinePanel() {
         </button>
         <button
           type="button"
-          title="Cortar en playhead (S)"
+          title="Dividir clip(s) seleccionados en el playhead (S)"
           onClick={() => splitAtPlayhead()}
           className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
         >
@@ -410,8 +429,16 @@ export function TimelinePanel() {
         >
           <div
             ref={timelineBodyRef}
-            className="relative"
+            className={`relative ${activeTool === "razor" ? "cursor-col-resize" : ""}`}
             style={{ width: widthPx, minWidth: "100%" }}
+            onPointerMove={(e) => {
+              if (activeTool !== "razor") return;
+              const fps = project.fps || 30;
+              setRazorHoverSec(frameSnap(clientXToTime(e.clientX), fps));
+            }}
+            onPointerLeave={() => {
+              if (activeTool === "razor") setRazorHoverSec(null);
+            }}
           >
             <TimelineWorkArea
               duration={compositionDuration(project)}
@@ -520,6 +547,22 @@ export function TimelinePanel() {
                 <span className="mt-[-2px] h-1.5 w-0.5 bg-accent" />
               </span>
             </div>
+
+            {activeTool === "razor" && razorHoverSec != null ? (
+              <div
+                className="pointer-events-none absolute top-0 z-[19]"
+                style={{
+                  left: razorHoverSec * timelineZoom,
+                  height: `calc(1rem + 0.125rem + 1.5rem + var(--layout-gap) + ${tracksH}px)`,
+                }}
+                aria-hidden
+              >
+                <span className="absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-danger shadow-[0_0_0_1px_rgba(0,0,0,0.25)]" />
+                <span className="absolute left-1/2 top-[1.65rem] flex -translate-x-1/2 items-center justify-center rounded-sm bg-danger px-0.5 py-0.5 text-white shadow-sm">
+                  <IconScissors className="h-3 w-3" />
+                </span>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
