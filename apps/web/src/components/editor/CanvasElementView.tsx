@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import type { CanvasElement } from "@video-studio/core";
+import { COMPOSITION_REF_HEIGHT } from "@video-studio/core";
 import { renderSvgShape } from "@/lib/openvid/canvas-elements.config";
 import { useCanvasElementDraggable } from "@/lib/drag-and-drop";
 import { useProjectStore } from "@/stores/project-store";
@@ -217,8 +218,7 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
           className="flex h-full w-full items-start justify-start whitespace-pre-wrap text-left leading-tight"
           style={{
             color: el.color,
-            // Match draw-frame intent better than legacy /3 (too small on 9:16).
-            fontSize: `min(100%, ${Math.max(10, el.fontSize * 0.55)}px)`,
+            fontSize: `calc(var(--comp-h, 1080px) * ${el.fontSize} / ${COMPOSITION_REF_HEIGHT})`,
             fontFamily: el.fontFamily,
             fontWeight:
               el.fontWeight === "bold"

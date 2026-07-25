@@ -39,6 +39,7 @@ export interface ImageCanvasElement extends CanvasElementBase {
 export interface TextCanvasElement extends CanvasElementBase {
   type: "text";
   content: string;
+  /** Design font size in px at COMPOSITION_REF_HEIGHT (1080). Scaled at render time. */
   fontSize: number;
   fontFamily: string;
   fontWeight: "normal" | "medium" | "bold";

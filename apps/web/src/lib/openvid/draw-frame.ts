@@ -3,7 +3,14 @@ import type {
   ResolvedClipVisual,
   StudioExtras,
 } from "@video-studio/core";
-import { resolveCanvasElementAt, resolveLookAt } from "@video-studio/core";
+import {
+  mockupChromeKind,
+  resolveCanvasElementAt,
+  resolveLookAt,
+  resolveMockupMetrics,
+  resolveTextFontPx,
+  scaleDesignPx,
+} from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 
@@ -223,7 +230,8 @@ function drawElement(
     drawSvgShape(ctx, el.svgId, el.color ?? "#fff", w, h);
   } else {
     ctx.fillStyle = el.color;
-    ctx.font = `${el.fontWeight === "bold" ? "700" : el.fontWeight === "medium" ? "500" : "400"} ${Math.max(10, el.fontSize * (frameH / 720))}px ${el.fontFamily}`;
+    const fontPx = resolveTextFontPx(el.fontSize, frameH);
+    ctx.font = `${el.fontWeight === "bold" ? "700" : el.fontWeight === "medium" ? "500" : "400"} ${fontPx}px ${el.fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(el.content, w / 2, h / 2, w);
@@ -246,7 +254,7 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     clipVisual,
   } = input;
   const look = resolveLookAt(studio, timeSec);
-  const pad = Math.max(0, look.padding);
+  const pad = Math.max(0, scaleDesignPx(look.padding, height));
   const aspect = parseAspect(look.aspectRatio);
   let contentW = width - pad * 2;
   let contentH = contentW / aspect;
@@ -294,16 +302,11 @@ export function drawStudioFrame(input: DrawFrameInput): void {
 
   const use3d = Boolean(mockup3dCanvas && studio.mockup.mockup3dDevice);
   const mockupId = use3d ? "none" : studio.mockup.mockup2dId;
-  const isPhone = mockupId === "iphone-slim" || mockupId === "s24-ultra";
-  const isWindow =
-    mockupId === "macos" || mockupId === "chrome" || mockupId === "vscode";
-  const isOutline = mockupId === "outline";
-  const has2d = mockupId !== "none";
-
-  // Outer device body margin so bezels read clearly (esp. 9:16)
-  const bezel = has2d
-    ? Math.max(10, Math.min(contentW, contentH) * (isPhone ? 0.045 : 0.028))
-    : 0;
+  const kind = mockupChromeKind(mockupId);
+  const isPhone = kind === "phone";
+  const has2d = kind !== "none";
+  const metrics = resolveMockupMetrics(contentW, contentH, kind);
+  const bezel = metrics.bezel;
   const bodyX = contentX;
   const bodyY = contentY;
   const bodyW = contentW;
@@ -313,7 +316,7 @@ export function drawStudioFrame(input: DrawFrameInput): void {
   const screenW = contentW - bezel * 2;
   const screenH = contentH - bezel * 2;
 
-  const chromeH = isWindow ? Math.max(22, screenH * 0.05) : 0;
+  const chromeH = metrics.chromeH;
   const videoAreaY = screenY + chromeH;
   const videoAreaH = screenH - chromeH;
 
@@ -333,17 +336,17 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       : []);
 
   ctx.save();
+  const shadowDesign = look.shadow || (has2d ? 28 : 0);
+  const shadowScaled = scaleDesignPx(shadowDesign, contentH);
   if (look.shadow > 0 || has2d) {
     ctx.shadowColor = "rgba(0,0,0,0.55)";
-    ctx.shadowBlur = look.shadow || (has2d ? 28 : 0);
-    ctx.shadowOffsetY = (look.shadow || 24) / 2;
+    ctx.shadowBlur = shadowScaled;
+    ctx.shadowOffsetY = shadowScaled / 2;
   }
 
-  const bodyRadius = isPhone
-    ? Math.min(bodyW, bodyH) * 0.12
-    : isOutline
-      ? Math.min(bodyW, bodyH) * 0.04
-      : look.cornerRadius || 10;
+  const bodyRadius = has2d
+    ? metrics.radius
+    : scaleDesignPx(look.cornerRadius || 10, contentH);
 
   if (has2d && !use3d) {
     roundRectPath(ctx, bodyX, bodyY, bodyW, bodyH, bodyRadius);
@@ -360,19 +363,33 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     ctx.fill();
     ctx.shadowColor = "transparent";
   } else {
-    roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
+    roundRectPath(
+      ctx,
+      contentX,
+      contentY,
+      contentW,
+      contentH,
+      scaleDesignPx(look.cornerRadius || 8, contentH),
+    );
     ctx.fillStyle = use3d ? "transparent" : "#111";
     if (!use3d) ctx.fill();
     ctx.shadowColor = "transparent";
   }
 
   // Clip to screen area (inside bezel)
-  const screenRadius = Math.max(4, bodyRadius - bezel * 0.5);
+  const screenRadius = Math.max(0, bodyRadius - bezel * 0.5);
   if (has2d && !use3d) {
     roundRectPath(ctx, screenX, screenY, screenW, screenH, screenRadius);
     ctx.clip();
   } else {
-    roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
+    roundRectPath(
+      ctx,
+      contentX,
+      contentY,
+      contentW,
+      contentH,
+      scaleDesignPx(look.cornerRadius || 8, contentH),
+    );
     ctx.clip();
   }
 
@@ -403,11 +420,11 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       ctx.fillStyle = "#000";
       roundRectPath(
         ctx,
-        screenX + screenW * 0.32,
-        screenY + Math.max(6, bezel * 0.25),
-        screenW * 0.36,
-        Math.max(10, screenH * 0.028),
-        8,
+        screenX + (screenW - metrics.notchW) / 2,
+        screenY + Math.max(metrics.notchH * 0.35, bezel * 0.25),
+        metrics.notchW,
+        metrics.notchH,
+        metrics.notchH / 2,
       );
       ctx.fill();
     }

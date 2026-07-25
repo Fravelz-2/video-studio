@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, RefObject } from "react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 import { useCanvasDropLayer, catalogElementToCanvas } from "@/lib/drag-and-drop";
@@ -15,9 +15,12 @@ import {
   clipCropStyle,
   clipCssTransform,
   compositionDuration,
+  mockupChromeKind,
   resolveCanvasElementAt,
   resolveClipVisualAt,
   resolveMockup3dModelUrl,
+  resolveMockupMetrics,
+  scaleDesignPx,
   type Clip,
 } from "@video-studio/core";
 
@@ -41,8 +44,6 @@ type Props = {
 
 type FrameSpec = {
   shell: string;
-  bezelPx: number;
-  radius: string;
   bodyColor: string;
   chrome: "bar-top" | "notch" | "none";
 };
@@ -50,63 +51,72 @@ type FrameSpec = {
 const FRAME_SPECS: Record<string, FrameSpec> = {
   none: {
     shell: "",
-    bezelPx: 0,
-    radius: "0",
     bodyColor: "transparent",
     chrome: "none",
   },
   macos: {
     shell: "shadow-2xl",
-    bezelPx: 10,
-    radius: "12px",
     bodyColor: "#e8e8e8",
     chrome: "bar-top",
   },
   chrome: {
     shell: "shadow-xl",
-    bezelPx: 8,
-    radius: "10px",
     bodyColor: "#202124",
     chrome: "bar-top",
   },
   outline: {
     shell: "shadow-lg",
-    bezelPx: 6,
-    radius: "18px",
     bodyColor: "#ffffff",
     chrome: "none",
   },
   "iphone-slim": {
     shell: "shadow-2xl",
-    bezelPx: 14,
-    radius: "2.25rem",
     bodyColor: "#0a0a0a",
     chrome: "notch",
   },
   "s24-ultra": {
     shell: "shadow-2xl",
-    bezelPx: 12,
-    radius: "1.75rem",
     bodyColor: "#121212",
     chrome: "notch",
   },
   vscode: {
     shell: "shadow-xl",
-    bezelPx: 8,
-    radius: "8px",
     bodyColor: "#1e1e1e",
     chrome: "bar-top",
   },
 };
 
-function FrameChrome({ id }: { id: string }) {
+function FrameChrome({
+  id,
+  chromeH,
+  notchW,
+  notchH,
+}: {
+  id: string;
+  chromeH: number;
+  notchW: number;
+  notchH: number;
+}) {
+  const dot = Math.max(4, chromeH * 0.28);
   if (id === "macos") {
     return (
-      <div className="flex h-7 shrink-0 items-center gap-1.5 bg-[#e8e8e8] px-3">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
-        <span className="ml-2 flex-1 truncate rounded bg-white/70 px-2 py-0.5 text-center text-base text-black/50">
+      <div
+        className="flex shrink-0 items-center gap-[0.35em] bg-[#e8e8e8] px-[0.6em]"
+        style={{ height: chromeH, fontSize: chromeH * 0.45 }}
+      >
+        <span
+          className="rounded-full bg-[#ff5f57]"
+          style={{ width: dot, height: dot }}
+        />
+        <span
+          className="rounded-full bg-[#febc2e]"
+          style={{ width: dot, height: dot }}
+        />
+        <span
+          className="rounded-full bg-[#28c840]"
+          style={{ width: dot, height: dot }}
+        />
+        <span className="ml-[0.4em] flex-1 truncate rounded bg-white/70 px-[0.5em] py-[0.15em] text-center text-black/50">
           Window
         </span>
       </div>
@@ -114,12 +124,21 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "chrome") {
     return (
-      <div className="flex h-8 shrink-0 items-center gap-2 bg-[#35363a] px-2">
-        <div className="flex gap-1">
-          <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
-          <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
+      <div
+        className="flex shrink-0 items-center gap-[0.4em] bg-[#35363a] px-[0.5em]"
+        style={{ height: chromeH, fontSize: chromeH * 0.4 }}
+      >
+        <div className="flex gap-[0.25em]">
+          <span
+            className="rounded-full bg-[#5f6368]"
+            style={{ width: dot * 0.7, height: dot * 0.7 }}
+          />
+          <span
+            className="rounded-full bg-[#5f6368]"
+            style={{ width: dot * 0.7, height: dot * 0.7 }}
+          />
         </div>
-        <div className="flex-1 truncate rounded-full bg-[#202124] px-3 py-1 text-base text-[#9aa0a6]">
+        <div className="flex-1 truncate rounded-full bg-[#202124] px-[0.75em] py-[0.2em] text-[#9aa0a6]">
           https://
         </div>
       </div>
@@ -127,7 +146,10 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "vscode") {
     return (
-      <div className="flex h-6 shrink-0 items-center gap-2 bg-[#323233] px-2 text-base text-[#cccccc]">
+      <div
+        className="flex shrink-0 items-center gap-[0.4em] bg-[#323233] px-[0.5em] text-[#cccccc]"
+        style={{ height: chromeH, fontSize: chromeH * 0.4 }}
+      >
         <span>Explorer</span>
         <span className="text-[#858585]">·</span>
         <span>editor.tsx</span>
@@ -136,8 +158,14 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "iphone-slim" || id === "s24-ultra") {
     return (
-      <div className="pointer-events-none absolute inset-x-0 top-2.5 z-10 flex justify-center">
-        <div className="h-5 w-[28%] max-w-[120px] rounded-full bg-black" />
+      <div
+        className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+        style={{ top: notchH * 0.35 }}
+      >
+        <div
+          className="rounded-full bg-black"
+          style={{ width: notchW, height: notchH }}
+        />
       </div>
     );
   }
@@ -167,10 +195,8 @@ function previewFrameSize(
   const aspectRatio = hasPx
     ? `${w} / ${h}`
     : projectAspectCss(lookAspect, 0, 0);
-  const maxW = hasMockup2d ? "min(92%, 860px)" : "min(100%, 920px)";
 
   if (portrait) {
-    // Height-limited: width derives from aspect-ratio so 9:16 stays tall.
     return {
       height: "100%",
       width: "auto",
@@ -181,7 +207,7 @@ function previewFrameSize(
   }
 
   return {
-    width: maxW,
+    width: hasMockup2d ? "min(100%, 96%)" : "100%",
     height: "auto",
     maxWidth: "100%",
     maxHeight: "100%",
@@ -209,10 +235,27 @@ export function VideoCanvas({
   const studio = getStudio(project);
   const look = studio.look;
   const layerRef = useRef<HTMLDivElement>(null);
+  const compositionRef = useRef<HTMLDivElement>(null);
+  const [compSize, setCompSize] = useState({ w: 0, h: 0 });
   const [mockup3dStatus, setMockup3dStatus] =
     useState<Mockup3dStatus>("loading");
   const [mockup3dError, setMockup3dError] = useState<string | null>(null);
   const mockup3dDevice = studio.mockup.mockup3dDevice;
+
+  useEffect(() => {
+    const el = compositionRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      if (!cr) return;
+      setCompSize({
+        w: Math.max(1, Math.round(cr.width)),
+        h: Math.max(1, Math.round(cr.height)),
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const onMockup3dStatus = useCallback(
     (status: Mockup3dStatus, message?: string) => {
@@ -293,43 +336,73 @@ export function VideoCanvas({
     look.aspectRatio,
     hasMockup2d,
   );
+  const fallbackW = project?.width ?? 1920;
+  const fallbackH = project?.height ?? 1080;
+  const liveW = compSize.w || fallbackW;
+  const liveH = compSize.h || fallbackH;
+  const kind = mockupChromeKind(frameId);
+  const metrics = resolveMockupMetrics(liveW, liveH, kind);
+  const padPx = scaleDesignPx(look.padding, liveH);
+  const blurPx = scaleDesignPx(look.blur / 20, liveH);
+  const shadowPx = scaleDesignPx(look.shadow || 0, liveH);
+  const cornerPx = scaleDesignPx(look.cornerRadius || 0, liveH);
+  const innerRadius = hasMockup2d
+    ? Math.max(0, metrics.radius - metrics.bezel * 0.35)
+    : cornerPx || undefined;
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#1a1a1a]">
       <div
+        ref={compositionRef}
+        data-composition-root
         className={`relative flex flex-col ${frame.shell}`}
         style={{
           ...frameSize,
-          padding: hasMockup2d ? frame.bezelPx : 0,
+          ["--comp-w" as string]: `${liveW}px`,
+          ["--comp-h" as string]: `${liveH}px`,
+          containerType: "size",
+          padding: hasMockup2d ? metrics.bezel : 0,
           backgroundColor: hasMockup2d ? frame.bodyColor : "transparent",
-          borderRadius: hasMockup2d ? frame.radius : undefined,
+          borderRadius: hasMockup2d ? metrics.radius : undefined,
           boxShadow: hasMockup2d
-            ? look.shadow
-              ? `0 ${look.shadow / 2}px ${look.shadow}px rgba(0,0,0,0.55)`
-              : "0 18px 40px rgba(0,0,0,0.45)"
+            ? shadowPx
+              ? `0 ${shadowPx / 2}px ${shadowPx}px rgba(0,0,0,0.55)`
+              : `0 ${metrics.bezel * 0.4}px ${metrics.bezel * 1.2}px rgba(0,0,0,0.45)`
             : undefined,
           transform: zoomState
-            ? `perspective(${zoomState.perspective || 800}px) scale(${zoomState.scale}) rotateX(${zoomState.rotateX}deg) rotateY(${zoomState.rotateY}deg)`
+            ? `perspective(${scaleDesignPx(zoomState.perspective || 800, liveH)}px) scale(${zoomState.scale}) rotateX(${zoomState.rotateX}deg) rotateY(${zoomState.rotateY}deg)`
             : undefined,
           transformOrigin: zoomState
             ? `${zoomState.focusX}% ${zoomState.focusY}%`
             : "center",
         }}
       >
-        {frame.chrome === "bar-top" ? <FrameChrome id={frameId} /> : null}
+        {frame.chrome === "bar-top" ? (
+          <FrameChrome
+            id={frameId}
+            chromeH={metrics.chromeH}
+            notchW={metrics.notchW}
+            notchH={metrics.notchH}
+          />
+        ) : null}
         <div
           className="relative min-h-0 flex-1 overflow-hidden"
           style={{
             ...bgStyle,
-            padding: look.padding,
-            filter: look.blur ? `blur(${look.blur / 20}px)` : undefined,
-            borderRadius: hasMockup2d
-              ? `calc(${frame.radius} - ${frame.bezelPx * 0.35}px)`
-              : look.cornerRadius || undefined,
+            padding: padPx,
+            filter: look.blur ? `blur(${blurPx}px)` : undefined,
+            borderRadius: innerRadius,
             boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
           }}
         >
-          {frame.chrome === "notch" ? <FrameChrome id={frameId} /> : null}
+          {frame.chrome === "notch" ? (
+            <FrameChrome
+              id={frameId}
+              chromeH={metrics.chromeH}
+              notchW={metrics.notchW}
+              notchH={metrics.notchH}
+            />
+          ) : null}
           {previewSrc ? (
             <video
               ref={videoRef}
