@@ -62,8 +62,8 @@ export function TimelinePanel() {
   if (!project) return null;
 
   return (
-    <div className="flex h-[220px] shrink-0 flex-col bg-panel">
-      <div className="mb-[var(--layout-gap)] flex h-9 items-center gap-1 bg-panel-elevated px-2">
+    <div className="flex h-[220px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel">
+      <div className="mb-[var(--layout-gap)] flex h-9 items-center gap-1.5 rounded-t-[var(--panel-radius)] bg-panel-elevated px-2">
         <button
           type="button"
           title="Deshacer"

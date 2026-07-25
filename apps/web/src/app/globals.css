@@ -16,7 +16,8 @@
   --danger: #f07178;
   --ok: #7fd962;
   /* Separación visual entre bloques del layout (se ve el body) */
-  --layout-gap: 4px;
+  --layout-gap: 10px;
+  --panel-radius: 12px;
   --chrome-pad-x: 1.25rem;
   --chrome-pad-y: 0.75rem;
 }

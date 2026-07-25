@@ -95,13 +95,13 @@ export function AutomatePanel({ projectId }: Props) {
         <p className="text-base font-medium tracking-wide text-muted uppercase">
           Presets
         </p>
-        <ul className="space-y-1.5">
+        <ul className="space-y-2.5">
           {PRESETS.map((preset) => (
             <li key={preset.id}>
               <button
                 type="button"
                 onClick={() => setPresetId(preset.id)}
-                className={`w-full rounded-md border px-2.5 py-2 text-left ${
+                className={`w-full rounded-lg border px-3 py-2.5 text-left ${
                   presetId === preset.id
                     ? "border-accent bg-accent-soft"
                     : "border-border bg-panel-elevated hover:border-muted"
@@ -120,14 +120,14 @@ export function AutomatePanel({ projectId }: Props) {
           type="button"
           disabled={busy || assets.length === 0}
           onClick={() => void runPipeline()}
-          className="w-full rounded-md bg-accent py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
+          className="w-full rounded-lg bg-accent py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
         >
           {busy ? "Encolando…" : "Procesar con preset"}
         </button>
         {error ? <p className="text-base text-danger">{error}</p> : null}
 
         {job ? (
-          <div className="space-y-2 rounded-md border border-border bg-panel-elevated p-2">
+          <div className="space-y-2 rounded-lg border border-border bg-panel-elevated p-3">
             <p className="text-xs font-medium">
               Job {job.status} · {Math.round(job.progress)}%
             </p>

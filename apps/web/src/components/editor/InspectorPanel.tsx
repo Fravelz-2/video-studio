@@ -115,7 +115,7 @@ export function InspectorPanel() {
   ];
 
   return (
-    <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col bg-panel p-2">
+    <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3">
       <div className="flex px-1">
         {tabs.map((t) => (
           <button

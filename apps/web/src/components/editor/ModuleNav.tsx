@@ -37,7 +37,7 @@ export function ModuleNav() {
 
   return (
     <nav
-      className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-y-auto bg-panel px-1.5 py-4"
+      className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-y-auto rounded-[var(--panel-radius)] bg-panel px-1.5 py-4"
       aria-label="Módulos"
     >
       {MODULES.map(({ id, label, Icon }) => {

@@ -90,6 +90,8 @@ type EditorState = {
   future: Project[];
   timelineZoom: number;
   activeModule: EditorModuleId;
+  catalogOpen: boolean;
+  inspectorOpen: boolean;
   activeTool: EditorToolId;
   colorEq: ColorEq;
   saveStatus: "idle" | "saving" | "saved" | "error";
@@ -112,6 +114,10 @@ type EditorState = {
   setTimelineZoom: (z: number) => void;
   nudgeTimelineZoom: (delta: number) => void;
   setActiveModule: (m: EditorModuleId) => void;
+  setCatalogOpen: (open: boolean) => void;
+  toggleCatalog: () => void;
+  setInspectorOpen: (open: boolean) => void;
+  toggleInspector: () => void;
   setActiveTool: (tool: EditorToolId) => void;
   setColorEq: (eq: ColorEq | ((prev: ColorEq) => ColorEq)) => void;
   setSaveStatus: (s: EditorState["saveStatus"]) => void;
@@ -198,6 +204,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   future: [],
   timelineZoom: 40,
   activeModule: "medios",
+  catalogOpen: true,
+  inspectorOpen: true,
   activeTool: "select",
   colorEq: { brightness: 0, contrast: 1, saturation: 1 },
   saveStatus: "idle",
@@ -264,7 +272,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const { timelineZoom } = get();
     set({ timelineZoom: Math.min(200, Math.max(8, timelineZoom + delta)) });
   },
-  setActiveModule: (m) => set({ activeModule: m }),
+  setActiveModule: (m) =>
+    set((s) => {
+      if (s.activeModule === m && s.catalogOpen) {
+        return { catalogOpen: false };
+      }
+      return { activeModule: m, catalogOpen: true };
+    }),
+  setCatalogOpen: (open) => set({ catalogOpen: open }),
+  toggleCatalog: () => set((s) => ({ catalogOpen: !s.catalogOpen })),
+  setInspectorOpen: (open) => set({ inspectorOpen: open }),
+  toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
   setActiveTool: (tool) => set({ activeTool: tool }),
   setColorEq: (eq) =>
     set((s) => ({
