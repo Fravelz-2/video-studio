@@ -1,12 +1,15 @@
 "use client";
 
 import type { CSSProperties, RefObject } from "react";
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 import { useCanvasDropLayer, catalogElementToCanvas } from "@/lib/drag-and-drop";
 import { CanvasElementView } from "@/components/editor/CanvasElementView";
-import { Mockup3DPreview } from "@/components/editor/Mockup3DPreview";
+import {
+  Mockup3DPreview,
+  type Mockup3dStatus,
+} from "@/components/editor/Mockup3DPreview";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   clipCropStyle,
@@ -14,34 +17,92 @@ import {
   compositionDuration,
   resolveCanvasElementAt,
   resolveClipVisualAt,
+  resolveMockup3dModelUrl,
   type Clip,
 } from "@video-studio/core";
+
+type OverlayPreviewItem = {
+  clip: Clip;
+  src: string | null;
+};
 
 type Props = {
   videoRef: RefObject<HTMLVideoElement | null>;
   previewSrc: string | null;
   /** Still image when the active timeline clip is an image asset. */
   stillImageSrc?: string | null;
+  /** Branding / overlay images composited above the primary media. */
+  overlayItems?: OverlayPreviewItem[];
   filterCss: string;
   activeClip?: Clip | null;
   emptyLabel?: string | null;
   muted?: boolean;
 };
 
-const FRAME_STYLES: Record<string, string> = {
-  none: "",
-  macos: "rounded-xl border border-[#cfcfcf] bg-[#e8e8e8] shadow-2xl",
-  chrome: "rounded-lg border border-[#202124] bg-[#202124] shadow-xl",
-  outline: "rounded-2xl border-4 border-white/80",
-  "iphone-slim": "rounded-[2rem] border-[12px] border-black shadow-2xl",
-  "s24-ultra": "rounded-[1.5rem] border-[10px] border-[#1a1a1a] shadow-2xl",
-  vscode: "rounded-md border border-[#1e1e1e] bg-[#1e1e1e] shadow-xl",
+type FrameSpec = {
+  shell: string;
+  bezelPx: number;
+  radius: string;
+  bodyColor: string;
+  chrome: "bar-top" | "notch" | "none";
+};
+
+const FRAME_SPECS: Record<string, FrameSpec> = {
+  none: {
+    shell: "",
+    bezelPx: 0,
+    radius: "0",
+    bodyColor: "transparent",
+    chrome: "none",
+  },
+  macos: {
+    shell: "shadow-2xl",
+    bezelPx: 10,
+    radius: "12px",
+    bodyColor: "#e8e8e8",
+    chrome: "bar-top",
+  },
+  chrome: {
+    shell: "shadow-xl",
+    bezelPx: 8,
+    radius: "10px",
+    bodyColor: "#202124",
+    chrome: "bar-top",
+  },
+  outline: {
+    shell: "shadow-lg",
+    bezelPx: 6,
+    radius: "18px",
+    bodyColor: "#ffffff",
+    chrome: "none",
+  },
+  "iphone-slim": {
+    shell: "shadow-2xl",
+    bezelPx: 14,
+    radius: "2.25rem",
+    bodyColor: "#0a0a0a",
+    chrome: "notch",
+  },
+  "s24-ultra": {
+    shell: "shadow-2xl",
+    bezelPx: 12,
+    radius: "1.75rem",
+    bodyColor: "#121212",
+    chrome: "notch",
+  },
+  vscode: {
+    shell: "shadow-xl",
+    bezelPx: 8,
+    radius: "8px",
+    bodyColor: "#1e1e1e",
+    chrome: "bar-top",
+  },
 };
 
 function FrameChrome({ id }: { id: string }) {
   if (id === "macos") {
     return (
-      <div className="flex h-7 items-center gap-1.5 bg-[#e8e8e8] px-3">
+      <div className="flex h-7 shrink-0 items-center gap-1.5 bg-[#e8e8e8] px-3">
         <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
         <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
         <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
@@ -53,7 +114,7 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "chrome") {
     return (
-      <div className="flex h-8 items-center gap-2 bg-[#35363a] px-2">
+      <div className="flex h-8 shrink-0 items-center gap-2 bg-[#35363a] px-2">
         <div className="flex gap-1">
           <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
           <span className="h-2 w-2 rounded-full bg-[#5f6368]" />
@@ -66,7 +127,7 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "vscode") {
     return (
-      <div className="flex h-6 items-center gap-2 bg-[#323233] px-2 text-base text-[#cccccc]">
+      <div className="flex h-6 shrink-0 items-center gap-2 bg-[#323233] px-2 text-base text-[#cccccc]">
         <span>Explorer</span>
         <span className="text-[#858585]">·</span>
         <span>editor.tsx</span>
@@ -75,18 +136,64 @@ function FrameChrome({ id }: { id: string }) {
   }
   if (id === "iphone-slim" || id === "s24-ultra") {
     return (
-      <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
-        <div className="h-4 w-20 rounded-full bg-black/80" />
+      <div className="pointer-events-none absolute inset-x-0 top-2.5 z-10 flex justify-center">
+        <div className="h-5 w-[28%] max-w-[120px] rounded-full bg-black" />
       </div>
     );
   }
   return null;
 }
 
+function projectAspectCss(
+  lookAspect: string,
+  width: number,
+  height: number,
+): string {
+  if (width > 0 && height > 0) return `${width} / ${height}`;
+  return lookAspect.replace(":", " / ") || "16 / 9";
+}
+
+/** Fit composition into the preview pane without breaking aspect-ratio. */
+function previewFrameSize(
+  width: number,
+  height: number,
+  lookAspect: string,
+  hasMockup2d: boolean,
+): CSSProperties {
+  const hasPx = width > 0 && height > 0;
+  const w = hasPx ? width : 16;
+  const h = hasPx ? height : 9;
+  const portrait = h > w;
+  const aspectRatio = hasPx
+    ? `${w} / ${h}`
+    : projectAspectCss(lookAspect, 0, 0);
+  const maxW = hasMockup2d ? "min(92%, 860px)" : "min(100%, 920px)";
+
+  if (portrait) {
+    // Height-limited: width derives from aspect-ratio so 9:16 stays tall.
+    return {
+      height: "100%",
+      width: "auto",
+      maxWidth: "100%",
+      maxHeight: "100%",
+      aspectRatio,
+    };
+  }
+
+  return {
+    width: maxW,
+    height: "auto",
+    maxWidth: "100%",
+    maxHeight: "100%",
+    aspectRatio,
+  };
+}
+
 export function VideoCanvas({
   videoRef,
   previewSrc,
   stillImageSrc = null,
+  overlayItems = [],
   filterCss,
   activeClip = null,
   emptyLabel = null,
@@ -102,6 +209,23 @@ export function VideoCanvas({
   const studio = getStudio(project);
   const look = studio.look;
   const layerRef = useRef<HTMLDivElement>(null);
+  const [mockup3dStatus, setMockup3dStatus] =
+    useState<Mockup3dStatus>("loading");
+  const [mockup3dError, setMockup3dError] = useState<string | null>(null);
+  const mockup3dDevice = studio.mockup.mockup3dDevice;
+
+  const onMockup3dStatus = useCallback(
+    (status: Mockup3dStatus, message?: string) => {
+      setMockup3dStatus(status);
+      setMockup3dError(status === "error" ? message ?? "Error mockup 3D" : null);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    setMockup3dStatus("loading");
+    setMockup3dError(null);
+  }, [mockup3dDevice]);
 
   useCanvasDropLayer(layerRef, {
     onDragStart: (id) => {
@@ -156,27 +280,32 @@ export function VideoCanvas({
         ? { backgroundColor: look.backgroundColor }
         : { backgroundColor: "#000" };
 
-  const frameId = studio.mockup.mockup3dDevice
-    ? "none"
-    : studio.mockup.mockup2dId;
-  const frameClass = FRAME_STYLES[frameId] ?? "";
-  const hasWindowChrome =
-    frameId === "macos" || frameId === "chrome" || frameId === "vscode";
   const show3d = Boolean(studio.mockup.mockup3dDevice);
+  const mockup3dModelUrl = resolveMockup3dModelUrl(studio.mockup);
+  const frameId = show3d ? "none" : studio.mockup.mockup2dId;
+  const frame = FRAME_SPECS[frameId] ?? FRAME_SPECS.none;
+  const hasMockup2d = frameId !== "none";
+  const hideHtmlVideo = show3d && mockup3dStatus === "ready";
+  const frameSize = previewFrameSize(
+    project?.width ?? 0,
+    project?.height ?? 0,
+    look.aspectRatio,
+    hasMockup2d,
+  );
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[#1a1a1a]">
       <div
-        className={`relative flex flex-col overflow-hidden ${frameClass}`}
+        className={`relative flex flex-col ${frame.shell}`}
         style={{
-          width: "min(100%, 920px)",
-          aspectRatio: look.aspectRatio.replace(":", " / ") || "16 / 9",
-          ...bgStyle,
-          padding: look.padding,
-          filter: look.blur ? `blur(${look.blur / 20}px)` : undefined,
-          borderRadius: look.cornerRadius || undefined,
-          boxShadow: look.shadow
-            ? `0 ${look.shadow / 2}px ${look.shadow}px rgba(0,0,0,0.55)`
+          ...frameSize,
+          padding: hasMockup2d ? frame.bezelPx : 0,
+          backgroundColor: hasMockup2d ? frame.bodyColor : "transparent",
+          borderRadius: hasMockup2d ? frame.radius : undefined,
+          boxShadow: hasMockup2d
+            ? look.shadow
+              ? `0 ${look.shadow / 2}px ${look.shadow}px rgba(0,0,0,0.55)`
+              : "0 18px 40px rgba(0,0,0,0.45)"
             : undefined,
           transform: zoomState
             ? `perspective(${zoomState.perspective || 800}px) scale(${zoomState.scale}) rotateX(${zoomState.rotateX}deg) rotateY(${zoomState.rotateY}deg)`
@@ -186,18 +315,20 @@ export function VideoCanvas({
             : "center",
         }}
       >
-        {hasWindowChrome ? <FrameChrome id={frameId} /> : null}
+        {frame.chrome === "bar-top" ? <FrameChrome id={frameId} /> : null}
         <div
           className="relative min-h-0 flex-1 overflow-hidden"
           style={{
-            backgroundColor:
-              look.backgroundKind === "color" || look.backgroundKind === "none"
-                ? look.backgroundColor
-                : "transparent",
-            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.1)",
+            ...bgStyle,
+            padding: look.padding,
+            filter: look.blur ? `blur(${look.blur / 20}px)` : undefined,
+            borderRadius: hasMockup2d
+              ? `calc(${frame.radius} - ${frame.bezelPx * 0.35}px)`
+              : look.cornerRadius || undefined,
+            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)",
           }}
         >
-          {!hasWindowChrome ? <FrameChrome id={frameId} /> : null}
+          {frame.chrome === "notch" ? <FrameChrome id={frameId} /> : null}
           {previewSrc ? (
             <video
               ref={videoRef}
@@ -205,7 +336,7 @@ export function VideoCanvas({
               src={previewSrc}
               playsInline
               preload="auto"
-              className={`h-full w-full object-contain ${show3d ? "opacity-0" : ""}`}
+              className={`h-full w-full object-contain ${hideHtmlVideo ? "opacity-0" : ""}`}
               style={{
                 filter: filterCss,
                 backgroundColor: "#000",
@@ -234,12 +365,52 @@ export function VideoCanvas({
               </span>
             </div>
           )}
-          {show3d && studio.mockup.mockup3dDevice ? (
+
+          {overlayItems.map(({ clip, src }) => {
+            if (!src) return null;
+            const visual = resolveClipVisualAt(clip, playhead);
+            return (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={clip.id}
+                src={src}
+                alt=""
+                className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain"
+                style={{
+                  opacity: visual.opacity,
+                  transform: clipCssTransform(visual.transform),
+                  transformOrigin: "center center",
+                  ...clipCropStyle(visual.transform),
+                }}
+                draggable={false}
+              />
+            );
+          })}
+
+          {show3d && mockup3dDevice && mockup3dModelUrl ? (
             <Mockup3DPreview
-              deviceId={studio.mockup.mockup3dDevice}
+              key={`${mockup3dDevice}:${mockup3dModelUrl}`}
+              deviceId={mockup3dDevice}
+              modelUrl={mockup3dModelUrl}
               videoRef={videoRef}
               pose={studio.mockup.pose}
+              onStatus={onMockup3dStatus}
             />
+          ) : null}
+
+          {show3d && mockup3dStatus === "loading" ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[2] flex justify-center">
+              <span className="rounded bg-black/70 px-2 py-1 text-xs text-white/80">
+                Cargando mockup 3D…
+              </span>
+            </div>
+          ) : null}
+          {show3d && mockup3dError ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[2] flex justify-center">
+              <span className="rounded bg-red-950/80 px-2 py-1 text-xs text-red-200">
+                {mockup3dError}
+              </span>
+            </div>
           ) : null}
 
           <div ref={layerRef} className="pointer-events-none absolute inset-0">

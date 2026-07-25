@@ -5,6 +5,7 @@ const scriptSrc = [
   "'self'",
   "'unsafe-inline'",
   "'wasm-unsafe-eval'",
+  "blob:",
   ...(process.env.NODE_ENV === "development" ? ["'unsafe-eval'"] : []),
 ].join(" ");
 
@@ -42,8 +43,10 @@ const nextConfig: NextConfig = {
       {
         source: "/openvid/ffmpeg/:path*",
         headers: [
-          { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
+          // Single-thread ffmpeg.wasm — match page COEP (no SharedArrayBuffer needed).
+          { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Resource-Policy", value: "cross-origin" },
           ...securityHeaders,
         ],
       },

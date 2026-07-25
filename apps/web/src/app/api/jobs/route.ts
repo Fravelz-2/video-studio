@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   }
 
   const preset = body.presetId ? getPreset(body.presetId) : undefined;
-  const steps =
+  let steps =
     body.steps?.map((s) => ({
       key: s.key as PipelineStepKey,
       options: s.options,
@@ -47,10 +47,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "no steps" }, { status: 400 });
   }
 
+  if (typeof body.bedMusicEnabled === "boolean") {
+    steps = steps.map((s) =>
+      s.key === "bed-music"
+        ? { ...s, options: { ...s.options, enabled: body.bedMusicEnabled } }
+        : s,
+    );
+  }
+
   const payload: JobPayload = {
     presetId: body.presetId ?? preset?.id,
     steps,
     exportProfile: body.exportProfile,
+    prompt: body.prompt,
   };
 
   const jobId = createId();

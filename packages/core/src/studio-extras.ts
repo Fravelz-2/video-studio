@@ -88,10 +88,24 @@ export interface EditorLook {
   };
 }
 
+export interface MockupPose {
+  x: number;
+  y: number;
+  z: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  /** Uniform scale (1 = default). */
+  scale: number;
+}
+
 export interface MockupState {
   mockup2dId: string;
   mockup3dDevice: string | null;
-  pose: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number };
+  /** GLB/GLTF URL when using a user-uploaded device (`mockup3dDevice === "custom"`). */
+  customModelUrl: string | null;
+  customModelLabel: string | null;
+  pose: MockupPose;
 }
 
 export interface CameraOverlay {
@@ -138,10 +152,22 @@ export const DEFAULT_EDITOR_LOOK: EditorLook = {
 /** Empty project / no-media timeline length (seconds). */
 export const DEFAULT_TIMELINE_DURATION_SEC = 10;
 
+export const DEFAULT_MOCKUP_POSE: MockupPose = {
+  x: 0,
+  y: 0,
+  z: 0,
+  rotX: 0,
+  rotY: 0,
+  rotZ: 0,
+  scale: 1,
+};
+
 export const DEFAULT_MOCKUP_STATE: MockupState = {
   mockup2dId: "none",
   mockup3dDevice: null,
-  pose: { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0 },
+  customModelUrl: null,
+  customModelLabel: null,
+  pose: { ...DEFAULT_MOCKUP_POSE },
 };
 
 export const DEFAULT_CAMERA: CameraOverlay = {
@@ -209,3 +235,12 @@ export const MOCKUP_3D_DEVICES = [
     model: "/openvid/models/ipad_mini_6_2021.glb",
   },
 ] as const;
+
+/** Resolve the GLB URL for the active 3D mockup (built-in or custom upload). */
+export function resolveMockup3dModelUrl(mockup: MockupState): string | null {
+  if (!mockup.mockup3dDevice) return null;
+  if (mockup.mockup3dDevice === "custom") {
+    return mockup.customModelUrl;
+  }
+  return MOCKUP_3D_DEVICES.find((d) => d.id === mockup.mockup3dDevice)?.model ?? null;
+}

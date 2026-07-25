@@ -157,4 +157,10 @@ One product roadmap that keeps automation first:
 
 ## Next step
 
-When ready to implement, pick **A (productize)** or **C (multi-clip)** as the next implementation plan; write a focused spec under `docs/superpowers/specs/` and a plan under `docs/superpowers/plans/`.
+Specs and plans for A → C → B:
+
+- [Talking Head design](../superpowers/specs/2026-07-25-talking-head-short-design.md) · [plan](../superpowers/plans/2026-07-25-talking-head-short.md)
+- [Long-form clips design](../superpowers/specs/2026-07-25-long-form-clips-design.md) · [plan](../superpowers/plans/2026-07-25-long-form-clips.md)
+- [Prompt → video design](../superpowers/specs/2026-07-25-prompt-to-video-design.md) · [plan](../superpowers/plans/2026-07-25-prompt-to-video.md)
+
+When implementing further polish, follow those plans task-by-task.

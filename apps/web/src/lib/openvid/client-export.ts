@@ -1,10 +1,11 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
-import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import { fetchFile } from "@ffmpeg/util";
 import {
   BufferTarget,
   CanvasSource,
   Mp4OutputFormat,
   Output,
+  WebMOutputFormat,
 } from "mediabunny";
 import type {
   AssetKind,
@@ -67,17 +68,168 @@ async function getFFmpeg(onProgress?: (pct: number) => void): Promise<FFmpeg> {
   ffmpeg.on("progress", ({ progress }) => {
     onProgress?.(Math.round(progress * 100));
   });
-  const base = "/openvid/ffmpeg";
-  await ffmpeg.load({
-    coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, "text/javascript"),
-    wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, "application/wasm"),
-  });
+  // Same-origin static files from /public — avoid toBlobURL: module workers
+  // (esp. Firefox) throw NetworkError on `import(blob:…)`.
+  // classWorkerURL must also be absolute HTTP so Turbopack doesn't bundle worker.js.
+  const base = `${window.location.origin}/openvid/ffmpeg`;
+  try {
+    await ffmpeg.load({
+      classWorkerURL: `${base}/worker.js`,
+      coreURL: `${base}/ffmpeg-core.js`,
+      wasmURL: `${base}/ffmpeg-core.wasm`,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `No se pudo cargar el encoder interno (ffmpeg): ${detail}`,
+    );
+  }
   ffmpegSingleton = ffmpeg;
   return ffmpeg;
 }
 
 function even(n: number) {
   return Math.round(n / 2) * 2;
+}
+
+/** H.264 encoders often require dimensions divisible by 16. */
+function alignDim(n: number): number {
+  return Math.max(16, Math.round(n / 16) * 16);
+}
+
+/** AVC profiles commonly encodable via WebCodecs. */
+const AVC_CODEC_CANDIDATES = [
+  "avc1.42E01E", // Baseline @ L3.0 — most portable (Linux OpenH264)
+  "avc1.42001E",
+  "avc1.4D401E", // Main @ L3.0
+  "avc1.4D401F", // Main @ L3.1
+  "avc1.64001F", // High @ L3.1
+  "avc1.640028", // High @ L4.0
+] as const;
+
+const VP9_CODEC_CANDIDATES = [
+  "vp09.00.10.08",
+  "vp09.00.20.08",
+  "vp09.00.41.08",
+] as const;
+
+type EncoderPick = {
+  codec: "avc" | "vp9";
+  fullCodecString?: string;
+  container: "mp4" | "webm";
+  hardwareAcceleration: "no-preference" | "prefer-software" | "prefer-hardware";
+};
+
+async function probeCodec(
+  codec: string,
+  width: number,
+  height: number,
+  bitrate: number,
+  framerate: number,
+  hardwareAcceleration: EncoderPick["hardwareAcceleration"],
+): Promise<boolean> {
+  if (typeof VideoEncoder === "undefined" || !VideoEncoder.isConfigSupported) {
+    return false;
+  }
+  try {
+    const { supported } = await VideoEncoder.isConfigSupported({
+      codec,
+      width,
+      height,
+      bitrate,
+      framerate,
+      hardwareAcceleration,
+    });
+    return Boolean(supported);
+  } catch {
+    return false;
+  }
+}
+
+async function pickVideoEncoder(
+  width: number,
+  height: number,
+  bitrate: number,
+  framerate: number,
+): Promise<EncoderPick> {
+  const hwModes: EncoderPick["hardwareAcceleration"][] = [
+    "prefer-software",
+    "no-preference",
+    "prefer-hardware",
+  ];
+
+  for (const hw of hwModes) {
+    for (const codec of AVC_CODEC_CANDIDATES) {
+      if (await probeCodec(codec, width, height, bitrate, framerate, hw)) {
+        return {
+          codec: "avc",
+          fullCodecString: codec,
+          container: "mp4",
+          hardwareAcceleration: hw,
+        };
+      }
+    }
+  }
+
+  for (const hw of hwModes) {
+    for (const codec of VP9_CODEC_CANDIDATES) {
+      if (await probeCodec(codec, width, height, bitrate, framerate, hw)) {
+        return {
+          codec: "vp9",
+          fullCodecString: codec,
+          container: "webm",
+          hardwareAcceleration: hw,
+        };
+      }
+    }
+  }
+
+  // Last resort on Linux Chrome: VP9 software encode is usually available even
+  // when proprietary H.264 encode is missing.
+  return {
+    codec: "vp9",
+    container: "webm",
+    hardwareAcceleration: "prefer-software",
+  };
+}
+
+/** Transcode any video blob to H.264 MP4 via ffmpeg.wasm (fallback path). */
+async function transcodeToMp4WithFfmpeg(
+  videoBlob: Blob,
+  onProgress?: (pct: number, message: string) => void,
+): Promise<Blob> {
+  onProgress?.(91, "Convirtiendo a MP4 (ffmpeg)…");
+  const ffmpeg = await getFFmpeg((p) =>
+    onProgress?.(91 + Math.round(p * 0.07), "Convirtiendo a MP4…"),
+  );
+  const input = new Uint8Array(await videoBlob.arrayBuffer());
+  const ext = videoBlob.type.includes("webm") ? "webm" : "mp4";
+  await ffmpeg.writeFile(`in.${ext}`, input);
+  await ffmpeg.exec([
+    "-i",
+    `in.${ext}`,
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-pix_fmt",
+    "yuv420p",
+    "-an",
+    "-y",
+    "x264.mp4",
+  ]);
+  const data = await ffmpeg.readFile("x264.mp4");
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(0);
+  try {
+    await ffmpeg.deleteFile(`in.${ext}`);
+    await ffmpeg.deleteFile("x264.mp4");
+  } catch {
+    /* ignore */
+  }
+  if (bytes.byteLength < 32) {
+    throw new Error("FFmpeg no pudo convertir el vídeo a MP4");
+  }
+  return new Blob([bytes.buffer as ArrayBuffer], { type: "video/mp4" });
 }
 
 type AudioClipJob = {
@@ -329,6 +481,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
       video: bakerVideo,
       pose: opts.studio.mockup.pose,
       hdriUrl: "/openvid/hdri/lebombo_1k.hdr",
+      customModelUrl: opts.studio.mockup.customModelUrl,
     });
   }
 
@@ -346,113 +499,116 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
       targetW = even(q.h * aspect);
     }
   }
-  targetW = even(targetW);
-  targetH = even(targetH);
+  targetW = alignDim(targetW);
+  targetH = alignDim(targetH);
 
   if (baker) baker.setSize(targetW, targetH);
 
   const canvas = document.createElement("canvas");
   canvas.width = targetW;
   canvas.height = targetH;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D no disponible");
+  const ctxOrNull = canvas.getContext("2d");
+  if (!ctxOrNull) throw new Error("Canvas 2D no disponible");
+  const ctx: CanvasRenderingContext2D = ctxOrNull;
 
   const fps = q.fps;
   const totalFrames = Math.ceil(duration * fps);
   const frameDuration = 1 / fps;
 
-  report(8, `Codificando ${totalFrames} frames…`);
-
-  const output = new Output({
-    format: new Mp4OutputFormat({ fastStart: "in-memory" }),
-    target: new BufferTarget(),
-  });
-
-  const videoSource = new CanvasSource(canvas, {
-    codec: "avc",
-    bitrate: q.bitrate,
-    bitrateMode: "variable",
-    latencyMode: "quality",
-    fullCodecString: "avc1.640033",
-  });
-  output.addVideoTrack(videoSource, { frameRate: fps });
-  await output.start();
-
-  for (const v of videoPool.values()) v.pause();
-
-  try {
-    for (let i = 0; i < totalFrames; i++) {
-      if (opts.signal?.aborted) throw new Error("Export cancelado");
-      const t = Math.min(duration - 0.001, i / fps);
-      const frame = resolvePlaybackAt(opts.project, t);
-
-      const layers: DrawMediaLayer[] = [];
-      for (const layer of frame.videoLayers) {
-        const kind = kindOf.get(layer.clip.assetId) ?? "video";
-        const visual = resolveClipVisualAt(layer.clip, t);
-        if (kind === "image") {
-          const img = await getImage(layer.clip.assetId);
-          layers.push({
-            source: img,
-            naturalW: img.naturalWidth || 16,
-            naturalH: img.naturalHeight || 9,
-            clipVisual: visual,
-          });
-        } else {
-          const video = await getVideo(layer.clip.assetId);
-          const mediaT = layer.mediaTime;
-          if (Math.abs(video.currentTime - mediaT) > 0.01) {
-            video.currentTime = mediaT;
-            await waitForVideoFrame(video);
-          }
-          layers.push({
-            source: video,
-            naturalW: video.videoWidth || 16,
-            naturalH: video.videoHeight || 9,
-            clipVisual: visual,
-          });
+  async function composeFrameAt(t: number): Promise<void> {
+    const frame = resolvePlaybackAt(opts.project, t);
+    const layers: DrawMediaLayer[] = [];
+    for (const layer of frame.videoLayers) {
+      const kind = kindOf.get(layer.clip.assetId) ?? "video";
+      const visual = resolveClipVisualAt(layer.clip, t);
+      if (kind === "image") {
+        const img = await getImage(layer.clip.assetId);
+        layers.push({
+          source: img,
+          naturalW: img.naturalWidth || 16,
+          naturalH: img.naturalHeight || 9,
+          clipVisual: visual,
+        });
+      } else {
+        const video = await getVideo(layer.clip.assetId);
+        const mediaT = layer.mediaTime;
+        if (Math.abs(video.currentTime - mediaT) > 0.01) {
+          video.currentTime = mediaT;
+          await waitForVideoFrame(video);
         }
-      }
-
-      if (baker && bakerVideo && frame.primary) {
-        const primaryKind = kindOf.get(frame.primary.clip.assetId) ?? "video";
-        if (primaryKind === "video") {
-          await ensureVideoSource(
-            bakerVideo,
-            opts.resolveMediaUrl(frame.primary.clip.assetId),
-          );
-          const mediaT = frame.primary.mediaTime;
-          if (Math.abs(bakerVideo.currentTime - mediaT) > 0.01) {
-            bakerVideo.currentTime = mediaT;
-            await waitForVideoFrame(bakerVideo);
-          }
-          baker.applyPose(opts.studio.mockup.pose);
-          baker.renderFrame();
-        }
-      }
-
-      drawStudioFrame({
-        ctx,
-        width: targetW,
-        height: targetH,
-        studio: opts.studio,
-        timeSec: t,
-        images,
-        mockup3dCanvas: baker?.canvas ?? null,
-        layers,
-        compositionDurationSec: duration,
-      });
-      await videoSource.add(i / fps, frameDuration);
-      if (i % 8 === 0 || i === totalFrames - 1) {
-        report(
-          8 + Math.round((i / totalFrames) * 80),
-          `Frame ${i + 1}/${totalFrames}`,
-        );
+        layers.push({
+          source: video,
+          naturalW: video.videoWidth || 16,
+          naturalH: video.videoHeight || 9,
+          clipVisual: visual,
+        });
       }
     }
 
-    report(90, "Finalizando vídeo…");
-    await output.finalize();
+    if (baker && bakerVideo && frame.primary) {
+      const primaryKind = kindOf.get(frame.primary.clip.assetId) ?? "video";
+      if (primaryKind === "video") {
+        await ensureVideoSource(
+          bakerVideo,
+          opts.resolveMediaUrl(frame.primary.clip.assetId),
+        );
+        const mediaT = frame.primary.mediaTime;
+        if (Math.abs(bakerVideo.currentTime - mediaT) > 0.01) {
+          bakerVideo.currentTime = mediaT;
+          await waitForVideoFrame(bakerVideo);
+        }
+        baker.applyPose(opts.studio.mockup.pose);
+        baker.renderFrame();
+      }
+    }
+
+    drawStudioFrame({
+      ctx,
+      width: targetW,
+      height: targetH,
+      studio: opts.studio,
+      timeSec: t,
+      images,
+      mockup3dCanvas: baker?.canvas ?? null,
+      layers,
+      compositionDurationSec: duration,
+    });
+  }
+
+  for (const v of videoPool.values()) v.pause();
+
+  let blob: Blob;
+  try {
+    blob = await encodeWithWebCodecs({
+      canvas,
+      composeFrameAt,
+      totalFrames,
+      fps,
+      frameDuration,
+      duration,
+      bitrate: q.bitrate,
+      signal: opts.signal,
+      onProgress: report,
+    });
+  } catch (webCodecsErr) {
+    if (
+      webCodecsErr instanceof Error &&
+      webCodecsErr.message === "Export cancelado"
+    ) {
+      throw webCodecsErr;
+    }
+    // CapCut-style: bundled encoder (ffmpeg.wasm) — no browser H.264 needed.
+    console.warn("[export] WebCodecs failed, using ffmpeg.wasm", webCodecsErr);
+    report(8, "Encoder interno (ffmpeg)…");
+    blob = await encodeWithFfmpegFrames({
+      canvas,
+      composeFrameAt,
+      totalFrames,
+      fps,
+      duration,
+      signal: opts.signal,
+      onProgress: report,
+    });
   } finally {
     baker?.dispose();
     if (bakerVideo) {
@@ -465,10 +621,6 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     }
   }
 
-  const buffer = (output.target as BufferTarget).buffer;
-  if (!buffer) throw new Error("Mediabunny no generó buffer");
-
-  let blob = new Blob([buffer], { type: "video/mp4" });
   blob = await muxTimelineAudio({
     videoBlob: blob,
     project: opts.project,
@@ -482,6 +634,187 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
 
   report(100, "Listo");
   downloadBlob(blob, `studio-export-${opts.quality}.mp4`);
+}
+
+function canvasToJpegBytes(
+  canvas: HTMLCanvasElement,
+  quality = 0.85,
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("No se pudo capturar el frame"));
+          return;
+        }
+        void blob.arrayBuffer().then(
+          (buf) => resolve(new Uint8Array(buf)),
+          reject,
+        );
+      },
+      "image/jpeg",
+      quality,
+    );
+  });
+}
+
+/** WebCodecs / mediabunny path (fast when browser has encoders). */
+async function encodeWithWebCodecs(opts: {
+  canvas: HTMLCanvasElement;
+  composeFrameAt: (t: number) => Promise<void>;
+  totalFrames: number;
+  fps: number;
+  frameDuration: number;
+  duration: number;
+  bitrate: number;
+  signal?: AbortSignal;
+  onProgress: (pct: number, message: string) => void;
+}): Promise<Blob> {
+  if (typeof VideoEncoder === "undefined") {
+    throw new Error("VideoEncoder no disponible");
+  }
+
+  const pick = await pickVideoEncoder(
+    opts.canvas.width,
+    opts.canvas.height,
+    opts.bitrate,
+    opts.fps,
+  );
+
+  opts.onProgress(
+    8,
+    `Codificando ${opts.totalFrames} frames (${pick.codec.toUpperCase()})…`,
+  );
+
+  const output = new Output({
+    format:
+      pick.container === "webm"
+        ? new WebMOutputFormat()
+        : new Mp4OutputFormat({ fastStart: "in-memory" }),
+    target: new BufferTarget(),
+  });
+
+  const videoSource = new CanvasSource(opts.canvas, {
+    codec: pick.codec,
+    bitrate: opts.bitrate,
+    bitrateMode: "variable",
+    latencyMode: "quality",
+    hardwareAcceleration: pick.hardwareAcceleration,
+    ...(pick.fullCodecString
+      ? { fullCodecString: pick.fullCodecString }
+      : {}),
+  });
+  output.addVideoTrack(videoSource, { frameRate: opts.fps });
+  await output.start();
+
+  for (let i = 0; i < opts.totalFrames; i++) {
+    if (opts.signal?.aborted) throw new Error("Export cancelado");
+    const t = Math.min(opts.duration - 0.001, i / opts.fps);
+    await opts.composeFrameAt(t);
+    await videoSource.add(i / opts.fps, opts.frameDuration);
+    if (i % 8 === 0 || i === opts.totalFrames - 1) {
+      opts.onProgress(
+        8 + Math.round((i / opts.totalFrames) * 80),
+        `Frame ${i + 1}/${opts.totalFrames}`,
+      );
+    }
+  }
+
+  opts.onProgress(90, "Finalizando vídeo…");
+  await output.finalize();
+
+  const buffer = (output.target as BufferTarget).buffer;
+  if (!buffer) throw new Error("Mediabunny no generó buffer");
+
+  let blob = new Blob([buffer], {
+    type: pick.container === "webm" ? "video/webm" : "video/mp4",
+  });
+  if (pick.container === "webm") {
+    blob = await transcodeToMp4WithFfmpeg(blob, opts.onProgress);
+  }
+  return blob;
+}
+
+/**
+ * Bundled encoder path (like CapCut Web): render JPEG frames → libx264 in ffmpeg.wasm.
+ * Works without browser proprietary H.264 / WebCodecs support.
+ */
+async function encodeWithFfmpegFrames(opts: {
+  canvas: HTMLCanvasElement;
+  composeFrameAt: (t: number) => Promise<void>;
+  totalFrames: number;
+  fps: number;
+  duration: number;
+  signal?: AbortSignal;
+  onProgress: (pct: number, message: string) => void;
+}): Promise<Blob> {
+  opts.onProgress(5, "Cargando encoder interno…");
+  const ffmpeg = await getFFmpeg((p) =>
+    opts.onProgress(5 + Math.round(p * 0.05), "Cargando encoder interno…"),
+  );
+
+  const written: string[] = [];
+  try {
+    for (let i = 0; i < opts.totalFrames; i++) {
+      if (opts.signal?.aborted) throw new Error("Export cancelado");
+      const t = Math.min(opts.duration - 0.001, i / opts.fps);
+      await opts.composeFrameAt(t);
+      const name = `frame_${String(i).padStart(5, "0")}.jpg`;
+      const bytes = await canvasToJpegBytes(opts.canvas);
+      await ffmpeg.writeFile(name, bytes);
+      written.push(name);
+      if (i % 4 === 0 || i === opts.totalFrames - 1) {
+        opts.onProgress(
+          10 + Math.round((i / opts.totalFrames) * 70),
+          `Frame ${i + 1}/${opts.totalFrames}`,
+        );
+      }
+    }
+
+    opts.onProgress(82, "Codificando H.264 (ffmpeg)…");
+    await ffmpeg.exec([
+      "-framerate",
+      String(opts.fps),
+      "-start_number",
+      "0",
+      "-i",
+      "frame_%05d.jpg",
+      "-frames:v",
+      String(opts.totalFrames),
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      "-an",
+      "-y",
+      "silent.mp4",
+    ]);
+
+    const data = await ffmpeg.readFile("silent.mp4");
+    const out = data instanceof Uint8Array ? data : new Uint8Array(0);
+    if (out.byteLength < 32) {
+      throw new Error("El encoder interno no generó un MP4 válido");
+    }
+    opts.onProgress(90, "Vídeo listo…");
+    return new Blob([out.buffer as ArrayBuffer], { type: "video/mp4" });
+  } finally {
+    for (const name of written) {
+      try {
+        await ffmpeg.deleteFile(name);
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      await ffmpeg.deleteFile("silent.mp4");
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 /**

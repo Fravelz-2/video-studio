@@ -12,6 +12,13 @@ export type PlaybackLayer = {
 export type PlaybackFrame = {
   /** Topmost visible video/image layer (last video/overlay track wins). */
   primary: PlaybackLayer | null;
+  /**
+   * Layer that should drive the HTML media element in preview.
+   * Prefers `video` tracks so branding overlays don't replace the clip.
+   */
+  mediaPrimary: PlaybackLayer | null;
+  /** Visible overlay-track layers at playhead (bottom→top), excluding mediaPrimary. */
+  overlayLayers: PlaybackLayer[];
   /** All visible video/image layers bottom→top. */
   videoLayers: PlaybackLayer[];
   /** Audible audio layers at playhead. */
@@ -81,6 +88,8 @@ export function resolvePlaybackAt(
 ): PlaybackFrame {
   const empty: PlaybackFrame = {
     primary: null,
+    mediaPrimary: null,
+    overlayLayers: [],
     videoLayers: [],
     audioLayers: [],
     videoAudioMuted: true,
@@ -110,10 +119,22 @@ export function resolvePlaybackAt(
     }
   }
 
-  const primary = videoLayers.length > 0 ? videoLayers[videoLayers.length - 1]! : null;
+  const primary =
+    videoLayers.length > 0 ? videoLayers[videoLayers.length - 1]! : null;
+  const fromVideoTrack = videoLayers.filter((l) => l.track.type === "video");
+  const mediaPrimary =
+    fromVideoTrack.length > 0
+      ? fromVideoTrack[fromVideoTrack.length - 1]!
+      : primary;
+  const mediaId = mediaPrimary?.clip.id;
+  const overlayLayers = videoLayers.filter(
+    (l) => l.track.type === "overlay" && l.clip.id !== mediaId,
+  );
 
   return {
     primary,
+    mediaPrimary,
+    overlayLayers,
     videoLayers,
     audioLayers,
     videoAudioMuted: !anyVideoAudio,

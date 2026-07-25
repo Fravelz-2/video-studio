@@ -1,14 +1,80 @@
 "use client";
 
-import { Canvas } from "@react-three/fiber";
-import { Environment, OrbitControls, useGLTF } from "@react-three/drei";
-import { Suspense } from "react";
+import { Canvas, useThree } from "@react-three/fiber";
+import { OrbitControls } from "@react-three/drei";
+import { Suspense, useEffect, useLayoutEffect, useState } from "react";
+import * as THREE from "three";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MOCKUP_2D_IDS, MOCKUP_3D_DEVICES } from "@video-studio/core";
+import { fitPerspectiveCameraToObject } from "@/lib/openvid/mockup3d-layout";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
-function DeviceModel({ url }: { url: string }) {
-  const { scene } = useGLTF(url);
-  return <primitive object={scene} scale={1.2} />;
+const DRACO_PATH = "/openvid/draco/";
+
+const MOCKUP_2D_LABELS: Record<string, string> = {
+  none: "Ninguno",
+  macos: "macOS",
+  chrome: "Chrome",
+  outline: "Outline",
+  "iphone-slim": "iPhone slim",
+  "s24-ultra": "S24 Ultra",
+  vscode: "VS Code",
+};
+
+function Fit({ object }: { object: THREE.Object3D }) {
+  const camera = useThree((s) => s.camera);
+  useLayoutEffect(() => {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      fitPerspectiveCameraToObject(camera, object, { padding: 1.5 });
+    }
+  }, [camera, object]);
+  return null;
+}
+
+function DeviceThumbnail({ url }: { url: string }) {
+  const [scene, setScene] = useState<THREE.Object3D | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const draco = new DRACOLoader();
+    draco.setDecoderPath(DRACO_PATH);
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+    loader
+      .loadAsync(url)
+      .then((gltf) => {
+        if (cancelled) return;
+        const root = gltf.scene.clone(true);
+        setScene(root);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Error GLB");
+        }
+      });
+    return () => {
+      cancelled = true;
+      draco.dispose();
+    };
+  }, [url]);
+
+  if (error) {
+    return (
+      <mesh>
+        <boxGeometry args={[0.6, 1.2, 0.08]} />
+        <meshStandardMaterial color="#444" />
+      </mesh>
+    );
+  }
+  if (!scene) return null;
+  return (
+    <group>
+      <primitive object={scene} />
+      <Fit object={scene} />
+    </group>
+  );
 }
 
 function PoseSlider({
@@ -51,24 +117,24 @@ export function MockupPanel() {
     (d) => d.id === studio.mockup.mockup3dDevice,
   );
   const pose = studio.mockup.pose;
+  const mode3d = Boolean(studio.mockup.mockup3dDevice);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Mockups</h2>
         <p className="mt-1 text-base text-muted">
-          Marcos 2D y dispositivos 3D para la composición.
+          Elige un marco 2D o un dispositivo 3D (no ambos a la vez).
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
         <section>
           <p className="mb-2 text-base font-medium uppercase text-muted">
-            Mockup 2D
+            Mockup 2D {mode3d ? "(desactivado por 3D)" : ""}
           </p>
           <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
             {MOCKUP_2D_IDS.map((id) => {
-              const active =
-                !studio.mockup.mockup3dDevice && studio.mockup.mockup2dId === id;
+              const active = !mode3d && studio.mockup.mockup2dId === id;
               return (
                 <li key={id}>
                   <button
@@ -76,13 +142,13 @@ export function MockupPanel() {
                     onClick={() =>
                       setMockup({ mockup2dId: id, mockup3dDevice: null })
                     }
-                    className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base capitalize ${
+                    className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
                       active
                         ? "bg-accent-soft text-accent"
                         : "text-muted hover:bg-panel-elevated hover:text-foreground"
                     }`}
                   >
-                    <span>{id === "none" ? "Ninguno" : id}</span>
+                    <span>{MOCKUP_2D_LABELS[id] ?? id}</span>
                     {active ? (
                       <span className="text-xs text-accent">Activo</span>
                     ) : null}
@@ -103,13 +169,13 @@ export function MockupPanel() {
                 type="button"
                 onClick={() => setMockup({ mockup3dDevice: null })}
                 className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
-                  !studio.mockup.mockup3dDevice
+                  !mode3d
                     ? "bg-accent-soft text-accent"
                     : "text-muted hover:bg-panel-elevated hover:text-foreground"
                 }`}
               >
                 <span>Ninguno</span>
-                {!studio.mockup.mockup3dDevice ? (
+                {!mode3d ? (
                   <span className="text-xs text-accent">Activo</span>
                 ) : null}
               </button>
@@ -143,9 +209,9 @@ export function MockupPanel() {
         {device ? (
           <section className="space-y-2">
             <p className="text-base font-medium uppercase text-muted">Pose 3D</p>
-            <div className="h-40 overflow-hidden rounded border border-border bg-black">
-              <Canvas camera={{ position: [0, 0, 3], fov: 40 }}>
-                <ambientLight intensity={0.6} />
+            <div className="h-40 overflow-hidden rounded border border-border bg-[#111]">
+              <Canvas camera={{ position: [0, 0, 2.5], fov: 35 }}>
+                <ambientLight intensity={0.7} />
                 <directionalLight position={[2, 2, 2]} intensity={1} />
                 <Suspense fallback={null}>
                   <group
@@ -155,9 +221,8 @@ export function MockupPanel() {
                       (pose.rotZ * Math.PI) / 180,
                     ]}
                   >
-                    <DeviceModel url={device.model} />
+                    <DeviceThumbnail url={device.model} />
                   </group>
-                  <Environment files="/openvid/hdri/lebombo_1k.hdr" />
                 </Suspense>
                 <OrbitControls enablePan={false} />
               </Canvas>

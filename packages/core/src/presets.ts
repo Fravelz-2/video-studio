@@ -1,6 +1,6 @@
 import type { Pipeline } from "./types";
 
-/** Full north-star Talking Head → Short. */
+/** Full Talking Head → Short (productized default). */
 export const talkingHeadShort: Pipeline = {
   id: "talking-head-short",
   name: "Talking Head → Short",
@@ -22,7 +22,7 @@ export const talkingHeadShort: Pipeline = {
   ],
 };
 
-/** Stable Automate pack until P6 polish lands. */
+/** Legacy MVP pack (kept for A/B compare; hidden from primary default). */
 export const talkingHeadShortMvp: Pipeline = {
   id: "talking-head-short-mvp",
   name: "Talking Head → Short (MVP)",
@@ -74,12 +74,11 @@ export const podcastClips: Pipeline = {
       options: { thresholdDb: -35, minSilenceMs: 500, padMs: 80 },
     },
     { key: "transcribe", options: { language: "es" } },
-    { key: "highlight-detect", options: { maxHighlights: 5 } },
-    { key: "fit-vertical", options: { aspect: "9:16" } },
-    { key: "burn-captions", options: { burn: true } },
-    { key: "thumbnail" },
-    { key: "copywriting", options: { platform: "youtube_shorts" } },
-    { key: "export", options: { profile: "shorts-1080" } },
+    {
+      key: "highlight-detect",
+      options: { maxHighlights: 5, awaitReview: true },
+    },
+    { key: "clip-batch", options: { profile: "shorts-1080" } },
   ],
 };
 
@@ -89,18 +88,38 @@ export const longHighlights: Pipeline = {
   steps: [
     { key: "probe" },
     { key: "transcribe", options: { language: "es" } },
-    { key: "highlight-detect", options: { maxHighlights: 8 } },
-    { key: "export", options: { profile: "youtube-1080" } },
+    {
+      key: "highlight-detect",
+      options: { maxHighlights: 8, awaitReview: true },
+    },
+    { key: "clip-batch", options: { profile: "shorts-1080" } },
+  ],
+};
+
+/** Prompt → draft video (feature B). */
+export const promptToVideo: Pipeline = {
+  id: "prompt-to-video",
+  name: "From prompt → Video",
+  steps: [
+    { key: "script", options: { language: "es" } },
+    { key: "tts" },
+    { key: "visuals" },
+    { key: "assemble" },
+    { key: "burn-captions", options: { burn: true } },
+    { key: "thumbnail" },
+    { key: "copywriting", options: { platform: "youtube_shorts" } },
+    { key: "export", options: { profile: "shorts-1080" } },
   ],
 };
 
 export const PRESETS: Pipeline[] = [
-  talkingHeadShortMvp,
   talkingHeadShort,
+  talkingHeadShortMvp,
   silenceOnly,
   captionsOnly,
   podcastClips,
   longHighlights,
+  promptToVideo,
 ];
 
 export function getPreset(id: string): Pipeline | undefined {

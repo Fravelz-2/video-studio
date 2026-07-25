@@ -46,7 +46,8 @@ export function AutomatePanel({ projectId }: Props) {
       !job ||
       job.status === "completed" ||
       job.status === "failed" ||
-      job.status === "cancelled"
+      job.status === "cancelled" ||
+      job.status === "awaiting_review"
     ) {
       return;
     }

@@ -275,3 +275,50 @@ export function ensureTracks(project: Project): Project {
     tracks: [empty("video", "V1"), empty("audio", "A1")],
   };
 }
+
+const TRACK_TYPE_PREFIX: Record<Track["type"], string> = {
+  video: "V",
+  overlay: "V",
+  audio: "A",
+  caption: "C",
+};
+
+const TRACK_TYPE_LABEL: Record<Track["type"], string> = {
+  video: "video",
+  overlay: "overlay",
+  audio: "audio",
+  caption: "caption",
+};
+
+/** Append an empty track of the given type with an auto name (V3, A2, …). */
+export function addTrack(
+  project: Project,
+  type: Track["type"],
+  opts?: { name?: string; insertIndex?: number },
+): Project {
+  const sameType = project.tracks.filter((t) => t.type === type).length;
+  const prefix = TRACK_TYPE_PREFIX[type];
+  const name =
+    opts?.name ??
+    `${prefix}${sameType + 1} · ${TRACK_TYPE_LABEL[type]}`;
+  const track: Track = {
+    id: createId(),
+    type,
+    name,
+    muted: false,
+    locked: false,
+    hidden: false,
+    clips: [],
+  };
+  const tracks = [...project.tracks];
+  const idx =
+    opts?.insertIndex != null
+      ? Math.max(0, Math.min(tracks.length, opts.insertIndex))
+      : tracks.length;
+  tracks.splice(idx, 0, track);
+  return {
+    ...project,
+    tracks,
+    updatedAt: new Date().toISOString(),
+  };
+}

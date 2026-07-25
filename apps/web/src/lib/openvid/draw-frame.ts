@@ -294,12 +294,28 @@ export function drawStudioFrame(input: DrawFrameInput): void {
 
   const use3d = Boolean(mockup3dCanvas && studio.mockup.mockup3dDevice);
   const mockupId = use3d ? "none" : studio.mockup.mockup2dId;
-  const chromeH =
-    mockupId === "macos" || mockupId === "chrome" || mockupId === "vscode"
-      ? Math.max(22, contentH * 0.045)
-      : 0;
-  const videoAreaY = contentY + chromeH;
-  const videoAreaH = contentH - chromeH;
+  const isPhone = mockupId === "iphone-slim" || mockupId === "s24-ultra";
+  const isWindow =
+    mockupId === "macos" || mockupId === "chrome" || mockupId === "vscode";
+  const isOutline = mockupId === "outline";
+  const has2d = mockupId !== "none";
+
+  // Outer device body margin so bezels read clearly (esp. 9:16)
+  const bezel = has2d
+    ? Math.max(10, Math.min(contentW, contentH) * (isPhone ? 0.045 : 0.028))
+    : 0;
+  const bodyX = contentX;
+  const bodyY = contentY;
+  const bodyW = contentW;
+  const bodyH = contentH;
+  const screenX = contentX + bezel;
+  const screenY = contentY + bezel;
+  const screenW = contentW - bezel * 2;
+  const screenH = contentH - bezel * 2;
+
+  const chromeH = isWindow ? Math.max(22, screenH * 0.05) : 0;
+  const videoAreaY = screenY + chromeH;
+  const videoAreaH = screenH - chromeH;
 
   const zoom = resolveZoomVisualAt(studio, timeSec, true);
 
@@ -317,17 +333,48 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       : []);
 
   ctx.save();
-  if (look.shadow > 0) {
+  if (look.shadow > 0 || has2d) {
     ctx.shadowColor = "rgba(0,0,0,0.55)";
-    ctx.shadowBlur = look.shadow;
-    ctx.shadowOffsetY = look.shadow / 2;
+    ctx.shadowBlur = look.shadow || (has2d ? 28 : 0);
+    ctx.shadowOffsetY = (look.shadow || 24) / 2;
   }
 
-  roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
-  ctx.fillStyle = use3d ? "transparent" : mockupId === "macos" ? "#e8e8e8" : "#111";
-  if (!use3d) ctx.fill();
-  ctx.clip();
-  ctx.shadowColor = "transparent";
+  const bodyRadius = isPhone
+    ? Math.min(bodyW, bodyH) * 0.12
+    : isOutline
+      ? Math.min(bodyW, bodyH) * 0.04
+      : look.cornerRadius || 10;
+
+  if (has2d && !use3d) {
+    roundRectPath(ctx, bodyX, bodyY, bodyW, bodyH, bodyRadius);
+    ctx.fillStyle =
+      mockupId === "macos"
+        ? "#e8e8e8"
+        : mockupId === "chrome"
+          ? "#202124"
+          : mockupId === "outline"
+            ? "#f5f5f5"
+            : mockupId === "vscode"
+              ? "#1e1e1e"
+              : "#0a0a0a";
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+  } else {
+    roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
+    ctx.fillStyle = use3d ? "transparent" : "#111";
+    if (!use3d) ctx.fill();
+    ctx.shadowColor = "transparent";
+  }
+
+  // Clip to screen area (inside bezel)
+  const screenRadius = Math.max(4, bodyRadius - bezel * 0.5);
+  if (has2d && !use3d) {
+    roundRectPath(ctx, screenX, screenY, screenW, screenH, screenRadius);
+    ctx.clip();
+  } else {
+    roundRectPath(ctx, contentX, contentY, contentW, contentH, look.cornerRadius || 8);
+    ctx.clip();
+  }
 
   if (use3d && mockup3dCanvas) {
     ctx.save();
@@ -338,7 +385,6 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       ctx.scale(zoom.scale, zoom.scale);
       ctx.translate(-ox, -oy);
     }
-    // Contain-fit 3D bake into content rect
     const sw = mockup3dCanvas.width;
     const sh = mockup3dCanvas.height;
     const scale = Math.min(contentW / sw, contentH / sh);
@@ -350,25 +396,25 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     ctx.restore();
   } else {
     if (chromeH > 0) {
-      drawChromeBar(ctx, mockupId, contentX, contentY, contentW, chromeH);
+      drawChromeBar(ctx, mockupId, screenX, screenY, screenW, chromeH);
     }
 
-    if (mockupId === "iphone-slim" || mockupId === "s24-ultra") {
-      ctx.fillStyle = "rgba(0,0,0,0.85)";
+    if (isPhone) {
+      ctx.fillStyle = "#000";
       roundRectPath(
         ctx,
-        contentX + contentW / 2 - contentW * 0.12,
-        contentY + 8,
-        contentW * 0.24,
-        10,
-        6,
+        screenX + screenW * 0.32,
+        screenY + Math.max(6, bezel * 0.25),
+        screenW * 0.36,
+        Math.max(10, screenH * 0.028),
+        8,
       );
       ctx.fill();
     }
 
     ctx.save();
     if (zoom) {
-      const ox = contentX + (zoom.focusX / 100) * contentW;
+      const ox = screenX + (zoom.focusX / 100) * screenW;
       const oy = videoAreaY + (zoom.focusY / 100) * videoAreaH;
       ctx.translate(ox, oy);
       ctx.scale(zoom.scale, zoom.scale);
@@ -388,9 +434,9 @@ export function drawStudioFrame(input: DrawFrameInput): void {
       drawMediaLayer(
         ctx,
         layer,
-        contentX,
+        screenX,
         videoAreaY,
-        contentW,
+        screenW,
         videoAreaH,
         gradeFilter,
       );
@@ -409,18 +455,14 @@ export function drawStudioFrame(input: DrawFrameInput): void {
   const els = [...studio.canvasElements]
     .filter((e) => e.visible !== false)
     .sort((a, b) => a.zIndex - b.zIndex);
+  const elX = use3d ? contentX : screenX;
+  const elY = use3d ? contentY : videoAreaY;
+  const elW = use3d ? contentW : screenW;
+  const elH = use3d ? contentH : videoAreaH;
   for (const el of els) {
     const resolved = resolveCanvasElementAt(el, timeSec, durationHint);
     if (!resolved.active) continue;
-    drawElement(
-      ctx,
-      resolved,
-      contentX,
-      videoAreaY,
-      contentW,
-      videoAreaH,
-      images,
-    );
+    drawElement(ctx, resolved, elX, elY, elW, elH, images);
   }
 
   ctx.restore();

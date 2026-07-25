@@ -17,6 +17,7 @@ import type {
 } from "@video-studio/core";
 import {
   applyClipAnimationPreset,
+  addTrack as addTrackMutator,
   assetFitsTrack,
   collectSnapTargets,
   compositionDuration,
@@ -202,6 +203,7 @@ type EditorState = {
   updateSelectedClipTransform: (partial: Partial<Transform>) => void;
   updateSelectedClipOpacity: (value: number) => void;
   setTrackFlags: (trackId: string, flags: TrackFlags) => void;
+  addTrack: (type: Track["type"]) => void;
   addMarkerAtPlayhead: () => void;
   placeAssetOnTimeline: (
     asset: EditorAsset,
@@ -783,6 +785,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       ),
       updatedAt: new Date().toISOString(),
     });
+  },
+  addTrack: (type) => {
+    const { project, commit } = get();
+    if (!project) return;
+    // Insert video/overlay above audio, audio at end.
+    let insertIndex = project.tracks.length;
+    if (type === "video" || type === "overlay") {
+      const firstAudio = project.tracks.findIndex((t) => t.type === "audio");
+      insertIndex = firstAudio === -1 ? project.tracks.length : firstAudio;
+    }
+    commit(addTrackMutator(project, type, { insertIndex }));
   },
   addMarkerAtPlayhead: () => {
     const { project, playhead, commit } = get();

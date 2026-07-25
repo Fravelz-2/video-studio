@@ -37,6 +37,11 @@ export function EditorClient({ projectId }: Props) {
 
   useEffect(() => {
     const ac = new AbortController();
+    lastSerialized.current = "";
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
     void (async () => {
       try {
         const res = await fetch(`/api/projects/${projectId}`, {
@@ -69,8 +74,9 @@ export function EditorClient({ projectId }: Props) {
                   }),
           }),
         );
-        load(data.project, assets);
-        const p = data.project;
+        // Ensure timeline id matches route (PATCH / load identity).
+        const p = { ...data.project, id: projectId };
+        load(p, assets);
         lastSerialized.current = JSON.stringify({
           name: p.name,
           width: p.width,
@@ -83,7 +89,13 @@ export function EditorClient({ projectId }: Props) {
         if (!ac.signal.aborted) load(emptyEditorProject(projectId), []);
       }
     })();
-    return () => ac.abort();
+    return () => {
+      ac.abort();
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+    };
   }, [projectId, load]);
 
   async function saveProjectNow(force = false) {
@@ -91,6 +103,9 @@ export function EditorClient({ projectId }: Props) {
       pendingForceRef.current = pendingForceRef.current || force;
       return;
     }
+    const storeProject = useProjectStore.getState().project;
+    // Never PATCH route id with a different in-memory project (nav race).
+    if (!storeProject || storeProject.id !== projectId) return;
     const payload = buildPayload();
     if (!payload) return;
     if (!force && payload === lastSerialized.current) {
@@ -108,11 +123,15 @@ export function EditorClient({ projectId }: Props) {
         body: payload,
       });
       if (!res.ok) throw new Error("save failed");
+      // Drop result if user navigated away mid-save.
+      if (useProjectStore.getState().project?.id !== projectId) return;
       lastSerialized.current = payload;
       const current = buildPayload();
       setSaveStatus(current === payload ? "saved" : "dirty");
     } catch {
-      setSaveStatus("error");
+      if (useProjectStore.getState().project?.id === projectId) {
+        setSaveStatus("error");
+      }
     } finally {
       savingRef.current = false;
       if (pendingForceRef.current) {
@@ -128,6 +147,7 @@ export function EditorClient({ projectId }: Props) {
 
   useEffect(() => {
     if (!project) return;
+    if (project.id !== projectId) return;
     const payload = buildPayload();
     if (!payload || payload === lastSerialized.current) return;
     if (useProjectStore.getState().saveStatus !== "dirty") {

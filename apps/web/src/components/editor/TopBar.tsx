@@ -9,7 +9,6 @@ import {
   IconUpload,
   IconUser,
 } from "@/components/icons";
-import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   HeaderMenus,
   type HeaderMenuId,
@@ -36,15 +35,12 @@ async function toggleFullscreen() {
 
 export function TopBar({ onExport }: Props) {
   const [menu, setMenu] = useState<HeaderMenuId>(null);
-  const [mobileOpen, setMobileOpen] = useState(false);
   const project = useProjectStore((s) => s.project);
   const undo = useProjectStore((s) => s.undo);
   const redo = useProjectStore((s) => s.redo);
   const past = useProjectStore((s) => s.past);
   const future = useProjectStore((s) => s.future);
   const saveStatus = useProjectStore((s) => s.saveStatus);
-  const toggleShortcutsHelp = useProjectStore((s) => s.toggleShortcutsHelp);
-  const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const hydrateUser = useUserStore((s) => s.hydrate);
   const avatarDataUrl = useUserStore((s) => s.avatarDataUrl);
   const displayName = useUserStore((s) => s.displayName);
@@ -85,69 +81,6 @@ export function TopBar({ onExport }: Props) {
           Video Studio
         </Link>
         <HeaderMenus menu={menu} setMenu={setMenu} onExport={onExport} />
-        <div className="hidden items-center gap-1 md:flex">
-          <button
-            type="button"
-            title="Atajos de teclado (?)"
-            onClick={() => toggleShortcutsHelp()}
-            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
-          >
-            ?
-          </button>
-          <CreateProjectButton
-            label="Nuevo"
-            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-50"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setMenu(null);
-              openProjectsModal();
-            }}
-            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
-          >
-            Proyectos
-          </button>
-        </div>
-        <div className="relative md:hidden">
-          <button
-            type="button"
-            title="Más acciones"
-            aria-expanded={mobileOpen}
-            onClick={() => setMobileOpen((v) => !v)}
-            className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
-          >
-            ···
-          </button>
-          {mobileOpen ? (
-            <div className="absolute left-0 top-full z-40 mt-1 min-w-[160px] rounded-md border border-border bg-panel py-1 shadow-lg">
-              <CreateProjectButton
-                label="Nuevo"
-                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated disabled:opacity-50"
-              />
-              <button
-                type="button"
-                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated"
-                onClick={() => {
-                  setMobileOpen(false);
-                  openProjectsModal();
-                }}
-              >
-                Proyectos
-              </button>
-              <button
-                type="button"
-                className="block w-full px-3 py-2 text-left text-xs hover:bg-panel-elevated"
-                onClick={() => {
-                  setMobileOpen(false);
-                  toggleShortcutsHelp();
-                }}
-              >
-                Atajos
-              </button>
-            </div>
-          ) : null}
-        </div>
       </div>
 
       <div className="flex flex-col items-center text-center">

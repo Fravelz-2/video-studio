@@ -110,6 +110,7 @@ export interface Transcript {
 export type JobStatus =
   | "queued"
   | "running"
+  | "awaiting_review"
   | "completed"
   | "failed"
   | "cancelled";
@@ -128,7 +129,26 @@ export type PipelineStepKey =
   | "copywriting"
   | "noise-reduce"
   | "highlight-detect"
+  | "clip-batch"
+  | "script"
+  | "tts"
+  | "visuals"
+  | "assemble"
   | "export";
+
+export interface HighlightCandidate {
+  start: number;
+  end: number;
+  score: number;
+  reason: string;
+}
+
+export interface ScriptScene {
+  id: string;
+  narration: string;
+  visualHint: string;
+  durationSec: number;
+}
 
 export interface PipelineStepDef {
   key: PipelineStepKey;
@@ -145,6 +165,10 @@ export interface JobPayload {
   presetId?: string;
   steps: PipelineStepDef[];
   exportProfile?: string;
+  prompt?: string;
+  selectedHighlights?: HighlightCandidate[];
+  /** Absolute-or-storage-relative working media path after pause. */
+  workingPath?: string;
 }
 
 export interface JobResult {

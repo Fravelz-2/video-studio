@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconBookmark,
   IconEye,
   IconEyeOff,
+  IconFilm,
   IconLayers2,
   IconLock,
   IconLockOpen,
   IconMagnet,
+  IconMusic,
+  IconPlus,
   IconRedo2,
   IconScissors,
   IconSplit,
@@ -41,6 +44,7 @@ export function TimelinePanel() {
   const splitAtPlayhead = useProjectStore((s) => s.splitAtPlayhead);
   const addMarkerAtPlayhead = useProjectStore((s) => s.addMarkerAtPlayhead);
   const setTrackFlags = useProjectStore((s) => s.setTrackFlags);
+  const addTrack = useProjectStore((s) => s.addTrack);
   const activeTool = useProjectStore((s) => s.activeTool);
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const deleteContextual = useProjectStore((s) => s.deleteContextual);
@@ -51,6 +55,7 @@ export function TimelinePanel() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineBodyRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -305,6 +310,46 @@ export function TimelinePanel() {
               <span className="truncate text-base text-muted">{track.name}</span>
             </div>
           ))}
+          <div className="relative mt-1 px-1">
+            <button
+              type="button"
+              title="Agregar pista"
+              aria-expanded={addMenuOpen}
+              onClick={() => setAddMenuOpen((v) => !v)}
+              className="flex w-full items-center justify-center gap-1 rounded border border-dashed border-border py-1.5 text-base text-muted hover:border-accent hover:text-accent"
+            >
+              <IconPlus className="h-3.5 w-3.5" />
+              Pista
+            </button>
+            {addMenuOpen ? (
+              <div className="absolute left-0 top-full z-20 mt-1 w-full overflow-hidden rounded-md border border-border bg-panel-elevated shadow-lg">
+                {(
+                  [
+                    { type: "video" as const, label: "Video", Icon: IconFilm },
+                    {
+                      type: "overlay" as const,
+                      label: "Overlay",
+                      Icon: IconLayers2,
+                    },
+                    { type: "audio" as const, label: "Audio", Icon: IconMusic },
+                  ] as const
+                ).map(({ type, label, Icon }) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-base text-muted hover:bg-panel hover:text-foreground"
+                    onClick={() => {
+                      addTrack(type);
+                      setAddMenuOpen(false);
+                    }}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         <div

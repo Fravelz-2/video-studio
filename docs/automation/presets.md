@@ -28,16 +28,21 @@ Steps:
 1. `probe`
 2. `silence-cut` (more aggressive)
 3. `transcribe`
-4. `highlight-detect` (top N segments 30–60s)
-5. For each highlight: `fit-vertical` + `burn-captions` + `thumbnail` + `copywriting` + `export`
+4. `highlight-detect` (top N, `awaitReview: true`)
+5. UI review gate → `clip-batch` (N packs under `exports/{job}/clips/`)
 
 ### `long-highlights`
 
 1. `probe`
 2. `transcribe`
-3. `highlight-detect` (scene + energy + NLP)
+3. `highlight-detect` (density + keyword boost, `awaitReview: true`)
 4. User confirmation gate (UI) before batch export
-5. Batch `export` profiles
+5. `clip-batch`
+
+### `prompt-to-video`
+
+1. `script` → `tts` → `visuals` → `assemble` → captions/thumb/copy → `export`
+2. Created via Automate mode **Desde prompt** (no file upload)
 
 ### `captions-only`
 

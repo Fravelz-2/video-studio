@@ -3,48 +3,21 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { MOCKUP_3D_DEVICES, type MockupState } from "@video-studio/core";
+import {
+  applyVideoToMeshes,
+  findScreenMeshes,
+  fitPerspectiveCameraToObject,
+  getMockup3dLayout,
+} from "@/lib/openvid/mockup3d-layout";
 
-type ScreenLayout = {
-  position: [number, number, number];
-  scale: [number, number, number];
-  rotation: [number, number, number];
-  modelScale: number;
-  cameraZ: number;
-};
+const DRACO_PATH = "/openvid/draco/";
 
-const SCREEN_BY_DEVICE: Record<string, ScreenLayout> = {
-  "iphone-15": {
-    position: [0, 0.02, 0.08],
-    scale: [0.72, 1.55, 1],
-    rotation: [0, 0, 0],
-    modelScale: 8,
-    cameraZ: 3.2,
-  },
-  "iphone-13": {
-    position: [0, 0.02, 0.08],
-    scale: [0.7, 1.5, 1],
-    rotation: [0, 0, 0],
-    modelScale: 8,
-    cameraZ: 3.2,
-  },
-  macbook: {
-    position: [0, 0.12, 0.02],
-    scale: [2.2, 1.35, 1],
-    rotation: [-0.18, 0, 0],
-    modelScale: 1.1,
-    cameraZ: 4.2,
-  },
-  ipad: {
-    position: [0, 0.02, 0.06],
-    scale: [1.35, 1.8, 1],
-    rotation: [0, 0, 0],
-    modelScale: 6,
-    cameraZ: 3.6,
-  },
-};
-
-export function getMockup3dModelUrl(deviceId: string | null): string | null {
+export function getMockup3dModelUrl(
+  deviceId: string | null,
+  customUrl?: string | null,
+): string | null {
   if (!deviceId) return null;
+  if (deviceId === "custom") return customUrl ?? null;
   return MOCKUP_3D_DEVICES.find((d) => d.id === deviceId)?.model ?? null;
 }
 
@@ -82,15 +55,14 @@ export class Mockup3DBaker {
     this.renderer.setClearColor(0x000000, 0);
 
     this.scene = new THREE.Scene();
-    const layout = SCREEN_BY_DEVICE[deviceId] ?? SCREEN_BY_DEVICE["iphone-15"];
-    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
-    this.camera.position.set(0, 0.15, layout.cameraZ);
+    this.camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 100);
+    this.camera.position.set(0, 0.1, 2.6);
 
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const key = new THREE.DirectionalLight(0xffffff, 1.1);
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+    const key = new THREE.DirectionalLight(0xffffff, 1.15);
     key.position.set(2.5, 3, 2);
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+    const fill = new THREE.DirectionalLight(0xffffff, 0.4);
     fill.position.set(-2, 1, -1);
     this.scene.add(fill);
 
@@ -104,9 +76,12 @@ export class Mockup3DBaker {
     video: HTMLVideoElement;
     pose?: MockupState["pose"];
     hdriUrl?: string;
+    customModelUrl?: string | null;
   }): Promise<Mockup3DBaker> {
-    const modelUrl = getMockup3dModelUrl(opts.deviceId);
-    if (!modelUrl) throw new Error(`Dispositivo 3D desconocido: ${opts.deviceId}`);
+    const modelUrl = getMockup3dModelUrl(opts.deviceId, opts.customModelUrl);
+    if (!modelUrl) {
+      throw new Error(`Dispositivo 3D desconocido: ${opts.deviceId}`);
+    }
 
     const baker = new Mockup3DBaker(
       opts.width,
@@ -115,11 +90,10 @@ export class Mockup3DBaker {
       opts.video,
     );
 
-    const layout =
-      SCREEN_BY_DEVICE[opts.deviceId] ?? SCREEN_BY_DEVICE["iphone-15"];
+    const layout = getMockup3dLayout(opts.deviceId);
 
     const draco = new DRACOLoader();
-    draco.setDecoderPath("/openvid/draco/");
+    draco.setDecoderPath(DRACO_PATH);
     const loader = new GLTFLoader();
     loader.setDRACOLoader(draco);
 
@@ -140,16 +114,20 @@ export class Mockup3DBaker {
     baker.videoTexture.minFilter = THREE.LinearFilter;
     baker.videoTexture.magFilter = THREE.LinearFilter;
 
-    const screenMat = new THREE.MeshBasicMaterial({
-      map: baker.videoTexture,
-      toneMapped: false,
-    });
-    const screenGeo = new THREE.PlaneGeometry(1, 1);
-    baker.screenMesh = new THREE.Mesh(screenGeo, screenMat);
-    baker.screenMesh.position.set(...layout.position);
-    baker.screenMesh.scale.set(...layout.scale);
-    baker.screenMesh.rotation.set(...layout.rotation);
-    baker.root.add(baker.screenMesh);
+    const screens = findScreenMeshes(model);
+    if (screens.length > 0) {
+      applyVideoToMeshes(screens.slice(0, 2), baker.videoTexture);
+    } else {
+      const screenMat = new THREE.MeshBasicMaterial({
+        map: baker.videoTexture,
+        toneMapped: false,
+      });
+      baker.screenMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), screenMat);
+      baker.screenMesh.position.set(...layout.position);
+      baker.screenMesh.scale.set(...layout.scale);
+      baker.screenMesh.rotation.set(...layout.rotation);
+      baker.root.add(baker.screenMesh);
+    }
 
     if (opts.pose) {
       baker.applyPose(opts.pose);
@@ -162,37 +140,28 @@ export class Mockup3DBaker {
         tex.mapping = THREE.EquirectangularReflectionMapping;
         baker.scene.environment = tex;
       } catch {
-        /* lights-only fallback */
+        /* lights-only */
       }
     }
 
     baker.fitCamera();
+    draco.dispose();
     return baker;
   }
 
   applyPose(pose: MockupState["pose"]) {
+    const s = Math.max(0.15, pose.scale ?? 1);
     this.root.position.set(pose.x * 0.01, pose.y * 0.01, pose.z * 0.01);
     this.root.rotation.set(
       (pose.rotX * Math.PI) / 180,
       (pose.rotY * Math.PI) / 180,
       (pose.rotZ * Math.PI) / 180,
     );
+    this.root.scale.setScalar(s);
   }
 
   private fitCamera() {
-    const box = new THREE.Box3().setFromObject(this.root);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const layout =
-      SCREEN_BY_DEVICE[this.deviceId] ?? SCREEN_BY_DEVICE["iphone-15"];
-    this.camera.position.set(
-      center.x,
-      center.y + size.y * 0.05,
-      center.z + maxDim * (layout.cameraZ / 3),
-    );
-    this.camera.lookAt(center);
-    this.camera.updateProjectionMatrix();
+    fitPerspectiveCameraToObject(this.camera, this.root, { padding: 1.4 });
   }
 
   setSize(width: number, height: number) {
@@ -201,9 +170,9 @@ export class Mockup3DBaker {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.fitCamera();
   }
 
-  /** Renders current video frame into baker.canvas (transparent bg). */
   renderFrame() {
     if (this.disposed) return;
     if (this.videoTexture) this.videoTexture.needsUpdate = true;

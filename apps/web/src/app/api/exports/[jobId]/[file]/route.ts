@@ -14,6 +14,8 @@ const ALLOWED = new Set([
   "captions.srt",
   "copy.json",
   "cover.jpg",
+  "clips.zip",
+  "script.json",
 ]);
 
 export async function GET(_req: Request, { params }: Params) {
@@ -64,7 +66,9 @@ export async function GET(_req: Request, { params }: Params) {
         ? "application/json"
         : abs.endsWith(".jpg")
           ? "image/jpeg"
-          : "application/octet-stream";
+          : abs.endsWith(".zip")
+            ? "application/zip"
+            : "application/octet-stream";
   return new NextResponse(webStream, {
     headers: {
       "Content-Type": type,

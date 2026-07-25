@@ -1,18 +1,29 @@
-import { applySilenceCuts, createId } from "@video-studio/core";
+import {
+  applySilenceCuts,
+  buildCopyFromTranscript,
+  createId,
+  createKeyframe,
+  scoreHighlightWindows,
+  type ScriptScene,
+} from "@video-studio/core";
 import { prisma, relativeToStorage } from "@video-studio/db";
 import {
   detectKeepRanges,
+  estimateFaceCenterX,
   exportMedia,
   extractThumbnail,
-  fitVerticalCenter,
+  fitVerticalSmart,
   mixBedMusic,
   noiseReduce,
   probeFile,
+  trimSegment,
   wordsToCues,
   writeSrtFile,
+  getFfmpegPath,
+  runCommand,
 } from "@video-studio/media";
 import { spawn } from "node:child_process";
-import { access, readdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { StepHandler } from "./types";
 
@@ -76,7 +87,6 @@ const exportStep: StepHandler = async (ctx) => {
   } catch {
     /* no srt */
   }
-  // If already correct container from prior step and profile youtube, copy
   await exportMedia({
     input: ctx.workingPath,
     output: out,
@@ -142,7 +152,6 @@ async function runWhisper(
     return [];
   }
 
-  // Prefer python faster-whisper sidecar; fall back to stub segments from duration
   const script = path.resolve(
     path.dirname(new URL(import.meta.url).pathname),
     "../../python/transcribe.py",
@@ -172,6 +181,11 @@ async function runWhisper(
     const parsed = JSON.parse(raw) as {
       words: Array<{ start: number; end: number; text: string }>;
     };
+    if (!parsed.words?.length) {
+      throw new Error(
+        "Whisper returned no words — check audio or install faster-whisper",
+      );
+    }
     return parsed.words.map((w) => ({
       id: createId(),
       start: w.start,
@@ -179,20 +193,10 @@ async function runWhisper(
       text: w.text,
     }));
   } catch (err) {
-    await log(
-      `whisper sidecar unavailable (${err instanceof Error ? err.message : err}); using placeholder cues`,
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(
+      `ASR failed (${msg}). Install: pip install -r apps/worker/python/requirements.txt then retry. Set WHISPER_MODE=off only for empty-transcript tests.`,
     );
-    const { probeFile } = await import("@video-studio/media");
-    const p = await probeFile(mediaPath);
-    const dur = p.durationSec ?? 10;
-    return [
-      {
-        id: createId(),
-        start: 0,
-        end: Math.min(3, dur),
-        text: "Transcripción pendiente — instala faster-whisper",
-      },
-    ];
   }
 }
 
@@ -220,11 +224,14 @@ const burnCaptions: StepHandler = async (ctx) => {
 const fitVertical: StepHandler = async (ctx) => {
   await ctx.updateProgress(20);
   const out = path.join(ctx.workDir, "vertical.mp4");
-  await fitVerticalCenter(ctx.workingPath, out);
+  const faceX = await estimateFaceCenterX(ctx.workingPath);
+  const mode = await fitVerticalSmart(ctx.workingPath, out, faceX);
+  await ctx.log(`fit-vertical mode=${mode} faceX=${faceX.toFixed(2)}`);
   await ctx.updateProgress(100);
   return {
     project: { ...ctx.project, width: 1080, height: 1920 },
     workingPath: out,
+    result: { mode, faceX },
   };
 };
 
@@ -252,9 +259,27 @@ const noiseReduceStep: StepHandler = async (ctx) => {
 };
 
 const autoZoom: StepHandler = async (ctx) => {
-  await ctx.updateProgress(50);
-  const { createKeyframe } = await import("@video-studio/core");
-  // Write generic animation tracks on first video clip (mild punch-in).
+  await ctx.updateProgress(30);
+  const tr = await prisma.transcript.findFirst({
+    where: { projectId: ctx.project.id },
+    orderBy: { createdAt: "desc" },
+  });
+  const words = tr
+    ? (JSON.parse(tr.wordsJson) as Array<{
+        start: number;
+        end: number;
+        text: string;
+      }>)
+    : [];
+
+  const peaks: number[] = [];
+  const win = 2.5;
+  for (let t = 0; t < (words.at(-1)?.end ?? 0); t += win) {
+    const n = words.filter((w) => w.start >= t && w.start < t + win).length;
+    if (n >= 6) peaks.push(t + win / 2);
+  }
+  if (!peaks.length) peaks.push(1.5);
+
   const tracks = ctx.project.tracks.map((t) => {
     if (t.type !== "video") return t;
     return {
@@ -263,8 +288,14 @@ const autoZoom: StepHandler = async (ctx) => {
         if (idx !== 0) return c;
         const scaleKfs = [
           createKeyframe(0, 1, "easeOutQuart"),
-          createKeyframe(c.duration * 0.3, 1.08, "easeInOutQuart"),
-          createKeyframe(c.duration * 0.7, 1.05, "easeInOut"),
+          ...peaks.slice(0, 4).flatMap((pt) => {
+            const local = Math.min(c.duration * 0.9, Math.max(0.2, pt));
+            return [
+              createKeyframe(Math.max(0, local - 0.35), 1, "easeInOut"),
+              createKeyframe(local, 1.1, "easeOutQuart"),
+              createKeyframe(Math.min(c.duration, local + 0.5), 1.04, "easeInOut"),
+            ];
+          }),
           createKeyframe(c.duration, 1, "linear"),
         ];
         const animation = [
@@ -289,7 +320,7 @@ const autoZoom: StepHandler = async (ctx) => {
     };
   });
   await ctx.updateProgress(100);
-  await ctx.log("auto-zoom keyframes applied to project");
+  await ctx.log(`auto-zoom peaks=${peaks.length}`);
   return { project: { ...ctx.project, tracks } };
 };
 
@@ -331,12 +362,12 @@ const copywriting: StepHandler = async (ctx) => {
     orderBy: { createdAt: "desc" },
   });
   const text = tr?.fullText ?? ctx.project.name;
-  const first = text.split(/[.!?]/)[0]?.trim() || ctx.project.name;
-  const title = first.slice(0, 80);
-  const description = text.slice(0, 500);
-  const hashtags = ["#shorts", "#video", "#edicion", "#ia"];
+  const payload = buildCopyFromTranscript(
+    text,
+    ctx.project.name,
+    String(ctx.options.platform ?? "youtube_shorts"),
+  );
   const jsonPath = path.join(ctx.outDir, "copy.json");
-  const payload = { title, description, hashtags };
   await writeFile(jsonPath, JSON.stringify(payload, null, 2), "utf8");
   await ctx.updateProgress(100);
   return {
@@ -362,31 +393,7 @@ const highlightDetect: StepHandler = async (ctx) => {
       }>)
     : [];
   const max = Number(ctx.options.maxHighlights ?? 5);
-  const windowSec = 45;
-  const highlights: Array<{
-    start: number;
-    end: number;
-    score: number;
-    reason: string;
-  }> = [];
-  if (words.length) {
-    const duration = words[words.length - 1].end;
-    for (let t = 0; t < duration && highlights.length < max; t += windowSec) {
-      const slice = words.filter((w) => w.start >= t && w.start < t + windowSec);
-      const score = Math.min(1, slice.length / 40);
-      if (score > 0.2) {
-        highlights.push({
-          start: t,
-          end: Math.min(duration, t + windowSec),
-          score,
-          reason: slice
-            .slice(0, 8)
-            .map((w) => w.text)
-            .join(" "),
-        });
-      }
-    }
-  }
+  const highlights = scoreHighlightWindows(words, { maxHighlights: max });
   const markers = highlights.map((h) => ({
     id: createId(),
     time: h.start,
@@ -395,13 +402,431 @@ const highlightDetect: StepHandler = async (ctx) => {
     kind: "highlight" as const,
   }));
   await ctx.updateProgress(100);
+  await ctx.log(`highlights=${highlights.length}`);
   return {
     project: {
       ...ctx.project,
       markers: [...ctx.project.markers, ...markers],
     },
-    result: { highlights },
+    result: {
+      highlights,
+      awaitReview: ctx.options.awaitReview !== false,
+    },
   };
+};
+
+const clipBatch: StepHandler = async (ctx) => {
+  await ctx.updateProgress(5);
+  const selected = (ctx.options.selectedHighlights as
+    | Array<{ start: number; end: number; score?: number; reason?: string }>
+    | undefined) ?? [];
+  if (!selected.length) {
+    throw new Error("clip-batch requires selectedHighlights (resume after review)");
+  }
+
+  const clipsRoot = path.join(ctx.outDir, "clips");
+  await mkdir(clipsRoot, { recursive: true });
+  const profile = String(ctx.options.profile ?? "shorts-1080");
+  const artifacts: Array<{
+    kind: "video" | "audio" | "srt" | "image" | "json";
+    path: string;
+    label: string;
+  }> = [];
+
+  const tr = await prisma.transcript.findFirst({
+    where: { projectId: ctx.project.id },
+    orderBy: { createdAt: "desc" },
+  });
+  const words = tr
+    ? (JSON.parse(tr.wordsJson) as Array<{
+        start: number;
+        end: number;
+        text: string;
+      }>)
+    : [];
+
+  for (let i = 0; i < selected.length; i++) {
+    const h = selected[i];
+    const dir = path.join(clipsRoot, String(i + 1));
+    await mkdir(dir, { recursive: true });
+    const trimmed = path.join(dir, "trim.mp4");
+    await trimSegment(ctx.workingPath, trimmed, h.start, h.end);
+
+    const vertical = path.join(dir, "vertical.mp4");
+    await fitVerticalSmart(trimmed, vertical);
+
+    const sliceWords = words
+      .filter((w) => w.start >= h.start && w.end <= h.end)
+      .map((w) => ({
+        ...w,
+        start: Math.max(0, w.start - h.start),
+        end: Math.max(0, w.end - h.start),
+      }));
+    const srtPath = path.join(dir, "captions.srt");
+    await writeSrtFile(srtPath, wordsToCues(sliceWords));
+
+    const out = path.join(dir, "output.mp4");
+    await exportMedia({
+      input: vertical,
+      output: out,
+      profile,
+      subtitleFile: srtPath,
+    });
+
+    const thumb = path.join(dir, "cover.jpg");
+    await extractThumbnail(out, thumb, 0.5);
+
+    const copy = buildCopyFromTranscript(
+      sliceWords.map((w) => w.text).join(" ") || h.reason || "Clip",
+      `${ctx.project.name} · clip ${i + 1}`,
+    );
+    const copyPath = path.join(dir, "copy.json");
+    await writeFile(copyPath, JSON.stringify(copy, null, 2), "utf8");
+
+    artifacts.push(
+      { kind: "video", path: relativeToStorage(out), label: `clip-${i + 1}` },
+      { kind: "srt", path: relativeToStorage(srtPath), label: `clip-${i + 1}-srt` },
+      { kind: "image", path: relativeToStorage(thumb), label: `clip-${i + 1}-thumb` },
+      { kind: "json", path: relativeToStorage(copyPath), label: `clip-${i + 1}-copy` },
+    );
+    await ctx.updateProgress(Math.round(((i + 1) / selected.length) * 100));
+  }
+
+  // Best-effort zip via system zip
+  const zipPath = path.join(ctx.outDir, "clips.zip");
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn("zip", ["-r", zipPath, "clips"], { cwd: ctx.outDir });
+      child.on("error", reject);
+      child.on("close", (code) =>
+        code === 0 ? resolve() : reject(new Error(`zip exit ${code}`)),
+      );
+    });
+    artifacts.push({
+      kind: "json",
+      path: relativeToStorage(zipPath),
+      label: "clips-zip",
+    });
+  } catch {
+    await ctx.log("zip unavailable — clips folder only");
+  }
+
+  return {
+    project: ctx.project,
+    artifacts,
+    result: { clipCount: selected.length },
+  };
+};
+
+/** Feature B: script from prompt */
+const scriptStep: StepHandler = async (ctx) => {
+  await ctx.updateProgress(20);
+  const prompt = String(ctx.options.prompt ?? ctx.project.name ?? "").trim();
+  if (!prompt) throw new Error("script step requires a prompt");
+
+  const sentences = prompt
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const chunks =
+    sentences.length >= 2
+      ? sentences.slice(0, 6)
+      : prompt.match(/.{1,120}(\s|$)/g)?.map((s) => s.trim()).filter(Boolean).slice(0, 5) ?? [
+          prompt,
+        ];
+
+  const scenes: ScriptScene[] = chunks.map((narration, i) => ({
+    id: createId(),
+    narration,
+    visualHint: narration.slice(0, 48) || `scene-${i + 1}`,
+    durationSec: Math.min(8, Math.max(3, narration.split(/\s+/).length * 0.45)),
+  }));
+
+  const jsonPath = path.join(ctx.outDir, "script.json");
+  await writeFile(jsonPath, JSON.stringify({ prompt, scenes }, null, 2), "utf8");
+  await ctx.updateProgress(100);
+  return {
+    project: ctx.project,
+    artifacts: [
+      { kind: "json", path: relativeToStorage(jsonPath), label: "script" },
+    ],
+    result: { scenes, prompt },
+  };
+};
+
+const ttsStep: StepHandler = async (ctx) => {
+  await ctx.updateProgress(10);
+  const scriptPath = path.join(ctx.outDir, "script.json");
+  const raw = JSON.parse(await (await import("node:fs/promises")).readFile(scriptPath, "utf8")) as {
+    scenes: ScriptScene[];
+  };
+  const voiceDir = path.join(ctx.workDir, "voice");
+  await mkdir(voiceDir, { recursive: true });
+  const parts: string[] = [];
+  let t = 0;
+  const cues: Array<{ start: number; end: number; text: string }> = [];
+
+  for (let i = 0; i < raw.scenes.length; i++) {
+    const scene = raw.scenes[i];
+    const wav = path.join(voiceDir, `line-${i}.wav`);
+    // Prefer espeak-ng; fall back to ffmpeg sine bed of matching duration
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn("espeak-ng", [
+          "-w",
+          wav,
+          "-s",
+          "155",
+          scene.narration,
+        ]);
+        child.on("error", reject);
+        child.on("close", (code) =>
+          code === 0 ? resolve() : reject(new Error(`espeak ${code}`)),
+        );
+      });
+    } catch {
+      await runCommand(getFfmpegPath(), [
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        `sine=frequency=440:duration=${scene.durationSec}`,
+        wav,
+      ]);
+      await ctx.log(`tts fallback sine for scene ${i + 1}`);
+    }
+    parts.push(wav);
+    cues.push({
+      start: t,
+      end: t + scene.durationSec,
+      text: scene.narration,
+    });
+    t += scene.durationSec;
+  }
+
+  const listFile = path.join(voiceDir, "list.txt");
+  await writeFile(
+    listFile,
+    parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"),
+    "utf8",
+  );
+  const vo = path.join(ctx.workDir, "voiceover.wav");
+  await runCommand(getFfmpegPath(), [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listFile,
+    "-c",
+    "copy",
+    vo,
+  ]);
+
+  const srtPath = path.join(ctx.outDir, "captions.srt");
+  await writeSrtFile(srtPath, cues);
+  const fullText = cues.map((c) => c.text).join(" ");
+  const transcriptId = createId();
+  await prisma.transcript.create({
+    data: {
+      id: transcriptId,
+      projectId: ctx.project.id,
+      language: "es",
+      wordsJson: JSON.stringify(
+        cues.flatMap((c) =>
+          c.text.split(/\s+/).map((text, i, arr) => {
+            const dur = (c.end - c.start) / arr.length;
+            return {
+              id: createId(),
+              start: c.start + i * dur,
+              end: c.start + (i + 1) * dur,
+              text,
+            };
+          }),
+        ),
+      ),
+      fullText,
+    },
+  });
+
+  await ctx.updateProgress(100);
+  return {
+    project: { ...ctx.project, transcriptId },
+    workingPath: vo,
+    artifacts: [
+      { kind: "audio", path: relativeToStorage(vo), label: "voiceover" },
+      { kind: "srt", path: relativeToStorage(srtPath), label: "captions" },
+    ],
+    result: { durationSec: t },
+  };
+};
+
+const visualsStep: StepHandler = async (ctx) => {
+  await ctx.updateProgress(10);
+  const scriptPath = path.join(ctx.outDir, "script.json");
+  const raw = JSON.parse(await (await import("node:fs/promises")).readFile(scriptPath, "utf8")) as {
+    scenes: ScriptScene[];
+  };
+  const visDir = path.join(ctx.workDir, "visuals");
+  await mkdir(visDir, { recursive: true });
+  const clips: string[] = [];
+  const colors = ["2a1a3a", "1a2a3a", "1a3a2a", "3a2a1a", "1a1a3a"];
+
+  for (let i = 0; i < raw.scenes.length; i++) {
+    const scene = raw.scenes[i];
+    const mp4 = path.join(visDir, `scene-${i}.mp4`);
+    const color = colors[i % colors.length];
+    const label = scene.visualHint.replace(/:/g, " ").slice(0, 40);
+    await runCommand(getFfmpegPath(), [
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=0x${color}:s=1080x1920:d=${scene.durationSec}`,
+      "-vf",
+      `drawtext=text='${label.replace(/'/g, "’")}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2`,
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      mp4,
+    ]);
+    clips.push(mp4);
+    await ctx.updateProgress(Math.round(((i + 1) / raw.scenes.length) * 90));
+  }
+
+  const listFile = path.join(visDir, "list.txt");
+  await writeFile(
+    listFile,
+    clips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"),
+    "utf8",
+  );
+  const visuals = path.join(ctx.workDir, "visuals.mp4");
+  await runCommand(getFfmpegPath(), [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listFile,
+    "-c",
+    "copy",
+    visuals,
+  ]);
+  await ctx.updateProgress(100);
+  return {
+    project: { ...ctx.project, width: 1080, height: 1920 },
+    workingPath: visuals,
+    result: { sceneCount: clips.length },
+  };
+};
+
+const assembleStep: StepHandler = async (ctx) => {
+  await ctx.updateProgress(20);
+  const vo = path.join(ctx.workDir, "voiceover.wav");
+  const visuals = path.join(ctx.workDir, "visuals.mp4");
+  const out = path.join(ctx.workDir, "assembled.mp4");
+  try {
+    await access(vo);
+    await runCommand(getFfmpegPath(), [
+      "-y",
+      "-i",
+      visuals,
+      "-i",
+      vo,
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-shortest",
+      out,
+    ]);
+  } catch {
+    await runCommand(getFfmpegPath(), ["-y", "-i", visuals, "-c", "copy", out]);
+  }
+
+  const scriptPath = path.join(ctx.outDir, "script.json");
+  let scenes: ScriptScene[] = [];
+  try {
+    const raw = JSON.parse(
+      await (await import("node:fs/promises")).readFile(scriptPath, "utf8"),
+    ) as { scenes: ScriptScene[] };
+    scenes = raw.scenes;
+  } catch {
+    /* ignore */
+  }
+
+  let t = 0;
+  const videoClips = scenes.map((s) => {
+    const clip = {
+      id: createId(),
+      assetId: ctx.assetId,
+      start: t,
+      duration: s.durationSec,
+      in: 0,
+      out: s.durationSec,
+      transform: {
+        x: 0,
+        y: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      },
+      effects: [],
+      label: s.visualHint.slice(0, 40),
+    };
+    t += s.durationSec;
+    return clip;
+  });
+
+  const project = {
+    ...ctx.project,
+    width: 1080,
+    height: 1920,
+    tracks: [
+      {
+        id: "v1",
+        type: "video" as const,
+        name: "Video",
+        clips: videoClips,
+        muted: false,
+        locked: false,
+        hidden: false,
+      },
+      {
+        id: "a1",
+        type: "audio" as const,
+        name: "VO",
+        clips: [
+          {
+            id: createId(),
+            assetId: ctx.assetId,
+            start: 0,
+            duration: t || 1,
+            in: 0,
+            out: t || 1,
+            transform: {
+              x: 0,
+              y: 0,
+              scaleX: 1,
+              scaleY: 1,
+              rotation: 0,
+            },
+            effects: [],
+            label: "Voiceover",
+          },
+        ],
+        muted: false,
+        locked: false,
+        hidden: false,
+      },
+    ],
+  };
+
+  await ctx.updateProgress(100);
+  return { project, workingPath: out, result: { durationSec: t } };
 };
 
 export const stepHandlers: Partial<Record<string, StepHandler>> = {
@@ -417,4 +842,9 @@ export const stepHandlers: Partial<Record<string, StepHandler>> = {
   "bed-music": bedMusic,
   copywriting,
   "highlight-detect": highlightDetect,
+  "clip-batch": clipBatch,
+  script: scriptStep,
+  tts: ttsStep,
+  visuals: visualsStep,
+  assemble: assembleStep,
 };

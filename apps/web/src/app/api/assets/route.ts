@@ -15,7 +15,10 @@ export const runtime = "nodejs";
 
 const DEFAULT_MAX_UPLOAD_BYTES = 524_288_000; // 500 MiB
 
-const EXT_BY_MIME: Record<string, { ext: string; kind: "video" | "audio" | "image" }> = {
+const EXT_BY_MIME: Record<
+  string,
+  { ext: string; kind: "video" | "audio" | "image" | "model" }
+> = {
   "video/mp4": { ext: ".mp4", kind: "video" },
   "video/webm": { ext: ".webm", kind: "video" },
   "video/quicktime": { ext: ".mov", kind: "video" },
@@ -27,9 +30,14 @@ const EXT_BY_MIME: Record<string, { ext: string; kind: "video" | "audio" | "imag
   "image/jpeg": { ext: ".jpg", kind: "image" },
   "image/png": { ext: ".png", kind: "image" },
   "image/webp": { ext: ".webp", kind: "image" },
+  "model/gltf-binary": { ext: ".glb", kind: "model" },
+  "model/gltf+json": { ext: ".gltf", kind: "model" },
 };
 
-const EXT_FALLBACK: Record<string, { mime: string; kind: "video" | "audio" | "image" }> = {
+const EXT_FALLBACK: Record<
+  string,
+  { mime: string; kind: "video" | "audio" | "image" | "model" }
+> = {
   ".mp4": { mime: "video/mp4", kind: "video" },
   ".webm": { mime: "video/webm", kind: "video" },
   ".mov": { mime: "video/quicktime", kind: "video" },
@@ -40,6 +48,8 @@ const EXT_FALLBACK: Record<string, { mime: string; kind: "video" | "audio" | "im
   ".jpeg": { mime: "image/jpeg", kind: "image" },
   ".png": { mime: "image/png", kind: "image" },
   ".webp": { mime: "image/webp", kind: "image" },
+  ".glb": { mime: "model/gltf-binary", kind: "model" },
+  ".gltf": { mime: "model/gltf+json", kind: "model" },
 };
 
 function maxUploadBytes(): number {

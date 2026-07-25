@@ -17,13 +17,6 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { stepHandlers } from "./steps/index";
 
-export interface RunnerContext {
-  jobId: string;
-  workingPath: string;
-  project: Project;
-  sourcePath: string;
-}
-
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
   try {
@@ -87,13 +80,24 @@ export async function runJob(jobId: string): Promise<void> {
   await mkdir(workDir, { recursive: true });
   await mkdir(outDir, { recursive: true });
 
-  let workingPath = sourcePath;
+  let workingPath =
+    payload.workingPath != null
+      ? absoluteFromStorage(payload.workingPath)
+      : sourcePath;
   let currentProject = project;
+  const priorResult = parseJson<{
+    artifacts?: Array<{
+      kind: "video" | "audio" | "srt" | "image" | "json";
+      path: string;
+      label: string;
+    }>;
+    highlights?: unknown;
+  }>(jobRow.resultJson, {});
   const artifacts: Array<{
     kind: "video" | "audio" | "srt" | "image" | "json";
     path: string;
     label: string;
-  }> = [];
+  }> = [...(priorResult.artifacts ?? [])];
 
   const weights = jobRow.steps.map(() => 1);
   const totalWeight = weights.reduce((a: number, b: number) => a + b, 0) || 1;
@@ -102,6 +106,22 @@ export async function runJob(jobId: string): Promise<void> {
     for (let i = 0; i < jobRow.steps.length; i++) {
       const stepRow = jobRow.steps[i];
       const key = stepRow.key as PipelineStepKey;
+
+      if (stepRow.status === "completed") {
+        const stepResult = parseJson<{ workingPath?: string }>(
+          stepRow.resultJson,
+          {},
+        );
+        if (stepResult.workingPath) {
+          try {
+            workingPath = absoluteFromStorage(stepResult.workingPath);
+          } catch {
+            /* keep */
+          }
+        }
+        continue;
+      }
+
       await prisma.jobStep.update({
         where: { id: stepRow.id },
         data: { status: "running", progress: 0 },
@@ -109,8 +129,18 @@ export async function runJob(jobId: string): Promise<void> {
       await appendJobLog("step.started", { jobId, key });
 
       const handler = stepHandlers[key];
-      const stepOptions =
+      let stepOptions =
         payload.steps.find((s) => s.key === key)?.options ?? {};
+
+      if (key === "clip-batch" && payload.selectedHighlights?.length) {
+        stepOptions = {
+          ...stepOptions,
+          selectedHighlights: payload.selectedHighlights,
+        };
+      }
+      if (key === "script" && payload.prompt) {
+        stepOptions = { ...stepOptions, prompt: payload.prompt };
+      }
 
       if (!handler) {
         await prisma.jobStep.update({
@@ -161,15 +191,57 @@ export async function runJob(jobId: string): Promise<void> {
       if (result.workingPath) workingPath = result.workingPath;
       if (result.artifacts) artifacts.push(...result.artifacts);
 
+      const stepResultPayload = {
+        ...(result.result ?? {}),
+        ...(result.workingPath
+          ? { workingPath: relativeToStorage(result.workingPath) }
+          : {}),
+      };
+
       await prisma.jobStep.update({
         where: { id: stepRow.id },
         data: {
           status: "completed",
           progress: 100,
-          resultJson: result.result ? JSON.stringify(result.result) : null,
+          resultJson: JSON.stringify(stepResultPayload),
         },
       });
       await appendJobLog("step.completed", { jobId, key });
+
+      // Review gate after highlight-detect
+      if (
+        key === "highlight-detect" &&
+        result.result?.awaitReview !== false &&
+        !(payload.selectedHighlights && payload.selectedHighlights.length)
+      ) {
+        const nextPayload: JobPayload = {
+          ...payload,
+          workingPath: relativeToStorage(workingPath),
+        };
+        await prisma.job.update({
+          where: { id: jobId },
+          data: {
+            status: "awaiting_review",
+            progress: ((i + 1) / jobRow.steps.length) * 100,
+            payloadJson: JSON.stringify(nextPayload),
+            resultJson: JSON.stringify({
+              artifacts,
+              highlights: result.result?.highlights ?? [],
+              workingPath: relativeToStorage(workingPath),
+            }),
+          },
+        });
+        await prisma.project.update({
+          where: { id: jobRow.projectId },
+          data: {
+            timelineJson: JSON.stringify(currentProject),
+            width: currentProject.width,
+            height: currentProject.height,
+          },
+        });
+        await appendJobLog("job.awaiting_review", { jobId });
+        return;
+      }
     }
 
     await prisma.project.update({
@@ -181,7 +253,6 @@ export async function runJob(jobId: string): Promise<void> {
       },
     });
 
-    // Ensure final video artifact
     if (!artifacts.some((a) => a.kind === "video")) {
       const finalOut = path.join(outDir, "output.mp4");
       const { runCommand, getFfmpegPath } = await import("@video-studio/media");
@@ -212,6 +283,16 @@ export async function runJob(jobId: string): Promise<void> {
     await appendJobLog("job.completed", { jobId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    // Mark current running step failed
+    const runningStep = await prisma.jobStep.findFirst({
+      where: { jobId, status: "running" },
+    });
+    if (runningStep) {
+      await prisma.jobStep.update({
+        where: { id: runningStep.id },
+        data: { status: "failed", log: message.slice(0, 4000) },
+      });
+    }
     await failJob(jobId, message);
   }
 }

@@ -156,8 +156,8 @@ export function ClientExportPanel() {
       ) : null}
       {error ? <p className="text-base text-danger">{error}</p> : null}
       <p className="text-base text-muted">
-        Ambos modos exportan la composición (clips, look, elementos, audio).
-        Rápido sugiere 720p para ir más ágil.
+        Ambos modos exportan la composición (clips, look, elementos, audio). Si el
+        navegador no tiene H.264, se usa el encoder interno (ffmpeg).
       </p>
     </div>
   );

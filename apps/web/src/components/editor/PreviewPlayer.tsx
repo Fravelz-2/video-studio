@@ -51,7 +51,8 @@ export function PreviewPlayer() {
 
   const duration = compositionDuration(project);
   const frame = resolvePlaybackAt(project, playhead);
-  const primary = frame.primary;
+  const primary = frame.mediaPrimary ?? frame.primary;
+  const overlayLayers = frame.overlayLayers;
   const primaryAsset = primary
     ? assets.find((a) => a.id === primary.clip.assetId) ?? null
     : null;
@@ -61,6 +62,13 @@ export function PreviewPlayer() {
     isVideoAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
   const stillImageSrc =
     isImageAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
+  const overlayItems = overlayLayers.map((layer) => {
+    const asset = assets.find((a) => a.id === layer.clip.assetId);
+    return {
+      clip: layer.clip,
+      src: asset ? `/api/media/${asset.id}` : null,
+    };
+  });
   const fps = project?.fps ?? 30;
   const frameW = project?.width ?? 1920;
   const frameH = project?.height ?? 1080;
@@ -195,7 +203,8 @@ export function PreviewPlayer() {
       if (!v || cancelled || scrubbing.current || seekingRef.current) return;
       if (!videoDrivenRef.current) return;
 
-      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      const f = resolvePlaybackAt(store.project, store.playhead);
+      const layer = f.mediaPrimary ?? f.primary;
       const clip = layer?.clip;
       if (!clip) {
         detachVideoListeners();
@@ -227,7 +236,8 @@ export function PreviewPlayer() {
 
     function onEnded() {
       const store = useProjectStore.getState();
-      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      const f = resolvePlaybackAt(store.project, store.playhead);
+      const layer = f.mediaPrimary ?? f.primary;
       detachVideoListeners();
       videoDrivenRef.current = false;
       if (!layer) {
@@ -253,7 +263,8 @@ export function PreviewPlayer() {
         const store = useProjectStore.getState();
         if (!store.playing) return;
 
-        const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+        const f = resolvePlaybackAt(store.project, store.playhead);
+      const layer = f.mediaPrimary ?? f.primary;
         const asset = layer
           ? store.assets.find((a) => a.id === layer.clip.assetId)
           : null;
@@ -293,7 +304,8 @@ export function PreviewPlayer() {
 
       const v = videoRef.current;
       const store = useProjectStore.getState();
-      const layer = resolvePlaybackAt(store.project, store.playhead).primary;
+      const f = resolvePlaybackAt(store.project, store.playhead);
+      const layer = f.mediaPrimary ?? f.primary;
       const asset = layer
         ? store.assets.find((a) => a.id === layer.clip.assetId)
         : null;
@@ -425,6 +437,7 @@ export function PreviewPlayer() {
             videoRef={videoRef}
             previewSrc={previewSrc}
             stillImageSrc={stillImageSrc}
+            overlayItems={overlayItems}
             filterCss={filter}
             activeClip={primary?.clip ?? null}
             muted={muteVideo}
