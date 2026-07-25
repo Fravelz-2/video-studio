@@ -22,6 +22,18 @@ type Props = {
   onExport: () => void;
 };
 
+async function toggleFullscreen() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      await document.exitFullscreen();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function TopBar({ onExport }: Props) {
   const [menu, setMenu] = useState<HeaderMenuId>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -52,18 +64,6 @@ export function TopBar({ onExport }: Props) {
           : saveStatus === "error"
             ? "Error al guardar"
             : "Listo";
-
-  async function toggleFullscreen() {
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch {
-      /* ignore */
-    }
-  }
 
   return (
     <header className="flex min-h-14 shrink-0 items-center gap-4 bg-transparent px-5 py-3">

@@ -29,6 +29,27 @@ function KindIcon({ kind }: { kind: EditorAsset["kind"] }) {
   return <IconFilm className="h-4 w-4 text-accent" />;
 }
 
+async function probeDuration(
+  assetId: string,
+  kind: EditorAsset["kind"],
+): Promise<number | null> {
+  if (kind !== "video" && kind !== "audio") return kind === "image" ? 5 : null;
+  return new Promise((resolve) => {
+    const el = document.createElement(kind === "audio" ? "audio" : "video");
+    el.preload = "metadata";
+    el.src = `/api/media/${assetId}`;
+    const done = (v: number | null) => {
+      el.removeAttribute("src");
+      el.load();
+      resolve(v);
+    };
+    el.onloadedmetadata = () =>
+      done(Number.isFinite(el.duration) ? el.duration : null);
+    el.onerror = () => done(null);
+    setTimeout(() => done(null), 8000);
+  });
+}
+
 function AssetRow({
   asset,
   onPlace,
@@ -139,27 +160,6 @@ export function MediaLibrary({ projectId }: Props) {
       return a.originalName.toLowerCase().includes(query.toLowerCase());
     });
   }, [assets, folderId, lib.assetFolderIds, query]);
-
-  async function probeDuration(
-    assetId: string,
-    kind: EditorAsset["kind"],
-  ): Promise<number | null> {
-    if (kind !== "video" && kind !== "audio") return kind === "image" ? 5 : null;
-    return new Promise((resolve) => {
-      const el = document.createElement(kind === "audio" ? "audio" : "video");
-      el.preload = "metadata";
-      el.src = `/api/media/${assetId}`;
-      const done = (v: number | null) => {
-        el.removeAttribute("src");
-        el.load();
-        resolve(v);
-      };
-      el.onloadedmetadata = () =>
-        done(Number.isFinite(el.duration) ? el.duration : null);
-      el.onerror = () => done(null);
-      setTimeout(() => done(null), 8000);
-    });
-  }
 
   async function onImport(file: File) {
     setImporting(true);
@@ -282,6 +282,7 @@ export function MediaLibrary({ projectId }: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar…"
+            aria-label="Buscar en la biblioteca"
             className="w-full rounded-md border border-border bg-panel-elevated py-1.5 pl-7 pr-2 text-xs outline-none focus:border-accent"
           />
         </div>

@@ -248,6 +248,7 @@ export function TimelinePanel() {
             max={120}
             value={timelineZoom}
             onChange={(e) => setTimelineZoom(Number(e.target.value))}
+            aria-label="Zoom del timeline"
             className="studio-slider w-28"
           />
         </div>

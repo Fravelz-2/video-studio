@@ -56,13 +56,14 @@ const SIZE_PRESETS: Array<{
   { w: 3840, h: 2160, label: "4K", aspect: "16:9" },
 ];
 
+const THEME_OPTIONS: Array<{ id: UiTheme; label: string; hint: string }> = [
+  { id: "dark", label: "Oscuro", hint: "Por defecto" },
+  { id: "light", label: "Claro", hint: "Paneles claros" },
+];
+
 function ThemeSettingsSection() {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
-  const options: Array<{ id: UiTheme; label: string; hint: string }> = [
-    { id: "dark", label: "Oscuro", hint: "Por defecto" },
-    { id: "light", label: "Claro", hint: "Paneles claros" },
-  ];
 
   return (
     <div className="space-y-2 rounded-lg border border-border bg-panel-elevated p-3">
@@ -72,7 +73,7 @@ function ThemeSettingsSection() {
         navegador.
       </p>
       <div className="grid grid-cols-2 gap-1.5">
-        {options.map((opt) => (
+        {THEME_OPTIONS.map((opt) => (
           <button
             key={opt.id}
             type="button"

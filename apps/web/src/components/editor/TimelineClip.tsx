@@ -171,6 +171,12 @@ export function TimelineClip({
           splitAtTime(t);
         }
       }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectClip(clip.id);
+        }
+      }}
       className={`absolute top-1 h-8 overflow-hidden rounded px-1.5 text-left text-base ${clipColor(
         track.type,
         trackIndex,

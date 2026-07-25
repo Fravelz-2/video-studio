@@ -1,7 +1,6 @@
 "use client";
 
 import type { AnimProperty, Clip } from "@video-studio/core";
-import { CLIP_ANIM_PROPERTIES, findTrack } from "@video-studio/core";
 import { useProjectStore } from "@/stores/project-store";
 
 const LABELS: Partial<Record<AnimProperty, string>> = {
@@ -48,9 +47,14 @@ export function KeyframeLanes({ clip, pxPerSec }: Props) {
             selectedAnimProperty === tr.property ? "ring-1 ring-accent/50" : ""
           }`}
           style={{ width }}
-          onClick={() => setSelectedAnimProperty(tr.property)}
         >
-          <span className="pointer-events-none absolute left-1 top-0 text-[9px] leading-4 text-muted">
+          <button
+            type="button"
+            aria-label={`Seleccionar pista ${LABELS[tr.property] ?? tr.property}`}
+            className="absolute inset-0 z-0 rounded bg-transparent"
+            onClick={() => setSelectedAnimProperty(tr.property)}
+          />
+          <span className="pointer-events-none absolute left-1 top-0 z-[1] text-[9px] leading-4 text-muted">
             {LABELS[tr.property] ?? tr.property}
           </span>
           {tr.keyframes.map((kf) => {
@@ -60,7 +64,7 @@ export function KeyframeLanes({ clip, pxPerSec }: Props) {
                 key={kf.id}
                 type="button"
                 title={`${LABELS[tr.property] ?? tr.property} @ ${kf.t.toFixed(2)}s`}
-                className="absolute top-0.5 h-3 w-3 -translate-x-1/2 rotate-45 border border-accent bg-accent/90"
+                className="absolute top-0.5 z-[2] h-3 w-3 -translate-x-1/2 rotate-45 border border-accent bg-accent/90"
                 style={{ left: `${left}%` }}
                 onPointerDown={(e) => {
                   e.stopPropagation();
@@ -91,11 +95,4 @@ export function KeyframeLanes({ clip, pxPerSec }: Props) {
       ))}
     </div>
   );
-}
-
-export function propertiesWithKeyframes(clip: Clip): AnimProperty[] {
-  return CLIP_ANIM_PROPERTIES.filter((p) => {
-    const tr = findTrack(clip.animation, p);
-    return Boolean(tr && tr.keyframes.length);
-  });
 }

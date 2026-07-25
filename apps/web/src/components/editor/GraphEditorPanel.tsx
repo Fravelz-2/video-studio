@@ -72,6 +72,7 @@ export function GraphEditorPanel() {
         <div className="flex items-center gap-2">
           <span className="text-xs font-medium">Curva</span>
           <select
+            aria-label="Propiedad de animación"
             value={property}
             onChange={(e) => setProperty(e.target.value as AnimProperty)}
             className="rounded border border-border bg-panel-elevated px-1 py-0.5 text-xs"
@@ -150,6 +151,7 @@ export function GraphEditorPanel() {
             <span className="w-14 truncate">{kf.t.toFixed(2)}s</span>
             <span className="w-12">{kf.value.toFixed(2)}</span>
             <select
+              aria-label={`Easing del keyframe en ${kf.t.toFixed(2)}s`}
               value={kf.easingOut}
               onChange={(e) =>
                 setEasing(property, kf.id, e.target.value as EasingId)

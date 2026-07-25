@@ -38,6 +38,7 @@ export function AutomateClient() {
 
   const pollJob = useCallback(async (id: string) => {
     const res = await fetch(`/api/jobs/${id}`);
+    if (!res.ok) throw new Error(`job poll failed: ${res.status}`);
     const data = await res.json();
     setJob(data.job);
     return data.job as Job;

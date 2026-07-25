@@ -15,6 +15,19 @@ import {
 
 type Tab = "video" | "audio" | "color" | "efectos";
 
+const INSPECTOR_TABS: Array<{ id: Tab; label: string }> = [
+  { id: "video", label: "Video" },
+  { id: "audio", label: "Audio" },
+  { id: "color", label: "Color" },
+  { id: "efectos", label: "Efectos" },
+];
+
+function parseOptionalNumber(raw: string): number | null {
+  if (raw.trim() === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 function SliderRow({
   label,
   value,
@@ -140,12 +153,7 @@ export function InspectorPanel() {
   const cropTop = Math.round(crop.y * 100);
   const cropBottom = Math.round((1 - crop.y - crop.h) * 100);
 
-  const tabs: Array<{ id: Tab; label: string }> = [
-    { id: "video", label: "Video" },
-    { id: "audio", label: "Audio" },
-    { id: "color", label: "Color" },
-    { id: "efectos", label: "Efectos" },
-  ];
+  const tabs = INSPECTOR_TABS;
 
   return (
     <aside className="flex h-full min-h-0 w-[300px] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3">
@@ -210,11 +218,11 @@ export function InspectorPanel() {
                 <input
                   type="number"
                   value={Math.round(selectedEl.width)}
-                  onChange={(e) =>
-                    updateCanvasElement(selectedEl.id, {
-                      width: Number(e.target.value),
-                    })
-                  }
+                  onChange={(e) => {
+                    const n = parseOptionalNumber(e.target.value);
+                    if (n == null) return;
+                    updateCanvasElement(selectedEl.id, { width: n });
+                  }}
                   className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                 />
               </label>
@@ -223,11 +231,11 @@ export function InspectorPanel() {
                 <input
                   type="number"
                   value={Math.round(selectedEl.height)}
-                  onChange={(e) =>
-                    updateCanvasElement(selectedEl.id, {
-                      height: Number(e.target.value),
-                    })
-                  }
+                  onChange={(e) => {
+                    const n = parseOptionalNumber(e.target.value);
+                    if (n == null) return;
+                    updateCanvasElement(selectedEl.id, { height: n });
+                  }}
                   className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                 />
               </label>
@@ -334,9 +342,11 @@ export function InspectorPanel() {
                   <input
                     type="number"
                     value={posX}
-                    onChange={(e) =>
-                      updateSelectedClipTransform({ x: Number(e.target.value) })
-                    }
+                    onChange={(e) => {
+                      const n = parseOptionalNumber(e.target.value);
+                      if (n == null) return;
+                      updateSelectedClipTransform({ x: n });
+                    }}
                     className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                   />
                 </label>
@@ -348,9 +358,11 @@ export function InspectorPanel() {
                   <input
                     type="number"
                     value={posY}
-                    onChange={(e) =>
-                      updateSelectedClipTransform({ y: Number(e.target.value) })
-                    }
+                    onChange={(e) => {
+                      const n = parseOptionalNumber(e.target.value);
+                      if (n == null) return;
+                      updateSelectedClipTransform({ y: n });
+                    }}
                     className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
                   />
                 </label>

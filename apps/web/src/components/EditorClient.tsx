@@ -11,6 +11,18 @@ import {
 
 type Props = { projectId: string };
 
+function buildPayload() {
+  const p = useProjectStore.getState().project;
+  if (!p) return null;
+  return JSON.stringify({
+    name: p.name,
+    width: p.width,
+    height: p.height,
+    fps: p.fps,
+    timeline: p,
+  });
+}
+
 export function EditorClient({ projectId }: Props) {
   const project = useProjectStore((s) => s.project);
   const load = useProjectStore((s) => s.load);
@@ -73,18 +85,6 @@ export function EditorClient({ projectId }: Props) {
     })();
     return () => ac.abort();
   }, [projectId, load]);
-
-  function buildPayload() {
-    const p = useProjectStore.getState().project;
-    if (!p) return null;
-    return JSON.stringify({
-      name: p.name,
-      width: p.width,
-      height: p.height,
-      fps: p.fps,
-      timeline: p,
-    });
-  }
 
   async function saveProjectNow(force = false) {
     if (savingRef.current) {

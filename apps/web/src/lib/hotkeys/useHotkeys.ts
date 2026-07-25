@@ -22,10 +22,10 @@ export function useHotkeys(
   deps: ReadonlyArray<unknown> = [],
 ) {
   const handlerRef = useRef(handler);
-
+  // Sync every render without listing `handler` as a reactive dep.
   useLayoutEffect(() => {
     handlerRef.current = handler;
-  }, [handler]);
+  });
 
   const {
     enabled = true,

@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   type ReactNode,
@@ -32,6 +33,7 @@ export function StudioDropdown({
   const panelRef = useRef<HTMLDivElement>(null);
   const autoId = useId();
   const menuId = idProp ?? autoId;
+  const onCloseEvent = useEffectEvent(onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -39,7 +41,7 @@ export function StudioDropdown({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseEvent();
         return;
       }
       const panel = panelRef.current;
@@ -89,7 +91,7 @@ export function StudioDropdown({
         root &&
         !root.contains(e.target)
       ) {
-        onClose();
+        onCloseEvent();
       }
     }
 
@@ -107,7 +109,7 @@ export function StudioDropdown({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onPointer);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -161,7 +163,7 @@ export function DropdownItem({
 }
 
 export function DropdownSeparator() {
-  return <div className="my-1 border-t border-border" role="separator" />;
+  return <hr className="my-1 border-0 border-t border-border" />;
 }
 
 /** Expose generated menu id pairing — consumers can pass triggerId into StudioDropdown. */

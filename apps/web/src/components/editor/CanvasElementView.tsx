@@ -19,6 +19,9 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
     <div
       ref={ref}
       data-canvas-el={el.id}
+      role="button"
+      tabIndex={0}
+      aria-label="Elemento del canvas"
       className={`pointer-events-auto absolute cursor-grab active:cursor-grabbing ${
         selected ? "ring-2 ring-accent" : ""
       }`}
@@ -33,6 +36,12 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
       }}
     >
       {el.type === "image" ? (

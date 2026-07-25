@@ -11,9 +11,9 @@ import {
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
 import {
-  formatTimecode,
-  TimecodeInput,
+TimecodeInput,
 } from "@/components/editor/TimecodeInput";
+import { formatTimecode } from "@/lib/timecode";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
@@ -144,6 +144,10 @@ export function PreviewPlayer() {
       seekingRef.current = false;
       v.removeEventListener("seeked", onSeeked);
     }
+    return () => {
+      seekingRef.current = false;
+      v.removeEventListener("seeked", onSeeked);
+    };
   }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing]);
 
   /**
