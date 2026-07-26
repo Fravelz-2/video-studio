@@ -2,6 +2,8 @@
 
 import { PRESETS } from "@video-studio/core";
 import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
+import { exportApiUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type JobStep = {
@@ -9,6 +11,14 @@ type JobStep = {
   key: string;
   status: string;
   progress: number;
+  log?: string | null;
+};
+
+type Highlight = {
+  start: number;
+  end: number;
+  score: number;
+  reason: string;
 };
 
 type Job = {
@@ -19,6 +29,7 @@ type Job = {
   error?: string | null;
   result?: {
     artifacts?: Array<{ kind: string; path: string; label: string }>;
+    highlights?: Highlight[];
   } | null;
 };
 
@@ -32,9 +43,25 @@ export function AutomatePanel({ projectId }: Props) {
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bedMusic, setBedMusic] = useState(false);
+  const [selected, setSelected] = useState<Record<number, boolean> | null>(
+    null,
+  );
+
+  const highlights = job?.result?.highlights ?? [];
+  const selection =
+    selected ?? Object.fromEntries(highlights.map((_, i) => [i, true]));
+  const artifacts = job?.result?.artifacts ?? [];
+  const failedStep = job?.steps?.find((s) => s.status === "failed");
+  const cloudHint =
+    typeof process !== "undefined" &&
+    process.env.NEXT_PUBLIC_CLOUD_AI === "1";
+  const showClipsZip =
+    artifacts.some((a) => a.label === "clips-zip") ||
+    artifacts.some((a) => a.label.startsWith("clip-"));
 
   const pollJob = useCallback(async (id: string) => {
-    const res = await fetch(`/api/jobs/${id}`);
+    const res = await apiFetch(`/api/jobs/${id}`);
     if (!res.ok) throw new Error(`job poll failed: ${res.status}`);
     const data = await res.json();
     setJob(data.job);
@@ -64,14 +91,16 @@ export function AutomatePanel({ projectId }: Props) {
     }
     setBusy(true);
     setError(null);
+    setSelected(null);
     try {
-      const jobRes = await fetch("/api/jobs", {
+      const jobRes = await apiFetch("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId,
           presetId,
           type: "pipeline",
+          bedMusicEnabled: bedMusic,
         }),
       });
       if (!jobRes.ok) throw new Error(await jobRes.text());
@@ -84,6 +113,81 @@ export function AutomatePanel({ projectId }: Props) {
     }
   }
 
+  async function onCancel() {
+    if (!job) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/jobs/${job.id}/cancel`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error(await res.text());
+      await pollJob(job.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRetry(modeRetry: "step" | "pipeline") {
+    if (!job) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const failed = job.steps.find((s) => s.status === "failed");
+      const res = await apiFetch(`/api/jobs/${job.id}/retry`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: modeRetry,
+          stepId: failed?.id,
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setJob(data.job);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onResume() {
+    if (!job?.result?.highlights) return;
+    const selectedHighlights = job.result.highlights.filter(
+      (_, i) => selection[i],
+    );
+    if (!selectedHighlights.length) {
+      setError("Selecciona al menos un clip");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/jobs/${job.id}/resume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedHighlights }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      setJob(data.job);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const jobRunning =
+    job &&
+    job.status !== "completed" &&
+    job.status !== "failed" &&
+    job.status !== "cancelled" &&
+    job.status !== "awaiting_review";
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
@@ -91,6 +195,12 @@ export function AutomatePanel({ projectId }: Props) {
         <p className="text-base text-muted">
           Preset + worker local (`pnpm worker`)
         </p>
+        {cloudHint ? (
+          <p className="mt-2 rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
+            Hay APIs cloud configuradas: algunos pasos pueden enviar datos fuera
+            de esta máquina.
+          </p>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
@@ -98,7 +208,7 @@ export function AutomatePanel({ projectId }: Props) {
           Presets
         </p>
         <ul className="space-y-2.5">
-          {PRESETS.map((preset) => (
+          {PRESETS.filter((p) => p.id !== "prompt-to-video").map((preset) => (
             <li key={preset.id}>
               <button
                 type="button"
@@ -117,6 +227,17 @@ export function AutomatePanel({ projectId }: Props) {
             </li>
           ))}
         </ul>
+
+        {presetId.startsWith("talking-head") ? (
+          <label className="flex items-center gap-2 text-base text-muted">
+            <input
+              type="checkbox"
+              checked={bedMusic}
+              onChange={(e) => setBedMusic(e.target.checked)}
+            />
+            Música de fondo (requiere archivos en storage/music/)
+          </label>
+        ) : null}
 
         <button
           type="button"
@@ -137,39 +258,148 @@ export function AutomatePanel({ projectId }: Props) {
               {job.steps?.map((s) => (
                 <li
                   key={s.id}
-                  className="flex justify-between font-mono text-base text-muted"
+                  className="flex flex-col gap-0.5 font-mono text-base text-muted"
                 >
-                  <span>
-                    {s.key} · {s.status}
-                  </span>
-                  <span>{Math.round(s.progress)}%</span>
+                  <div className="flex justify-between gap-2">
+                    <span>
+                      {s.key} · {s.status}
+                    </span>
+                    <span>{Math.round(s.progress)}%</span>
+                  </div>
+                  {s.log &&
+                  (s.status === "failed" || s.status === "running") ? (
+                    <span className="text-muted">{s.log}</span>
+                  ) : null}
                 </li>
               ))}
             </ul>
-            {job.error ? (
+
+            {jobRunning ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onCancel()}
+                className="w-full rounded border border-border px-2 py-1.5 text-base hover:border-danger disabled:opacity-40"
+              >
+                Cancelar job
+              </button>
+            ) : null}
+
+            {job.status === "failed" ? (
+              <div className="flex flex-col gap-1.5 pt-1">
+                <p className="text-base text-danger">
+                  {failedStep
+                    ? `Falló «${failedStep.key}»: ${job.error ?? failedStep.log ?? ""}`
+                    : job.error}
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onRetry("step")}
+                  className="rounded border border-border px-2 py-1.5 text-base disabled:opacity-40"
+                >
+                  Reintentar paso
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onRetry("pipeline")}
+                  className="rounded border border-border px-2 py-1.5 text-base disabled:opacity-40"
+                >
+                  Reintentar pipeline
+                </button>
+              </div>
+            ) : null}
+
+            {job.status === "awaiting_review" && job.result?.highlights ? (
+              <div className="space-y-2 border-t border-border pt-2">
+                <p className="text-xs font-medium">Revisar clips detectados</p>
+                <ul className="space-y-1.5">
+                  {job.result.highlights.map((h, i) => (
+                    <li
+                      key={`${h.start}-${h.end}`}
+                      className="flex items-start gap-2 rounded border border-border px-2 py-1.5 text-base"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selection[i])}
+                        onChange={(e) =>
+                          setSelected((prev) => {
+                            const base =
+                              prev ??
+                              Object.fromEntries(
+                                highlights.map((_, idx) => [idx, true]),
+                              );
+                            return { ...base, [i]: e.target.checked };
+                          })
+                        }
+                      />
+                      <div>
+                        <p className="font-mono text-base text-muted">
+                          {h.start.toFixed(1)}s – {h.end.toFixed(1)}s ·{" "}
+                          {h.score.toFixed(2)}
+                        </p>
+                        <p>{h.reason}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onResume()}
+                  className="w-full rounded bg-accent px-2 py-1.5 text-base font-semibold text-white disabled:opacity-40"
+                >
+                  Exportar seleccionados
+                </button>
+              </div>
+            ) : null}
+
+            {job.error && job.status !== "failed" ? (
               <p className="text-base text-danger">{job.error}</p>
             ) : null}
+
             {job.status === "completed" ? (
               <div className="flex flex-col gap-1 pt-1">
                 <a
                   className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={`/api/exports/${job.id}/output.mp4`}
+                  href={exportApiUrl(job.id, "output.mp4")}
                 >
                   Descargar MP4
                 </a>
                 <a
                   className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={`/api/exports/${job.id}/captions.srt`}
+                  href={exportApiUrl(job.id, "captions.srt")}
                 >
                   SRT
                 </a>
                 <a
                   className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={`/api/exports/${job.id}/cover.jpg`}
+                  href={exportApiUrl(job.id, "cover.jpg")}
                 >
                   Miniatura
                 </a>
+                <a
+                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                  href={exportApiUrl(job.id, "copy.json")}
+                >
+                  Copy JSON
+                </a>
+                {showClipsZip ? (
+                  <a
+                    className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                    href={exportApiUrl(job.id, "clips.zip")}
+                  >
+                    Pack clips (ZIP)
+                  </a>
+                ) : null}
               </div>
+            ) : null}
+
+            {artifacts.length > 0 ? (
+              <p className="text-base text-muted">
+                Artefactos: {artifacts.map((a) => a.label).join(", ")}
+              </p>
             ) : null}
           </div>
         ) : null}

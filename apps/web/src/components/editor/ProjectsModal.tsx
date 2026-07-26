@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { IconTrash2 } from "@/components/icons";
+import { apiFetch } from "@/lib/api-fetch";
+import { exportApiUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type ProjectListItem = {
@@ -53,7 +55,7 @@ export function ProjectsModal() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/projects");
+        const res = await apiFetch("/api/projects");
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { projects: ProjectListItem[] };
         if (cancelled) return;
@@ -76,7 +78,7 @@ export function ProjectsModal() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(`/api/projects/${detailId}`);
+        const res = await apiFetch(`/api/projects/${detailId}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as {
           project: {
@@ -117,7 +119,7 @@ export function ProjectsModal() {
     setDeletingId(id);
     setError(null);
     try {
-      const res = await fetch(`/api/projects/${id}`, { method: "DELETE" });
+      const res = await apiFetch(`/api/projects/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const remaining = list.filter((p) => p.id !== id);
       setList(remaining);
@@ -263,21 +265,27 @@ export function ProjectsModal() {
                           <div className="mt-2 flex flex-wrap gap-2">
                             <a
                               className="text-accent hover:underline"
-                              href={`/api/exports/${j.id}/output.mp4`}
+                              href={exportApiUrl(j.id, "output.mp4")}
                             >
                               MP4
                             </a>
                             <a
                               className="text-accent hover:underline"
-                              href={`/api/exports/${j.id}/captions.srt`}
+                              href={exportApiUrl(j.id, "captions.srt")}
                             >
                               SRT
                             </a>
                             <a
                               className="text-accent hover:underline"
-                              href={`/api/exports/${j.id}/cover.jpg`}
+                              href={exportApiUrl(j.id, "cover.jpg")}
                             >
                               Thumb
+                            </a>
+                            <a
+                              className="text-accent hover:underline"
+                              href={exportApiUrl(j.id, "copy.json")}
+                            >
+                              Copy
                             </a>
                           </div>
                         ) : null}
