@@ -28,6 +28,7 @@ video-studio/
         ffmpeg.ts
         probe.ts
         filters/
+    db/                  # @video-studio/db — Prisma client + storage paths
   storage/               # runtime media (gitignored content)
     uploads/
     exports/
@@ -36,7 +37,7 @@ video-studio/
     logs/
     models/
   docs/                  # this documentation tree
-  prisma/                # schema when added
+  prisma/                # schema.prisma (SQLite)
   package.json           # pnpm workspaces root
   pnpm-workspace.yaml
   .env.example
@@ -47,9 +48,12 @@ video-studio/
 
 ```text
 web ──► core
+web ──► db
 worker ──► core
 worker ──► media
-media ──► (no core React; may import types only from core)
+worker ──► db
+media ──► (types only from core)
+db ──► prisma generated client
 web ──X──► media   (forbidden)
 ```
 

@@ -1,17 +1,81 @@
 import { z } from "zod";
 
+export const pipelineStepKeySchema = z.enum([
+  "probe",
+  "silence-cut",
+  "transcribe",
+  "burn-captions",
+  "auto-zoom",
+  "fit-vertical",
+  "bed-music",
+  "thumbnail",
+  "copywriting",
+  "noise-reduce",
+  "highlight-detect",
+  "clip-batch",
+  "script",
+  "tts",
+  "visuals",
+  "assemble",
+  "export",
+]);
+
+const boundedNumber = (min: number, max: number) =>
+  z.number().finite().min(min).max(max);
+
+const exportProfileSchema = z.enum([
+  "youtube-1080",
+  "shorts-1080",
+  "square-1080",
+  "proxy-540",
+]);
+
+/**
+ * Bounded step options — rejects absurd ranges that can DoS the worker.
+ * Unknown keys are stripped via catchall reject (strict object).
+ */
+export const stepOptionsSchema = z
+  .object({
+    thresholdDb: boundedNumber(-120, 0).optional(),
+    minSilenceMs: boundedNumber(0, 60_000).optional(),
+    padMs: boundedNumber(0, 10_000).optional(),
+    language: z.string().min(2).max(16).optional(),
+    burn: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+    strength: z.enum(["light", "medium", "heavy"]).optional(),
+    aspect: z.enum(["9:16", "16:9", "1:1"]).optional(),
+    platform: z.string().min(1).max(64).optional(),
+    profile: exportProfileSchema.or(z.string().min(1).max(64)).optional(),
+    maxHighlights: boundedNumber(1, 100).optional(),
+    awaitReview: z.boolean().optional(),
+    prompt: z.string().max(4000).optional(),
+    selectedHighlights: z
+      .array(
+        z.object({
+          start: boundedNumber(0, 36_000),
+          end: boundedNumber(0, 36_000),
+          score: boundedNumber(0, 1).optional(),
+          reason: z.string().max(500).optional(),
+        }),
+      )
+      .max(100)
+      .optional(),
+  })
+  .strict();
+
 export const createJobBodySchema = z.object({
   projectId: z.string().min(1),
   presetId: z.string().optional(),
   steps: z
     .array(
       z.object({
-        key: z.string(),
-        options: z.record(z.string(), z.unknown()).optional(),
+        key: pipelineStepKeySchema,
+        options: stepOptionsSchema.optional(),
       }),
     )
+    .max(50)
     .optional(),
-  exportProfile: z.string().optional(),
+  exportProfile: z.string().max(64).optional(),
   type: z.enum(["pipeline", "export", "probe", "transcribe"]).default("pipeline"),
   /** Prompt-to-video brief (feature B). */
   prompt: z.string().max(4000).optional(),
@@ -29,7 +93,8 @@ export const resumeJobBodySchema = z.object({
         reason: z.string().optional(),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(100),
 });
 
 export const retryJobBodySchema = z.object({
@@ -37,9 +102,32 @@ export const retryJobBodySchema = z.object({
   stepId: z.string().optional(),
 });
 
+const MAX_TIMELINE_JSON_BYTES = 5_000_000;
+
 export const patchProjectBodySchema = z.object({
   name: z.string().optional(),
-  timeline: z.unknown().optional(),
+  timeline: z
+    .unknown()
+    .optional()
+    .superRefine((val, ctx) => {
+      if (val === undefined) return;
+      let size = 0;
+      try {
+        size = JSON.stringify(val).length;
+      } catch {
+        ctx.addIssue({
+          code: "custom",
+          message: "timeline is not JSON-serializable",
+        });
+        return;
+      }
+      if (size > MAX_TIMELINE_JSON_BYTES) {
+        ctx.addIssue({
+          code: "custom",
+          message: `timeline exceeds ${MAX_TIMELINE_JSON_BYTES} bytes`,
+        });
+      }
+    }),
   width: z.number().optional(),
   height: z.number().optional(),
   fps: z.number().optional(),

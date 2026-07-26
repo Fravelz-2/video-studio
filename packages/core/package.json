@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test src/copywriting.test.ts src/keyframes.test.ts src/responsive-layout.test.ts"
+    "test": "node --import tsx --test src/copywriting.test.ts src/keyframes.test.ts src/responsive-layout.test.ts src/schemas.test.ts"
   },
   "devDependencies": {
     "tsx": "^4.23.1",

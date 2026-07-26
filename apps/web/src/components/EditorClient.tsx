@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
+import { apiFetch } from "@/lib/api-fetch";
 import {
   emptyEditorProject,
   useProjectStore,
@@ -44,7 +45,7 @@ export function EditorClient({ projectId }: Props) {
     }
     void (async () => {
       try {
-        const res = await fetch(`/api/projects/${projectId}`, {
+        const res = await apiFetch(`/api/projects/${projectId}`, {
           signal: ac.signal,
         });
         if (!res.ok) {
@@ -117,7 +118,7 @@ export function EditorClient({ projectId }: Props) {
     savingRef.current = true;
     setSaveStatus("saving");
     try {
-      const res = await fetch(`/api/projects/${projectId}`, {
+      const res = await apiFetch(`/api/projects/${projectId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: payload,

@@ -9,12 +9,16 @@
 - Linked A/V partners auto-included.
 
 ## Selection
-- Click replace; Ctrl/Cmd toggle; Shift range same track; empty clear.
+- Tool **Select (V)**: click replace; Ctrl/Cmd toggle. No Shift-range.
+- Tool **Multi (A)**:
+  - Click → toggle clip.
+  - Ctrl/Cmd+click → select from clicked item’s start to end of timeline (all tracks).
+  - Shift+click → range on the **same lane only** (same track for clips; same element row for canvas elements).
+- Empty clear; canvas element select clears clips (and vice versa via clip patch).
 - Toolbar: multi tool; mouse-pointer select icon.
-- Canvas element select clears clips.
 
 ## Ops
 - Group drag same Δt; batch split/delete; inspector applies to all.
 
 ## Out of scope
-- Marquee; mixed canvas+clip selection.
+- Marquee; mixed canvas+clip selection set.

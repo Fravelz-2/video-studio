@@ -101,6 +101,34 @@ function alignDim(n: number): number {
   return Math.max(16, Math.round(n / 16) * 16);
 }
 
+/** Longest-edge pixels for each quality tier (matches CapCut-style export). */
+function qualityLongEdge(q: (typeof EXPORT_QUALITIES)[number]): number {
+  return Math.max(q.w, q.h);
+}
+
+/**
+ * Export canvas size from the project composition, scaled so the longest
+ * edge matches the quality tier (preserves portrait 9:16, etc.).
+ */
+export function resolveExportCanvasSize(
+  project: Pick<Project, "width" | "height">,
+  quality: ExportQualityId,
+): { w: number; h: number; fps: number; bitrate: number } {
+  const q =
+    EXPORT_QUALITIES.find((x) => x.id === quality) ?? EXPORT_QUALITIES[0]!;
+  const pw = Math.max(16, project.width || q.w);
+  const ph = Math.max(16, project.height || q.h);
+  const longEdge = qualityLongEdge(q);
+  const projectLong = Math.max(pw, ph);
+  const scale = longEdge / projectLong;
+  return {
+    w: alignDim(even(pw * scale)),
+    h: alignDim(even(ph * scale)),
+    fps: q.fps,
+    bitrate: q.bitrate,
+  };
+}
+
 /** AVC profiles commonly encodable via WebCodecs. */
 const AVC_CODEC_CANDIDATES = [
   "avc1.42E01E", // Baseline @ L3.0 — most portable (Linux OpenH264)
@@ -420,6 +448,47 @@ async function ensureVideoSource(
   });
 }
 
+/** Seek then wait for a decoded frame (avoids torn half-frames on export). */
+async function seekVideoTo(
+  video: HTMLVideoElement,
+  timeSec: number,
+): Promise<void> {
+  const target = Math.max(0, timeSec);
+  if (Math.abs(video.currentTime - target) <= 0.04) {
+    await waitForVideoFrame(video);
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const onSeeked = () => {
+      video.removeEventListener("seeked", onSeeked);
+      if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+        (
+          video as HTMLVideoElement & {
+            requestVideoFrameCallback: (cb: () => void) => number;
+          }
+        ).requestVideoFrameCallback(() => finish());
+        window.setTimeout(finish, 400);
+      } else {
+        finish();
+      }
+    };
+    video.addEventListener("seeked", onSeeked);
+    try {
+      video.currentTime = target;
+    } catch {
+      finish();
+      return;
+    }
+    window.setTimeout(onSeeked, 1200);
+  });
+}
+
 function makeVideoEl(): HTMLVideoElement {
   const video = document.createElement("video");
   video.crossOrigin = "anonymous";
@@ -431,8 +500,6 @@ function makeVideoEl(): HTMLVideoElement {
 
 /** Frame-accurate client export driven by timeline composition. */
 export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> {
-  const q =
-    EXPORT_QUALITIES.find((x) => x.id === opts.quality) ?? EXPORT_QUALITIES[0]!;
   const report = (pct: number, message: string) =>
     opts.onProgress?.(pct, message);
 
@@ -523,20 +590,9 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     });
   }
 
-  let targetW = q.w;
-  let targetH = q.h;
-  const [arW, arH] = opts.studio.look.aspectRatio.split(":").map(Number);
-  if (arW && arH) {
-    const aspect = arW / arH;
-    const qAspect = q.w / q.h;
-    if (aspect > qAspect) {
-      targetW = q.w;
-      targetH = even(q.w / aspect);
-    } else {
-      targetH = q.h;
-      targetW = even(q.h * aspect);
-    }
-  }
+  const exportSize = resolveExportCanvasSize(opts.project, opts.quality);
+  let targetW = exportSize.w;
+  let targetH = exportSize.h;
   targetW = alignDim(targetW);
   targetH = alignDim(targetH);
 
@@ -549,7 +605,8 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   if (!ctxOrNull) throw new Error("Canvas 2D no disponible");
   const ctx: CanvasRenderingContext2D = ctxOrNull;
 
-  const fps = q.fps;
+  const fps = exportSize.fps;
+  const bitrate = exportSize.bitrate;
   const totalFrames = Math.ceil(duration * fps);
   const frameDuration = 1 / fps;
 
@@ -571,14 +628,17 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
       } else {
         const video = await getVideo(layer.clip.assetId);
         const mediaT = layer.mediaTime;
-        if (Math.abs(video.currentTime - mediaT) > 0.01) {
-          video.currentTime = mediaT;
+        if (Math.abs(video.currentTime - mediaT) > 0.04) {
+          await seekVideoTo(video, mediaT);
+        } else {
           await waitForVideoFrame(video);
         }
+        const nw = video.videoWidth || 16;
+        const nh = video.videoHeight || 9;
         layers.push({
           source: video,
-          naturalW: video.videoWidth || 16,
-          naturalH: video.videoHeight || 9,
+          naturalW: nw,
+          naturalH: nh,
           clipVisual: visual,
         });
       }
@@ -592,8 +652,9 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           opts.resolveMediaUrl(frame.primary.clip.assetId),
         );
         const mediaT = frame.primary.mediaTime;
-        if (Math.abs(bakerVideo.currentTime - mediaT) > 0.01) {
-          bakerVideo.currentTime = mediaT;
+        if (Math.abs(bakerVideo.currentTime - mediaT) > 0.04) {
+          await seekVideoTo(bakerVideo, mediaT);
+        } else {
           await waitForVideoFrame(bakerVideo);
         }
         baker.applyPose(opts.studio.mockup.pose);
@@ -629,7 +690,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
       fps,
       frameDuration,
       duration,
-      bitrate: q.bitrate,
+      bitrate,
       signal: opts.signal,
       onProgress: report,
     });

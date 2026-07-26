@@ -18,6 +18,8 @@ jobs:
       DATABASE_URL: "file:./storage/ci.db"
       STORAGE_ROOT: "./storage"
       REACT_DOCTOR_TELEMETRY: "0"
+      STUDIO_API_TOKEN: "ci-test-token"
+      NEXT_PUBLIC_STUDIO_API_TOKEN: "ci-test-token"
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +40,9 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
 
       - name: Lint
         run: pnpm lint

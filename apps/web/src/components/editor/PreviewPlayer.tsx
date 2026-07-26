@@ -12,6 +12,7 @@ import {
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
 import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
+import { mediaApiUrl } from "@/lib/media-url";
 import {
   PROJECT_ASPECT_OPTIONS,
 } from "@/lib/project-format";
@@ -62,14 +63,14 @@ export function PreviewPlayer() {
   const isVideoAsset = primaryAsset?.kind === "video";
   const isImageAsset = primaryAsset?.kind === "image";
   const previewSrc =
-    isVideoAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
+    isVideoAsset && primaryAsset ? mediaApiUrl(primaryAsset.id) : null;
   const stillImageSrc =
-    isImageAsset && primaryAsset ? `/api/media/${primaryAsset.id}` : null;
+    isImageAsset && primaryAsset ? mediaApiUrl(primaryAsset.id) : null;
   const overlayItems = overlayLayers.map((layer) => {
     const asset = assets.find((a) => a.id === layer.clip.assetId);
     return {
       clip: layer.clip,
-      src: asset ? `/api/media/${asset.id}` : null,
+      src: asset ? mediaApiUrl(asset.id) : null,
     };
   });
   const fps = project?.fps ?? 30;

@@ -8,7 +8,7 @@
 ┌─────────────────────────────────────────────────────────┐
 │ apps/web (Next.js)                                      │
 │  Automate UI · Edit UI · Upload API · Job status API    │
-│  Zustand project store · TanStack Query · <video>+Canvas│
+│  Zustand project store · fetch+poll · <video>+Canvas   │
 └─────────────┬───────────────────────────▲───────────────┘
               │ enqueue / read            │ artifacts meta
               ▼                           │

@@ -5,6 +5,7 @@ import type { CanvasElement } from "@video-studio/core";
 import { COMPOSITION_REF_HEIGHT } from "@video-studio/core";
 import { renderSvgShape } from "@/lib/openvid/canvas-elements.config";
 import { useCanvasElementDraggable } from "@/lib/drag-and-drop";
+import { withStudioMediaToken } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type Corner = "nw" | "ne" | "sw" | "se";
@@ -206,7 +207,7 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
       {el.type === "image" ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={el.imagePath}
+          src={withStudioMediaToken(el.imagePath)}
           alt=""
           className="h-full w-full object-contain"
           draggable={false}

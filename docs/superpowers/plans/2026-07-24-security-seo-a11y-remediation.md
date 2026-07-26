@@ -29,8 +29,8 @@
 
 Default recommendation if deployed beyond LAN: **0B**.
 
-- [ ] **Step 0.1** Record choice in audit spec “Decisions” section  
-- [ ] **Step 0.2** If 0B: add env to `.env.example` + middleware/helper `assertStudioAuth(req)`
+- [x] **Step 0.1** Record choice in audit spec “Decisions” section — **0B (2026-07-25)**
+- [x] **Step 0.2** If 0B: add env to `.env.example` + middleware/helper `assertStudioAuth(req)`
 
 ---
 

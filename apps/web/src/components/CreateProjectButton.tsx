@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 
 type Props = {
   className?: string;
@@ -27,7 +28,7 @@ export function CreateProjectButton({
             setBusy(true);
             setError(null);
             try {
-              const res = await fetch("/api/projects", {
+              const res = await apiFetch("/api/projects", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: "Proyecto sin título" }),

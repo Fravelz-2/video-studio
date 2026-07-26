@@ -13,6 +13,7 @@ import {
 } from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
+import { withStudioMediaToken } from "@/lib/media-url";
 
 export type DrawMediaLayer = {
   source: CanvasImageSource;
@@ -255,7 +256,14 @@ export function drawStudioFrame(input: DrawFrameInput): void {
   } = input;
   const look = resolveLookAt(studio, timeSec);
   const pad = Math.max(0, scaleDesignPx(look.padding, height));
-  const aspect = parseAspect(look.aspectRatio);
+  // Prefer the actual canvas aspect (export/preview size). Fall back to look
+  // aspect only when the canvas is square-ish garbage (shouldn't happen).
+  const canvasAspect = width / Math.max(1, height);
+  const lookAspect = parseAspect(look.aspectRatio);
+  const aspect =
+    Number.isFinite(canvasAspect) && canvasAspect > 0.05
+      ? canvasAspect
+      : lookAspect;
   let contentW = width - pad * 2;
   let contentH = contentW / aspect;
   if (contentH > height - pad * 2) {
@@ -410,6 +418,17 @@ export function drawStudioFrame(input: DrawFrameInput): void {
     const dx = contentX + (contentW - dw) / 2;
     const dy = contentY + (contentH - dh) / 2;
     ctx.drawImage(mockup3dCanvas, dx, dy, dw, dh);
+    drawCanvasElements(
+      ctx,
+      studio,
+      timeSec,
+      input.compositionDurationSec,
+      contentX,
+      contentY,
+      contentW,
+      contentH,
+      images,
+    );
     ctx.restore();
   } else {
     if (chromeH > 0) {
@@ -431,8 +450,8 @@ export function drawStudioFrame(input: DrawFrameInput): void {
 
     ctx.save();
     if (zoom) {
-      const ox = screenX + (zoom.focusX / 100) * screenW;
-      const oy = videoAreaY + (zoom.focusY / 100) * videoAreaH;
+      const ox = contentX + (zoom.focusX / 100) * contentW;
+      const oy = contentY + (zoom.focusY / 100) * contentH;
       ctx.translate(ox, oy);
       ctx.scale(zoom.scale, zoom.scale);
       if (zoom.rotateX || zoom.rotateY) {
@@ -458,31 +477,50 @@ export function drawStudioFrame(input: DrawFrameInput): void {
         gradeFilter,
       );
     }
+
+    drawCanvasElements(
+      ctx,
+      studio,
+      timeSec,
+      input.compositionDurationSec,
+      contentX,
+      contentY,
+      contentW,
+      contentH,
+      images,
+    );
     ctx.restore();
   }
 
+  ctx.restore();
+}
+
+function drawCanvasElements(
+  ctx: CanvasRenderingContext2D,
+  studio: StudioExtras,
+  timeSec: number,
+  compositionDurationSec: number | undefined,
+  frameX: number,
+  frameY: number,
+  frameW: number,
+  frameH: number,
+  images: Map<string, HTMLImageElement>,
+) {
   const durationHint =
-    input.compositionDurationSec ??
+    compositionDurationSec ??
     studio.canvasElements.reduce((max, el) => {
       const start = el.start ?? 0;
       const dur = el.duration ?? 10;
       return Math.max(max, start + dur);
     }, timeSec + 1);
-
   const els = [...studio.canvasElements]
     .filter((e) => e.visible !== false)
     .sort((a, b) => a.zIndex - b.zIndex);
-  const elX = use3d ? contentX : screenX;
-  const elY = use3d ? contentY : videoAreaY;
-  const elW = use3d ? contentW : screenW;
-  const elH = use3d ? contentH : videoAreaH;
   for (const el of els) {
     const resolved = resolveCanvasElementAt(el, timeSec, durationHint);
     if (!resolved.active) continue;
-    drawElement(ctx, resolved, elX, elY, elW, elH, images);
+    drawElement(ctx, resolved, frameX, frameY, frameW, frameH, images);
   }
-
-  ctx.restore();
 }
 
 function drawMediaLayer(
@@ -515,25 +553,34 @@ function drawMediaLayer(
     ctx.rotate((transform.rotation * Math.PI) / 180);
     ctx.scale(transform.scaleX, transform.scaleY);
     ctx.translate(-cx, -cy);
-    if (transform.crop) {
-      const c = transform.crop;
-      const sx = c.x * vw;
-      const sy = c.y * vh;
-      const sw = Math.max(1, c.w * vw);
-      const sh = Math.max(1, c.h * vh);
-      ctx.filter = gradeFilter;
-      ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
-      ctx.filter = "none";
-    } else {
-      ctx.filter = gradeFilter;
-      ctx.drawImage(source, dx, dy, dw, dh);
-      ctx.filter = "none";
+    // Match preview CSS `clip-path: inset(...)` on the fitted element —
+    // clip the destination, don't reinterpret crop as a source rectangle
+    // (that stretched a different framing than the editor).
+    const c = transform.crop;
+    if (
+      c &&
+      (c.x > 1e-4 ||
+        c.y > 1e-4 ||
+        c.w < 1 - 1e-4 ||
+        c.h < 1 - 1e-4)
+    ) {
+      const insetL = c.x * dw;
+      const insetT = c.y * dh;
+      const insetR = Math.max(0, 1 - c.x - c.w) * dw;
+      const insetB = Math.max(0, 1 - c.y - c.h) * dh;
+      ctx.beginPath();
+      ctx.rect(
+        dx + insetL,
+        dy + insetT,
+        Math.max(1, dw - insetL - insetR),
+        Math.max(1, dh - insetT - insetB),
+      );
+      ctx.clip();
     }
-  } else {
-    ctx.filter = gradeFilter;
-    ctx.drawImage(source, dx, dy, dw, dh);
-    ctx.filter = "none";
   }
+  ctx.filter = gradeFilter;
+  ctx.drawImage(source, dx, dy, dw, dh);
+  ctx.filter = "none";
   ctx.restore();
 }
 
@@ -543,7 +590,7 @@ export function loadImage(url: string): Promise<HTMLImageElement> {
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`No se pudo cargar imagen: ${url}`));
-    img.src = url;
+    img.src = withStudioMediaToken(url);
   });
 }
 

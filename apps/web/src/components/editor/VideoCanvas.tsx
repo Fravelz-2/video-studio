@@ -10,6 +10,7 @@ import {
   Mockup3DPreview,
   type Mockup3dStatus,
 } from "@/components/editor/Mockup3DPreview";
+import { withStudioMediaToken } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   clipCropStyle,
@@ -316,7 +317,7 @@ export function VideoCanvas({
         }
       : look.backgroundKind === "image" && look.backgroundImageUrl
         ? {
-            backgroundImage: `url(${look.backgroundImageUrl})`,
+            backgroundImage: `url(${withStudioMediaToken(look.backgroundImageUrl)})`,
             backgroundSize: "cover",
             backgroundPosition: "center",
           }
@@ -325,7 +326,10 @@ export function VideoCanvas({
         : { backgroundColor: "#000" };
 
   const show3d = Boolean(studio.mockup.mockup3dDevice);
-  const mockup3dModelUrl = resolveMockup3dModelUrl(studio.mockup);
+  const mockup3dModelUrlRaw = resolveMockup3dModelUrl(studio.mockup);
+  const mockup3dModelUrl = mockup3dModelUrlRaw
+    ? withStudioMediaToken(mockup3dModelUrlRaw)
+    : null;
   const frameId = show3d ? "none" : studio.mockup.mockup2dId;
   const frame = FRAME_SPECS[frameId] ?? FRAME_SPECS.none;
   const hasMockup2d = frameId !== "none";

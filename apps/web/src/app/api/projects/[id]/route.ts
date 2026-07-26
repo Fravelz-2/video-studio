@@ -1,4 +1,5 @@
 import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 
@@ -73,8 +74,24 @@ export async function GET(_req: Request, { params }: Params) {
 }
 
 export async function PATCH(req: Request, { params }: Params) {
+  const limited = enforceMutationRateLimit(req, "projects-patch");
+  if (limited) return limited;
+
   const { id } = await params;
-  const body = patchProjectBodySchema.parse(await req.json());
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+  }
+  const parsed = patchProjectBodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -113,7 +130,10 @@ export async function PATCH(req: Request, { params }: Params) {
   return NextResponse.json({ project: out.value });
 }
 
-export async function DELETE(_req: Request, { params }: Params) {
+export async function DELETE(req: Request, { params }: Params) {
+  const limited = enforceMutationRateLimit(req, "projects-delete");
+  if (limited) return limited;
+
   const { id } = await params;
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) {

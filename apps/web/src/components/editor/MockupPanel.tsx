@@ -13,6 +13,8 @@ import {
   MOCKUP_3D_DEVICES,
 } from "@video-studio/core";
 import { fitPerspectiveCameraToObject } from "@/lib/openvid/mockup3d-layout";
+import { apiFetch } from "@/lib/api-fetch";
+import { withStudioMediaToken } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
 const DRACO_PATH = "/openvid/draco/";
@@ -47,7 +49,7 @@ function DeviceThumbnail({ url }: { url: string }) {
     const loader = new GLTFLoader();
     loader.setDRACOLoader(draco);
     loader
-      .loadAsync(url)
+      .loadAsync(withStudioMediaToken(url))
       .then((gltf) => {
         if (cancelled) return;
         setScene(gltf.scene.clone(true));
@@ -141,7 +143,7 @@ export function MockupPanel() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("projectId", project.id);
-      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      const res = await apiFetch("/api/assets", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       const url = `/api/media/${data.asset.id}`;

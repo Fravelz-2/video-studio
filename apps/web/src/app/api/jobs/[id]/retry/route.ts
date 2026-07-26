@@ -1,5 +1,6 @@
 import { retryJobBodySchema, type JobPayload } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -16,8 +17,24 @@ function parsePayload(raw: string): JobPayload {
 
 /** Re-queue a failed job: full pipeline or from a failed step. */
 export async function POST(req: Request, { params }: Params) {
+  const limited = enforceMutationRateLimit(req, "jobs-retry");
+  if (limited) return limited;
+
   const { id } = await params;
-  const body = retryJobBodySchema.parse(await req.json().catch(() => ({})));
+  let json: unknown = {};
+  try {
+    json = await req.json();
+  } catch {
+    json = {};
+  }
+  const parsed = retryJobBodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
 
   const job = await prisma.job.findUnique({
     where: { id },

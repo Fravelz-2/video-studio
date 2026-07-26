@@ -48,7 +48,14 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = bodySchema.parse(await req.json());
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
   const projectId = createId();
   const assetId = createId();
   const dir = uploadsDir(assetId);

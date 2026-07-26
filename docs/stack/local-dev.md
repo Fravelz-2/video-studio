@@ -11,16 +11,20 @@
 | Python 3.10+ | Optional | Only if using faster-whisper sidecar |
 | GitHub CLI `gh` | Optional | Private repo creation |
 
-## First-time setup (after scaffold)
+## First-time setup
 
 ```bash
-cd /home/fravelz/video-studio
+cd /path/to/WEB-Video-Studio
 pnpm install
 cp .env.example .env
-pnpm db:push          # when Prisma lands
-pnpm dev              # Next on :3000
+# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_API_TOKEN to the same secret
+pnpm db:generate
+pnpm db:push
+pnpm dev              # Next on 127.0.0.1:3000
 pnpm worker           # second terminal
 pnpm doctor           # react-doctor
+pnpm test             # node:test suites
+pnpm ci:check         # generate + typecheck + test + lint + build
 ```
 
 ## Directory expectations
@@ -56,9 +60,13 @@ ffprobe -hide_banner -version | head -n 1
 | Symptom | Fix |
 | --- | --- |
 | Jobs stuck `queued` | Worker not running |
-| Upload 413 | Raise body size in Next config / proxy |
+| API 401 on project list | Missing Bearer — set tokens in repo-root `.env` and restart `pnpm dev` |
+| Preview images/video blank | `<img>`/`<video>` need `?token=` — use `mediaApiUrl()` / `withStudioMediaToken()` (auto after 2026-07-26 fix) |
+| API 503 | `STUDIO_API_TOKEN` unset for Next (root `.env` is loaded via `apps/web/next.config.ts`) |
+| Upload 413 | Raise `MAX_UPLOAD_BYTES` |
+| Upload 400 content mismatch | File magic bytes do not match extension/MIME |
 | Preview black | Codec not browser-playable — generate proxy (P5+) |
-| Whisper slow | Use `small`/`base` model; or set `WHISPER_MODE=openai` |
+| Whisper slow | Use `small`/`base` model |
 | Transcribe fails instantly | Install faster-whisper (see above) or `WHISPER_MODE=off` for empty tests |
 
 ## Editor / agent tooling

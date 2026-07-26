@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 import type { EditorAsset } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -457,7 +458,7 @@ export function RecordingPanel({ projectId }: Props) {
             const fd = new FormData();
             fd.set("file", file);
             fd.set("projectId", projectId);
-            const res = await fetch("/api/assets", { method: "POST", body: fd });
+            const res = await apiFetch("/api/assets", { method: "POST", body: fd });
             if (!res.ok) {
               setError("No se pudo guardar la grabación");
               return;

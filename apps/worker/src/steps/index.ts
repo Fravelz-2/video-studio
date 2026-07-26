@@ -9,6 +9,7 @@ import {
 import { prisma, relativeToStorage } from "@video-studio/db";
 import {
   detectKeepRanges,
+  drawtextFilterFromFile,
   estimateFaceCenterX,
   exportMedia,
   extractThumbnail,
@@ -18,6 +19,7 @@ import {
   probeFile,
   trimSegment,
   wordsToCues,
+  writeDrawtextFile,
   writeSrtFile,
   getFfmpegPath,
   runCommand,
@@ -677,7 +679,11 @@ const visualsStep: StepHandler = async (ctx) => {
     const scene = raw.scenes[i];
     const mp4 = path.join(visDir, `scene-${i}.mp4`);
     const color = colors[i % colors.length];
-    const label = scene.visualHint.replace(/:/g, " ").slice(0, 40);
+    const textFile = await writeDrawtextFile(
+      visDir,
+      scene.visualHint.slice(0, 40),
+      `drawtext-${i}.txt`,
+    );
     await runCommand(getFfmpegPath(), [
       "-y",
       "-f",
@@ -685,7 +691,7 @@ const visualsStep: StepHandler = async (ctx) => {
       "-i",
       `color=c=0x${color}:s=1080x1920:d=${scene.durationSec}`,
       "-vf",
-      `drawtext=text='${label.replace(/'/g, "’")}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2`,
+      drawtextFilterFromFile(textFile),
       "-c:v",
       "libx264",
       "-pix_fmt",

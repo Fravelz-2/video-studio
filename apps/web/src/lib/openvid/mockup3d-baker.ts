@@ -9,6 +9,7 @@ import {
   fitPerspectiveCameraToObject,
   getMockup3dLayout,
 } from "@/lib/openvid/mockup3d-layout";
+import { withStudioMediaToken } from "@/lib/media-url";
 
 const DRACO_PATH = "/openvid/draco/";
 
@@ -17,7 +18,9 @@ export function getMockup3dModelUrl(
   customUrl?: string | null,
 ): string | null {
   if (!deviceId) return null;
-  if (deviceId === "custom") return customUrl ?? null;
+  if (deviceId === "custom") {
+    return customUrl ? withStudioMediaToken(customUrl) : null;
+  }
   return MOCKUP_3D_DEVICES.find((d) => d.id === deviceId)?.model ?? null;
 }
 

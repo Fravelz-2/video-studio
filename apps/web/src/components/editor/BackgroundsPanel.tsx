@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { apiFetch } from "@/lib/api-fetch";
+import { withStudioMediaToken } from "@/lib/media-url";
 import {
   getWallpaperByIndex,
   WALLPAPER_CATEGORIES,
@@ -24,7 +26,7 @@ export function BackgroundsPanel() {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("projectId", project.id);
-      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      const res = await apiFetch("/api/assets", { method: "POST", body: fd });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       const url = `/api/media/${data.asset.id}`;
@@ -146,7 +148,7 @@ export function BackgroundsPanel() {
               <div className="overflow-hidden rounded border border-border">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={look.backgroundImageUrl}
+                  src={withStudioMediaToken(look.backgroundImageUrl)}
                   alt="Fondo personalizado"
                   className="max-h-40 w-full object-cover"
                 />

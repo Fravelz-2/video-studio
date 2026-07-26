@@ -20,6 +20,8 @@ import {
   useLibraryFolderDropTarget,
 } from "@/lib/drag-and-drop";
 import { downloadMediaAsset } from "@/lib/download-media";
+import { apiFetch } from "@/lib/api-fetch";
+import { mediaApiUrl } from "@/lib/media-url";
 import { formatFromMediaSize } from "@/lib/project-format";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
 
@@ -53,7 +55,7 @@ async function probeMediaMeta(
         });
       img.onerror = () =>
         resolve({ durationSec: 5, width: null, height: null });
-      img.src = `/api/media/${assetId}`;
+      img.src = mediaApiUrl(assetId);
     });
   }
   if (kind !== "video" && kind !== "audio") {
@@ -62,7 +64,7 @@ async function probeMediaMeta(
   return new Promise((resolve) => {
     const el = document.createElement(kind === "audio" ? "audio" : "video");
     el.preload = "metadata";
-    el.src = `/api/media/${assetId}`;
+    el.src = mediaApiUrl(assetId);
     const done = (v: {
       durationSec: number | null;
       width: number | null;
@@ -184,7 +186,7 @@ function AssetRow({
           {asset.kind === "image" || asset.kind === "video" ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={`/api/media/${asset.id}`}
+              src={mediaApiUrl(asset.id)}
               alt=""
               className="h-full w-full object-cover"
               draggable={false}
@@ -432,7 +434,7 @@ export function MediaLibrary({ projectId }: Props) {
       const fd = new FormData();
       fd.set("file", file);
       fd.set("projectId", projectId);
-      const res = await fetch("/api/assets", { method: "POST", body: fd });
+      const res = await apiFetch("/api/assets", { method: "POST", body: fd });
       if (!res.ok) {
         setImportError("No se pudo importar el archivo");
         return;

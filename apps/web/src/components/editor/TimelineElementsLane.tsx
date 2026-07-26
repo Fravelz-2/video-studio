@@ -43,12 +43,21 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const selectedElementId = getStudio(project).selectedElementId;
   const selected = selectedElementId === el.id;
+  const selectClipsFromTimeToEnd = useProjectStore(
+    (s) => s.selectClipsFromTimeToEnd,
+  );
   const { start, duration } = elementTimelineBounds(el, compDur);
   const w = Math.max(16, duration * timelineZoom);
 
   function startMove(e: React.PointerEvent) {
     if (e.button !== 0) return;
     if (activeTool === "razor") return;
+    if (
+      activeTool === "multi" &&
+      (e.shiftKey || e.metaKey || e.ctrlKey)
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     selectCanvasElement(el.id);
@@ -119,6 +128,17 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
         onClick={(e) => {
           e.stopPropagation();
           if (activeTool === "razor") return;
+          if (activeTool === "multi") {
+            if (e.shiftKey) {
+              // Same element lane only.
+              selectCanvasElement(el.id);
+              return;
+            }
+            if (e.metaKey || e.ctrlKey) {
+              selectClipsFromTimeToEnd(start);
+              return;
+            }
+          }
           selectCanvasElement(el.id);
         }}
         onPointerDown={(e) => {

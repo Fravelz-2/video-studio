@@ -70,11 +70,8 @@ export function TimelinePanel() {
   const timelineBodyRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [razorHoverSec, setRazorHoverSec] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (activeTool !== "razor") setRazorHoverSec(null);
-  }, [activeTool]);
+  const [razorHoverSecRaw, setRazorHoverSec] = useState<number | null>(null);
+  const razorHoverSec = activeTool === "razor" ? razorHoverSecRaw : null;
 
   useEffect(() => {
     try {
@@ -238,7 +235,7 @@ export function TimelinePanel() {
         </button>
         <button
           type="button"
-          title="Multi-selección (A)"
+          title="Multi-selección (A): clic=toggle · Ctrl=hasta el final · Shift=misma pista"
           onClick={() => setActiveTool("multi")}
           className={`rounded p-1.5 hover:bg-panel-elevated ${
             activeTool === "multi"

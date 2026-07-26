@@ -5,8 +5,10 @@ import {
   EXPORT_QUALITIES,
   exportFastFfmpeg,
   exportStudioMp4,
+  resolveExportCanvasSize,
   type ExportQualityId,
 } from "@/lib/openvid/client-export";
+import { mediaApiUrl } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
@@ -44,6 +46,11 @@ export function ClientExportPanel({
     rangeActive && workArea
       ? Math.max(0.05, workArea.end - workArea.start)
       : fullDuration;
+  const exportQuality: ExportQualityId =
+    mode === "fast" && quality === "1080p" ? "720p" : quality;
+  const exportCanvas = project
+    ? resolveExportCanvasSize(project, exportQuality)
+    : null;
 
   async function runExport() {
     if (!project) {
@@ -70,7 +77,7 @@ export function ClientExportPanel({
     setMessage("Iniciando…");
     abortRef.current = new AbortController();
 
-    const resolveMediaUrl = (assetId: string) => `/api/media/${assetId}`;
+    const resolveMediaUrl = (assetId: string) => mediaApiUrl(assetId);
     const onProgress = (pct: number, msg: string) => {
       setProgress(pct);
       setMessage(msg);
@@ -181,6 +188,12 @@ export function ClientExportPanel({
           </button>
         ))}
       </div>
+      {exportCanvas ? (
+        <p className="text-[11px] text-muted">
+          Salida: {exportCanvas.w}×{exportCanvas.h}px · {exportCanvas.fps} fps
+          (formato del proyecto)
+        </p>
+      ) : null}
       <button
         type="button"
         disabled={busy}

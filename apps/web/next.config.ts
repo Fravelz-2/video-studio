@@ -1,4 +1,16 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+
+// Monorepo: Next only auto-loads apps/web/.env* — pull tokens from repo root.
+const monorepoRoot = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const requireFromRoot = createRequire(path.join(monorepoRoot, "package.json"));
+const { config: loadDotenv } = requireFromRoot("dotenv") as typeof import("dotenv");
+loadDotenv({ path: path.join(monorepoRoot, ".env") });
 
 // React Refresh / DevTools need eval() in development; keep production strict.
 const scriptSrc = [
@@ -14,7 +26,8 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
+    value:
+      "camera=(self), microphone=(self), display-capture=(self), geolocation=()",
   },
   // Theme boot uses a tiny inline script; COEP already set per-route below.
   {
@@ -38,6 +51,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   transpilePackages: ["@video-studio/core"],
   serverExternalPackages: ["@prisma/client", "prisma", "@video-studio/db"],
+  // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
+  // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.
+  env: {
+    NEXT_PUBLIC_STUDIO_API_TOKEN: process.env.NEXT_PUBLIC_STUDIO_API_TOKEN ?? "",
+  },
   async headers() {
     return [
       {

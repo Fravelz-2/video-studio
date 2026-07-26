@@ -30,10 +30,10 @@ export const shortcutSections: ShortcutSection[] = [
     title: "Herramientas",
     rows: [
       { keys: "V", desc: "Herramienta seleccionar" },
-      { keys: "A", desc: "Multi-selección (clic alterna clips)" },
+      { keys: "A", desc: "Multi-selección (clic alterna; Ctrl→hasta el final; Shift→misma pista)" },
       { keys: "B", desc: "Razor: línea de corte sigue el cursor; clic divide el clip" },
-      { keys: "Ctrl/Cmd+clic", desc: "Añadir / quitar clip de la selección" },
-      { keys: "Shift+clic", desc: "Seleccionar rango en la misma pista" },
+      { keys: "Ctrl/Cmd+clic (Multi)", desc: "Seleccionar del ítem clicado hasta el final (todas las pistas)" },
+      { keys: "Shift+clic (Multi)", desc: "Rango solo en la misma línea / pista" },
     ],
   },
   {

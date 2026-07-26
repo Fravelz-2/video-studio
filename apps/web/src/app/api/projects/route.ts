@@ -1,4 +1,5 @@
 import { createProject } from "@/lib/projects/create-project";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 
@@ -29,6 +30,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const limited = enforceMutationRateLimit(req, "projects");
+  if (limited) return limited;
+
   let name = "Proyecto sin título";
   try {
     const body = (await req.json()) as { name?: string };

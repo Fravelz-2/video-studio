@@ -6,6 +6,7 @@ import {
   relativeToStorage,
   uploadsDir,
 } from "@video-studio/db";
+import { reconcileUploadMeta } from "@/lib/media-magic";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -65,7 +66,6 @@ function resolveUploadMeta(file: File): {
   mimeType: string;
 } | null {
   const ext = path.extname(file.name).toLowerCase();
-  // Prefer extension for glTF — browsers often send octet-stream
   if (ext === ".glb" || ext === ".gltf") {
     const byExt = EXT_FALLBACK[ext];
     return { ext, kind: byExt.kind, mimeType: byExt.mime };
@@ -110,8 +110,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const meta = resolveUploadMeta(file);
-  if (!meta) {
+  const claimed = resolveUploadMeta(file);
+  if (!claimed) {
     return NextResponse.json(
       { error: "unsupported media type" },
       { status: 415 },
@@ -132,10 +132,6 @@ export async function POST(req: Request) {
     }
   }
 
-  const id = createId();
-  const dir = uploadsDir(id);
-  await mkdir(dir, { recursive: true });
-  const abs = path.join(dir, `source${meta.ext}`);
   const buf = Buffer.from(await file.arrayBuffer());
   if (buf.length > limit) {
     return NextResponse.json(
@@ -143,6 +139,19 @@ export async function POST(req: Request) {
       { status: 413 },
     );
   }
+
+  const meta = reconcileUploadMeta(claimed, buf);
+  if (!meta) {
+    return NextResponse.json(
+      { error: "file content does not match declared type" },
+      { status: 400 },
+    );
+  }
+
+  const id = createId();
+  const dir = uploadsDir(id);
+  await mkdir(dir, { recursive: true });
+  const abs = path.join(dir, `source${meta.ext}`);
   await writeFile(abs, buf);
 
   const storagePath = relativeToStorage(abs);

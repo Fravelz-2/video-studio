@@ -4,6 +4,7 @@ import {
   type HighlightCandidate,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -12,8 +13,24 @@ type Params = { params: Promise<{ id: string }> };
 
 /** Resume a job paused at awaiting_review with selected highlights. */
 export async function POST(req: Request, { params }: Params) {
+  const limited = enforceMutationRateLimit(req, "jobs-resume");
+  if (limited) return limited;
+
   const { id } = await params;
-  const body = resumeJobBodySchema.parse(await req.json());
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+  }
+  const parsed = resumeJobBodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
 
   const job = await prisma.job.findUnique({
     where: { id },
@@ -45,7 +62,6 @@ export async function POST(req: Request, { params }: Params) {
 
   payload.selectedHighlights = selected;
 
-  // Ensure clip-batch steps are queued
   for (const s of job.steps) {
     if (s.key === "clip-batch" || s.status === "queued") {
       await prisma.jobStep.update({

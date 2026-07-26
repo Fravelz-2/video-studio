@@ -3,7 +3,6 @@ import {
   getPreset,
   createId,
   type JobPayload,
-  type PipelineStepKey,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
@@ -26,7 +25,20 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = createJobBodySchema.parse(await req.json());
+  let json: unknown;
+  try {
+    json = await req.json();
+  } catch {
+    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+  }
+  const parsed = createJobBodySchema.safeParse(json);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "invalid body", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+  const body = parsed.data;
   const project = await prisma.project.findUnique({
     where: { id: body.projectId },
   });
@@ -37,7 +49,7 @@ export async function POST(req: Request) {
   const preset = body.presetId ? getPreset(body.presetId) : undefined;
   let steps =
     body.steps?.map((s) => ({
-      key: s.key as PipelineStepKey,
+      key: s.key,
       options: s.options,
     })) ??
     preset?.steps ??

@@ -1,6 +1,9 @@
 /**
  * Simple in-memory sliding-window rate limiter (per process).
  * Suitable for local / single-instance deploys only.
+ *
+ * Do NOT trust X-Forwarded-For / X-Real-IP as client identity — those are
+ * spoofable without a trusted reverse proxy. Keys are local + Bearer token.
  */
 
 type Bucket = { timestamps: number[] };
@@ -35,13 +38,19 @@ export function rateLimit(
   return { ok: true };
 }
 
+/** Per-token (or anonymous-local) bucket key — not IP-spoofable. */
 export function clientKey(req: Request): string {
-  const xf = req.headers.get("x-forwarded-for");
-  if (xf) {
-    const first = xf.split(",")[0]?.trim();
-    if (first) return first;
+  const header = req.headers.get("authorization");
+  const match = header ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null;
+  const token = match?.[1]?.trim();
+  if (token && token.length > 0) {
+    // Prefix only — enough to separate tokens without logging the full secret.
+    return `tok:${token.slice(0, 12)}`;
   }
-  const realIp = req.headers.get("x-real-ip");
-  if (realIp) return realIp.trim();
   return "local";
 }
+
+export const DEFAULT_MUTATION_LIMIT = {
+  limit: 20,
+  windowMs: 60_000,
+} as const;

@@ -28,10 +28,13 @@
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| core mutators | Vitest | pure project transforms |
-| media command builders | Vitest | snapshot FFmpeg args |
-| API | Vitest + light fixtures | upload/job create |
+| core (schemas, mutators, keyframes) | `node:test` + tsx | pure transforms + Zod |
+| media helpers | `node:test` + tsx | FFmpeg escape / builders |
+| API | (manual / future) | upload/job create |
 | E2E (later) | Playwright | automate happy path |
+
+Run via root: `pnpm test` (also part of `pnpm ci:check`).
+
 
 ## PR hygiene (when collaborating)
 

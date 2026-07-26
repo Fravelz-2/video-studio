@@ -55,9 +55,13 @@ export function TimelineClip({
     metaKey: boolean;
     ctrlKey: boolean;
     shiftKey: boolean;
-  }): "replace" | "toggle" | "range" {
-    if (e.shiftKey) return "range";
-    if (e.metaKey || e.ctrlKey || activeTool === "multi") return "toggle";
+  }): "replace" | "toggle" | "range" | "toEnd" {
+    if (activeTool === "multi") {
+      if (e.shiftKey) return "range";
+      if (e.metaKey || e.ctrlKey) return "toEnd";
+      return "toggle";
+    }
+    if (e.metaKey || e.ctrlKey) return "toggle";
     return "replace";
   }
 

@@ -8,22 +8,18 @@ Assumes the product may be deployed beyond localhost; local-only intent is noted
 
 ## Decisions
 
-- **Deploy posture (2026-07-24):** local-first / trust boundary = host. No Bearer token in this remediation pass. Documented in README. Networked auth deferred to a future `STUDIO_API_TOKEN` phase.
+- **Deploy posture (2026-07-24):** local-first / trust boundary = host. Documented in README.
+- **Auth (2026-07-25 Fase 1):** **0B Shared secret** — `STUDIO_API_TOKEN` Bearer on all `/api/*` via Next middleware; UI sends `NEXT_PUBLIC_STUDIO_API_TOKEN`. Dev/start bind to `127.0.0.1`.
 
 ---
 
 ## Security
 
-### S1 — Critical: unauthenticated API surface
+### S1 — Critical: unauthenticated API surface — **REMEDIATED (2026-07-25)**
 
-All `/api/*` routes (`projects`, `assets`, `media`, `jobs`, `exports`, `presets`) have **no auth/authorization**. Anyone who can reach the host can:
+Middleware requires `Authorization: Bearer ${STUDIO_API_TOKEN}`. Missing env → 503; bad/missing Bearer → 401. See `apps/web/src/middleware.ts`, `apps/web/src/lib/studio-auth.ts`.
 
-- List/create projects and jobs  
-- Upload arbitrary files  
-- Download any media/export by ID  
-
-**Files:** `apps/web/src/app/api/**/route.ts`  
-**Fix:** Gate mutating + sensitive GET behind a shared secret / session (even a single `STUDIO_TOKEN` or HTTP Basic for MVP), or bind listen to localhost and document “local only”. Prefer token middleware + same check on worker if exposed.
+~~All `/api/*` routes had no auth.~~
 
 ### S2 — Critical: path traversal via `jobId` in exports
 

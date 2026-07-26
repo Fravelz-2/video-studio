@@ -41,12 +41,12 @@ Worker/FFmpeg **must** run locally (`pnpm worker`). Vercel only hosts the Next.j
 
 ## Security (local-first)
 
-Trust boundary is the **host**. APIs (`/api/*`) are unauthenticated by design for a single-user local studio:
+Trust boundary is the **host**. APIs (`/api/*`) require `Authorization: Bearer ${STUDIO_API_TOKEN}` (set the same value in `NEXT_PUBLIC_STUDIO_API_TOKEN` for the UI).
 
-- Prefer binding the app to `127.0.0.1` (e.g. `next dev -H 127.0.0.1`).
-- **Do not** expose the Next.js server or SQLite/`storage/` to the public Internet without a reverse proxy and authentication.
-- Uploads are size-capped (`MAX_UPLOAD_BYTES`, default 500 MiB) and MIME-allowlisted; export/media paths reject `../` traversal.
-- A future networked deploy should add something like `STUDIO_API_TOKEN` (Bearer) before opening ports.
+- Dev/start bind to `127.0.0.1` by default (`next dev -H 127.0.0.1`).
+- **Do not** expose the Next.js server or SQLite/`storage/` to the public Internet without a reverse proxy and a strong token.
+- Uploads are size-capped (`MAX_UPLOAD_BYTES`, default 500 MiB), MIME-allowlisted, and magic-byte checked; export/media paths reject `../` traversal.
+- Missing `STUDIO_API_TOKEN` → `/api/*` returns 503; wrong/missing Bearer → 401.
 
 ## Packages
 
