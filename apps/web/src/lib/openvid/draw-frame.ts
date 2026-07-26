@@ -4,12 +4,21 @@ import type {
   StudioExtras,
 } from "@video-studio/core";
 import {
+  computeTextBackgroundRect,
+  hexWithOpacity,
+  linearGradientEndpoints,
   mockupChromeKind,
+  pathRoundedRect,
   resolveCanvasElementAt,
   resolveLookAt,
   resolveMockupMetrics,
+  resolveTextBackgroundFit,
+  resolveTextCornerRadii,
   resolveTextFontPx,
+  resolveTextPadding,
   scaleDesignPx,
+  scaledTextCornerRadii,
+  scaledTextPadding,
 } from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
@@ -233,12 +242,95 @@ function drawElement(
   } else if (el.type === "svg") {
     drawSvgShape(ctx, el.svgId, el.color ?? "#fff", w, h);
   } else {
-    ctx.fillStyle = el.color;
     const fontPx = resolveTextFontPx(el.fontSize, frameH);
-    ctx.font = `${el.fontWeight === "bold" ? "700" : el.fontWeight === "medium" ? "500" : "400"} ${fontPx}px ${el.fontFamily}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(el.content, w / 2, h / 2, w);
+    const weight =
+      el.fontWeight === "bold"
+        ? "700"
+        : el.fontWeight === "medium"
+          ? "500"
+          : "400";
+    ctx.font = `${weight} ${fontPx}px ${el.fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+
+    const lines = String(el.content ?? "").split("\n");
+    const lineH = fontPx * 1.15;
+    let contentW = 0;
+    for (const line of lines) {
+      contentW = Math.max(contentW, ctx.measureText(line).width);
+    }
+    const contentH = Math.max(lineH, lines.length * lineH);
+
+    const pad = resolveTextPadding(el.padding);
+    const fit = resolveTextBackgroundFit(el.backgroundFit);
+    const bgRect = computeTextBackgroundRect({
+      boxW: w,
+      boxH: h,
+      contentW,
+      contentH,
+      padding: pad,
+      fit,
+      frameHeightPx: frameH,
+    });
+
+    if (el.background) {
+      const radii = scaledTextCornerRadii(
+        resolveTextCornerRadii(el.borderRadius),
+        frameH,
+      );
+      pathRoundedRect(
+        ctx,
+        bgRect.x,
+        bgRect.y,
+        bgRect.w,
+        bgRect.h,
+        radii,
+      );
+      if (el.background.kind === "solid") {
+        ctx.fillStyle = hexWithOpacity(
+          el.background.color,
+          el.background.opacity,
+        );
+      } else {
+        const ep = linearGradientEndpoints(
+          bgRect.x,
+          bgRect.y,
+          bgRect.w,
+          bgRect.h,
+          el.background.angleDeg,
+        );
+        const g = ctx.createLinearGradient(ep.x0, ep.y0, ep.x1, ep.y1);
+        g.addColorStop(
+          0,
+          hexWithOpacity(el.background.colorA, el.background.opacity),
+        );
+        g.addColorStop(
+          1,
+          hexWithOpacity(el.background.colorB, el.background.opacity),
+        );
+        ctx.fillStyle = g;
+      }
+      ctx.fill();
+    }
+
+    const padPx = scaledTextPadding(pad, frameH);
+    const textX = fit === "fill" ? padPx.left : padPx.left;
+    const textY = fit === "fill" ? padPx.top : padPx.top;
+    const maxTextW =
+      fit === "fill"
+        ? Math.max(0, w - padPx.left - padPx.right)
+        : Math.max(0, bgRect.w - padPx.left - padPx.right);
+
+    ctx.fillStyle = el.color;
+    ctx.shadowColor = "rgba(0,0,0,0.65)";
+    ctx.shadowBlur = 2;
+    ctx.shadowOffsetY = 1;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, textX, textY + i * lineH, maxTextW || undefined);
+    });
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
   }
   ctx.restore();
 }

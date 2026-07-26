@@ -36,6 +36,41 @@ export interface ImageCanvasElement extends CanvasElementBase {
   imagePath: string;
 }
 
+export type TextBackgroundFit = "hug" | "fill";
+
+export interface TextPadding {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface TextCornerRadii {
+  tl: number;
+  tr: number;
+  br: number;
+  bl: number;
+}
+
+export interface TextBackgroundSolid {
+  kind: "solid";
+  color: string;
+  /** 0–1 */
+  opacity: number;
+}
+
+export interface TextBackgroundGradient {
+  kind: "gradient";
+  colorA: string;
+  colorB: string;
+  /** 0–1; applies to the whole gradient */
+  opacity: number;
+  /** 0 = left→right, 90 = top→bottom */
+  angleDeg: number;
+}
+
+export type TextBackground = TextBackgroundSolid | TextBackgroundGradient;
+
 export interface TextCanvasElement extends CanvasElementBase {
   type: "text";
   content: string;
@@ -44,6 +79,14 @@ export interface TextCanvasElement extends CanvasElementBase {
   fontFamily: string;
   fontWeight: "normal" | "medium" | "bold";
   color: string;
+  /** Omit = no background (transparent). */
+  background?: TextBackground;
+  /** Design px @ COMPOSITION_REF_HEIGHT. */
+  padding?: TextPadding;
+  /** Design px @ COMPOSITION_REF_HEIGHT. */
+  borderRadius?: TextCornerRadii;
+  /** Default `"hug"` when background is set. */
+  backgroundFit?: TextBackgroundFit;
 }
 
 export type CanvasElement =

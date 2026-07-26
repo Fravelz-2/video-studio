@@ -2,7 +2,13 @@
 
 import { useRef } from "react";
 import type { CanvasElement } from "@video-studio/core";
-import { COMPOSITION_REF_HEIGHT } from "@video-studio/core";
+import {
+  COMPOSITION_REF_HEIGHT,
+  cssTextBackground,
+  resolveTextBackgroundFit,
+  resolveTextCornerRadii,
+  resolveTextPadding,
+} from "@video-studio/core";
 import { renderSvgShape } from "@/lib/openvid/canvas-elements.config";
 import { useCanvasElementDraggable } from "@/lib/drag-and-drop";
 import { withStudioMediaToken } from "@/lib/media-url";
@@ -112,6 +118,46 @@ function resizeFromCorner(
   return { x, y, width, height };
 }
 
+function designPx(n: number): string {
+  return `calc(var(--comp-h, 1080px) * ${n} / ${COMPOSITION_REF_HEIGHT})`;
+}
+
+function TextElementFace({ el }: { el: Extract<CanvasElement, { type: "text" }> }) {
+  const pad = resolveTextPadding(el.padding);
+  const radii = resolveTextCornerRadii(el.borderRadius);
+  const fit = resolveTextBackgroundFit(el.backgroundFit);
+  const bgCss = cssTextBackground(el.background);
+  const isGradient = el.background?.kind === "gradient";
+
+  return (
+    <div
+      className={`box-border flex items-start justify-start overflow-hidden whitespace-pre-wrap text-left leading-tight ${
+        fit === "fill" ? "h-full w-full" : "max-h-full max-w-full"
+      }`}
+      style={{
+        width: fit === "fill" ? "100%" : "fit-content",
+        height: fit === "fill" ? "100%" : "fit-content",
+        color: el.color,
+        fontSize: designPx(el.fontSize),
+        fontFamily: el.fontFamily,
+        fontWeight:
+          el.fontWeight === "bold"
+            ? 700
+            : el.fontWeight === "medium"
+              ? 500
+              : 400,
+        textShadow: "0 1px 2px rgba(0,0,0,0.65)",
+        padding: `${designPx(pad.top)} ${designPx(pad.right)} ${designPx(pad.bottom)} ${designPx(pad.left)}`,
+        borderRadius: `${designPx(radii.tl)} ${designPx(radii.tr)} ${designPx(radii.br)} ${designPx(radii.bl)}`,
+        backgroundColor: isGradient ? undefined : bgCss,
+        backgroundImage: isGradient ? bgCss : undefined,
+      }}
+    >
+      {el.content}
+    </div>
+  );
+}
+
 type Props = {
   el: CanvasElement;
   selected: boolean;
@@ -215,23 +261,7 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
       ) : el.type === "svg" ? (
         renderSvgShape(el.svgId, el.color ?? "#fff")
       ) : (
-        <div
-          className="flex h-full w-full items-start justify-start whitespace-pre-wrap text-left leading-tight"
-          style={{
-            color: el.color,
-            fontSize: `calc(var(--comp-h, 1080px) * ${el.fontSize} / ${COMPOSITION_REF_HEIGHT})`,
-            fontFamily: el.fontFamily,
-            fontWeight:
-              el.fontWeight === "bold"
-                ? 700
-                : el.fontWeight === "medium"
-                  ? 500
-                  : 400,
-            textShadow: "0 1px 2px rgba(0,0,0,0.65)",
-          }}
-        >
-          {el.content}
-        </div>
+        <TextElementFace el={el} />
       )}
 
       {selected && !locked

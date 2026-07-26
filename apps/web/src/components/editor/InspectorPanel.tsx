@@ -18,10 +18,15 @@ import {
   CLIP_FILTER_PRESETS,
   clipFilterId,
   clipSpeedRate,
+  DEFAULT_TEXT_BACKGROUND_GRADIENT,
+  DEFAULT_TEXT_BACKGROUND_SOLID,
+  DEFAULT_TEXT_CORNER_RADII,
+  DEFAULT_TEXT_PADDING,
   FONT_FAMILIES,
   type AnimProperty,
   type ClipFilterId,
   type ClipTransitionType,
+  type TextBackgroundFit,
 } from "@video-studio/core";
 
 type Tab = "video" | "audio" | "color" | "efectos";
@@ -511,6 +516,260 @@ export function InspectorPanel() {
                   className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-panel-elevated"
                 />
               </label>
+            ) : null}
+            {selectedEl.type === "text" ? (
+              <Accordion title="Fondo" defaultOpen={Boolean(selectedEl.background)}>
+                <label className="block text-base text-muted">
+                  Tipo
+                  <select
+                    value={selectedEl.background?.kind ?? "none"}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (v === "none") {
+                        updateCanvasElement(selectedEl.id, {
+                          background: undefined,
+                        });
+                        return;
+                      }
+                      if (v === "solid") {
+                        updateCanvasElement(selectedEl.id, {
+                          background: {
+                            ...(selectedEl.background?.kind === "solid"
+                              ? selectedEl.background
+                              : DEFAULT_TEXT_BACKGROUND_SOLID),
+                          },
+                          padding: selectedEl.padding ?? DEFAULT_TEXT_PADDING,
+                          borderRadius:
+                            selectedEl.borderRadius ?? DEFAULT_TEXT_CORNER_RADII,
+                          backgroundFit: selectedEl.backgroundFit ?? "hug",
+                        });
+                        return;
+                      }
+                      updateCanvasElement(selectedEl.id, {
+                        background: {
+                          ...(selectedEl.background?.kind === "gradient"
+                            ? selectedEl.background
+                            : DEFAULT_TEXT_BACKGROUND_GRADIENT),
+                        },
+                        padding: selectedEl.padding ?? DEFAULT_TEXT_PADDING,
+                        borderRadius:
+                          selectedEl.borderRadius ?? DEFAULT_TEXT_CORNER_RADII,
+                        backgroundFit: selectedEl.backgroundFit ?? "hug",
+                      });
+                    }}
+                    className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                  >
+                    <option value="none">Ninguno</option>
+                    <option value="solid">Sólido</option>
+                    <option value="gradient">Degradado</option>
+                  </select>
+                </label>
+                {selectedEl.background?.kind === "solid" ? (
+                  <>
+                    <label className="block text-base text-muted">
+                      Color de fondo
+                      <input
+                        type="color"
+                        value={selectedEl.background.color}
+                        onChange={(e) => {
+                          const bg = selectedEl.background;
+                          if (bg?.kind !== "solid") return;
+                          updateCanvasElement(selectedEl.id, {
+                            background: {
+                              kind: "solid",
+                              color: e.target.value,
+                              opacity: bg.opacity,
+                            },
+                          });
+                        }}
+                        className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-panel-elevated"
+                      />
+                    </label>
+                    <SliderRow
+                      label="Opacidad fondo"
+                      value={selectedEl.background.opacity}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      display={`${Math.round(selectedEl.background.opacity * 100)}%`}
+                      onChange={(v) => {
+                        const bg = selectedEl.background;
+                        if (bg?.kind !== "solid") return;
+                        updateCanvasElement(selectedEl.id, {
+                          background: {
+                            kind: "solid",
+                            color: bg.color,
+                            opacity: v,
+                          },
+                        });
+                      }}
+                    />
+                  </>
+                ) : null}
+                {selectedEl.background?.kind === "gradient" ? (
+                  <>
+                    <label className="block text-base text-muted">
+                      Color A
+                      <input
+                        type="color"
+                        value={selectedEl.background.colorA}
+                        onChange={(e) => {
+                          const bg = selectedEl.background;
+                          if (bg?.kind !== "gradient") return;
+                          updateCanvasElement(selectedEl.id, {
+                            background: {
+                              kind: "gradient",
+                              colorA: e.target.value,
+                              colorB: bg.colorB,
+                              opacity: bg.opacity,
+                              angleDeg: bg.angleDeg,
+                            },
+                          });
+                        }}
+                        className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-panel-elevated"
+                      />
+                    </label>
+                    <label className="block text-base text-muted">
+                      Color B
+                      <input
+                        type="color"
+                        value={selectedEl.background.colorB}
+                        onChange={(e) => {
+                          const bg = selectedEl.background;
+                          if (bg?.kind !== "gradient") return;
+                          updateCanvasElement(selectedEl.id, {
+                            background: {
+                              kind: "gradient",
+                              colorA: bg.colorA,
+                              colorB: e.target.value,
+                              opacity: bg.opacity,
+                              angleDeg: bg.angleDeg,
+                            },
+                          });
+                        }}
+                        className="mt-1 h-8 w-full cursor-pointer rounded border border-border bg-panel-elevated"
+                      />
+                    </label>
+                    <SliderRow
+                      label="Opacidad fondo"
+                      value={selectedEl.background.opacity}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      display={`${Math.round(selectedEl.background.opacity * 100)}%`}
+                      onChange={(v) => {
+                        const bg = selectedEl.background;
+                        if (bg?.kind !== "gradient") return;
+                        updateCanvasElement(selectedEl.id, {
+                          background: {
+                            kind: "gradient",
+                            colorA: bg.colorA,
+                            colorB: bg.colorB,
+                            opacity: v,
+                            angleDeg: bg.angleDeg,
+                          },
+                        });
+                      }}
+                    />
+                    <SliderRow
+                      label="Ángulo"
+                      value={selectedEl.background.angleDeg}
+                      min={0}
+                      max={360}
+                      step={1}
+                      display={`${Math.round(selectedEl.background.angleDeg)}°`}
+                      onChange={(v) => {
+                        const bg = selectedEl.background;
+                        if (bg?.kind !== "gradient") return;
+                        updateCanvasElement(selectedEl.id, {
+                          background: {
+                            kind: "gradient",
+                            colorA: bg.colorA,
+                            colorB: bg.colorB,
+                            opacity: bg.opacity,
+                            angleDeg: v,
+                          },
+                        });
+                      }}
+                    />
+                  </>
+                ) : null}
+                {selectedEl.background ? (
+                  <>
+                    <label className="block text-base text-muted">
+                      Ajuste
+                      <select
+                        value={selectedEl.backgroundFit ?? "hug"}
+                        onChange={(e) =>
+                          updateCanvasElement(selectedEl.id, {
+                            backgroundFit: e.target.value as TextBackgroundFit,
+                          })
+                        }
+                        className="mt-1 w-full rounded border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent"
+                      >
+                        <option value="hug">Ajustar al texto</option>
+                        <option value="fill">Estirar al cuadro</option>
+                      </select>
+                    </label>
+                    <p className="mb-1 mt-2 text-xs text-muted">Padding</p>
+                    {(
+                      [
+                        ["top", "Arriba"],
+                        ["right", "Derecha"],
+                        ["bottom", "Abajo"],
+                        ["left", "Izquierda"],
+                      ] as const
+                    ).map(([key, label]) => {
+                      const pad =
+                        selectedEl.padding ?? DEFAULT_TEXT_PADDING;
+                      return (
+                        <SliderRow
+                          key={key}
+                          label={label}
+                          value={pad[key]}
+                          min={0}
+                          max={80}
+                          step={1}
+                          display={`${Math.round(pad[key])}`}
+                          onChange={(v) =>
+                            updateCanvasElement(selectedEl.id, {
+                              padding: { ...pad, [key]: v },
+                            })
+                          }
+                        />
+                      );
+                    })}
+                    <p className="mb-1 mt-2 text-xs text-muted">Esquinas</p>
+                    {(
+                      [
+                        ["tl", "Sup. izq."],
+                        ["tr", "Sup. der."],
+                        ["br", "Inf. der."],
+                        ["bl", "Inf. izq."],
+                      ] as const
+                    ).map(([key, label]) => {
+                      const radii =
+                        selectedEl.borderRadius ?? DEFAULT_TEXT_CORNER_RADII;
+                      return (
+                        <SliderRow
+                          key={key}
+                          label={label}
+                          value={radii[key]}
+                          min={0}
+                          max={64}
+                          step={1}
+                          display={`${Math.round(radii[key])}`}
+                          onChange={(v) =>
+                            updateCanvasElement(selectedEl.id, {
+                              borderRadius: { ...radii, [key]: v },
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </>
+                ) : null}
+              </Accordion>
             ) : null}
             <div className="flex gap-2">
               <button
