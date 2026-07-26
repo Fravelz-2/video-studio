@@ -192,21 +192,12 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
       width: el.width,
       height: el.height,
     };
-    const origFontSize = el.type === "text" ? el.fontSize : null;
 
     function onMove(ev: PointerEvent) {
       const rect = layer!.getBoundingClientRect();
       const pointer = clientToPct(ev.clientX, ev.clientY, rect);
       const next = resizeFromCorner(corner, pointer, orig, !ev.shiftKey);
-      if (origFontSize != null) {
-        const scale = next.width / Math.max(orig.width, 1e-6);
-        updateCanvasElement(el.id, {
-          ...next,
-          fontSize: Math.max(8, origFontSize * scale),
-        });
-      } else {
-        updateCanvasElement(el.id, next);
-      }
+      updateCanvasElement(el.id, next);
     }
 
     function onUp() {
