@@ -285,38 +285,74 @@ export async function runJob(jobId: string): Promise<void> {
       });
     }
 
+    const finishedAt = new Date();
+    const startedMs = jobRow.startedAt?.getTime() ?? finishedAt.getTime();
+    const ttfpsSec = Math.max(0, (finishedAt.getTime() - startedMs) / 1000);
     await prisma.job.update({
       where: { id: jobId },
       data: {
         status: "completed",
         progress: 100,
-        finishedAt: new Date(),
-        resultJson: JSON.stringify({ artifacts }),
+        finishedAt,
+        resultJson: JSON.stringify({
+          artifacts,
+          stats: { ttfpsSec: Number(ttfpsSec.toFixed(1)) },
+        }),
       },
     });
-    await appendJobLog("job.completed", { jobId });
+    await appendJobLog("job.completed", {
+      jobId,
+      presetId: payload.presetId ?? null,
+      ttfpsSec: Number(ttfpsSec.toFixed(1)),
+      steps: jobRow.steps.length,
+    });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    // Mark current running step failed
+    const raw = err instanceof Error ? err.message : String(err);
     const runningStep = await prisma.jobStep.findFirst({
       where: { jobId, status: "running" },
     });
+    const stepKey = runningStep?.key ?? null;
+    const message = formatStepFailure(stepKey, raw);
     if (runningStep) {
       await prisma.jobStep.update({
         where: { id: runningStep.id },
         data: { status: "failed", log: message.slice(0, 4000) },
       });
     }
-    await failJob(jobId, message);
+    await failJob(jobId, message, stepKey);
   }
 }
 
-async function failJob(jobId: string, error: string): Promise<void> {
+function formatStepFailure(stepKey: string | null, raw: string): string {
+  const key = stepKey ?? "pipeline";
+  const hint =
+    key === "transcribe"
+      ? " Comprueba `pnpm doctor:env` y `pip install -r apps/worker/python/requirements.txt`."
+      : key === "bed-music"
+        ? " Añade audio en storage/music/ o desactiva bed music."
+        : key === "clip-batch"
+          ? " Reanuda tras revisar highlights (selectedHighlights)."
+          : key === "highlight-detect"
+            ? " Necesita transcript con palabras (ASR)."
+            : "";
+  if (raw.startsWith(`Paso «${key}»`)) return raw;
+  return `Paso «${key}» falló: ${raw}.${hint}`.trim();
+}
+
+async function failJob(
+  jobId: string,
+  error: string,
+  stepKey?: string | null,
+): Promise<void> {
   await prisma.job.update({
     where: { id: jobId },
     data: { status: "failed", error, finishedAt: new Date() },
   });
-  await appendJobLog("job.failed", { jobId, error });
+  await appendJobLog("job.failed", {
+    jobId,
+    error,
+    stepKey: stepKey ?? null,
+  });
 }
 
 export type { Job, JobStep };

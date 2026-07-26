@@ -1,20 +1,33 @@
 #!/usr/bin/env python3
 """Local ASR sidecar using faster-whisper when installed.
 
-Usage: python3 transcribe.py <media> --language es
+Usage:
+  python3 transcribe.py <media> --language es
+  python3 transcribe.py <media>              # auto-detect language
+
+Env:
+  WHISPER_MODEL   default "small"
+  WHISPER_DEVICE  default "cpu"
+  WHISPER_COMPUTE default "int8"
+
 Prints JSON: { "words": [ { "start", "end", "text" } ] }
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("media")
-    parser.add_argument("--language", default="es")
+    parser.add_argument(
+        "--language",
+        default=None,
+        help="ISO code (es, en, …). Omit or pass 'auto' for detection.",
+    )
     args = parser.parse_args()
 
     try:
@@ -29,11 +42,19 @@ def main() -> int:
             ),
             file=sys.stderr,
         )
-        # Exit non-zero so Node falls back to placeholder
         return 2
 
-    model = WhisperModel("small", device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(args.media, language=args.language, word_timestamps=True)
+    model_name = os.environ.get("WHISPER_MODEL", "small").strip() or "small"
+    device = os.environ.get("WHISPER_DEVICE", "cpu").strip() or "cpu"
+    compute = os.environ.get("WHISPER_COMPUTE", "int8").strip() or "int8"
+
+    model = WhisperModel(model_name, device=device, compute_type=compute)
+    lang = args.language
+    if lang in (None, "", "auto", "detect"):
+        lang = None
+    segments, _info = model.transcribe(
+        args.media, language=lang, word_timestamps=True
+    )
     words = []
     for seg in segments:
         if seg.words:

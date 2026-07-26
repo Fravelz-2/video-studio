@@ -37,5 +37,6 @@
 
 ## Instrumentation (ideal)
 
-- Structured job events: `job.started`, `step.started`, `step.completed`, `job.failed`.
-- Local JSONL log under `storage/logs/` (no third-party analytics required in v1).
+- Structured job events: `job.started`, `step.started`, `step.completed`, `job.failed`, `job.completed`.
+- `job.completed` includes `ttfpsSec` (wall-clock from claim/start to finish) and is mirrored in job `result.stats.ttfpsSec`.
+- Local JSONL log under `storage/logs/jobs.jsonl` (no third-party analytics required in v1).

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
 import { apiFetch } from "@/lib/api-fetch";
@@ -8,9 +9,18 @@ import {
   emptyEditorProject,
   useProjectStore,
   type EditorAsset,
+  type EditorModuleId,
 } from "@/stores/project-store";
 
 type Props = { projectId: string };
+
+const LAST_MILE_MODULES = new Set<EditorModuleId>([
+  "medios",
+  "ia",
+  "texto",
+  "audio",
+  "ajustes",
+]);
 
 function buildPayload() {
   const p = useProjectStore.getState().project;
@@ -25,8 +35,11 @@ function buildPayload() {
 }
 
 export function EditorClient({ projectId }: Props) {
+  const searchParams = useSearchParams();
   const project = useProjectStore((s) => s.project);
   const load = useProjectStore((s) => s.load);
+  const setActiveModule = useProjectStore((s) => s.setActiveModule);
+  const setCatalogOpen = useProjectStore((s) => s.setCatalogOpen);
   const setSaveStatus = useProjectStore((s) => s.setSaveStatus);
   const saveRequestNonce = useProjectStore((s) => s.saveRequestNonce);
   const saveStatus = useProjectStore((s) => s.saveStatus);
@@ -35,6 +48,13 @@ export function EditorClient({ projectId }: Props) {
   const saveNowRef = useRef<() => Promise<void>>(async () => {});
   const savingRef = useRef(false);
   const pendingForceRef = useRef(false);
+
+  useEffect(() => {
+    const raw = searchParams.get("module");
+    if (!raw || !LAST_MILE_MODULES.has(raw as EditorModuleId)) return;
+    setActiveModule(raw as EditorModuleId);
+    setCatalogOpen(true);
+  }, [searchParams, setActiveModule, setCatalogOpen]);
 
   useEffect(() => {
     const ac = new AbortController();

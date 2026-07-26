@@ -20,11 +20,15 @@ Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
 (faster-whisper + opencv for face-aware vertical crop).
 
-Smoke Automate A (Talking Head):
+Smoke Automate A (Talking Head) and C (long → clips):
 
 ```bash
 pnpm smoke:talking-head
+SMOKE_ASR=1 pnpm smoke:talking-head:asr   # requires faster-whisper
+pnpm smoke:long-clips
 ```
+
+Product focus (invest vs freeze): [`docs/roadmap/product-focus.md`](docs/roadmap/product-focus.md).
 
 Env doctor (FFmpeg, Whisper, face, music):
 

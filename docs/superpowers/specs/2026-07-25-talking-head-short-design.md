@@ -31,14 +31,15 @@ Make **Talking Head → Short** the reliable default Automate path: raw face-cam
 
 ### Vertical + zoom
 
-- `fit-vertical`: face-aware crop when detection succeeds; `fitVerticalCenter` fallback
-- `auto-zoom`: scale punches aligned to high speech-density windows from transcript
+- `fit-vertical`: face-aware crop when detection succeeds; `fitVerticalCenter` fallback; caches `_faceX` on the project for later steps
+- `auto-zoom`: runs **after** `fit-vertical`; scale punches from speech-density windows; reuses `_faceX` (no second Haar when cached)
+- `export` after `burn-captions` uses `burn: false` so captions are not double-burned
 
 ### Music + copy
 
 - UI toggle maps to `bed-music.options.enabled`
-- Skip with log if `storage/music/` empty
-- `copywriting`: title from first strong sentence; hashtags from frequent content words + platform tags; write `copy.json`
+- Skip with log if `storage/music/` empty; UI blocks Process when checkbox ON and no tracks
+- `copywriting`: title from first strong sentence; hashtags from frequent content words + platform tags; write `copy.json`; Automate panel previews title/hashtags
 
 ### Acceptance
 

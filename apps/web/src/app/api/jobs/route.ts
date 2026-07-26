@@ -67,6 +67,17 @@ export async function POST(req: Request) {
     );
   }
 
+  if (body.transcribeLanguage) {
+    steps = steps.map((s) =>
+      s.key === "transcribe"
+        ? {
+            ...s,
+            options: { ...s.options, language: body.transcribeLanguage },
+          }
+        : s,
+    );
+  }
+
   const payload: JobPayload = {
     presetId: body.presetId ?? preset?.id,
     steps,

@@ -78,6 +78,9 @@ export function AutomateHomeClient({ projectId }: Props) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [musicReady, setMusicReady] = useState<boolean | null>(null);
+  const [musicFile, setMusicFile] = useState<string | null>(null);
+  const [whisperReady, setWhisperReady] = useState<boolean | null>(null);
+  const [whisperMode, setWhisperMode] = useState<string>("local");
 
   useEffect(() => {
     setPresetId("talking-head-short");
@@ -132,12 +135,24 @@ export function AutomateHomeClient({ projectId }: Props) {
         const res = await apiFetch("/api/env-status");
         if (!res.ok) {
           setMusicReady(null);
+          setWhisperReady(null);
           return;
         }
-        const data = (await res.json()) as { bedMusicReady?: boolean };
+        const data = (await res.json()) as {
+          bedMusicReady?: boolean;
+          bedMusicFile?: string | null;
+          whisperReady?: boolean;
+          whisperMode?: string;
+        };
         setMusicReady(Boolean(data.bedMusicReady));
+        setMusicFile(data.bedMusicFile ?? null);
+        setWhisperReady(
+          typeof data.whisperReady === "boolean" ? data.whisperReady : null,
+        );
+        setWhisperMode(data.whisperMode ?? "local");
       } catch {
         setMusicReady(null);
+        setWhisperReady(null);
       }
     })();
   }, []);
@@ -306,6 +321,17 @@ export function AutomateHomeClient({ projectId }: Props) {
             <p className="text-base text-danger">{importError}</p>
           ) : null}
 
+          {whisperReady === false && whisperMode !== "off" ? (
+            <div className="rounded-xl border border-danger/40 bg-panel px-4 py-3 text-base text-danger">
+              Whisper no está listo — los captions fallarán. Instala{" "}
+              <code className="text-foreground">
+                pip install -r apps/worker/python/requirements.txt
+              </code>{" "}
+              y vuelve a comprobar con{" "}
+              <code className="text-foreground">pnpm doctor:env</code>.
+            </div>
+          ) : null}
+
           <div className="rounded-xl border border-border bg-panel px-4 py-3 text-base text-muted">
             <p className="font-medium text-foreground">Antes de procesar</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -315,11 +341,12 @@ export function AutomateHomeClient({ projectId }: Props) {
               <li>
                 Comprueba FFmpeg / Whisper:{" "}
                 <code className="text-foreground">pnpm doctor:env</code>
+                {whisperReady === true ? " · ASR listo" : null}
               </li>
               <li>
                 Música bed:{" "}
                 {musicReady === true
-                  ? "lista en storage/music/"
+                  ? `lista${musicFile ? ` (${musicFile})` : ""}`
                   : musicReady === false
                     ? "añade un mp3/wav en storage/music/ (o desactiva el checkbox)"
                     : "opcional en storage/music/"}

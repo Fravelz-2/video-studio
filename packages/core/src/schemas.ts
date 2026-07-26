@@ -84,6 +84,8 @@ export const createJobBodySchema = z.object({
   prompt: z.string().max(4000).optional(),
   /** Override bed-music enable without rewriting whole preset. */
   bedMusicEnabled: z.boolean().optional(),
+  /** Override transcribe language (es | en | auto). */
+  transcribeLanguage: z.enum(["es", "en", "auto"]).optional(),
   /** Target asset for preview/probe jobs (defaults to first project asset). */
   assetId: z.string().min(1).optional(),
 });

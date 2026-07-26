@@ -8,7 +8,7 @@ Features we **want to add or harden** so Video Studio is automation-first with A
 
 | ID | Feature | Difficulty | Est. effort* | Status |
 | --- | --- | --- | --- | --- |
-| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | **Done (productized)** — Automate home `/`, face crop, ducking, auto-zoom+export KF, pack CTAs, Abrir en editor → `/edit/[id]`, doctor/smoke |
+| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | **Polished (2026-07-26)** — Automate home, single caption burn, fit→zoom order, ASR readiness UI, language selector, smart thumb, job rehydrate, doctor/smoke(+ASR) |
 | **B** | Prompt → video (AI-authored content) | Very hard | months | **Technical MVP (hidden)** — preset `prompt-to-video` + steps `script`/`tts`/`visuals`/`assemble` exist; UI filters it out; TTS/visuals are synthetic (espeak/sine + FFmpeg slides), not product-quality |
 | **C** | Long-form → many clips | Medium | 2–6 weeks | **Hardened v1** — density/continuity/keyword scoring, review gate with in/out tweak, `clip-batch` packs + ZIP + flat `clip-N.*` downloads |
 | **D** | Hybrid sequencing (A → C → B) | Easy (planning) | = A + C (+ B later) | Decision — preferred order (unchanged) |
@@ -37,11 +37,16 @@ A reliable one-click path: raw face-cam / monologue → vertical Short with capt
 3. Face-aware vertical crop with center fallback
 4. Bed music toggle + `storage/music/`
 5. Auto-zoom + Abrir en editor + pack CTAs
+6. Single caption burn (`export.burn: false` after `burn-captions`)
+7. `fit-vertical` before `auto-zoom` with shared `_faceX`
+8. ASR readiness in `/api/env-status` + Automate home warning
+9. Transcribe language selector (`es`/`en`/`auto`)
+10. Smart thumbnail + copy preview + job rehydrate on refresh
 
 ### Remaining polish (non-blocking)
 
-- Copywriting still local heuristics (opt-in LLM later)
-- ASR quality depends on faster-whisper install on the host
+- Opt-in LLM copywriting (heuristics + UI preview are in place)
+- Deeper face tracking / multi-face (Haar single-frame remains)
 
 ### Acceptance (feature done)
 
@@ -159,6 +164,8 @@ One product roadmap that keeps automation first:
 - Replacing Resolve for color-critical cinema.
 
 ## Next step
+
+Follow [product-focus.md](product-focus.md): harden A (TTFPS + step errors), validate C with `pnpm smoke:long-clips` + real uploads, editor last-mile only, keep B + mockups frozen.
 
 Further B productization only after A/C quality bar stays green. Specs:
 

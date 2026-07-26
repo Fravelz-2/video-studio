@@ -1,17 +1,53 @@
 import { musicDir } from "@video-studio/db";
+import { spawn } from "node:child_process";
 import { access, mkdir, readdir } from "node:fs/promises";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
-/** Lightweight readiness hints for Automate home (no Python spawn). */
+function getPythonBin(): string {
+  return process.env.PYTHON_PATH ?? process.env.WHISPER_PYTHON ?? "python3";
+}
+
+function probeFasterWhisper(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const child = spawn(
+      getPythonBin(),
+      ["-c", "import faster_whisper; print('ok')"],
+      { env: process.env },
+    );
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      resolve(ok);
+    };
+    const t = setTimeout(() => {
+      child.kill("SIGKILL");
+      finish(false);
+    }, 4000);
+    child.on("error", () => {
+      clearTimeout(t);
+      finish(false);
+    });
+    child.on("close", (code) => {
+      clearTimeout(t);
+      finish(code === 0);
+    });
+  });
+}
+
+/** Readiness hints for Automate home. */
 export async function GET() {
   let bedMusicReady = false;
+  let bedMusicFile: string | null = null;
   try {
     const dir = musicDir();
     await mkdir(dir, { recursive: true });
     const files = await readdir(dir);
-    bedMusicReady = files.some((f) => /\.(mp3|wav|m4a|aac)$/i.test(f));
+    const hit = files.find((f) => /\.(mp3|wav|m4a|aac)$/i.test(f));
+    bedMusicReady = Boolean(hit);
+    bedMusicFile = hit ?? null;
   } catch {
     bedMusicReady = false;
   }
@@ -31,9 +67,18 @@ export async function GET() {
     }
   }
 
+  const whisperMode = (process.env.WHISPER_MODE ?? "local").toLowerCase();
+  let whisperReady = whisperMode === "off";
+  if (whisperMode !== "off") {
+    whisperReady = await probeFasterWhisper();
+  }
+
   return NextResponse.json({
     bedMusicReady,
-    whisperMode: (process.env.WHISPER_MODE ?? "local").toLowerCase(),
+    bedMusicFile,
+    whisperMode,
+    whisperReady,
+    whisperModel: process.env.WHISPER_MODEL ?? "small",
     ffmpegConfigured: ffmpegHint,
     tip: "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
   });

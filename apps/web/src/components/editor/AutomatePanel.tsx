@@ -31,11 +31,39 @@ type Job = {
   progress: number;
   steps: JobStep[];
   error?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
   result?: {
     artifacts?: Artifact[];
     highlights?: Highlight[];
+    stats?: { ttfpsSec?: number };
   } | null;
 };
+
+function wallClockSec(job: Job): number | null {
+  const fromStats = job.result?.stats?.ttfpsSec;
+  if (typeof fromStats === "number" && Number.isFinite(fromStats)) {
+    return fromStats;
+  }
+  if (!job.startedAt || !job.finishedAt) return null;
+  const ms =
+    new Date(job.finishedAt).getTime() - new Date(job.startedAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  return ms / 1000;
+}
+
+/** Last-mile editor module after Automate: captions if present, else IA. */
+function lastMileModule(job: Job): "texto" | "ia" {
+  const hasCaptions = (job.result?.artifacts ?? []).some(
+    (a) => a.kind === "srt" || a.label === "captions",
+  );
+  const burnedOrSrt = job.steps.some(
+    (s) =>
+      (s.key === "burn-captions" || s.key === "transcribe") &&
+      s.status === "completed",
+  );
+  return hasCaptions || burnedOrSrt ? "texto" : "ia";
+}
 
 type Props = { projectId: string; homeMode?: boolean };
 
@@ -70,6 +98,16 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bedMusic, setBedMusic] = useState(false);
+  const [transcribeLanguage, setTranscribeLanguage] = useState<
+    "es" | "en" | "auto"
+  >("es");
+  const [showAllPresets, setShowAllPresets] = useState(!homeMode);
+  const [bedMusicReady, setBedMusicReady] = useState<boolean | null>(null);
+  const [bedMusicFile, setBedMusicFile] = useState<string | null>(null);
+  const [copyPreview, setCopyPreview] = useState<{
+    title: string;
+    hashtags: string[];
+  } | null>(null);
   const [selected, setSelected] = useState<Record<number, boolean> | null>(
     null,
   );
@@ -77,9 +115,13 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     null,
   );
   const reviewSeedJobId = useRef<string | null>(null);
+  const hydratedProject = useRef<string | null>(null);
 
   function adoptJob(next: Job) {
     setJob(next);
+    if (next.status !== "completed") {
+      setCopyPreview(null);
+    }
     if (
       next.status === "awaiting_review" &&
       next.result?.highlights?.length &&
@@ -118,6 +160,65 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
   }, []);
 
   useEffect(() => {
+    if (hydratedProject.current === projectId) return;
+    hydratedProject.current = projectId;
+    void (async () => {
+      try {
+        const [projRes, envRes] = await Promise.all([
+          apiFetch(`/api/projects/${projectId}`),
+          apiFetch("/api/env-status"),
+        ]);
+        if (envRes.ok) {
+          const env = (await envRes.json()) as {
+            bedMusicReady?: boolean;
+            bedMusicFile?: string | null;
+          };
+          setBedMusicReady(Boolean(env.bedMusicReady));
+          setBedMusicFile(env.bedMusicFile ?? null);
+        }
+        if (!projRes.ok) return;
+        const data = await projRes.json();
+        const jobs = (data.jobs ?? []) as Array<{ id: string; status: string }>;
+        const interesting = jobs.find((j) =>
+          ["running", "queued", "awaiting_review", "completed", "failed"].includes(
+            j.status,
+          ),
+        );
+        if (interesting) await pollJob(interesting.id);
+      } catch {
+        /* ignore hydrate errors */
+      }
+    })();
+  }, [projectId, pollJob]);
+
+  useEffect(() => {
+    if (job?.status !== "completed") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(exportApiUrl(job.id, "copy.json"));
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          title?: string;
+          hashtags?: string[];
+        };
+        if (cancelled) return;
+        if (data.title) {
+          setCopyPreview({
+            title: data.title,
+            hashtags: Array.isArray(data.hashtags) ? data.hashtags : [],
+          });
+        }
+      } catch {
+        /* ignore preview errors */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [job?.id, job?.status]);
+
+  useEffect(() => {
     if (
       !job ||
       job.status === "completed" ||
@@ -142,10 +243,17 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
       );
       return;
     }
+    if (bedMusic && bedMusicReady === false) {
+      setError(
+        "Música bed activada pero no hay archivos en storage/music/. Añade un mp3/wav o desactiva el checkbox.",
+      );
+      return;
+    }
     setBusy(true);
     setError(null);
     setSelected(null);
     setEditedHighlights(null);
+    setCopyPreview(null);
     reviewSeedJobId.current = null;
     try {
       const jobRes = await apiFetch("/api/jobs", {
@@ -156,6 +264,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           presetId,
           type: "pipeline",
           bedMusicEnabled: bedMusic,
+          transcribeLanguage,
         }),
       });
       if (!jobRes.ok) throw new Error(await jobRes.text());
@@ -277,13 +386,18 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
         }),
       );
       load({ ...data.project, id: projectId }, nextAssets);
+      const module = job ? lastMileModule(job) : "texto";
       if (homeMode) {
-        router.push(`/edit/${projectId}`);
+        router.push(`/edit/${projectId}?module=${module}`);
         return;
       }
-      setActiveModule("medios");
+      setActiveModule(module);
       setCatalogOpen(true);
-      setEditorNotice("Proyecto actualizado desde Automate — revisa el timeline");
+      setEditorNotice(
+        module === "texto"
+          ? "Automate listo — revisa subtítulos y ajusta solo lo necesario"
+          : "Automate listo — revisa el resultado en IA / timeline",
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -298,7 +412,13 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     job.status !== "cancelled" &&
     job.status !== "awaiting_review";
 
-  const primaryPresets = PRESETS.filter((p) => p.id !== "prompt-to-video");
+  const primaryPresets = PRESETS.filter((p) => {
+    if (p.id === "prompt-to-video") return false;
+    if (homeMode && !showAllPresets) {
+      return p.id.startsWith("talking-head");
+    }
+    return true;
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -360,15 +480,46 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             </li>
           ))}
         </ul>
+        {homeMode ? (
+          <button
+            type="button"
+            onClick={() => setShowAllPresets((v) => !v)}
+            className="text-base text-accent hover:underline"
+          >
+            {showAllPresets ? "Solo Talking Head" : "Más presets"}
+          </button>
+        ) : null}
+
+        <label className="block text-base text-muted">
+          Idioma ASR
+          <select
+            value={transcribeLanguage}
+            onChange={(e) =>
+              setTranscribeLanguage(e.target.value as "es" | "en" | "auto")
+            }
+            className="mt-1 w-full rounded-lg border border-border bg-panel-elevated px-3 py-2 text-foreground"
+          >
+            <option value="es">Español</option>
+            <option value="en">English</option>
+            <option value="auto">Auto-detect</option>
+          </select>
+        </label>
 
         {presetId.startsWith("talking-head") ? (
-          <label className="flex items-center gap-2 text-base text-muted">
-            <input
-              type="checkbox"
-              checked={bedMusic}
-              onChange={(e) => setBedMusic(e.target.checked)}
-            />
-            Música de fondo con ducking (archivos en storage/music/)
+          <label className="flex flex-col gap-1 text-base text-muted">
+            <span className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={bedMusic}
+                onChange={(e) => setBedMusic(e.target.checked)}
+              />
+              Música de fondo con ducking
+            </span>
+            <span className="pl-6 text-muted">
+              {bedMusicFile
+                ? `Pista: ${bedMusicFile}`
+                : "Archivos en storage/music/"}
+            </span>
           </label>
         ) : null}
 
@@ -392,6 +543,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           <div className="space-y-2 rounded-lg border border-border bg-panel-elevated p-3">
             <p className="text-xs font-medium">
               Job {job.status} · {Math.round(job.progress)}%
+              {job.status === "completed" && wallClockSec(job) != null
+                ? ` · TTFPS ${wallClockSec(job)!.toFixed(1)}s`
+                : ""}
             </p>
             <ul className="space-y-1">
               {job.steps?.map((s) => (
@@ -448,6 +602,13 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                   Reintentar pipeline
                 </button>
               </div>
+            ) : null}
+
+            {job.status === "awaiting_review" && !highlights.length ? (
+              <p className="border-t border-border pt-2 text-base text-danger">
+                Sin highlights — el transcript es demasiado corto o vacío.
+                Reintenta con ASR listo (`pnpm doctor:env`).
+              </p>
             ) : null}
 
             {job.status === "awaiting_review" && highlights.length ? (
@@ -556,6 +717,18 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             {job.status === "completed" ? (
               <div className="flex flex-col gap-1 pt-1">
                 <p className="text-xs font-medium">Pack de descarga</p>
+                {copyPreview ? (
+                  <div className="mb-1 rounded border border-border bg-panel px-2 py-1.5 text-base">
+                    <p className="font-medium text-foreground">
+                      {copyPreview.title}
+                    </p>
+                    {copyPreview.hashtags.length ? (
+                      <p className="mt-0.5 text-muted">
+                        {copyPreview.hashtags.join(" ")}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {clipLinks.length === 0 ? (
                   <>
                     <a

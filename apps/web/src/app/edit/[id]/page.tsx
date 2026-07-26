@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { EditorClient } from "@/components/EditorClient";
 import { prisma } from "@video-studio/db";
 
@@ -25,5 +26,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function EditPage({ params }: Props) {
   const { id } = await params;
-  return <EditorClient projectId={id} />;
+  return (
+    <Suspense fallback={<div className="p-6 text-muted">Cargando editor…</div>}>
+      <EditorClient projectId={id} />
+    </Suspense>
+  );
 }

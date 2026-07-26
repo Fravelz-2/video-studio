@@ -13,15 +13,14 @@ Steps:
 1. `probe`
 2. `silence-cut` (pad 120ms, threshold −35 dB)
 3. `noise-reduce` (light)
-4. `transcribe` (language auto / `es` default for this user)
-5. `auto-zoom`
-6. `fit-vertical` (9:16, face-center heuristic)
-7. `burn-captions` (or soft SRT + optional burn flag)
-8. `bed-music` (optional library track, duck −14 LUFS under speech)
-9. `loudnorm`
-10. `thumbnail`
-11. `copywriting`
-12. `export` (`shorts-1080`)
+4. `transcribe` (`es` default; UI can override `en` / `auto`)
+5. `fit-vertical` (9:16, face-center; caches `_faceX`)
+6. `auto-zoom` (speech peaks + face pan; reuses face cache)
+7. `burn-captions` (burn once into working media)
+8. `bed-music` (optional library track, duck under speech)
+9. `thumbnail` (speech peak or ~35% duration)
+10. `copywriting`
+11. `export` (`shorts-1080`, `burn: false` — soft SRT only)
 
 ### `podcast-clips`
 

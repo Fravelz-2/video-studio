@@ -12,13 +12,13 @@ export const talkingHeadShort: Pipeline = {
     },
     { key: "noise-reduce", options: { strength: "light" } },
     { key: "transcribe", options: { language: "es" } },
-    { key: "auto-zoom" },
     { key: "fit-vertical", options: { aspect: "9:16" } },
+    { key: "auto-zoom" },
     { key: "burn-captions", options: { burn: true } },
     { key: "bed-music", options: { enabled: false } },
     { key: "thumbnail" },
     { key: "copywriting", options: { platform: "youtube_shorts" } },
-    { key: "export", options: { profile: "shorts-1080" } },
+    { key: "export", options: { profile: "shorts-1080", burn: false } },
   ],
 };
 
@@ -36,7 +36,7 @@ export const talkingHeadShortMvp: Pipeline = {
     { key: "fit-vertical", options: { aspect: "9:16" } },
     { key: "burn-captions", options: { burn: true } },
     { key: "thumbnail" },
-    { key: "export", options: { profile: "shorts-1080" } },
+    { key: "export", options: { profile: "shorts-1080", burn: false } },
   ],
 };
 
@@ -60,7 +60,7 @@ export const captionsOnly: Pipeline = {
     { key: "probe" },
     { key: "transcribe", options: { language: "es" } },
     { key: "burn-captions", options: { burn: true } },
-    { key: "export", options: { profile: "youtube-1080" } },
+    { key: "export", options: { profile: "youtube-1080", burn: false } },
   ],
 };
 
@@ -96,7 +96,7 @@ export const longHighlights: Pipeline = {
   ],
 };
 
-/** Prompt → draft video (feature B). */
+/** Prompt → draft video (feature B). Frozen — hidden from product UI until quality bar. */
 export const promptToVideo: Pipeline = {
   id: "prompt-to-video",
   name: "From prompt → Video",
@@ -108,7 +108,7 @@ export const promptToVideo: Pipeline = {
     { key: "burn-captions", options: { burn: true } },
     { key: "thumbnail" },
     { key: "copywriting", options: { platform: "youtube_shorts" } },
-    { key: "export", options: { profile: "shorts-1080" } },
+    { key: "export", options: { profile: "shorts-1080", burn: false } },
   ],
 };
 

@@ -27,6 +27,7 @@ import {
   generateTimelineFilmstrip,
   generateTimelineWaveform,
   getFfmpegPath,
+  getPythonBin,
   runCommand,
 } from "@video-studio/media";
 import { spawn } from "node:child_process";
@@ -196,12 +197,15 @@ async function runWhisper(
   );
   try {
     await access(script);
+    const py = getPythonBin();
+    const langArgs =
+      language === "auto" || language === "detect"
+        ? []
+        : ["--language", language];
     const raw = await new Promise<string>((resolve, reject) => {
-      const child = spawn(
-        "python3",
-        [script, mediaPath, "--language", language],
-        { env: process.env },
-      );
+      const child = spawn(py, [script, mediaPath, ...langArgs], {
+        env: process.env,
+      });
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => {
@@ -280,9 +284,10 @@ const fitVertical: StepHandler = async (ctx) => {
       ...ctx.project,
       width: 1080,
       height: 1920,
-      // Stash for export auto-zoom pan (stripped on next client save is fine).
+      // Shared with auto-zoom / export (stripped on next client save is fine).
       _faceX: estimate.faceX,
-    } as typeof ctx.project & { _faceX: number },
+      _faceDetected: estimate.detected,
+    } as typeof ctx.project & { _faceX: number; _faceDetected: boolean },
     workingPath: out,
     result: { mode, faceX: estimate.faceX, detected: estimate.detected },
   };
@@ -293,7 +298,19 @@ const thumbnail: StepHandler = async (ctx) => {
   const { thumbsDir } = await import("@video-studio/db");
   const dir = thumbsDir(ctx.jobId);
   const out = path.join(dir, "cover.jpg");
-  await extractThumbnail(ctx.workingPath, out, 1);
+  const peaks = (ctx.project as { _zoomPeaks?: number[] })._zoomPeaks;
+  let atSec = peaks?.[0];
+  if (!(typeof atSec === "number" && Number.isFinite(atSec) && atSec > 0)) {
+    try {
+      const probe = await probeFile(ctx.workingPath);
+      const dur = probe.durationSec ?? 3;
+      atSec = Math.max(0.4, Math.min(dur * 0.35, Math.max(0.5, dur - 0.3)));
+    } catch {
+      atSec = 1;
+    }
+  }
+  await extractThumbnail(ctx.workingPath, out, atSec);
+  await ctx.log(`thumbnail atSec=${atSec.toFixed(2)}`);
   await ctx.updateProgress(100);
   return {
     project: ctx.project,
@@ -470,7 +487,8 @@ const autoZoom: StepHandler = async (ctx) => {
       ...ctx.project,
       tracks,
       _faceX: faceX,
-    } as typeof ctx.project & { _faceX: number },
+      _zoomPeaks: peaks,
+    } as typeof ctx.project & { _faceX: number; _zoomPeaks: number[] },
   };
 };
 
@@ -547,8 +565,22 @@ const highlightDetect: StepHandler = async (ctx) => {
         text: string;
       }>)
     : [];
+  if (!words.length) {
+    throw new Error(
+      "No transcript words — run transcribe with Whisper first (or seed words for tests)",
+    );
+  }
   const max = Number(ctx.options.maxHighlights ?? 5);
-  const highlights = scoreHighlightWindows(words, { maxHighlights: max });
+  const windowSec = Number(ctx.options.windowSec ?? 35);
+  const highlights = scoreHighlightWindows(words, {
+    maxHighlights: max,
+    windowSec: Number.isFinite(windowSec) ? windowSec : 35,
+  });
+  if (!highlights.length) {
+    throw new Error(
+      "No highlight windows scored — need denser speech or a longer transcript",
+    );
+  }
   const markers = highlights.map((h) => ({
     id: createId(),
     time: h.start,

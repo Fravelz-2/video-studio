@@ -77,6 +77,9 @@ async function checkWhisper(): Promise<void> {
   ]);
   if (probe.code === 0) {
     ok("faster-whisper importable");
+    const model = process.env.WHISPER_MODEL ?? "small";
+    const device = process.env.WHISPER_DEVICE ?? "cpu";
+    ok(`WHISPER_MODEL=${model} WHISPER_DEVICE=${device}`);
   } else {
     warn(
       "faster-whisper not installed — run: pip install -r apps/worker/python/requirements.txt",

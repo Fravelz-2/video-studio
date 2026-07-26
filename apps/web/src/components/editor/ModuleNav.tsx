@@ -18,14 +18,16 @@ const MODULES: Array<{
   label: string;
   Icon: typeof IconClapperboard;
   disabled?: boolean;
+  /** Last-mile Automate tools get priority; satellites stay available but secondary. */
+  satellite?: boolean;
 }> = [
-  { id: "medios", label: "Medios", Icon: IconClapperboard },
   { id: "ia", label: "IA", Icon: IconBot },
   { id: "texto", label: "Subs", Icon: IconType },
-  { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
-  { id: "elementos", label: "Elementos", Icon: IconShapes },
+  { id: "medios", label: "Medios", Icon: IconClapperboard },
   { id: "audio", label: "Audio", Icon: IconMusic },
-  { id: "mockups", label: "Mockups", Icon: IconSmartphone },
+  { id: "elementos", label: "Elementos", Icon: IconShapes, satellite: true },
+  { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal, satellite: true },
+  { id: "mockups", label: "Mockups", Icon: IconSmartphone, satellite: true },
 ];
 
 const FOOTER_MODULES: typeof MODULES = [
@@ -37,6 +39,7 @@ function ModuleButton({
   label,
   Icon,
   disabled,
+  satellite,
   active,
   onSelect,
 }: {
@@ -44,19 +47,28 @@ function ModuleButton({
   label: string;
   Icon: typeof IconClapperboard;
   disabled?: boolean;
+  satellite?: boolean;
   active: boolean;
   onSelect: (id: EditorModuleId) => void;
 }) {
   return (
     <button
       type="button"
-      title={disabled ? `${label} (próximamente)` : label}
+      title={
+        disabled
+          ? `${label} (próximamente)`
+          : satellite
+            ? `${label} (satélite — no foco Automate)`
+            : label
+      }
       disabled={disabled}
       onClick={() => onSelect(id)}
       className={`flex min-w-0 flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         active
           ? "bg-accent-soft text-accent"
-          : "text-muted hover:bg-panel-elevated hover:text-foreground"
+          : satellite
+            ? "text-muted/70 hover:bg-panel-elevated hover:text-muted"
+            : "text-muted hover:bg-panel-elevated hover:text-foreground"
       }`}
     >
       <Icon className="h-5 w-5 shrink-0" aria-hidden />
