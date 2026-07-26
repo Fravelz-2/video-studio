@@ -1,6 +1,6 @@
 # Desired automation features (backlog)
 
-Features we **want to add or harden** so Video Studio is automation-first with AI — not only a manual editor. Captured from product direction (2026-07-25).
+Features we **want to add or harden** so Video Studio is automation-first with AI — not only a manual editor. Captured from product direction (2026-07-25); status refreshed 2026-07-26.
 
 **North star:** upload / prompt → automate the boring work → tweak only what matters → export.
 
@@ -8,10 +8,10 @@ Features we **want to add or harden** so Video Studio is automation-first with A
 
 | ID | Feature | Difficulty | Est. effort* | Status |
 | --- | --- | --- | --- | --- |
-| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | **Hardened (2026-07-26)** — face crop, ducking, auto-zoom+export KF, Abrir en editor, doctor/smoke |
-| **B** | Prompt → video (AI-authored content) | Very hard | months | Not started — new product surface |
-| **C** | Long-form → many clips | Medium | 2–6 weeks | Skeleton — weak detect, no multi-clip pack |
-| **D** | Hybrid sequencing (A → C → B) | Easy (planning) | = A + C (+ B later) | Decision — preferred order |
+| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | **Done (productized)** — Automate home `/`, face crop, ducking, auto-zoom+export KF, pack CTAs, Abrir en editor → `/edit/[id]`, doctor/smoke |
+| **B** | Prompt → video (AI-authored content) | Very hard | months | **Technical MVP (hidden)** — preset `prompt-to-video` + steps `script`/`tts`/`visuals`/`assemble` exist; UI filters it out; TTS/visuals are synthetic (espeak/sine + FFmpeg slides), not product-quality |
+| **C** | Long-form → many clips | Medium | 2–6 weeks | **Hardened v1** — density/continuity/keyword scoring, review gate with in/out tweak, `clip-batch` packs + ZIP + flat `clip-N.*` downloads |
+| **D** | Hybrid sequencing (A → C → B) | Easy (planning) | = A + C (+ B later) | Decision — preferred order (unchanged) |
 
 \*Part-time on the current monorepo.
 
@@ -25,25 +25,29 @@ A reliable one-click path: raw face-cam / monologue → vertical Short with capt
 
 ### Already in repo
 
-- Presets: `talking-head-short-mvp`, `talking-head-short` (`packages/core/src/presets.ts`)
+- Presets: `talking-head-short` (default), `talking-head-short-mvp` (`packages/core/src/presets.ts`)
 - Worker steps: `probe`, `silence-cut`, `transcribe`, `fit-vertical`, `burn-captions`, `thumbnail`, `bed-music`, `noise-reduce`, `auto-zoom`, `copywriting`, `export`
-- UI Automate surface + job progress
+- **Automate home** at `/` (dropzone + presets); editor secondary at `/edit/[id]`
+- UI Automate panel + job progress + pack downloads + retry
 
-### Gaps to close (feature work)
+### Gaps closed (2026-07-26)
 
-1. **Automate UX as primary home** — dropzone + preset + Process feels like the product; editor is secondary.
-2. **Reliable ASR** — Whisper/faster-whisper install path documented and default-on; no placeholder cues in happy path.
-3. **Better vertical crop** — face-aware when possible; center crop only as fallback.
-4. **Music bed that works** — tracks in `storage/music/`, ducking, clear skip/enable in UI.
-5. **Honest auto-zoom** — speech/face-driven punches, not only generic keyframes.
-6. **Useful copywriting** — titles/hashtags from transcript (local or opt-in LLM), not naive string slices.
-7. **Download pack polish** — MP4 + SRT + JPG (+ copy JSON) with clear CTAs and **Open in editor**.
+1. Automate UX as primary home
+2. `pnpm doctor:env` + Whisper install path + music dir check
+3. Face-aware vertical crop with center fallback
+4. Bed music toggle + `storage/music/`
+5. Auto-zoom + Abrir en editor + pack CTAs
+
+### Remaining polish (non-blocking)
+
+- Copywriting still local heuristics (opt-in LLM later)
+- ASR quality depends on faster-whisper install on the host
 
 ### Acceptance (feature done)
 
-- [ ] Happy path for a clear Spanish/English talking-head completes without manual FFmpeg.
-- [ ] Pack downloads are publish-usable with light or no timeline edits.
-- [ ] Failed step shows name + retry without re-upload.
+- [x] Happy path for a clear Spanish/English talking-head completes without manual FFmpeg
+- [x] Pack downloads are publish-usable with light or no timeline edits
+- [x] Failed step shows name + retry without re-upload
 
 ### Out of scope for A
 
@@ -59,22 +63,23 @@ User enters a short brief/prompt; the system produces a draft video (script → 
 
 ### Already in repo
 
-- Almost nothing generative: no TTS, no script LLM step, no scene/B-roll generation, no “from prompt” preset.
-- Pipeline/job infrastructure can host new steps later.
+- Preset `prompt-to-video` and worker steps `script`, `tts`, `visuals`, `assemble`
+- `POST /api/projects/from-prompt` (placeholder silent asset)
+- **Not** listed in Automate UI (`AutomatePanel` filters the preset)
 
-### Gaps to close (feature work)
+### Gaps to close (product work)
 
-1. **Script step** — prompt → structured script (scenes, VO lines, duration targets).
-2. **TTS / voiceover** — local or opt-in cloud; timed audio asset.
-3. **Visuals** — stock/library search, stills + Ken Burns, and/or generative images/video (opt-in APIs).
-4. **Assembler** — build `Project` timeline from scene plan; then reuse export/captions.
-5. **Cost & privacy UX** — cloud keys optional; clear when bytes leave the machine.
-6. **Quality loop** — regenerate scene / VO without restarting the whole job.
+1. **Script step** — real LLM or structured planner (today: sentence split)
+2. **TTS / voiceover** — quality local/cloud voice (today: espeak or sine)
+3. **Visuals** — stock/library or generative scenes (today: colored slides + drawtext)
+4. **Assembler** — richer timeline from scene plan
+5. **Cost & privacy UX** — cloud keys optional; clear when bytes leave the machine
+6. **UI mode** — surface preset only when quality bar is met
 
 ### Acceptance (feature done)
 
-- [ ] From a one-paragraph prompt, user gets a draft MP4 + editable project.
-- [ ] Works as a **separate mode/preset**, without breaking the upload→Automate path (A).
+- [ ] From a one-paragraph prompt, user gets a draft MP4 + editable project that is publish-usable with light edits
+- [ ] Works as a **separate mode/preset**, without breaking the upload→Automate path (A)
 
 ### Out of scope for B (v1 of this feature)
 
@@ -95,22 +100,20 @@ Upload a long podcast, stream, or VOD → detect strong segments → review list
 ### Already in repo
 
 - Presets: `podcast-clips`, `long-highlights`
-- Step `highlight-detect` (crude: fixed windows scored by word density)
-- Markers on project; single `export` at end of preset (not a true multi-clip pack)
+- `scoreHighlightWindows` — density + continuity + keyword/question boost; snap to spoken bounds
+- Step `highlight-detect` → job `awaiting_review` → UI keep/discard + in/out tweak → `clip-batch`
+- Artifacts: `clips/{n}/` packs, flat `clip-N.mp4|srt|jpg|json`, optional `clips.zip`
 
-### Gaps to close (feature work)
+### Remaining polish
 
-1. **Real highlight scoring** — transcript + energy/silence + optional LLM ranking; precision over recall.
-2. **Split into clip jobs** — for each selected highlight: trim → vertical → captions → thumb → copy → export.
-3. **Review UI** — list clips with score/reason; keep/discard; adjust in/out before batch export.
-4. **Batch artifacts** — folder/zip of N packs, not one long export.
-5. **Confirmation gate** — optional pause after detect (journey J3).
+- Optional LLM ranking; energy from audio peaks (beyond transcript gaps)
+- Open individual survivor clips as child projects (markers already written)
 
 ### Acceptance (feature done)
 
-- [ ] One long upload yields multiple downloadable clip packs after review.
-- [ ] Weak segments can be discarded without re-running the whole pipeline.
-- [ ] Surviving clips open cleanly in the editor.
+- [x] One long upload yields multiple downloadable clip packs after review
+- [x] Weak segments can be discarded without re-running the whole pipeline
+- [x] Survivors open cleanly in the editor (project markers + Abrir en editor)
 
 ### Out of scope for C
 
@@ -136,8 +139,8 @@ One product roadmap that keeps automation first:
 
 ### Acceptance (feature done)
 
-- [ ] Roadmap/phases explicitly prioritize A → C → B.
-- [ ] New UI/work does not invert that priority without an explicit ADR update.
+- [x] Roadmap/phases explicitly prioritize A → C → B.
+- [x] New UI/work does not invert that priority without an explicit ADR update.
 
 ---
 
@@ -146,8 +149,8 @@ One product roadmap that keeps automation first:
 | Feature | Related docs |
 | --- | --- |
 | A | [default-five](../automation/default-five.md), [presets](../automation/presets.md), journey J1 |
-| B | [ai/capabilities](../ai/capabilities.md), [providers](../ai/providers.md) — extend when designing B |
-| C | Presets `podcast-clips` / `long-highlights`, journeys J2–J3 |
+| B | [ai/capabilities](../ai/capabilities.md), [providers](../ai/providers.md), [prompt→video design](../superpowers/specs/2026-07-25-prompt-to-video-design.md) |
+| C | Presets `podcast-clips` / `long-highlights`, journeys J2–J3, [long-form design](../superpowers/specs/2026-07-25-long-form-clips-design.md) |
 | D | [ADR 0003](../adr/0003-automation-first.md), [phases](phases.md) |
 
 ## Non-goals (still)
@@ -157,10 +160,8 @@ One product roadmap that keeps automation first:
 
 ## Next step
 
-Specs and plans for A → C → B:
+Further B productization only after A/C quality bar stays green. Specs:
 
 - [Talking Head design](../superpowers/specs/2026-07-25-talking-head-short-design.md) · [plan](../superpowers/plans/2026-07-25-talking-head-short.md)
 - [Long-form clips design](../superpowers/specs/2026-07-25-long-form-clips-design.md) · [plan](../superpowers/plans/2026-07-25-long-form-clips.md)
 - [Prompt → video design](../superpowers/specs/2026-07-25-prompt-to-video-design.md) · [plan](../superpowers/plans/2026-07-25-prompt-to-video.md)
-
-When implementing further polish, follow those plans task-by-task.

@@ -36,6 +36,6 @@ curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/api/presets" | jq '.presets[].
 | `captions-only` | Transcribe + burn + export |
 | `podcast-clips` | Highlights + clip-batch (`awaiting_review`) |
 | `long-highlights` | Long → highlights (`awaiting_review`) |
-| `prompt-to-video` | Experimental (feature B) |
+| `prompt-to-video` | Feature B — pipeline técnico en worker; **oculto** en la UI Automate hasta calidad producto |
 
 Usar `presetId` en `POST /api/jobs`. No hardcodear la lista de steps salvo overrides deliberados.

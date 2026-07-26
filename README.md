@@ -75,4 +75,12 @@ Trust boundary is the **host**. APIs (`/api/*`) require `Authorization: Bearer $
 
 ## Roadmap status
 
-P0–P1 scaffold done. P2–P8 implemented in-repo (Automate pipelines, captions sidecar, short pack, timeline editor, polish steps, highlights, color/overlays). See [`docs/roadmap/phases.md`](docs/roadmap/phases.md).
+P0–P1 scaffold done. **MVP Automate (P2–P4)** and timeline editor (P5–P7) are in-repo and usable locally with `pnpm worker`.
+
+- **P2–P4:** upload → silence / captions / vertical / thumbnail pack (Talking Head → Short).
+- **P5–P7:** NLE timeline, auto-zoom / bed music / noise reduce, highlights + clip-batch + copywriting.
+- **P8 (partial):** basic look color (brightness/contrast/saturation) and overlays/mockups — **not** generative B-roll AI.
+- **P9+:** proxies, Redis queue, auth/SaaS — not started (local-first v1).
+
+Home `/` is Automate-first (dropzone + presets); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
+

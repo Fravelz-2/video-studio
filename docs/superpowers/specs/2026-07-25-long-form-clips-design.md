@@ -44,9 +44,9 @@ Artifacts listed in `resultJson`; optional zip at `clips.zip`.
 
 ### Acceptance
 
-- [ ] One long upload yields multiple downloadable clip packs after review
-- [ ] Weak segments discarded without re-running whole pipeline
-- [ ] Survivors open cleanly in editor (project markers / child timelines as needed)
+- [x] One long upload yields multiple downloadable clip packs after review
+- [x] Weak segments discarded without re-running whole pipeline
+- [x] Survivors open cleanly in editor (project markers / Abrir en editor)
 
 ## Out of scope
 

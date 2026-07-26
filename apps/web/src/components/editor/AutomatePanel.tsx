@@ -1,7 +1,9 @@
 "use client";
 
 import { PRESETS } from "@video-studio/core";
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { exportApiUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
@@ -21,6 +23,8 @@ type Highlight = {
   reason: string;
 };
 
+type Artifact = { kind: string; path: string; label: string };
+
 type Job = {
   id: string;
   status: string;
@@ -28,14 +32,32 @@ type Job = {
   steps: JobStep[];
   error?: string | null;
   result?: {
-    artifacts?: Array<{ kind: string; path: string; label: string }>;
+    artifacts?: Artifact[];
     highlights?: Highlight[];
   } | null;
 };
 
-type Props = { projectId: string };
+type Props = { projectId: string; homeMode?: boolean };
 
-export function AutomatePanel({ projectId }: Props) {
+function clipDownloadLabels(artifacts: Artifact[]): Array<{
+  label: string;
+  file: string;
+}> {
+  const out: Array<{ label: string; file: string }> = [];
+  for (const a of artifacts) {
+    const m = /^clip-(\d+)$/.exec(a.label);
+    if (m) {
+      out.push({
+        label: `Clip ${m[1]} · MP4`,
+        file: `clip-${m[1]}.mp4`,
+      });
+    }
+  }
+  return out;
+}
+
+export function AutomatePanel({ projectId, homeMode = false }: Props) {
+  const router = useRouter();
   const assets = useProjectStore((s) => s.assets);
   const presetId = useProjectStore((s) => s.presetId);
   const setPresetId = useProjectStore((s) => s.setPresetId);
@@ -51,8 +73,29 @@ export function AutomatePanel({ projectId }: Props) {
   const [selected, setSelected] = useState<Record<number, boolean> | null>(
     null,
   );
+  const [editedHighlights, setEditedHighlights] = useState<Highlight[] | null>(
+    null,
+  );
+  const reviewSeedJobId = useRef<string | null>(null);
 
-  const highlights = job?.result?.highlights ?? [];
+  function adoptJob(next: Job) {
+    setJob(next);
+    if (
+      next.status === "awaiting_review" &&
+      next.result?.highlights?.length &&
+      reviewSeedJobId.current !== next.id
+    ) {
+      reviewSeedJobId.current = next.id;
+      setEditedHighlights(next.result.highlights.map((h) => ({ ...h })));
+      setSelected(null);
+    }
+    if (next.status !== "awaiting_review") {
+      reviewSeedJobId.current = null;
+    }
+  }
+
+  const highlights =
+    editedHighlights ?? job?.result?.highlights ?? [];
   const selection =
     selected ?? Object.fromEntries(highlights.map((_, i) => [i, true]));
   const artifacts = job?.result?.artifacts ?? [];
@@ -63,13 +106,15 @@ export function AutomatePanel({ projectId }: Props) {
   const showClipsZip =
     artifacts.some((a) => a.label === "clips-zip") ||
     artifacts.some((a) => a.label.startsWith("clip-"));
+  const clipLinks = clipDownloadLabels(artifacts);
 
   const pollJob = useCallback(async (id: string) => {
     const res = await apiFetch(`/api/jobs/${id}`);
     if (!res.ok) throw new Error(`job poll failed: ${res.status}`);
     const data = await res.json();
-    setJob(data.job);
-    return data.job as Job;
+    const next = data.job as Job;
+    adoptJob(next);
+    return next;
   }, []);
 
   useEffect(() => {
@@ -90,12 +135,18 @@ export function AutomatePanel({ projectId }: Props) {
 
   async function runPipeline() {
     if (!assets.length) {
-      setError("Importa un medio en Biblioteca primero.");
+      setError(
+        homeMode
+          ? "Suelta un vídeo en la zona de carga primero."
+          : "Importa un medio en Biblioteca primero.",
+      );
       return;
     }
     setBusy(true);
     setError(null);
     setSelected(null);
+    setEditedHighlights(null);
+    reviewSeedJobId.current = null;
     try {
       const jobRes = await apiFetch("/api/jobs", {
         method: "POST",
@@ -109,7 +160,7 @@ export function AutomatePanel({ projectId }: Props) {
       });
       if (!jobRes.ok) throw new Error(await jobRes.text());
       const jobData = await jobRes.json();
-      setJob(jobData.job);
+      adoptJob(jobData.job);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -150,7 +201,7 @@ export function AutomatePanel({ projectId }: Props) {
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setJob(data.job);
+      adoptJob(data.job);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -159,25 +210,29 @@ export function AutomatePanel({ projectId }: Props) {
   }
 
   async function onResume() {
-    if (!job?.result?.highlights) return;
-    const selectedHighlights = job.result.highlights.filter(
-      (_, i) => selection[i],
-    );
+    if (!highlights.length) return;
+    const selectedHighlights = highlights.filter((_, i) => selection[i]);
     if (!selectedHighlights.length) {
       setError("Selecciona al menos un clip");
       return;
     }
+    for (const h of selectedHighlights) {
+      if (!(h.end > h.start + 0.4)) {
+        setError("Cada clip necesita fin > inicio (+0.4s)");
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch(`/api/jobs/${job.id}/resume`, {
+      const res = await apiFetch(`/api/jobs/${job!.id}/resume`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ selectedHighlights }),
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
-      setJob(data.job);
+      adoptJob(data.job);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -222,6 +277,10 @@ export function AutomatePanel({ projectId }: Props) {
         }),
       );
       load({ ...data.project, id: projectId }, nextAssets);
+      if (homeMode) {
+        router.push(`/edit/${projectId}`);
+        return;
+      }
       setActiveModule("medios");
       setCatalogOpen(true);
       setEditorNotice("Proyecto actualizado desde Automate — revisa el timeline");
@@ -239,22 +298,35 @@ export function AutomatePanel({ projectId }: Props) {
     job.status !== "cancelled" &&
     job.status !== "awaiting_review";
 
+  const primaryPresets = PRESETS.filter((p) => p.id !== "prompt-to-video");
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-medium">Ajustes / Automatizar</h2>
+            <h2 className="text-sm font-medium">
+              {homeMode ? "Procesar" : "Ajustes / Automatizar"}
+            </h2>
             <p className="text-base text-muted">
               Preset + worker local (`pnpm worker`)
             </p>
           </div>
-          <a
-            href="/docs"
-            className="shrink-0 text-base text-accent hover:underline"
-          >
-            Docs agentes
-          </a>
+          {!homeMode ? (
+            <a
+              href="/docs"
+              className="shrink-0 text-base text-accent hover:underline"
+            >
+              Docs agentes
+            </a>
+          ) : (
+            <Link
+              href={`/edit/${projectId}`}
+              className="shrink-0 text-base text-accent hover:underline"
+            >
+              Ir al editor
+            </Link>
+          )}
         </div>
         {cloudHint ? (
           <p className="mt-2 rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
@@ -269,7 +341,7 @@ export function AutomatePanel({ projectId }: Props) {
           Presets
         </p>
         <ul className="space-y-2.5">
-          {PRESETS.filter((p) => p.id !== "prompt-to-video").map((preset) => (
+          {primaryPresets.map((preset) => (
             <li key={preset.id}>
               <button
                 type="button"
@@ -304,6 +376,12 @@ export function AutomatePanel({ projectId }: Props) {
           type="button"
           disabled={busy || assets.length === 0}
           onClick={() => void runPipeline()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !busy && assets.length > 0) {
+              e.preventDefault();
+              void runPipeline();
+            }
+          }}
           className="w-full rounded-lg bg-accent py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
         >
           {busy ? "Encolando…" : "Procesar con preset"}
@@ -372,35 +450,90 @@ export function AutomatePanel({ projectId }: Props) {
               </div>
             ) : null}
 
-            {job.status === "awaiting_review" && job.result?.highlights ? (
+            {job.status === "awaiting_review" && highlights.length ? (
               <div className="space-y-2 border-t border-border pt-2">
                 <p className="text-xs font-medium">Revisar clips detectados</p>
+                <p className="text-base text-muted">
+                  Marca los que quieras exportar y ajusta inicio/fin si hace
+                  falta.
+                </p>
                 <ul className="space-y-1.5">
-                  {job.result.highlights.map((h, i) => (
+                  {highlights.map((h, i) => (
                     <li
-                      key={`${h.start}-${h.end}`}
-                      className="flex items-start gap-2 rounded border border-border px-2 py-1.5 text-base"
+                      key={`${h.start}-${h.end}-${i}`}
+                      className="flex flex-col gap-1.5 rounded border border-border px-2 py-1.5 text-base"
                     >
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selection[i])}
-                        onChange={(e) =>
-                          setSelected((prev) => {
-                            const base =
-                              prev ??
-                              Object.fromEntries(
-                                highlights.map((_, idx) => [idx, true]),
-                              );
-                            return { ...base, [i]: e.target.checked };
-                          })
-                        }
-                      />
-                      <div>
-                        <p className="font-mono text-base text-muted">
-                          {h.start.toFixed(1)}s – {h.end.toFixed(1)}s ·{" "}
-                          {h.score.toFixed(2)}
-                        </p>
-                        <p>{h.reason}</p>
+                      <div className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selection[i])}
+                          onChange={(e) =>
+                            setSelected((prev) => {
+                              const base =
+                                prev ??
+                                Object.fromEntries(
+                                  highlights.map((_, idx) => [idx, true]),
+                                );
+                              return { ...base, [i]: e.target.checked };
+                            })
+                          }
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-mono text-base text-muted">
+                            score {h.score.toFixed(2)}
+                          </p>
+                          <p className="line-clamp-2">{h.reason}</p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 pl-6">
+                        <label className="text-base text-muted">
+                          Inicio (s)
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            value={Number(h.start.toFixed(1))}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setEditedHighlights((prev) => {
+                                const base =
+                                  prev ??
+                                  highlights.map((x) => ({ ...x }));
+                                const next = [...base];
+                                next[i] = {
+                                  ...next[i],
+                                  start: Number.isFinite(v) ? v : next[i].start,
+                                };
+                                return next;
+                              });
+                            }}
+                            className="mt-0.5 w-full rounded border border-border bg-panel px-2 py-1 font-mono text-base"
+                          />
+                        </label>
+                        <label className="text-base text-muted">
+                          Fin (s)
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            value={Number(h.end.toFixed(1))}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              setEditedHighlights((prev) => {
+                                const base =
+                                  prev ??
+                                  highlights.map((x) => ({ ...x }));
+                                const next = [...base];
+                                next[i] = {
+                                  ...next[i],
+                                  end: Number.isFinite(v) ? v : next[i].end,
+                                };
+                                return next;
+                              });
+                            }}
+                            className="mt-0.5 w-full rounded border border-border bg-panel px-2 py-1 font-mono text-base"
+                          />
+                        </label>
                       </div>
                     </li>
                   ))}
@@ -422,30 +555,44 @@ export function AutomatePanel({ projectId }: Props) {
 
             {job.status === "completed" ? (
               <div className="flex flex-col gap-1 pt-1">
-                <a
-                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={exportApiUrl(job.id, "output.mp4")}
-                >
-                  Descargar MP4
-                </a>
-                <a
-                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={exportApiUrl(job.id, "captions.srt")}
-                >
-                  SRT
-                </a>
-                <a
-                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={exportApiUrl(job.id, "cover.jpg")}
-                >
-                  Miniatura
-                </a>
-                <a
-                  className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
-                  href={exportApiUrl(job.id, "copy.json")}
-                >
-                  Copy JSON
-                </a>
+                <p className="text-xs font-medium">Pack de descarga</p>
+                {clipLinks.length === 0 ? (
+                  <>
+                    <a
+                      className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                      href={exportApiUrl(job.id, "output.mp4")}
+                    >
+                      Descargar MP4
+                    </a>
+                    <a
+                      className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                      href={exportApiUrl(job.id, "captions.srt")}
+                    >
+                      SRT
+                    </a>
+                    <a
+                      className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                      href={exportApiUrl(job.id, "cover.jpg")}
+                    >
+                      Miniatura
+                    </a>
+                    <a
+                      className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                      href={exportApiUrl(job.id, "copy.json")}
+                    >
+                      Copy JSON
+                    </a>
+                  </>
+                ) : null}
+                {clipLinks.map((c) => (
+                  <a
+                    key={c.file}
+                    className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
+                    href={exportApiUrl(job.id, c.file)}
+                  >
+                    {c.label}
+                  </a>
+                ))}
                 {showClipsZip ? (
                   <a
                     className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
@@ -473,13 +620,15 @@ export function AutomatePanel({ projectId }: Props) {
           </div>
         ) : null}
 
-        <button
-          type="button"
-          onClick={() => openProjectsModal(projectId)}
-          className="block w-full pt-2 text-center text-base text-accent hover:underline"
-        >
-          Ver proyectos
-        </button>
+        {!homeMode ? (
+          <button
+            type="button"
+            onClick={() => openProjectsModal(projectId)}
+            className="block w-full pt-2 text-center text-base text-accent hover:underline"
+          >
+            Ver proyectos
+          </button>
+        ) : null}
       </div>
     </div>
   );

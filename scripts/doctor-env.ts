@@ -99,10 +99,12 @@ async function checkFace(): Promise<void> {
 async function checkMusic(): Promise<void> {
   const dir = path.join(ROOT, "storage/music");
   try {
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(dir, { recursive: true });
     const files = await readdir(dir);
     const hit = files.find((f) => /\.(mp3|wav|m4a|aac)$/i.test(f));
     if (hit) ok(`bed music: ${hit}`);
-    else warn("storage/music/ has no audio — bed-music step will skip");
+    else warn("storage/music/ has no audio — bed-music step will skip (add .mp3/.wav)");
   } catch {
     warn("storage/music/ missing — create it and add a bed track");
   }

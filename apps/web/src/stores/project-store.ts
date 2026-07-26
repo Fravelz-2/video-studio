@@ -544,7 +544,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   activeTool: "select",
   colorEq: { brightness: 0, contrast: 1, saturation: 1 },
   saveStatus: "idle",
-  presetId: "talking-head-short-mvp",
+  presetId: "talking-head-short",
   shortcutsHelpOpen: false,
   projectsModalOpen: false,
   projectsModalDetailId: null,

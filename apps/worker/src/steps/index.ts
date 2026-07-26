@@ -30,7 +30,7 @@ import {
   runCommand,
 } from "@video-studio/media";
 import { spawn } from "node:child_process";
-import { access, mkdir, readdir, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { StepHandler } from "./types";
 
@@ -638,11 +638,22 @@ const clipBatch: StepHandler = async (ctx) => {
     const copyPath = path.join(dir, "copy.json");
     await writeFile(copyPath, JSON.stringify(copy, null, 2), "utf8");
 
+    // Flat aliases for authenticated download API (basename-only).
+    const n = i + 1;
+    const flatMp4 = path.join(ctx.outDir, `clip-${n}.mp4`);
+    const flatSrt = path.join(ctx.outDir, `clip-${n}.srt`);
+    const flatJpg = path.join(ctx.outDir, `clip-${n}.jpg`);
+    const flatJson = path.join(ctx.outDir, `clip-${n}.json`);
+    await copyFile(out, flatMp4);
+    await copyFile(srtPath, flatSrt);
+    await copyFile(thumb, flatJpg);
+    await copyFile(copyPath, flatJson);
+
     artifacts.push(
-      { kind: "video", path: relativeToStorage(out), label: `clip-${i + 1}` },
-      { kind: "srt", path: relativeToStorage(srtPath), label: `clip-${i + 1}-srt` },
-      { kind: "image", path: relativeToStorage(thumb), label: `clip-${i + 1}-thumb` },
-      { kind: "json", path: relativeToStorage(copyPath), label: `clip-${i + 1}-copy` },
+      { kind: "video", path: relativeToStorage(flatMp4), label: `clip-${n}` },
+      { kind: "srt", path: relativeToStorage(flatSrt), label: `clip-${n}-srt` },
+      { kind: "image", path: relativeToStorage(flatJpg), label: `clip-${n}-thumb` },
+      { kind: "json", path: relativeToStorage(flatJson), label: `clip-${n}-copy` },
     );
     await ctx.updateProgress(Math.round(((i + 1) / selected.length) * 100));
   }

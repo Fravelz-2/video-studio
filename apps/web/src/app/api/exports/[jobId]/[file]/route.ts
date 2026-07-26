@@ -18,6 +18,13 @@ const ALLOWED = new Set([
   "script.json",
 ]);
 
+const CLIP_FLAT = /^clip-([1-9]\d?)\.(mp4|srt|jpg|json)$/;
+
+function isAllowedExportName(name: string): boolean {
+  if (ALLOWED.has(name)) return true;
+  return CLIP_FLAT.test(name);
+}
+
 export async function GET(_req: Request, { params }: Params) {
   const { jobId, file } = await params;
 
@@ -28,7 +35,7 @@ export async function GET(_req: Request, { params }: Params) {
   }
 
   const safe = path.basename(file);
-  if (!ALLOWED.has(safe)) {
+  if (!isAllowedExportName(safe)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

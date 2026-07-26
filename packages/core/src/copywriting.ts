@@ -113,17 +113,27 @@ export function buildCopyFromTranscript(
 }
 
 const BOOST =
-  /\b(por qué|porque|cómo|secret|tip|hack|nunca|siempre|importante|clave|why|how|never|always|aprende|truco|error)\b/i;
+  /\b(por qué|porque|cómo|secret|tip|hack|nunca|siempre|importante|clave|why|how|never|always|aprende|truco|error|pregunta|mira|atención|ojo)\b/i;
 
+const QUESTION =
+  /(\?|¿|por qué|cómo|what if|why |how )/i;
+
+/**
+ * Score transcript windows for long-form → clips.
+ * Precision over recall: density + speech continuity + keyword/question boost,
+ * then snap to spoken bounds and greedily pick non-overlapping peaks.
+ */
 export function scoreHighlightWindows(
   words: Array<{ start: number; end: number; text: string }>,
   opts: { maxHighlights?: number; windowSec?: number } = {},
 ): Array<{ start: number; end: number; score: number; reason: string }> {
   const max = opts.maxHighlights ?? 5;
-  const windowSec = opts.windowSec ?? 40;
+  const windowSec = opts.windowSec ?? 35;
   if (!words.length) return [];
 
   const duration = words[words.length - 1].end;
+  if (!(duration > 1)) return [];
+
   const candidates: Array<{
     start: number;
     end: number;
@@ -131,36 +141,55 @@ export function scoreHighlightWindows(
     reason: string;
   }> = [];
 
-  const step = Math.max(8, windowSec / 2);
+  const step = Math.max(5, windowSec / 3);
   for (let t = 0; t < duration; t += step) {
     const end = Math.min(duration, t + windowSec);
     const slice = words.filter((w) => w.start >= t && w.start < end);
-    if (slice.length < 8) continue;
+    if (slice.length < 10) continue;
 
-    const density = Math.min(1, slice.length / 55);
+    const spokenStart = slice[0].start;
+    const spokenEnd = slice[slice.length - 1].end;
+    const spokenDur = Math.max(0.1, spokenEnd - spokenStart);
+    const density = Math.min(1, slice.length / (spokenDur * 2.2));
+
     const text = slice.map((w) => w.text).join(" ");
-    const boost = BOOST.test(text) ? 0.15 : 0;
-    // Continuity: reward fewer large gaps between words
+    const boost = (BOOST.test(text) ? 0.12 : 0) + (QUESTION.test(text) ? 0.1 : 0);
+
     let gapPenalty = 0;
+    let gaps = 0;
     for (let i = 1; i < slice.length; i++) {
       const gap = slice[i].start - slice[i - 1].end;
-      if (gap > 1.2) gapPenalty += 0.02;
+      if (gap > 0.9) {
+        gapPenalty += Math.min(0.08, gap * 0.03);
+        gaps += 1;
+      }
     }
-    const score = Math.min(1, density + boost - Math.min(0.35, gapPenalty));
-    if (score < 0.28) continue;
+    const continuity = Math.max(0, 1 - gaps / Math.max(1, slice.length / 8));
+
+    // Prefer punchy 18–42s spoken spans over sparse long windows
+    const span = spokenEnd - spokenStart;
+    const spanScore =
+      span >= 18 && span <= 42 ? 0.08 : span < 12 ? -0.08 : span > 55 ? -0.1 : 0;
+
+    const score = Math.min(
+      1,
+      density * 0.55 + continuity * 0.25 + boost + spanScore - Math.min(0.35, gapPenalty),
+    );
+    if (score < 0.32) continue;
+
+    const pad = 0.15;
     candidates.push({
-      start: t,
-      end,
+      start: Math.max(0, spokenStart - pad),
+      end: Math.min(duration, spokenEnd + pad),
       score,
       reason: slice
-        .slice(0, 10)
+        .slice(0, 12)
         .map((w) => w.text)
         .join(" "),
     });
   }
 
   candidates.sort((a, b) => b.score - a.score);
-  // Non-overlapping greedy pick
   const picked: typeof candidates = [];
   for (const c of candidates) {
     if (picked.length >= max) break;
@@ -169,3 +198,4 @@ export function scoreHighlightWindows(
   }
   return picked.sort((a, b) => a.start - b.start);
 }
+

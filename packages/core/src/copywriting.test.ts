@@ -30,22 +30,47 @@ describe("buildCopyFromTranscript", () => {
 describe("scoreHighlightWindows", () => {
   it("returns non-overlapping high-density windows", () => {
     const words = [];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 120; i++) {
       words.push({
-        start: i * 0.4,
-        end: i * 0.4 + 0.3,
+        start: i * 0.35,
+        end: i * 0.35 + 0.28,
         text: i % 10 === 0 ? "importante" : `palabra${i}`,
       });
     }
     const hits = scoreHighlightWindows(words, {
       maxHighlights: 3,
-      windowSec: 12,
+      windowSec: 18,
     });
     assert.ok(hits.length >= 1);
     assert.ok(hits.length <= 3);
     for (let i = 1; i < hits.length; i++) {
       assert.ok(hits[i].start >= hits[i - 1].end);
     }
+  });
+
+  it("boosts question-like spans", () => {
+    const words = [];
+    for (let i = 0; i < 40; i++) {
+      words.push({
+        start: i * 0.4,
+        end: i * 0.4 + 0.3,
+        text: i === 5 ? "cómo" : i === 6 ? "editar" : `palabra${i}`,
+      });
+    }
+    // Second denser block without boost words
+    for (let i = 0; i < 40; i++) {
+      words.push({
+        start: 40 + i * 0.4,
+        end: 40 + i * 0.4 + 0.3,
+        text: `otro${i}`,
+      });
+    }
+    const hits = scoreHighlightWindows(words, {
+      maxHighlights: 2,
+      windowSec: 14,
+    });
+    assert.ok(hits.length >= 1);
+    assert.ok(hits.some((h) => /cómo|editar/i.test(h.reason)));
   });
 
   it("returns empty for empty transcript", () => {
