@@ -10,22 +10,34 @@ export type TimelinePreviewState = {
   filmstripUrl: string | null;
 };
 
+const IDLE: TimelinePreviewState = {
+  status: "idle",
+  waveformUrl: null,
+  filmstripUrl: null,
+};
+
+const LOADING: TimelinePreviewState = {
+  status: "loading",
+  waveformUrl: null,
+  filmstripUrl: null,
+};
+
+type Fetched = {
+  assetId: string;
+  projectId: string;
+  data: TimelinePreviewState;
+};
+
 export function useTimelinePreview(
   assetId: string | undefined,
   projectId: string | undefined,
   enabled: boolean,
 ): TimelinePreviewState {
-  const [state, setState] = useState<TimelinePreviewState>({
-    status: "idle",
-    waveformUrl: null,
-    filmstripUrl: null,
-  });
+  const inactive = !enabled || !assetId || !projectId;
+  const [fetched, setFetched] = useState<Fetched | null>(null);
 
   useEffect(() => {
-    if (!enabled || !assetId || !projectId) {
-      setState({ status: "idle", waveformUrl: null, filmstripUrl: null });
-      return;
-    }
+    if (inactive || !assetId || !projectId) return;
 
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -42,14 +54,18 @@ export function useTimelinePreview(
           filmstripUrl?: string | null;
         };
         if (data.status === "ready") {
-          setState({
-            status: "ready",
-            waveformUrl: data.waveformUrl
-              ? withStudioMediaToken(data.waveformUrl)
-              : null,
-            filmstripUrl: data.filmstripUrl
-              ? withStudioMediaToken(data.filmstripUrl)
-              : null,
+          setFetched({
+            assetId: assetId!,
+            projectId: projectId!,
+            data: {
+              status: "ready",
+              waveformUrl: data.waveformUrl
+                ? withStudioMediaToken(data.waveformUrl)
+                : null,
+              filmstripUrl: data.filmstripUrl
+                ? withStudioMediaToken(data.filmstripUrl)
+                : null,
+            },
           });
           if (timer) {
             clearInterval(timer);
@@ -57,24 +73,30 @@ export function useTimelinePreview(
           }
           return;
         }
-        setState((s) => ({
-          ...s,
-          status: "pending",
-          waveformUrl: null,
-          filmstripUrl: null,
-        }));
-      } catch {
-        if (!cancelled) {
-          setState({
-            status: "error",
+        setFetched({
+          assetId: assetId!,
+          projectId: projectId!,
+          data: {
+            status: "pending",
             waveformUrl: null,
             filmstripUrl: null,
+          },
+        });
+      } catch {
+        if (!cancelled) {
+          setFetched({
+            assetId: assetId!,
+            projectId: projectId!,
+            data: {
+              status: "error",
+              waveformUrl: null,
+              filmstripUrl: null,
+            },
           });
         }
       }
     }
 
-    setState({ status: "loading", waveformUrl: null, filmstripUrl: null });
     void poll();
     timer = setInterval(() => void poll(), 2500);
 
@@ -82,7 +104,15 @@ export function useTimelinePreview(
       cancelled = true;
       if (timer) clearInterval(timer);
     };
-  }, [assetId, projectId, enabled]);
+  }, [assetId, projectId, enabled, inactive]);
 
-  return state;
+  if (inactive) return IDLE;
+  if (
+    !fetched ||
+    fetched.assetId !== assetId ||
+    fetched.projectId !== projectId
+  ) {
+    return LOADING;
+  }
+  return fetched.data;
 }

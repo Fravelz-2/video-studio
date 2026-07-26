@@ -1405,7 +1405,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     for (const clipId of ids) {
       next = mapClip(next, clipId, (clip) => {
         if (!transition) {
-          const { transitionOut: _removed, ...rest } = clip;
+          const { transitionOut: _, ...rest } = clip;
+          void _;
           return rest as Clip;
         }
         const durationSec = Math.min(

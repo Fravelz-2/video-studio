@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createId, TEXT_PRESETS, FONT_FAMILIES } from "@video-studio/core";
 import type { CanvasElement } from "@video-studio/core";
 import {
@@ -58,15 +58,19 @@ export function ElementsPanel({ mode = "elements" }: Props) {
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
   const openModule = useProjectStore((s) => s.openModule);
   const studio = getStudio(project);
-  const [tab, setTab] = useState<Mode>(mode);
-
-  // Keep internal tabs aligned with ModuleNav (texto ↔ elementos).
-  useEffect(() => {
-    if (mode === "text" || mode === "elements") setTab(mode);
-  }, [mode]);
+  const [showLayers, setShowLayers] = useState(false);
+  const tab: Mode = showLayers
+    ? "layers"
+    : mode === "text"
+      ? "text"
+      : "elements";
 
   function chooseTab(next: Mode) {
-    setTab(next);
+    if (next === "layers") {
+      setShowLayers(true);
+      return;
+    }
+    setShowLayers(false);
     if (next === "text") openModule("texto");
     else if (next === "elements") openModule("elementos");
   }

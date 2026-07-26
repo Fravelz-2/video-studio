@@ -4,7 +4,6 @@ import type {
   StudioExtras,
 } from "@video-studio/core";
 import {
-  clipFilterCss,
   mockupChromeKind,
   resolveCanvasElementAt,
   resolveLookAt,
