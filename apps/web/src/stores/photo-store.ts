@@ -108,16 +108,42 @@ export const usePhotoStore = create<PhotoDocState>((set, get) => ({
     try {
       const { w, h } = await probeImageSize(url);
       revokeUrl(prev);
+      const naturalW = meta.naturalW ?? w;
+      const naturalH = meta.naturalH ?? h;
+      const projectWidth = meta.projectWidth ?? get().projectWidth;
+      const projectHeight = meta.projectHeight ?? get().projectHeight;
+      const source = meta.source ?? "upload";
+
+      // Frames / project assets → match project format & resolution.
+      // Standalone uploads → match the image's own size.
+      const fromProject =
+        (source === "editor_frame" || source === "asset") &&
+        projectWidth != null &&
+        projectHeight != null &&
+        projectWidth > 0 &&
+        projectHeight > 0;
+
       set({
         baseBlobUrl: url,
-        naturalW: meta.naturalW ?? w,
-        naturalH: meta.naturalH ?? h,
+        naturalW,
+        naturalH,
         projectId: meta.projectId ?? get().projectId,
         projectName: meta.projectName ?? get().projectName,
-        projectWidth: meta.projectWidth ?? get().projectWidth,
-        projectHeight: meta.projectHeight ?? get().projectHeight,
-        source: meta.source ?? "upload",
+        projectWidth,
+        projectHeight,
+        source,
         timeSec: meta.timeSec ?? null,
+        ...(fromProject
+          ? {
+              presetId: "project" as const,
+              customWidth: Math.round(projectWidth),
+              customHeight: Math.round(projectHeight),
+            }
+          : {
+              presetId: "custom" as const,
+              customWidth: Math.round(naturalW) || 1280,
+              customHeight: Math.round(naturalH) || 720,
+            }),
         zoom: 1,
         panX: 0,
         panY: 0,

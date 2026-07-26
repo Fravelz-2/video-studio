@@ -29,8 +29,10 @@ export type ComposeStillOptions = {
   assets: ExportAssetInfo[];
   resolveMediaUrl: (assetId: string) => string;
   timeSec: number;
-  /** Default 1080p tier for canvas size. */
+  /** Default 1080p tier for canvas size. Ignored when `canvasSize` is set. */
   quality?: ExportQualityId;
+  /** Exact output size (e.g. project width×height for Photo handoff). */
+  canvasSize?: { w: number; h: number };
   mimeType?: "image/jpeg" | "image/png";
   /** JPEG quality 0–1 (ignored for PNG). */
   qualityJpeg?: number;
@@ -201,7 +203,9 @@ export async function composeStudioStill(
     });
   }
 
-  const exportSize = resolveExportCanvasSize(opts.project, quality);
+  const exportSize = opts.canvasSize
+    ? { w: opts.canvasSize.w, h: opts.canvasSize.h }
+    : resolveExportCanvasSize(opts.project, quality);
   const targetW = alignDim(exportSize.w);
   const targetH = alignDim(exportSize.h);
   if (baker) baker.setSize(targetW, targetH);

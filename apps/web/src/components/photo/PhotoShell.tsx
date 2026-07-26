@@ -185,7 +185,13 @@ export function PhotoShell() {
         const handoff = await consumePhotoHandoff();
         if (cancelled || !handoff) return;
         await loadFromBlob(handoff.blob, handoff);
-        setStatus("Fotograma cargado desde el editor");
+        setStatus(
+          handoff.source === "editor_frame"
+            ? "Fotograma cargado · formato del proyecto"
+            : handoff.source === "asset"
+              ? "Imagen cargada · formato del proyecto"
+              : "Imagen cargada",
+        );
       } catch (err) {
         if (!cancelled) {
           setError(

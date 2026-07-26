@@ -203,9 +203,56 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   hint="/photo"
                   onClick={() =>
                     run(() => {
-                      window.open("/photo", "_blank", "noopener,noreferrer");
+                      window.location.assign("/photo");
                     })
                   }
+                />
+                <DropdownItem
+                  label="Editar fotograma"
+                  hint="Still → /photo"
+                  onClick={() => {
+                    close();
+                    void (async () => {
+                      try {
+                        const { openPlayheadInPhoto } = await import(
+                          "@/lib/editor-photo-actions"
+                        );
+                        await openPlayheadInPhoto((href) => {
+                          window.location.assign(href);
+                        });
+                      } catch (err) {
+                        useProjectStore
+                          .getState()
+                          .setEditorNotice(
+                            err instanceof Error
+                              ? err.message
+                              : "No se pudo capturar el fotograma",
+                          );
+                      }
+                    })();
+                  }}
+                />
+                <DropdownItem
+                  label="Descargar fotograma"
+                  onClick={() => {
+                    close();
+                    void (async () => {
+                      try {
+                        const { downloadPlayheadStill } = await import(
+                          "@/lib/editor-photo-actions"
+                        );
+                        await downloadPlayheadStill();
+                      } catch (err) {
+                        useProjectStore
+                          .getState()
+                          .setEditorNotice(
+                            err instanceof Error
+                              ? err.message
+                              : "No se pudo descargar el fotograma",
+                          );
+                      }
+                    })();
+                  }}
                 />
               </StudioDropdown>
             ) : null}

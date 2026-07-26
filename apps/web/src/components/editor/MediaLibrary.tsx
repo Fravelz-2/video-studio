@@ -134,6 +134,38 @@ function AssetRow({
           });
         },
       },
+      ...(asset.kind === "image"
+        ? [
+            {
+              id: "edit-image",
+              label: "Editar imagen",
+              hint: "/photo",
+              onSelect: () => {
+                void (async () => {
+                  try {
+                    const { openAssetInPhoto } = await import(
+                      "@/lib/editor-photo-actions"
+                    );
+                    await openAssetInPhoto(asset.id, {
+                      originalName: asset.originalName,
+                      routerPush: (href) => {
+                        window.location.assign(href);
+                      },
+                    });
+                  } catch (err) {
+                    useProjectStore
+                      .getState()
+                      .setEditorNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo abrir la imagen en Photo",
+                      );
+                  }
+                })();
+              },
+            },
+          ]
+        : []),
       ...(folderId != null
         ? [
             {
