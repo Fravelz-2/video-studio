@@ -197,6 +197,16 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   hint="Esc"
                   onClick={() => run(clearSelection)}
                 />
+                <DropdownSeparator />
+                <DropdownItem
+                  label="Editar foto"
+                  hint="/photo"
+                  onClick={() =>
+                    run(() => {
+                      window.open("/photo", "_blank", "noopener,noreferrer");
+                    })
+                  }
+                />
               </StudioDropdown>
             ) : null}
 
@@ -329,16 +339,15 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                     })
                   }
                 />
-                <DropdownSeparator />
-                <div className="max-w-[260px] px-3 py-2 text-base text-muted">
-                  <p className="text-xs font-medium text-foreground">
-                    Almacenamiento local
-                  </p>
-                  <p className="mt-1">
-                    Sin cuenta: proyectos y assets viven en este equipo. Worker:{" "}
-                    <code className="text-foreground">pnpm worker</code>.
-                  </p>
-                </div>
+                <DropdownItem
+                  label="Documentación"
+                  hint="/docs"
+                  onClick={() =>
+                    run(() => {
+                      window.open("/docs", "_blank", "noopener,noreferrer");
+                    })
+                  }
+                />
               </StudioDropdown>
             ) : null}
           </div>
