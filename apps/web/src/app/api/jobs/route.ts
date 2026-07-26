@@ -72,6 +72,7 @@ export async function POST(req: Request) {
     steps,
     exportProfile: body.exportProfile,
     prompt: body.prompt,
+    assetId: body.assetId,
   };
 
   const jobId = createId();

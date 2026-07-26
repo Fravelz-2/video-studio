@@ -20,7 +20,7 @@ export const shortcutSections: ShortcutSection[] = [
     title: "Edición",
     rows: [
       { keys: "S", desc: "Dividir selección en el playhead (o a la mitad si el playhead está fuera)" },
-      { keys: "Delete / Backspace", desc: "Eliminar selección (elemento → zoom → clip)" },
+      { keys: "Delete / Backspace", desc: "Eliminar selección (elemento → clip)" },
       { keys: "M", desc: "Añadir marcador en el playhead" },
       { keys: "Ctrl+Z / Cmd+Z", desc: "Deshacer" },
       { keys: "Ctrl+Shift+Z / Cmd+Shift+Z", desc: "Rehacer" },

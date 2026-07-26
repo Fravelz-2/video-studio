@@ -65,16 +65,30 @@ export async function runJob(jobId: string): Promise<void> {
     updatedAt: jobRow.project.updatedAt.toISOString(),
   });
 
-  const assetLink = await prisma.projectAsset.findFirst({
-    where: { projectId: jobRow.projectId },
-    include: { asset: true },
-  });
-  if (!assetLink) {
+  const assetLink = payload.assetId
+    ? await prisma.projectAsset.findFirst({
+        where: { projectId: jobRow.projectId, assetId: payload.assetId },
+        include: { asset: true },
+      })
+    : await prisma.projectAsset.findFirst({
+        where: { projectId: jobRow.projectId },
+        include: { asset: true },
+      });
+
+  // Preview jobs may target an asset by id even if link lookup failed naming —
+  // still allow direct asset fetch when payload.assetId is set.
+  const asset =
+    assetLink?.asset ??
+    (payload.assetId
+      ? await prisma.asset.findUnique({ where: { id: payload.assetId } })
+      : null);
+
+  if (!asset) {
     await failJob(jobId, "No asset linked to project");
     return;
   }
 
-  const sourcePath = absoluteFromStorage(assetLink.asset.storagePath);
+  const sourcePath = absoluteFromStorage(asset.storagePath);
   const workDir = tmpDir(jobId);
   const outDir = exportsDir(jobId);
   await mkdir(workDir, { recursive: true });
@@ -163,7 +177,7 @@ export async function runJob(jobId: string): Promise<void> {
         workingPath,
         workDir,
         outDir,
-        assetId: assetLink.asset.id,
+        assetId: asset.id,
         exportProfile: payload.exportProfile,
         updateProgress: async (n) => {
           await prisma.jobStep.update({

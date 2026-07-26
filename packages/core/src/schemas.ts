@@ -18,6 +18,7 @@ export const pipelineStepKeySchema = z.enum([
   "visuals",
   "assemble",
   "export",
+  "timeline-preview",
 ]);
 
 const boundedNumber = (min: number, max: number) =>
@@ -76,11 +77,15 @@ export const createJobBodySchema = z.object({
     .max(50)
     .optional(),
   exportProfile: z.string().max(64).optional(),
-  type: z.enum(["pipeline", "export", "probe", "transcribe"]).default("pipeline"),
+  type: z
+    .enum(["pipeline", "export", "probe", "transcribe", "preview"])
+    .default("pipeline"),
   /** Prompt-to-video brief (feature B). */
   prompt: z.string().max(4000).optional(),
   /** Override bed-music enable without rewriting whole preset. */
   bedMusicEnabled: z.boolean().optional(),
+  /** Target asset for preview/probe jobs (defaults to first project asset). */
+  assetId: z.string().min(1).optional(),
 });
 
 export const resumeJobBodySchema = z.object({

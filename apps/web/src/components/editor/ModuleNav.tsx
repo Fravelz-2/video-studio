@@ -3,7 +3,6 @@
 import {
   IconBot,
   IconClapperboard,
-  IconMaximize,
   IconMusic,
   IconSettings,
   IconShapes,
@@ -26,7 +25,6 @@ const MODULES: Array<{
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },
-  { id: "zoom", label: "Zoom", Icon: IconMaximize },
   { id: "mockups", label: "Mockups", Icon: IconSmartphone },
 ];
 

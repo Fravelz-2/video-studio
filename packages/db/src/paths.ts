@@ -44,6 +44,25 @@ export function uploadsDir(assetId: string): string {
   return resolveUnderStorage("uploads", assertSafeId(assetId));
 }
 
+/** Per-asset timeline preview artifacts (waveform / filmstrip). */
+export function assetTimelineDir(assetId: string): string {
+  return resolveUnderStorage("uploads", assertSafeId(assetId), "timeline");
+}
+
+export function timelinePreviewRelPaths(assetId: string): {
+  dir: string;
+  waveform: string;
+  filmstrip: string;
+} {
+  const id = assertSafeId(assetId);
+  const dir = `uploads/${id}/timeline`;
+  return {
+    dir,
+    waveform: `${dir}/waveform.png`,
+    filmstrip: `${dir}/filmstrip.jpg`,
+  };
+}
+
 export function exportsDir(jobId: string): string {
   return resolveUnderStorage("exports", assertSafeId(jobId));
 }

@@ -6,7 +6,7 @@ import {
   scoreHighlightWindows,
   type ScriptScene,
 } from "@video-studio/core";
-import { prisma, relativeToStorage } from "@video-studio/db";
+import { absoluteFromStorage, prisma, relativeToStorage, timelinePreviewRelPaths } from "@video-studio/db";
 import {
   detectKeepRanges,
   drawtextFilterFromFile,
@@ -21,6 +21,8 @@ import {
   wordsToCues,
   writeDrawtextFile,
   writeSrtFile,
+  generateTimelineFilmstrip,
+  generateTimelineWaveform,
   getFfmpegPath,
   runCommand,
 } from "@video-studio/media";
@@ -250,6 +252,79 @@ const thumbnail: StepHandler = async (ctx) => {
       { kind: "image", path: relativeToStorage(out), label: "thumbnail" },
     ],
   };
+};
+
+const timelinePreview: StepHandler = async (ctx) => {
+  await ctx.updateProgress(10);
+  const asset = await prisma.asset.findUnique({ where: { id: ctx.assetId } });
+  if (!asset) throw new Error("asset not found for timeline-preview");
+
+  const rel = timelinePreviewRelPaths(ctx.assetId);
+  const waveformAbs = absoluteFromStorage(rel.waveform);
+  const filmstripAbs = absoluteFromStorage(rel.filmstrip);
+  const kind = asset.kind;
+  let probeDuration: number | null = null;
+  try {
+    const probe = JSON.parse(asset.probeJson || "{}") as {
+      durationSec?: number | null;
+    };
+    probeDuration = probe.durationSec ?? null;
+  } catch {
+    /* ignore */
+  }
+
+  const artifacts: Array<{
+    kind: "image" | "json";
+    path: string;
+    label: string;
+  }> = [];
+
+  if (kind === "audio") {
+    await ctx.updateProgress(40);
+    await generateTimelineWaveform(ctx.sourcePath, waveformAbs);
+    artifacts.push({
+      kind: "image",
+      path: relativeToStorage(waveformAbs),
+      label: "timeline-waveform",
+    });
+  } else if (kind === "video") {
+    await ctx.updateProgress(30);
+    await generateTimelineFilmstrip(ctx.sourcePath, filmstripAbs, {
+      durationSec: probeDuration,
+    });
+    artifacts.push({
+      kind: "image",
+      path: relativeToStorage(filmstripAbs),
+      label: "timeline-filmstrip",
+    });
+    // Optional waveform under the filmstrip when audio exists — best-effort.
+    try {
+      await ctx.updateProgress(70);
+      await generateTimelineWaveform(ctx.sourcePath, waveformAbs);
+      artifacts.push({
+        kind: "image",
+        path: relativeToStorage(waveformAbs),
+        label: "timeline-waveform",
+      });
+    } catch {
+      await ctx.log("timeline waveform skipped (no audio or ffmpeg error)");
+    }
+  } else if (kind === "image") {
+    await ctx.updateProgress(40);
+    await generateTimelineFilmstrip(ctx.sourcePath, filmstripAbs, {
+      isImage: true,
+    });
+    artifacts.push({
+      kind: "image",
+      path: relativeToStorage(filmstripAbs),
+      label: "timeline-filmstrip",
+    });
+  } else {
+    await ctx.log(`timeline-preview skipped for kind=${kind}`);
+  }
+
+  await ctx.updateProgress(100);
+  return { project: ctx.project, artifacts };
 };
 
 const noiseReduceStep: StepHandler = async (ctx) => {
@@ -843,6 +918,7 @@ export const stepHandlers: Partial<Record<string, StepHandler>> = {
   "burn-captions": burnCaptions,
   "fit-vertical": fitVertical,
   thumbnail,
+  "timeline-preview": timelinePreview,
   "noise-reduce": noiseReduceStep,
   "auto-zoom": autoZoom,
   "bed-music": bedMusic,

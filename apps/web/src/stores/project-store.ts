@@ -14,7 +14,6 @@ import type {
   StudioExtras,
   Track,
   Transform,
-  ZoomFragment,
 } from "@video-studio/core";
 import {
   applyClipAnimationPreset,
@@ -45,7 +44,6 @@ import {
   trackTypeForAssetKind,
   trimClip,
   upsertClipKeyframe,
-  zoomFragmentToTracks,
 } from "@video-studio/core";
 import { create } from "zustand";
 
@@ -61,7 +59,6 @@ export type EditorModuleId =
   | "filtros"
   | "elementos"
   | "audio"
-  | "zoom"
   | "mockups"
   | "ajustes";
 
@@ -254,10 +251,6 @@ type EditorState = {
   deleteCanvasElement: (id: string) => void;
   selectCanvasElement: (id: string | null) => void;
   setLook: (patch: Partial<EditorLook>) => void;
-  addZoomFragment: (frag: ZoomFragment) => void;
-  updateZoomFragment: (id: string, patch: Partial<ZoomFragment>) => void;
-  deleteZoomFragment: (id: string) => void;
-  selectZoom: (id: string | null) => void;
   setMockup: (patch: Partial<MockupState>) => void;
   setAudioMix: (
     patch: Partial<Pick<EditorLook, "muteOriginalAudio" | "masterVolume">>,
@@ -288,8 +281,6 @@ type EditorState = {
     easing: EasingId,
   ) => void;
   applyAnimationPreset: (preset: AnimationPreset) => void;
-  addCompositionZoomFromRange: (startTime: number, endTime: number) => void;
-  clearCompositionZoomAnimation: () => void;
   gestureBaseline: Project | null;
 };
 
@@ -874,10 +865,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const studio = ensureStudio(project);
     if (studio.selectedElementId) {
       get().deleteCanvasElement(studio.selectedElementId);
-      return;
-    }
-    if (studio.selectedZoomId) {
-      get().deleteZoomFragment(studio.selectedZoomId);
       return;
     }
     if (selectedClipIds.length > 0 || selectedClipId) {
@@ -1534,50 +1521,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const studio = ensureStudio(project);
     commit(withStudio(project, { look: { ...studio.look, ...patch } }));
   },
-  addZoomFragment: (frag) => {
-    const { project, commit } = get();
-    if (!project) return;
-    const studio = ensureStudio(project);
-    commit(
-      withStudio(project, {
-        zoomFragments: [...studio.zoomFragments, frag],
-        selectedZoomId: frag.id,
-      }),
-    );
-  },
-  updateZoomFragment: (id, patch) => {
-    const { project, commit } = get();
-    if (!project) return;
-    const studio = ensureStudio(project);
-    commit(
-      withStudio(project, {
-        zoomFragments: studio.zoomFragments.map((z) =>
-          z.id === id ? { ...z, ...patch } : z,
-        ),
-      }),
-    );
-  },
-  deleteZoomFragment: (id) => {
-    const { project, commit } = get();
-    if (!project) return;
-    const studio = ensureStudio(project);
-    commit(
-      withStudio(project, {
-        zoomFragments: studio.zoomFragments.filter((z) => z.id !== id),
-        selectedZoomId:
-          studio.selectedZoomId === id ? null : studio.selectedZoomId,
-      }),
-    );
-  },
-  selectZoom: (id) => {
-    const { project } = get();
-    if (!project) return;
-    set({
-      selectedClipId: null,
-      selectedClipIds: [],
-      project: withStudio(project, { selectedZoomId: id, selectedElementId: null }),
-    });
-  },
   setMockup: (patch) => {
     const { project, commit } = get();
     if (!project) return;
@@ -1801,57 +1744,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       next = applyClipAnimationPreset(next, id, preset);
     }
     commit(next);
-  },
-
-  addCompositionZoomFromRange: (startTime, endTime) => {
-    const { project, commit } = get();
-    if (!project) return;
-    const studio = ensureStudio(project);
-    const frag: ZoomFragment = {
-      id: createId(),
-      startTime,
-      endTime: Math.max(endTime, startTime + 0.2),
-      zoomLevel: 5,
-      speed: 5,
-      focusX: 50,
-      focusY: 50,
-      movementEnabled: false,
-    };
-    const tracks = zoomFragmentToTracks(frag);
-    const merged = [...(studio.animation ?? [])];
-    for (const tr of tracks) {
-      const idx = merged.findIndex((m) => m.property === tr.property);
-      if (idx >= 0) {
-        merged[idx] = {
-          ...merged[idx]!,
-          keyframes: [...merged[idx]!.keyframes, ...tr.keyframes].sort(
-            (a, b) => a.t - b.t,
-          ),
-        };
-      } else {
-        merged.push(tr);
-      }
-    }
-    commit(withStudio(project, { animation: merged, zoomFragments: [] }));
-  },
-
-  clearCompositionZoomAnimation: () => {
-    const { project, commit } = get();
-    if (!project) return;
-    const studio = ensureStudio(project);
-    const animation = (studio.animation ?? []).filter(
-      (tr) =>
-        tr.property !== "scaleX" &&
-        tr.property !== "scaleY" &&
-        tr.property !== "x" &&
-        tr.property !== "y",
-    );
-    commit(
-      withStudio(project, {
-        animation: animation.length ? animation : undefined,
-        zoomFragments: [],
-      }),
-    );
   },
 }));
 

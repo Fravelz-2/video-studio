@@ -40,6 +40,14 @@ describe("createJobBodySchema", () => {
       steps: [{ key: "probe" }],
     });
     assert.equal(good.success, true);
+
+    const preview = createJobBodySchema.safeParse({
+      projectId: "abc",
+      type: "preview",
+      assetId: "asset_abcdefgh",
+      steps: [{ key: "timeline-preview" }],
+    });
+    assert.equal(preview.success, true);
   });
 });
 

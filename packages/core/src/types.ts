@@ -115,7 +115,7 @@ export type JobStatus =
   | "failed"
   | "cancelled";
 
-export type JobType = "pipeline" | "export" | "probe" | "transcribe";
+export type JobType = "pipeline" | "export" | "probe" | "transcribe" | "preview";
 
 export type PipelineStepKey =
   | "probe"
@@ -134,7 +134,8 @@ export type PipelineStepKey =
   | "tts"
   | "visuals"
   | "assemble"
-  | "export";
+  | "export"
+  | "timeline-preview";
 
 export interface HighlightCandidate {
   start: number;
@@ -169,6 +170,8 @@ export interface JobPayload {
   selectedHighlights?: HighlightCandidate[];
   /** Absolute-or-storage-relative working media path after pause. */
   workingPath?: string;
+  /** Explicit asset for preview jobs. */
+  assetId?: string;
 }
 
 export interface JobResult {

@@ -15,7 +15,6 @@ import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
 import { StatusBar } from "@/components/editor/StatusBar";
 import { TimelinePanel } from "@/components/editor/TimelinePanel";
 import { TopBar } from "@/components/editor/TopBar";
-import { ZoomPanel } from "@/components/editor/ZoomPanel";
 import { IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { useEditorHotkeys } from "@/hooks/useEditorHotkeys";
 import { useProjectStore } from "@/stores/project-store";
@@ -49,8 +48,6 @@ export function StudioShell({ projectId, onExport }: Props) {
         return <BackgroundsPanel />;
       case "audio":
         return <AudioPanel />;
-      case "zoom":
-        return <ZoomPanel />;
       case "mockups":
         return <MockupPanel />;
       case "ajustes":

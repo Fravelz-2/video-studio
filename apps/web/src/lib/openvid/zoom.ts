@@ -155,19 +155,6 @@ export function calculateZoomPhaseState(
   return { phase, scale, focusX, focusY, progress, rotateX, rotateY, perspective };
 }
 
-export function createZoomFragment(startTime: number, endTime: number): ZoomFragment {
-  return {
-    id: `zoom_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
-    startTime,
-    endTime,
-    zoomLevel: 5,
-    speed: 5,
-    focusX: 50,
-    focusY: 50,
-    movementEnabled: false,
-  };
-}
-
 export function activeZoomAt(
   fragments: ZoomFragment[],
   time: number,
