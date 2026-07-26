@@ -14,3 +14,6 @@ export * from "./resolve-playback";
 export * from "./migrate-animation";
 export * from "./timeline-snap";
 export * from "./responsive-layout";
+export * from "./clip-effects";
+export * from "./effect-catalog";
+export * from "./photo-presets";

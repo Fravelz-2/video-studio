@@ -3,6 +3,7 @@
 import { AutomatePanel } from "@/components/editor/AutomatePanel";
 import { AudioPanel } from "@/components/editor/AudioPanel";
 import { BackgroundsPanel } from "@/components/editor/BackgroundsPanel";
+import { CaptionsPanel } from "@/components/editor/CaptionsPanel";
 import { ElementsPanel } from "@/components/editor/ElementsPanel";
 import { GraphEditorPanel } from "@/components/editor/GraphEditorPanel";
 import { InspectorPanel } from "@/components/editor/InspectorPanel";
@@ -41,7 +42,7 @@ export function StudioShell({ projectId, onExport }: Props) {
       case "ia":
         return <AutomatePanel projectId={projectId} />;
       case "texto":
-        return <ElementsPanel key="texto" mode="text" />;
+        return <CaptionsPanel />;
       case "elementos":
         return <ElementsPanel key="elementos" mode="elements" />;
       case "filtros":

@@ -5,6 +5,7 @@ import {
 } from "./keyframes";
 import type { Clip, Transform } from "./types";
 import { DEFAULT_TRANSFORM } from "./types";
+import { clipTransitionOutMul } from "./clip-effects";
 
 export type ResolvedClipVisual = {
   transform: Transform;
@@ -19,12 +20,12 @@ export type ResolvedCanvasElement = CanvasElement & {
 };
 
 function baseOpacity(clip: Clip): number {
-  const fx = clip.effects.find((e) => e.type === "opacity");
+  const fx = clip.effects.find((e) => e.type === "opacity" && e.enabled !== false);
   return fx && fx.type === "opacity" ? fx.value : 1;
 }
 
 function baseGain(clip: Clip): number {
-  const fx = clip.effects.find((e) => e.type === "gain");
+  const fx = clip.effects.find((e) => e.type === "gain" && e.enabled !== false);
   if (fx && fx.type === "gain") {
     // dB → linear amplitude
     return Math.pow(10, fx.db / 20);
@@ -64,8 +65,12 @@ export function resolveClipVisualAt(
 
   return {
     transform,
-    opacity: sampleTrack(anim, "opacity", localT, baseOpacity(clip)),
-    gain: sampleTrack(anim, "gain", localT, baseGain(clip)),
+    opacity:
+      sampleTrack(anim, "opacity", localT, baseOpacity(clip)) *
+      clipTransitionOutMul(clip, timelineT),
+    gain:
+      sampleTrack(anim, "gain", localT, baseGain(clip)) *
+      clipTransitionOutMul(clip, timelineT),
     localT,
   };
 }

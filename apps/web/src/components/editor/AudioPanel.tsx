@@ -6,18 +6,31 @@ import {
   getStudio,
   useProjectStore,
 } from "@/stores/project-store";
+import { resolveClipVisualAt } from "@video-studio/core";
 
 export function AudioPanel() {
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
+  const playhead = useProjectStore((s) => s.playhead);
   const setAudioMix = useProjectStore((s) => s.setAudioMix);
   const setTrackFlags = useProjectStore((s) => s.setTrackFlags);
   const trimSelectedClip = useProjectStore((s) => s.trimSelectedClip);
+  const updateSelectedClipGain = useProjectStore(
+    (s) => s.updateSelectedClipGain,
+  );
+  const beginGesture = useProjectStore((s) => s.beginGesture);
+  const endGesture = useProjectStore((s) => s.endGesture);
   const studio = getStudio(project);
   const audioTracks = project?.tracks.filter((t) => t.type === "audio") ?? [];
   const found = getSelectedClip(project, selectedClipId);
-  const selectedAudio =
-    found?.track.type === "audio" ? found.clip : null;
+  const selectedClip = found?.clip ?? null;
+  const selectedAudio = found?.track.type === "audio" ? found.clip : null;
+  const gainDb = selectedClip
+    ? (() => {
+        const g = resolveClipVisualAt(selectedClip, playhead).gain;
+        return Math.round((g <= 0 ? -24 : 20 * Math.log10(g)) * 2) / 2;
+      })()
+    : 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -62,6 +75,44 @@ export function AudioPanel() {
             className="studio-slider w-full"
           />
         </div>
+
+        {selectedClip ? (
+          <div className="space-y-2 rounded border border-border p-2">
+            <p className="text-base font-medium uppercase text-muted">
+              Ganancia del clip
+            </p>
+            <div className="block text-base text-muted">
+              <span className="mb-1 flex justify-between">
+                <span>Ganancia</span>
+                <EditableNumber
+                  value={Math.min(12, Math.max(-24, gainDb))}
+                  display={`${Math.min(12, Math.max(-24, gainDb)).toFixed(1)} dB`}
+                  min={-24}
+                  max={12}
+                  step={0.5}
+                  onGestureStart={beginGesture}
+                  onGestureEnd={endGesture}
+                  onChange={(v) => updateSelectedClipGain(v)}
+                />
+              </span>
+              <input
+                type="range"
+                min={-24}
+                max={12}
+                step={0.5}
+                value={Math.min(12, Math.max(-24, gainDb))}
+                aria-label="Ganancia"
+                onPointerDown={() => beginGesture()}
+                onPointerUp={() => endGesture()}
+                onPointerCancel={() => endGesture()}
+                onChange={(e) =>
+                  updateSelectedClipGain(Number(e.target.value))
+                }
+                className="studio-slider w-full"
+              />
+            </div>
+          </div>
+        ) : null}
 
         {selectedAudio ? (
           <div className="space-y-2 rounded border border-border p-2">
@@ -123,28 +174,63 @@ export function AudioPanel() {
             </p>
           </div>
         ) : (
-            <p className="text-base text-muted">
-              Selecciona un clip de audio en la timeline para recortar In/Out.
-            </p>
+          <p className="text-base text-muted">
+            Selecciona un clip de audio en la timeline para recortar In/Out.
+          </p>
         )}
 
-        {audioTracks.map((t) => (
-          <div key={t.id} className="rounded border border-border p-2">
-            <div className="mb-1 flex items-center justify-between text-base">
-              <span>{t.name}</span>
-              <button
-                type="button"
-                className="text-muted hover:text-foreground"
-                onClick={() => setTrackFlags(t.id, { muted: !t.muted })}
+        {audioTracks.map((t) => {
+          const anySolo = audioTracks.some((x) => x.solo);
+          const effectivelyMuted = t.muted || (anySolo && !t.solo);
+          return (
+            <div key={t.id} className="rounded border border-border p-2">
+              <div className="mb-1 flex items-center justify-between gap-2 text-base">
+                <span className="truncate">{t.name}</span>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    className={`rounded px-1.5 text-xs ${
+                      t.solo
+                        ? "bg-accent text-white"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                    onClick={() => setTrackFlags(t.id, { solo: !t.solo })}
+                    title="Solo"
+                  >
+                    S
+                  </button>
+                  <button
+                    type="button"
+                    className={`rounded px-1.5 text-xs ${
+                      effectivelyMuted
+                        ? "text-danger"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                    onClick={() => setTrackFlags(t.id, { muted: !t.muted })}
+                    title="Mute"
+                  >
+                    M
+                  </button>
+                </div>
+              </div>
+              <div
+                className="mb-1 h-1.5 overflow-hidden rounded bg-border"
+                title="Nivel (indicador)"
               >
-                {t.muted ? "Unmute" : "Mute"}
-              </button>
+                <div
+                  className={`h-full transition-all ${
+                    effectivelyMuted ? "w-0 bg-muted" : "w-2/3 bg-accent"
+                  }`}
+                />
+              </div>
+              <p className="text-base text-muted">
+                {t.clips.length} clip(s)
+                {t.solo ? " · solo" : ""}
+                {effectivelyMuted ? " · mute" : ""}
+              </p>
             </div>
-            <p className="text-base text-muted">
-              {t.clips.length} clip(s) · importa audio en Biblioteca
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

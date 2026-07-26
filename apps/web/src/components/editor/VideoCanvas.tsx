@@ -39,6 +39,8 @@ type Props = {
   overlayItems?: OverlayPreviewItem[];
   filterCss: string;
   activeClip?: Clip | null;
+  /** Extra opacity from crossfade-in. */
+  opacityMul?: number;
   emptyLabel?: string | null;
   muted?: boolean;
 };
@@ -223,6 +225,7 @@ export function VideoCanvas({
   overlayItems = [],
   filterCss,
   activeClip = null,
+  opacityMul = 1,
   emptyLabel = null,
   muted = true,
 }: Props) {
@@ -294,7 +297,7 @@ export function VideoCanvas({
   const clipStyle: CSSProperties = clipVisual
     ? {
         transform: clipCssTransform(clipVisual.transform),
-        opacity: clipVisual.opacity,
+        opacity: clipVisual.opacity * opacityMul,
         transformOrigin: "center center",
         ...clipCropStyle(clipVisual.transform),
       }

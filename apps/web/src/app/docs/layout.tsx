@@ -1,0 +1,46 @@
+import Link from "next/link";
+import { DOCS_NAV } from "@/lib/agent-docs";
+
+export default function DocsLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-panel px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
+          <Link href="/docs" className="text-sm font-medium tracking-tight">
+            Video Studio · Agent docs
+          </Link>
+          <Link
+            href="/"
+            className="text-sm text-muted hover:text-foreground"
+          >
+            Abrir studio
+          </Link>
+        </div>
+      </header>
+      <div className="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-8 sm:flex-row sm:px-6">
+        <nav
+          aria-label="Docs"
+          className="w-full shrink-0 sm:w-44 sm:sticky sm:top-6 sm:self-start"
+        >
+          <ul className="flex flex-wrap gap-2 sm:flex-col sm:gap-1">
+            {DOCS_NAV.map((item) => (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  className="block rounded-md px-2 py-1.5 text-sm text-muted hover:bg-panel-elevated hover:text-foreground"
+                >
+                  {item.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <main className="min-w-0 flex-1">{children}</main>
+      </div>
+    </div>
+  );
+}

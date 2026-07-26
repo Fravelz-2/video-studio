@@ -8,7 +8,7 @@ Features we **want to add or harden** so Video Studio is automation-first with A
 
 | ID | Feature | Difficulty | Est. effort* | Status |
 | --- | --- | --- | --- | --- |
-| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | Partial — MVP pipeline exists; quality/UX gaps |
+| **A** | Talking-head → Short (one-click pack) | Easy | days–2 weeks | **Hardened (2026-07-26)** — face crop, ducking, auto-zoom+export KF, Abrir en editor, doctor/smoke |
 | **B** | Prompt → video (AI-authored content) | Very hard | months | Not started — new product surface |
 | **C** | Long-form → many clips | Medium | 2–6 weeks | Skeleton — weak detect, no multi-clip pack |
 | **D** | Hybrid sequencing (A → C → B) | Easy (planning) | = A + C (+ B later) | Decision — preferred order |

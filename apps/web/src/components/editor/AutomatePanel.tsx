@@ -40,6 +40,10 @@ export function AutomatePanel({ projectId }: Props) {
   const presetId = useProjectStore((s) => s.presetId);
   const setPresetId = useProjectStore((s) => s.setPresetId);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
+  const load = useProjectStore((s) => s.load);
+  const setActiveModule = useProjectStore((s) => s.setActiveModule);
+  const setCatalogOpen = useProjectStore((s) => s.setCatalogOpen);
+  const setEditorNotice = useProjectStore((s) => s.setEditorNotice);
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,6 +185,53 @@ export function AutomatePanel({ projectId }: Props) {
     }
   }
 
+  async function onOpenInEditor() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/api/projects/${projectId}`);
+      if (!res.ok) throw new Error(await res.text());
+      const data = await res.json();
+      const nextAssets = (data.assets ?? []).map(
+        (a: {
+          id: string;
+          kind: string;
+          originalName: string;
+          mimeType: string;
+          bytes: number;
+          probe?: unknown;
+          probeJson?: string;
+        }) => ({
+          id: a.id,
+          kind: a.kind,
+          originalName: a.originalName,
+          mimeType: a.mimeType,
+          bytes: a.bytes,
+          probe:
+            a.probe ??
+            (typeof a.probeJson === "string"
+              ? JSON.parse(a.probeJson)
+              : {
+                  durationSec: null,
+                  width: null,
+                  height: null,
+                  fps: null,
+                  videoCodec: null,
+                  audioCodec: null,
+                }),
+        }),
+      );
+      load({ ...data.project, id: projectId }, nextAssets);
+      setActiveModule("medios");
+      setCatalogOpen(true);
+      setEditorNotice("Proyecto actualizado desde Automate — revisa el timeline");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const jobRunning =
     job &&
     job.status !== "completed" &&
@@ -191,10 +242,20 @@ export function AutomatePanel({ projectId }: Props) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
-        <h2 className="text-sm font-medium">Ajustes / Automatizar</h2>
-        <p className="text-base text-muted">
-          Preset + worker local (`pnpm worker`)
-        </p>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-medium">Ajustes / Automatizar</h2>
+            <p className="text-base text-muted">
+              Preset + worker local (`pnpm worker`)
+            </p>
+          </div>
+          <a
+            href="/docs"
+            className="shrink-0 text-base text-accent hover:underline"
+          >
+            Docs agentes
+          </a>
+        </div>
         {cloudHint ? (
           <p className="mt-2 rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
             Hay APIs cloud configuradas: algunos pasos pueden enviar datos fuera
@@ -235,7 +296,7 @@ export function AutomatePanel({ projectId }: Props) {
               checked={bedMusic}
               onChange={(e) => setBedMusic(e.target.checked)}
             />
-            Música de fondo (requiere archivos en storage/music/)
+            Música de fondo con ducking (archivos en storage/music/)
           </label>
         ) : null}
 
@@ -393,6 +454,14 @@ export function AutomatePanel({ projectId }: Props) {
                     Pack clips (ZIP)
                   </a>
                 ) : null}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onOpenInEditor()}
+                  className="mt-1 w-full rounded-lg bg-accent px-2 py-2 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
+                >
+                  Abrir en editor
+                </button>
               </div>
             ) : null}
 

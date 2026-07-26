@@ -1,11 +1,18 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import {
   compositionDuration,
   elementTimelineBounds,
   frameSnap,
   type CanvasElement,
 } from "@video-studio/core";
+import { withStudioMediaToken } from "@/lib/media-url";
+import {
+  TIMELINE_ELEMENT_CLIP_H,
+  TIMELINE_ELEMENT_ROW_H,
+  TIMELINE_CLIP_TOP,
+} from "@/lib/timeline-layout";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 
 export function elementLabel(el: CanvasElement): string {
@@ -23,6 +30,27 @@ export function sortedElementLanes(
   elements: CanvasElement[],
 ): CanvasElement[] {
   return [...elements].sort((a, b) => b.zIndex - a.zIndex || a.id.localeCompare(b.id));
+}
+
+function elementPreviewStyle(el: CanvasElement): CSSProperties {
+  if (el.type === "image") {
+    const src = withStudioMediaToken(el.imagePath);
+    return {
+      backgroundImage: `linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0.15)), url(${src})`,
+      backgroundSize: "auto 100%",
+      backgroundRepeat: "repeat-x",
+      backgroundPosition: "left center",
+    };
+  }
+  if (el.type === "text") {
+    // Flat violet so text lanes read clearly (not the caption fill color).
+    return { backgroundColor: "#7c3aed" };
+  }
+  // svg / shapes
+  return {
+    background:
+      "linear-gradient(135deg, rgba(139,92,246,0.95), rgba(91,33,182,0.75))",
+  };
 }
 
 type LaneProps = {
@@ -115,7 +143,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
   return (
     <div
       className="relative mb-px bg-panel"
-      style={{ width: widthPx, height: 36 }}
+      style={{ width: widthPx, height: TIMELINE_ELEMENT_ROW_H }}
       aria-label={`Pista elemento: ${elementLabel(el)}`}
     >
       <div
@@ -127,7 +155,6 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
           if (activeTool === "razor") return;
           if (activeTool === "multi") {
             if (e.shiftKey || e.metaKey || e.ctrlKey) {
-              // Element lanes are single-select; modifiers only select this element.
               selectCanvasElement(el.id);
               return;
             }
@@ -147,16 +174,22 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
           }
           startMove(e);
         }}
-        className={`absolute top-1 flex h-7 items-center overflow-hidden rounded px-1.5 text-base text-white ${
+        className={`absolute flex items-end overflow-hidden rounded text-base text-white ${
           activeTool === "razor"
             ? "cursor-col-resize"
             : "cursor-grab active:cursor-grabbing"
         } ${
           selected
-            ? "bg-violet-500 ring-2 ring-white/80"
-            : "bg-violet-500/80 hover:bg-violet-500"
+            ? "ring-2 ring-white/80 ring-offset-1 ring-offset-panel"
+            : "hover:brightness-110"
         }`}
-        style={{ left: start * timelineZoom, width: w }}
+        style={{
+          left: start * timelineZoom,
+          width: w,
+          top: TIMELINE_CLIP_TOP,
+          height: TIMELINE_ELEMENT_CLIP_H,
+          ...elementPreviewStyle(el),
+        }}
       >
         {selected && activeTool !== "razor" ? (
           <span
@@ -165,7 +198,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
             aria-hidden
           />
         ) : null}
-        <span className="pointer-events-none truncate pl-1 pr-1">
+        <span className="pointer-events-none relative z-[1] w-full truncate bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-6 text-[11px] font-medium drop-shadow">
           {elementLabel(el)}
         </span>
         {selected && activeTool !== "razor" ? (

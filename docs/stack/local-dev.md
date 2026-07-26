@@ -41,12 +41,22 @@ Default: `WHISPER_MODE=local` uses `apps/worker/python/transcribe.py`.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r apps/worker/python/requirements.txt
-# keep venv active when running `pnpm worker`, or point PATH to that python3
+# keep venv active when running `pnpm worker`, or set PYTHON_PATH to that python3
 ```
 
+Packages: **faster-whisper** (ASR) + **opencv-python-headless** (face-aware `fit-vertical`).
+
 - Missing faster-whisper → `transcribe` **fails** with an install hint (no fake captions).
-- Tests only: `WHISPER_MODE=off` returns an empty transcript.
+- Missing opencv → vertical crop falls back to center (safe).
+- Tests / smoke: `WHISPER_MODE=off` returns an empty transcript.
 - Optional cloud later: document keys in `.env`; set `NEXT_PUBLIC_CLOUD_AI=1` to show the Automate privacy banner.
+
+```bash
+pnpm doctor:env   # FFmpeg + Whisper + face + storage/music
+pnpm doctor       # react-doctor UI + doctor:env
+```
+
+Bed music: drop `.mp3`/`.wav`/`.m4a` into `storage/music/` and enable the checkbox in Automate (ducking on by default).
 
 ## Verify FFmpeg
 

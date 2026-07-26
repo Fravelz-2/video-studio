@@ -81,6 +81,12 @@ export function TopBar({ onExport }: Props) {
           Video Studio
         </Link>
         <HeaderMenus menu={menu} setMenu={setMenu} onExport={onExport} />
+        <Link
+          href="/photo"
+          className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
+        >
+          Photo
+        </Link>
       </div>
 
       <div className="flex flex-col items-center text-center">

@@ -217,11 +217,26 @@ export interface JobStep {
 
 ## API sketch (web → DB)
 
+Auth: `Authorization: Bearer ${STUDIO_API_TOKEN}` (or `?token=`). Agent-facing docs: `/docs` (source: `apps/web/content/agents/`).
+
 | Method | Path | Body / result |
 | --- | --- | --- |
-| POST | `/api/assets` | multipart file → `Asset` |
-| POST | `/api/projects` | `{ name, assetId }` → `Project` |
-| GET | `/api/projects/:id` | `Project` + assets |
-| POST | `/api/jobs` | `{ projectId, payload }` → `Job` |
-| GET | `/api/jobs/:id` | `Job` + steps |
-| GET | `/api/media/:assetId` | stream file |
+| GET | `/api/presets` | `{ presets: Pipeline[] }` |
+| GET | `/api/projects` | list (≤50) |
+| POST | `/api/projects` | `{ name? }` → `{ project }` |
+| GET | `/api/projects/:id` | `Project` + assets + recent jobs |
+| PATCH | `/api/projects/:id` | name / fps / size / timeline |
+| DELETE | `/api/projects/:id` | delete |
+| POST | `/api/projects/from-prompt` | `{ prompt, name? }` → draft project |
+| GET | `/api/assets` | list (≤50) |
+| POST | `/api/assets` | multipart `file` (+ optional `projectId`) → `Asset` (+ project) |
+| GET | `/api/assets/:id/timeline-preview` | preview status / enqueue |
+| GET | `/api/assets/:id/timeline/:file` | waveform / filmstrip |
+| GET | `/api/media/:assetId` | stream source file |
+| GET | `/api/jobs` | list (≤30) + steps |
+| POST | `/api/jobs` | `{ projectId, presetId?, steps?, type, … }` → `{ job }` |
+| GET | `/api/jobs/:id` | `Job` + steps + result |
+| POST | `/api/jobs/:id/cancel` | cancel |
+| POST | `/api/jobs/:id/retry` | `{ mode, stepId? }` |
+| POST | `/api/jobs/:id/resume` | `{ selectedHighlights }` after review |
+| GET | `/api/exports/:jobId/:file` | allowlist artifact download |

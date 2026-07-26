@@ -8,14 +8,28 @@ export function buildCopyFromTranscript(
 ): { title: string; description: string; hashtags: string[] } {
   const cleaned = text.replace(/\s+/g, " ").trim();
   const sentences = cleaned
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?¿¡])\s+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 12);
-  const titleBase =
-    sentences.find((s) => s.length <= 90)?.slice(0, 80) ||
-    cleaned.slice(0, 80) ||
-    projectName;
-  const title = titleBase.replace(/^["']|["']$/g, "");
+
+  const strong =
+    sentences.find((s) => BOOST.test(s) && s.length <= 100) ||
+    sentences.find((s) => s.length >= 20 && s.length <= 90) ||
+    sentences.find((s) => s.length <= 90) ||
+    null;
+
+  let titleSource = strong;
+  if (!titleSource) {
+    titleSource = cleaned.slice(0, 80);
+  }
+  if (!titleSource) {
+    titleSource = projectName;
+  }
+  const titleBase = titleSource.replace(/^["']|["']$/g, "");
+  let title = titleBase.slice(0, 80).trim();
+  if (title.length > 0) {
+    title = title.charAt(0).toUpperCase() + title.slice(1);
+  }
 
   const stop = new Set([
     "the",
@@ -56,6 +70,16 @@ export function buildCopyFromTranscript(
     "were",
     "have",
     "has",
+    "hola",
+    "bueno",
+    "bien",
+    "este",
+    "esta",
+    "estos",
+    "estas",
+    "muy",
+    "todo",
+    "todos",
   ]);
   const freq = new Map<string, number>();
   for (const raw of cleaned.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []) {
@@ -63,29 +87,33 @@ export function buildCopyFromTranscript(
     freq.set(raw, (freq.get(raw) ?? 0) + 1);
   }
   const top = [...freq.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 4)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
     .map(([w]) => `#${w}`);
 
   const platformTags =
     platform === "youtube_shorts"
       ? ["#shorts", "#youtubeshorts"]
-      : ["#reels", "#viral"];
+      : platform === "tiktok"
+        ? ["#tiktok", "#fyp"]
+        : ["#reels", "#viral"];
 
-  const hashtags = [...new Set([...top, ...platformTags, "#videostudio"])].slice(
-    0,
-    8,
-  );
+  const hashtags = [
+    ...new Set([...top, ...platformTags, "#videostudio"]),
+  ].slice(0, 8);
+
+  const descBody = cleaned.slice(0, 420) || title;
+  const description = `${descBody}${hashtags.length ? `\n\n${hashtags.join(" ")}` : ""}`;
 
   return {
-    title,
-    description: cleaned.slice(0, 500) || title,
+    title: title || projectName,
+    description,
     hashtags,
   };
 }
 
 const BOOST =
-  /\b(por qué|porque|cómo|secret|tip|hack|nunca|siempre|importante|clave|why|how|never|always)\b/i;
+  /\b(por qué|porque|cómo|secret|tip|hack|nunca|siempre|importante|clave|why|how|never|always|aprende|truco|error)\b/i;
 
 export function scoreHighlightWindows(
   words: Array<{ start: number; end: number; text: string }>,

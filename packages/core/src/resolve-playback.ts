@@ -1,12 +1,18 @@
 import { resolveClipVisualAt } from "./resolve-animation";
 import { DEFAULT_TIMELINE_DURATION_SEC } from "./studio-extras";
 import type { Clip, Project, Track, Transform } from "./types";
+import {
+  clipSpeedRate,
+  clipTransitionInMul,
+} from "./clip-effects";
 
 export type PlaybackLayer = {
   track: Track;
   clip: Clip;
   /** Media time (seconds) inside the asset at this playhead. */
   mediaTime: number;
+  /** Extra opacity multiplier (e.g. crossfade-in). */
+  opacityMul?: number;
 };
 
 export type PlaybackFrame = {
@@ -33,16 +39,44 @@ function clipContains(clip: Clip, t: number): boolean {
 }
 
 function mediaTimeAt(clip: Clip, t: number): number {
+  const rate = clipSpeedRate(clip);
   const local = Math.min(Math.max(0, t - clip.start), clip.duration);
-  return clip.in + local;
+  const media = clip.in + local * rate;
+  return Math.min(clip.out, Math.max(clip.in, media));
 }
 
-function opacityOf(clip: Clip, timelineT?: number): number {
-  if (timelineT != null) {
-    return resolveClipVisualAt(clip, timelineT).opacity;
+/** Next clip on the same track that abuts (or nearly abuts) this one. */
+export function nextAbuttingClip(track: Track, clip: Clip): Clip | null {
+  const end = clip.start + clip.duration;
+  let best: Clip | null = null;
+  for (const c of track.clips) {
+    if (c.id === clip.id) continue;
+    if (Math.abs(c.start - end) > 0.08) continue;
+    if (!best || c.start < best.start) best = c;
   }
-  const fx = clip.effects.find((e) => e.type === "opacity");
-  return fx && fx.type === "opacity" ? fx.value : 1;
+  return best;
+}
+
+function prevAbuttingClip(track: Track, clip: Clip): Clip | null {
+  let best: Clip | null = null;
+  for (const c of track.clips) {
+    if (c.id === clip.id) continue;
+    const end = c.start + c.duration;
+    if (Math.abs(end - clip.start) > 0.08) continue;
+    if (!best || c.start > best.start) best = c;
+  }
+  return best;
+}
+
+function opacityOf(clip: Clip, timelineT?: number, mul = 1): number {
+  const base =
+    timelineT != null
+      ? resolveClipVisualAt(clip, timelineT).opacity
+      : (() => {
+          const fx = clip.effects.find((e) => e.type === "opacity");
+          return fx && fx.type === "opacity" ? fx.value : 1;
+        })();
+  return base * mul;
 }
 
 /** End of the last clip on the timeline (or default empty duration). */
@@ -80,7 +114,8 @@ export function nextVideoClipStart(
 
 /**
  * Resolve which clips are active at timeline time `t`.
- * Hidden tracks are skipped for video; muted tracks are skipped for audio.
+ * Hidden tracks are skipped for video; muted / non-solo tracks are skipped for audio.
+ * Includes early peek of the next clip during a crossfade-out window.
  */
 export function resolvePlaybackAt(
   project: Project | null | undefined,
@@ -96,26 +131,98 @@ export function resolvePlaybackAt(
   };
   if (!project) return empty;
 
+  const anyAudioSolo = project.tracks.some(
+    (tr) => tr.type === "audio" && tr.solo,
+  );
+  const trackAudioAudible = (track: (typeof project.tracks)[number]) => {
+    if (track.muted) return false;
+    if (anyAudioSolo && track.type === "audio" && !track.solo) return false;
+    return true;
+  };
+
   const videoLayers: PlaybackLayer[] = [];
   const audioLayers: PlaybackLayer[] = [];
   let anyVideoAudio = false;
+  const seen = new Set<string>();
 
   for (const track of project.tracks) {
     if (track.hidden) continue;
     for (const clip of track.clips) {
+      const prev = prevAbuttingClip(track, clip);
+      const inMul = clipTransitionInMul(clip, prev, t);
+      const inCrossfadePeek =
+        Boolean(prev?.transitionOut && prev.transitionOut.type === "crossfade") &&
+        inMul < 1 - 1e-4 &&
+        inMul > 1e-4 &&
+        t < clip.start - 1e-4;
+
+      if (inCrossfadePeek) {
+        const endPrev = prev!.start + prev!.duration;
+        const d = prev!.transitionOut!.durationSec;
+        const fadeStart = endPrev - d;
+        const localFromFade = Math.max(0, t - fadeStart);
+        const mediaTime = Math.min(
+          clip.out,
+          Math.max(clip.in, clip.in + localFromFade * clipSpeedRate(clip)),
+        );
+        const layer: PlaybackLayer = {
+          track,
+          clip,
+          mediaTime,
+          opacityMul: inMul,
+        };
+        if (track.type === "video" || track.type === "overlay") {
+          if (!seen.has(clip.id)) {
+            videoLayers.push(layer);
+            seen.add(clip.id);
+          }
+          if (trackAudioAudible(track)) anyVideoAudio = true;
+        }
+        continue;
+      }
+
       if (!clipContains(clip, t)) continue;
-      if (opacityOf(clip, t) <= 0.001) continue;
+      const mul = clipTransitionInMul(clip, prev, t);
+      if (opacityOf(clip, t, mul) <= 0.001) continue;
       const layer: PlaybackLayer = {
         track,
         clip,
         mediaTime: mediaTimeAt(clip, t),
+        opacityMul: mul,
       };
       if (track.type === "video" || track.type === "overlay") {
-        videoLayers.push(layer);
-        if (!track.muted) anyVideoAudio = true;
+        if (!seen.has(clip.id)) {
+          videoLayers.push(layer);
+          seen.add(clip.id);
+        }
+        if (trackAudioAudible(track)) anyVideoAudio = true;
       } else if (track.type === "audio") {
-        if (!track.muted) audioLayers.push(layer);
+        if (trackAudioAudible(track)) audioLayers.push(layer);
       }
+    }
+
+    for (const clip of track.clips) {
+      if (track.type !== "video" && track.type !== "overlay") continue;
+      const tr = clip.transitionOut;
+      if (!tr || tr.type !== "crossfade" || tr.durationSec <= 0) continue;
+      const end = clip.start + clip.duration;
+      const fadeStart = end - tr.durationSec;
+      if (t < fadeStart || t > end + 1e-4) continue;
+      const next = nextAbuttingClip(track, clip);
+      if (!next || seen.has(next.id)) continue;
+      const localFromFade = Math.max(0, t - fadeStart);
+      const mediaTime = Math.min(
+        next.out,
+        Math.max(next.in, next.in + localFromFade * clipSpeedRate(next)),
+      );
+      const mul = Math.max(0, Math.min(1, localFromFade / tr.durationSec));
+      videoLayers.push({
+        track,
+        clip: next,
+        mediaTime,
+        opacityMul: mul,
+      });
+      seen.add(next.id);
     }
   }
 

@@ -21,7 +21,7 @@ export async function generateTimelineWaveform(
   input: string,
   output: string,
   width = 800,
-  height = 64,
+  height = 88,
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
   await runCommand(getFfmpegPath(), [
@@ -46,7 +46,8 @@ export async function generateTimelineFilmstrip(
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
   const tileW = filmstripTileWidth();
-  const tileH = 45;
+  /** Taller tiles so timeline media lanes (≈76px) stay sharp when stretched. */
+  const tileH = 72;
 
   if (opts?.isImage) {
     await runCommand(getFfmpegPath(), [

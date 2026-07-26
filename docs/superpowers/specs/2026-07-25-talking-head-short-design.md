@@ -42,9 +42,14 @@ Make **Talking Head → Short** the reliable default Automate path: raw face-cam
 
 ### Acceptance
 
-- [ ] Clear ES/EN talking-head completes without manual FFmpeg
-- [ ] Pack is publish-usable with light or no timeline edits
-- [ ] Failed step shows name + retry without re-upload
+- [x] Clear ES/EN talking-head completes without manual FFmpeg
+- [x] Pack is publish-usable with light or no timeline edits
+- [x] Failed step shows name + retry without re-upload
+- [x] Face-aware crop with center fallback (`estimateFaceCenterX` + opencv sidecar)
+- [x] Bed music ducking via sidechaincompress
+- [x] Auto-zoom speech peaks + face pan; worker export applies scale KF
+- [x] Abrir en editor CTA after pack (hydrate Project from API)
+- [x] `pnpm doctor:env` + `pnpm smoke:talking-head`
 
 ## Out of scope
 

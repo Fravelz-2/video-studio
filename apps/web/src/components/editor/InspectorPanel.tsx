@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { IconChevronRight } from "@/components/icons";
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { EffectStackPanel } from "@/components/editor/EffectStackPanel";
 import { KeyframeToggle } from "@/components/editor/KeyframeToggle";
 import {
   getSelectedClip,
@@ -11,8 +12,16 @@ import {
 } from "@/stores/project-store";
 import {
   resolveClipVisualAt,
+  resolveLookAt,
+  resolveCanvasElementAt,
+  compositionDuration,
+  CLIP_FILTER_PRESETS,
+  clipFilterId,
+  clipSpeedRate,
   FONT_FAMILIES,
   type AnimProperty,
+  type ClipFilterId,
+  type ClipTransitionType,
 } from "@video-studio/core";
 
 type Tab = "video" | "audio" | "color" | "efectos";
@@ -37,6 +46,7 @@ function SliderRow({
   onGestureEnd,
   disabled,
   keyframeProperty,
+  keyframeScope,
 }: {
   label: string;
   value: number;
@@ -50,13 +60,18 @@ function SliderRow({
   onGestureEnd?: () => void;
   disabled?: boolean;
   keyframeProperty?: AnimProperty;
+  keyframeScope?: "clip" | "look" | "canvas";
 }) {
   return (
     <div className={`block text-base text-muted ${disabled ? "opacity-50" : ""}`}>
       <span className="mb-1 flex items-center justify-between gap-1">
         <span className="flex items-center gap-1">
           {keyframeProperty ? (
-            <KeyframeToggle property={keyframeProperty} label={label} />
+            <KeyframeToggle
+              property={keyframeProperty}
+              label={label}
+              scope={keyframeScope}
+            />
           ) : null}
           <span>{label}</span>
         </span>
@@ -126,13 +141,24 @@ export function InspectorPanel() {
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedClipIds = useProjectStore((s) => s.selectedClipIds);
-  const colorEq = useProjectStore((s) => s.colorEq);
   const setColorEq = useProjectStore((s) => s.setColorEq);
   const updateSelectedClipTransform = useProjectStore(
     (s) => s.updateSelectedClipTransform,
   );
   const updateSelectedClipOpacity = useProjectStore(
     (s) => s.updateSelectedClipOpacity,
+  );
+  const updateSelectedClipGain = useProjectStore(
+    (s) => s.updateSelectedClipGain,
+  );
+  const updateSelectedClipSpeed = useProjectStore(
+    (s) => s.updateSelectedClipSpeed,
+  );
+  const updateSelectedClipFilter = useProjectStore(
+    (s) => s.updateSelectedClipFilter,
+  );
+  const updateSelectedClipTransitionOut = useProjectStore(
+    (s) => s.updateSelectedClipTransitionOut,
   );
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
@@ -144,11 +170,28 @@ export function InspectorPanel() {
   const setInspectorWidth = useProjectStore((s) => s.setInspectorWidth);
   const playhead = useProjectStore((s) => s.playhead);
   const applyAnimationPreset = useProjectStore((s) => s.applyAnimationPreset);
+  const slipSelectedClip = useProjectStore((s) => s.slipSelectedClip);
+  const slideSelectedClip = useProjectStore((s) => s.slideSelectedClip);
+  const rollSelectedCut = useProjectStore((s) => s.rollSelectedCut);
+  const insertSpacerAtPlayhead = useProjectStore(
+    (s) => s.insertSpacerAtPlayhead,
+  );
+  const closeGapsOnSelectedTrack = useProjectStore(
+    (s) => s.closeGapsOnSelectedTrack,
+  );
 
   const studio = getStudio(project);
-  const selectedEl = studio.canvasElements.find(
+  const selectedElRaw = studio.canvasElements.find(
     (e) => e.id === studio.selectedElementId,
   );
+  const selectedEl = selectedElRaw
+    ? resolveCanvasElementAt(
+        selectedElRaw,
+        playhead,
+        compositionDuration(project),
+      )
+    : null;
+  const lookAtPlayhead = resolveLookAt(studio, playhead);
 
   const found = getSelectedClip(project, selectedClipId);
   const clip = found?.clip;
@@ -159,6 +202,11 @@ export function InspectorPanel() {
     ? Math.round(((visual.transform.scaleX + visual.transform.scaleY) / 2) * 100)
     : 100;
   const opacity = visual ? Math.round(visual.opacity * 100) : 100;
+  const gainDb = visual
+    ? Math.round(
+        (visual.gain <= 0 ? -24 : 20 * Math.log10(visual.gain)) * 2,
+      ) / 2
+    : 0;
   const crop = visual?.transform.crop ?? { x: 0, y: 0, w: 1, h: 1 };
   const posX = visual ? Math.round(visual.transform.x) : 0;
   const posY = visual ? Math.round(visual.transform.y) : 0;
@@ -250,6 +298,8 @@ export function InspectorPanel() {
           <Accordion title="Propiedades" defaultOpen>
             <SliderRow
               label="Opacidad"
+              keyframeProperty="opacity"
+              keyframeScope="canvas"
               value={Math.round(selectedEl.opacity * 100)}
               min={0}
               max={100}
@@ -262,7 +312,14 @@ export function InspectorPanel() {
             <div className="grid grid-cols-2 gap-2">
               <div className="text-base text-muted">
                 <span className="mb-1 flex items-center justify-between">
-                  <span>Posición X</span>
+                  <span className="flex items-center gap-1">
+                    <KeyframeToggle
+                      property="x"
+                      label="Posición X"
+                      scope="canvas"
+                    />
+                    <span>Posición X</span>
+                  </span>
                   <EditableNumber
                     value={Math.round(selectedEl.x)}
                     display={`${Math.round(selectedEl.x)}%`}
@@ -291,7 +348,14 @@ export function InspectorPanel() {
               </div>
               <div className="text-base text-muted">
                 <span className="mb-1 flex items-center justify-between">
-                  <span>Posición Y</span>
+                  <span className="flex items-center gap-1">
+                    <KeyframeToggle
+                      property="y"
+                      label="Posición Y"
+                      scope="canvas"
+                    />
+                    <span>Posición Y</span>
+                  </span>
                   <EditableNumber
                     value={Math.round(selectedEl.y)}
                     display={`${Math.round(selectedEl.y)}%`}
@@ -502,6 +566,34 @@ export function InspectorPanel() {
                 >
                   Zoom punch
                 </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("slideIn")}
+                >
+                  Slide in
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("kenBurnsIn")}
+                >
+                  Ken Burns +
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("kenBurnsLeft")}
+                >
+                  Ken Burns ←
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-border px-2 py-0.5 text-xs text-muted hover:text-foreground"
+                  onClick={() => applyAnimationPreset("kenBurnsRight")}
+                >
+                  Ken Burns →
+                </button>
               </div>
               <SliderRow
                 label="Escala"
@@ -613,6 +705,7 @@ export function InspectorPanel() {
             <Accordion title="Recortar">
               <SliderRow
                 label="Izquierda"
+                keyframeProperty="cropX"
                 value={cropLeft}
                 min={0}
                 max={90}
@@ -630,6 +723,7 @@ export function InspectorPanel() {
               />
               <SliderRow
                 label="Derecha"
+                keyframeProperty="cropW"
                 value={cropRight}
                 min={0}
                 max={90}
@@ -647,6 +741,7 @@ export function InspectorPanel() {
               />
               <SliderRow
                 label="Arriba"
+                keyframeProperty="cropY"
                 value={cropTop}
                 min={0}
                 max={90}
@@ -664,6 +759,7 @@ export function InspectorPanel() {
               />
               <SliderRow
                 label="Abajo"
+                keyframeProperty="cropH"
                 value={cropBottom}
                 min={0}
                 max={90}
@@ -680,51 +776,30 @@ export function InspectorPanel() {
                 }}
               />
             </Accordion>
-            <Accordion title="Composición" defaultOpen={false}>
-              <label className="flex items-center justify-between text-base text-muted opacity-60">
-                Blend normal
-                <input
-                  type="checkbox"
-                  checked
-                  disabled
-                  title="Próximamente"
-                  className="accent-accent"
-                />
-              </label>
-              <p className="text-base text-muted">Próximamente</p>
-            </Accordion>
-            <Accordion title="Estabilización" defaultOpen={false}>
-              <label className="flex items-center justify-between text-base text-muted opacity-60">
-                Activar
-                <input
-                  type="checkbox"
-                  disabled
-                  title="Próximamente"
-                  className="accent-accent"
-                />
-              </label>
-              <p className="text-base text-muted">Próximamente</p>
-            </Accordion>
           </>
         ) : null}
 
         {!selectedEl && tab === "audio" ? (
-          <div className="space-y-3 p-3">
-            <SliderRow
-              label="Ganancia"
-              value={0}
-              min={-24}
-              max={12}
-              step={0.5}
-              display="0 dB"
-              disabled
-              onChange={() => {}}
-            />
-            <p className="text-base text-muted">
-              Motor de audio por clip — próximamente. Usa el módulo Audio para
-              mute/volumen maestro.
+          !clip ? (
+            <p className="p-3 text-xs text-muted">
+              Selecciona un clip en la timeline.
             </p>
-          </div>
+          ) : (
+            <div className="space-y-3 p-3">
+              <SliderRow
+                label="Ganancia"
+                keyframeProperty="gain"
+                value={Math.min(12, Math.max(-24, gainDb))}
+                min={-24}
+                max={12}
+                step={0.5}
+                display={`${Math.min(12, Math.max(-24, gainDb)).toFixed(1)} dB`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
+                onChange={(v) => updateSelectedClipGain(v)}
+              />
+            </div>
+          )
         ) : null}
 
         {!selectedEl && tab === "color" ? (
@@ -734,7 +809,9 @@ export function InspectorPanel() {
             </p>
             <SliderRow
               label="Brillo"
-              value={colorEq.brightness}
+              keyframeProperty="brightness"
+              keyframeScope="look"
+              value={lookAtPlayhead.colorGrade.brightness}
               min={-1}
               max={1}
               step={0.05}
@@ -744,7 +821,9 @@ export function InspectorPanel() {
             />
             <SliderRow
               label="Contraste"
-              value={colorEq.contrast}
+              keyframeProperty="contrast"
+              keyframeScope="look"
+              value={lookAtPlayhead.colorGrade.contrast}
               min={0.5}
               max={2}
               step={0.05}
@@ -754,7 +833,9 @@ export function InspectorPanel() {
             />
             <SliderRow
               label="Saturación"
-              value={colorEq.saturation}
+              keyframeProperty="saturation"
+              keyframeScope="look"
+              value={lookAtPlayhead.colorGrade.saturation}
               min={0}
               max={2}
               step={0.05}
@@ -766,9 +847,176 @@ export function InspectorPanel() {
         ) : null}
 
         {!selectedEl && tab === "efectos" ? (
-          <div className="p-3 text-xs text-muted">
-            Efectos de clip aún no disponibles.
-          </div>
+          !clip ? (
+            <p className="p-3 text-xs text-muted">
+              Selecciona un clip en la timeline.
+            </p>
+          ) : (
+            <div className="space-y-4 p-3">
+              <div className="space-y-2">
+                <p className="text-xs font-medium">Edición NLE</p>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => slipSelectedClip(-0.1)}
+                    title="Slip −0.1s"
+                  >
+                    Slip ←
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => slipSelectedClip(0.1)}
+                    title="Slip +0.1s"
+                  >
+                    Slip →
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => slideSelectedClip(-0.1)}
+                  >
+                    Slide ←
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => slideSelectedClip(0.1)}
+                  >
+                    Slide →
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => rollSelectedCut(-0.1)}
+                  >
+                    Roll ←
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => rollSelectedCut(0.1)}
+                  >
+                    Roll →
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => insertSpacerAtPlayhead(1)}
+                  >
+                    Spacer 1s
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                    onClick={() => closeGapsOnSelectedTrack()}
+                  >
+                    Cerrar huecos
+                  </button>
+                </div>
+              </div>
+              <EffectStackPanel clip={clip} />
+              <SliderRow
+                label="Velocidad"
+                value={clipSpeedRate(clip)}
+                min={0.25}
+                max={4}
+                step={0.05}
+                display={`${clipSpeedRate(clip).toFixed(2)}×`}
+                onGestureStart={beginGesture}
+                onGestureEnd={endGesture}
+                onChange={(v) => updateSelectedClipSpeed(v)}
+              />
+              <div>
+                <p className="mb-2 text-xs font-medium">Filtro rápido</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CLIP_FILTER_PRESETS.map((p) => {
+                    const active = clipFilterId(clip) === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          updateSelectedClipFilter(p.id as ClipFilterId)
+                        }
+                        className={`rounded border px-2 py-1.5 text-xs ${
+                          active
+                            ? "border-accent bg-accent-soft text-accent"
+                            : "border-border text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-xs font-medium">Mix / transición same-track</p>
+                <p className="text-base text-muted">
+                  Fade o crossfade al final del clip (hacia el siguiente).
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: null, label: "Ninguna" },
+                      { id: "fade" as ClipTransitionType, label: "Fade" },
+                      {
+                        id: "crossfade" as ClipTransitionType,
+                        label: "Crossfade",
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const current = clip.transitionOut?.type ?? null;
+                    const active = current === opt.id;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() =>
+                          updateSelectedClipTransitionOut(
+                            opt.id
+                              ? {
+                                  type: opt.id,
+                                  durationSec:
+                                    clip.transitionOut?.durationSec ?? 0.5,
+                                }
+                              : null,
+                          )
+                        }
+                        className={`rounded border px-2 py-1 text-xs ${
+                          active
+                            ? "border-accent bg-accent-soft text-accent"
+                            : "border-border text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {clip.transitionOut ? (
+                  <SliderRow
+                    label="Duración mix"
+                    value={clip.transitionOut.durationSec}
+                    min={0.1}
+                    max={Math.max(0.5, clip.duration / 2)}
+                    step={0.05}
+                    display={`${clip.transitionOut.durationSec.toFixed(2)}s`}
+                    onGestureStart={beginGesture}
+                    onGestureEnd={endGesture}
+                    onChange={(v) =>
+                      updateSelectedClipTransitionOut({
+                        type: clip.transitionOut!.type,
+                        durationSec: v,
+                      })
+                    }
+                  />
+                ) : null}
+              </div>
+            </div>
+          )
         ) : null}
       </div>
     </aside>

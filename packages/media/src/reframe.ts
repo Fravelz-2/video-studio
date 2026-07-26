@@ -4,6 +4,13 @@ import { getFfmpegPath, runCommand } from "./ffmpeg";
 import { exportMedia } from "./export";
 import { probeFile } from "./probe";
 
+export {
+  detectFaceCenterXFromImage,
+  estimateFaceCenterX,
+  getPythonBin,
+  type FaceEstimate,
+} from "./face-detect";
+
 /**
  * Crop to 9:16 around a normalized face center X (0–1). Falls back to center.
  */
@@ -53,15 +60,32 @@ export async function fitVerticalFace(
   ]);
 }
 
-/** Prefer face-aware crop; on failure use center crop. */
+/**
+ * Prefer face-aware crop when `detected` (or legacy numeric offset ≠ center).
+ * On failure use center crop.
+ */
 export async function fitVerticalSmart(
   input: string,
   output: string,
-  faceCenterX?: number,
+  faceCenterX?: number | { faceX: number; detected: boolean },
 ): Promise<"face" | "center"> {
-  if (faceCenterX != null && Number.isFinite(faceCenterX)) {
+  let x: number | undefined;
+  let useFace = false;
+  if (typeof faceCenterX === "number" && Number.isFinite(faceCenterX)) {
+    x = faceCenterX;
+    useFace = Math.abs(faceCenterX - 0.5) > 0.02;
+  } else if (
+    faceCenterX &&
+    typeof faceCenterX === "object" &&
+    Number.isFinite(faceCenterX.faceX)
+  ) {
+    x = faceCenterX.faceX;
+    useFace = faceCenterX.detected || Math.abs(faceCenterX.faceX - 0.5) > 0.02;
+  }
+
+  if (useFace && x != null) {
     try {
-      await fitVerticalFace(input, output, faceCenterX);
+      await fitVerticalFace(input, output, x);
       return "face";
     } catch {
       /* fall through */
@@ -97,30 +121,4 @@ export async function trimSegment(
     "aac",
     output,
   ]);
-}
-
-/** Crude face X heuristic (talking-head center). Optional mid-frame sample for future CV. */
-export async function estimateFaceCenterX(input: string): Promise<number> {
-  try {
-    const probe = await probeFile(input);
-    const at = Math.max(0.5, (probe.durationSec ?? 2) * 0.35);
-    const tmp = path.join(path.dirname(input), `face-sample-${Date.now()}.jpg`);
-    await runCommand(getFfmpegPath(), [
-      "-y",
-      "-ss",
-      String(at),
-      "-i",
-      input,
-      "-frames:v",
-      "1",
-      "-q:v",
-      "5",
-      tmp,
-    ]);
-    // Placeholder until a local face model lands; center is safe default.
-    void tmp;
-    return 0.5;
-  } catch {
-    return 0.5;
-  }
 }

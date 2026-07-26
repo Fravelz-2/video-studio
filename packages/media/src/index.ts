@@ -6,4 +6,7 @@ export * from "./silence";
 export * from "./export";
 export * from "./captions";
 export * from "./reframe";
+export * from "./face-detect";
+export * from "./auto-zoom";
+export * from "./bed-music";
 

@@ -6,6 +6,8 @@ import type {
   Asset,
   CanvasElement,
   Clip,
+  ClipFilterId,
+  ClipTransition,
   EasingId,
   EditorLook,
   Marker,
@@ -25,7 +27,9 @@ import {
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
   deleteClipKeyframe,
+  deleteStudioKeyframe,
   elementTimelineBounds,
+  ensureTrack,
   findNonOverlappingPlacement,
   findTrack,
   frameSnap,
@@ -35,15 +39,30 @@ import {
   moveClipGroup,
   moveClipResult,
   pxThresholdToSec,
+  resolveCanvasElementAt,
   resolveClipVisualAt,
+  resolveLookAt,
   rippleDeleteMany,
+  setClipEffect,
   setClipKeyframeEasing,
+  setTracksProperty,
   snapTime,
   splitClip,
   trackHasKeyframes,
   trackTypeForAssetKind,
   trimClip,
   upsertClipKeyframe,
+  upsertKeyframeOnTrack,
+  upsertStudioKeyframe,
+  addCatalogEffect,
+  toggleEffectEnabled,
+  removeEffectFromStack,
+  reorderEffectStack,
+  slipClip,
+  slideClip,
+  rollEdit,
+  insertSpacer,
+  closeGapsOnTrack,
 } from "@video-studio/core";
 import { create } from "zustand";
 
@@ -72,7 +91,7 @@ export type ColorEq = {
   saturation: number;
 };
 
-type TrackFlags = Partial<Pick<Track, "hidden" | "locked" | "muted">>;
+type TrackFlags = Partial<Pick<Track, "hidden" | "locked" | "muted" | "solo">>;
 
 export type DropCaretState = {
   trackId: string;
@@ -228,6 +247,24 @@ type EditorState = {
   deleteSelectedRipple: () => void;
   updateSelectedClipTransform: (partial: Partial<Transform>) => void;
   updateSelectedClipOpacity: (value: number) => void;
+  updateSelectedClipGain: (db: number) => void;
+  updateSelectedClipSpeed: (rate: number) => void;
+  updateSelectedClipFilter: (id: ClipFilterId) => void;
+  updateSelectedClipTransitionOut: (
+    next: ClipTransition | null,
+  ) => void;
+  addEffectFromCatalog: (catalogId: string) => void;
+  toggleSelectedEffect: (stackId: string) => void;
+  removeSelectedEffect: (stackId: string) => void;
+  reorderSelectedEffects: (fromIndex: number, toIndex: number) => void;
+  slipSelectedClip: (deltaSec: number) => void;
+  slideSelectedClip: (deltaSec: number) => void;
+  rollSelectedCut: (deltaSec: number) => void;
+  insertSpacerAtPlayhead: (durationSec?: number) => void;
+  closeGapsOnSelectedTrack: () => void;
+  updateSelectedClipLabel: (label: string) => void;
+  toggleLookKeyframeAtPlayhead: (property: AnimProperty) => void;
+  toggleCanvasKeyframeAtPlayhead: (property: AnimProperty) => void;
   setTrackFlags: (trackId: string, flags: TrackFlags) => void;
   addTrack: (type: Track["type"]) => void;
   addMarkerAtPlayhead: () => void;
@@ -498,7 +535,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   timelineZoom: 40,
-  timelineHeight: 220,
+  timelineHeight: 360,
   inspectorWidth: 300,
   catalogWidth: 340,
   activeModule: "medios",
@@ -675,7 +712,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ timelineZoom: Math.min(200, Math.max(8, timelineZoom + delta)) });
   },
   setTimelineHeight: (h) =>
-    set({ timelineHeight: Math.min(480, Math.max(140, Math.round(h))) }),
+    set({ timelineHeight: Math.min(640, Math.max(180, Math.round(h))) }),
   setInspectorWidth: (w) =>
     set({ inspectorWidth: Math.min(480, Math.max(240, Math.round(w))) }),
   setCatalogWidth: (w) =>
@@ -709,7 +746,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
   setActiveTool: (tool) => set({ activeTool: tool }),
   setColorEq: (eq) => {
-    const { project, gestureBaseline, commit, applyEphemeral } = get();
+    const { project, gestureBaseline, commit, applyEphemeral, playhead } =
+      get();
     const colorEq =
       typeof eq === "function" ? eq(get().colorEq) : eq;
     if (!project) {
@@ -717,12 +755,24 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       return;
     }
     const studio = ensureStudio(project);
-    const next = withStudio(project, {
+    const prev = get().colorEq;
+    let nextProject = withStudio(project, {
       look: { ...studio.look, colorGrade: colorEq },
     });
+    for (const prop of ["brightness", "contrast", "saturation"] as const) {
+      if (prev[prop] === colorEq[prop]) continue;
+      if (trackHasKeyframes(studio.animation, prop)) {
+        nextProject = upsertStudioKeyframe(
+          nextProject,
+          prop,
+          playhead,
+          colorEq[prop],
+        );
+      }
+    }
     set({ colorEq });
-    if (gestureBaseline) applyEphemeral(next);
-    else commit(next);
+    if (gestureBaseline) applyEphemeral(nextProject);
+    else commit(nextProject);
   },
   setSaveStatus: (saveStatus) => set({ saveStatus }),
   setPresetId: (presetId) => set({ presetId }),
@@ -1230,6 +1280,237 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     if (gestureBaseline) applyEphemeral(next);
     else commit(next);
   },
+  updateSelectedClipGain: (db) => {
+    const {
+      project,
+      selectedClipIds,
+      selectedClipId,
+      playhead,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    const ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedClipId
+          ? [selectedClipId]
+          : [];
+    if (!project || !ids.length) return;
+    const clampedDb = Math.min(12, Math.max(-24, db));
+    const linear = Math.pow(10, clampedDb / 20);
+
+    let next = project;
+    for (const clipId of ids) {
+      const found = findClip(next, clipId);
+      if (!found) continue;
+      const localT = Math.min(
+        Math.max(0, playhead - found.clip.start),
+        found.clip.duration,
+      );
+      if (trackHasKeyframes(found.clip.animation, "gain")) {
+        next = upsertClipKeyframe(next, clipId, "gain", localT, linear);
+      } else {
+        next = mapClip(next, clipId, (clip) => {
+          const without = clip.effects.filter((e) => e.type !== "gain");
+          return {
+            ...clip,
+            effects: [
+              ...without,
+              { type: "gain" as const, db: clampedDb },
+            ],
+          };
+        });
+      }
+    }
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+  updateSelectedClipSpeed: (rate) => {
+    const {
+      project,
+      selectedClipIds,
+      selectedClipId,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    const ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedClipId
+          ? [selectedClipId]
+          : [];
+    if (!project || !ids.length) return;
+    const clamped = Math.min(4, Math.max(0.25, rate));
+    let next = project;
+    for (const clipId of ids) {
+      next = mapClip(next, clipId, (clip) => ({
+        ...clip,
+        effects: setClipEffect(clip.effects, "speed", {
+          type: "speed",
+          rate: clamped,
+        }),
+      }));
+    }
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+  updateSelectedClipFilter: (id) => {
+    const {
+      project,
+      selectedClipIds,
+      selectedClipId,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    const ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedClipId
+          ? [selectedClipId]
+          : [];
+    if (!project || !ids.length) return;
+    let next = project;
+    for (const clipId of ids) {
+      next = mapClip(next, clipId, (clip) => ({
+        ...clip,
+        effects:
+          id === "none"
+            ? setClipEffect(clip.effects, "filter", null)
+            : setClipEffect(clip.effects, "filter", { type: "filter", id }),
+      }));
+    }
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+  updateSelectedClipTransitionOut: (transition) => {
+    const {
+      project,
+      selectedClipIds,
+      selectedClipId,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    const ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedClipId
+          ? [selectedClipId]
+          : [];
+    if (!project || !ids.length) return;
+    let next = project;
+    for (const clipId of ids) {
+      next = mapClip(next, clipId, (clip) => {
+        if (!transition) {
+          const { transitionOut: _removed, ...rest } = clip;
+          return rest as Clip;
+        }
+        const durationSec = Math.min(
+          Math.max(0.05, transition.durationSec),
+          Math.max(0.05, clip.duration / 2),
+        );
+        return {
+          ...clip,
+          transitionOut: { type: transition.type, durationSec },
+        };
+      });
+    }
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
+  },
+  addEffectFromCatalog: (catalogId) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      mapClip(project, selectedClipId, (clip) => ({
+        ...clip,
+        effects: addCatalogEffect(clip.effects, catalogId),
+      })),
+    );
+  },
+  toggleSelectedEffect: (stackId) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      mapClip(project, selectedClipId, (clip) => ({
+        ...clip,
+        effects: toggleEffectEnabled(clip.effects, stackId),
+      })),
+    );
+  },
+  removeSelectedEffect: (stackId) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      mapClip(project, selectedClipId, (clip) => ({
+        ...clip,
+        effects: removeEffectFromStack(clip.effects, stackId),
+      })),
+    );
+  },
+  reorderSelectedEffects: (fromIndex, toIndex) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      mapClip(project, selectedClipId, (clip) => ({
+        ...clip,
+        effects: reorderEffectStack(clip.effects, fromIndex, toIndex),
+      })),
+    );
+  },
+  slipSelectedClip: (deltaSec) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(slipClip(project, selectedClipId, deltaSec));
+  },
+  slideSelectedClip: (deltaSec) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(slideClip(project, selectedClipId, deltaSec));
+  },
+  rollSelectedCut: (deltaSec) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
+    const sorted = [...found.track.clips].sort((a, b) => a.start - b.start);
+    const idx = sorted.findIndex((c) => c.id === selectedClipId);
+    if (idx < 0) return;
+    const left = sorted[idx];
+    const right = sorted[idx + 1];
+    if (!right) return;
+    const leftEnd = left.start + left.duration;
+    if (Math.abs(leftEnd - right.start) > 0.12) return;
+    commit(rollEdit(project, left.id, right.id, deltaSec));
+  },
+  insertSpacerAtPlayhead: (durationSec = 1) => {
+    const { project, selectedClipId, playhead, commit } = get();
+    if (!project) return;
+    const found = selectedClipId ? findClip(project, selectedClipId) : null;
+    const trackId = found?.track.id ?? project.tracks.find((t) => !t.locked)?.id;
+    if (!trackId) return;
+    commit(insertSpacer(project, trackId, playhead, durationSec));
+  },
+  closeGapsOnSelectedTrack: () => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    const found = findClip(project, selectedClipId);
+    if (!found) return;
+    commit(closeGapsOnTrack(project, found.track.id));
+  },
+  updateSelectedClipLabel: (label) => {
+    const { project, selectedClipId, commit } = get();
+    if (!project || !selectedClipId) return;
+    commit(
+      mapClip(project, selectedClipId, (clip) => ({
+        ...clip,
+        label: label.trim() || undefined,
+      })),
+    );
+  },
   trimClipById: (clipId, next) => {
     const { project, commit, applyEphemeral, gestureBaseline } = get();
     if (!project) return;
@@ -1483,12 +1764,47 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({ selectedClipId: null, selectedClipIds: [] });
   },
   updateCanvasElement: (id, patch) => {
-    const { project, applyEphemeral, gestureBaseline, commit } = get();
+    const { project, applyEphemeral, gestureBaseline, commit, playhead } =
+      get();
     if (!project) return;
     const studio = ensureStudio(project);
+    const el = studio.canvasElements.find((e) => e.id === id);
+    if (!el) return;
+    const bounds = elementTimelineBounds(el, compositionDuration(project));
+    const localT = Math.min(
+      Math.max(0, playhead - bounds.start),
+      bounds.duration,
+    );
+
+    let nextEl: CanvasElement = { ...el, ...patch } as CanvasElement;
+    const animProps: Array<{ prop: AnimProperty; value: number }> = [];
+    if (patch.x != null) animProps.push({ prop: "x", value: patch.x });
+    if (patch.y != null) animProps.push({ prop: "y", value: patch.y });
+    if (patch.width != null) animProps.push({ prop: "width", value: patch.width });
+    if (patch.height != null)
+      animProps.push({ prop: "height", value: patch.height });
+    if (patch.rotation != null)
+      animProps.push({ prop: "rotation", value: patch.rotation });
+    if (patch.opacity != null)
+      animProps.push({ prop: "opacity", value: patch.opacity });
+
+    let animation = nextEl.animation ? [...nextEl.animation] : undefined;
+    for (const { prop, value } of animProps) {
+      if (!trackHasKeyframes(el.animation, prop)) continue;
+      let tracks = ensureTrack(animation, prop);
+      const tr = findTrack(tracks, prop)!;
+      tracks = setTracksProperty(
+        tracks,
+        prop,
+        upsertKeyframeOnTrack(tr, localT, value),
+      );
+      animation = tracks;
+    }
+    if (animation) nextEl = { ...nextEl, animation };
+
     const next = withStudio(project, {
       canvasElements: studio.canvasElements.map((e) =>
-        e.id === id ? ({ ...e, ...patch } as CanvasElement) : e,
+        e.id === id ? nextEl : e,
       ),
     });
     if (gestureBaseline) applyEphemeral(next);
@@ -1612,6 +1928,139 @@ export const useProjectStore = create<EditorState>((set, get) => ({
 
   setSelectedAnimProperty: (p) => set({ selectedAnimProperty: p }),
   setGraphEditorOpen: (open) => set({ graphEditorOpen: open }),
+
+  toggleLookKeyframeAtPlayhead: (property) => {
+    const { project, playhead, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const tr = findTrack(studio.animation, property);
+    const existing = tr?.keyframes.find((kf) => Math.abs(kf.t - playhead) < 0.05);
+    if (existing) {
+      commit(deleteStudioKeyframe(project, property, existing.id));
+      return;
+    }
+    const look = resolveLookAt(studio, playhead);
+    const value =
+      property === "brightness"
+        ? look.colorGrade.brightness
+        : property === "contrast"
+          ? look.colorGrade.contrast
+          : property === "saturation"
+            ? look.colorGrade.saturation
+            : property === "masterVolume"
+              ? look.masterVolume
+              : 0;
+    let next = project;
+    if (!trackHasKeyframes(studio.animation, property) && playhead > 0.05) {
+      const base =
+        property === "brightness"
+          ? studio.look.colorGrade.brightness
+          : property === "contrast"
+            ? studio.look.colorGrade.contrast
+            : property === "saturation"
+              ? studio.look.colorGrade.saturation
+              : property === "masterVolume"
+                ? studio.look.masterVolume
+                : 0;
+      next = upsertStudioKeyframe(next, property, 0, base);
+    }
+    commit(upsertStudioKeyframe(next, property, playhead, value));
+  },
+
+  toggleCanvasKeyframeAtPlayhead: (property) => {
+    const { project, playhead, commit } = get();
+    if (!project) return;
+    const studio = ensureStudio(project);
+    const id = studio.selectedElementId;
+    if (!id) return;
+    const el = studio.canvasElements.find((e) => e.id === id);
+    if (!el) return;
+    const bounds = elementTimelineBounds(el, compositionDuration(project));
+    const localT = Math.min(
+      Math.max(0, playhead - bounds.start),
+      bounds.duration,
+    );
+    const tr = findTrack(el.animation, property);
+    const existing = tr?.keyframes.find((kf) => Math.abs(kf.t - localT) < 0.05);
+    if (existing) {
+      const keyframes = tr!.keyframes.filter((kf) => kf.id !== existing.id);
+      const cleaned = setTracksProperty(el.animation, property, {
+        ...tr!,
+        keyframes,
+      }).filter((t) => t.keyframes.length > 0);
+      commit(
+        withStudio(project, {
+          canvasElements: studio.canvasElements.map((e) =>
+            e.id === id
+              ? {
+                  ...e,
+                  animation: cleaned.length ? cleaned : undefined,
+                }
+              : e,
+          ),
+        }),
+      );
+      return;
+    }
+    const resolved = resolveCanvasElementAt(
+      el,
+      playhead,
+      compositionDuration(project),
+    );
+    const value =
+      property === "x"
+        ? resolved.x
+        : property === "y"
+          ? resolved.y
+          : property === "width"
+            ? resolved.width
+            : property === "height"
+              ? resolved.height
+              : property === "rotation"
+                ? resolved.rotation
+                : property === "opacity"
+                  ? resolved.opacity
+                  : 0;
+    let animation = el.animation ? [...el.animation] : undefined;
+    if (!trackHasKeyframes(animation, property) && localT > 0.05) {
+      const base =
+        property === "x"
+          ? el.x
+          : property === "y"
+            ? el.y
+            : property === "width"
+              ? el.width
+              : property === "height"
+                ? el.height
+                : property === "rotation"
+                  ? el.rotation
+                  : property === "opacity"
+                    ? el.opacity
+                    : 0;
+      let tracks = ensureTrack(animation, property);
+      const baseTr = findTrack(tracks, property)!;
+      tracks = setTracksProperty(
+        tracks,
+        property,
+        upsertKeyframeOnTrack(baseTr, 0, base),
+      );
+      animation = tracks;
+    }
+    let tracks = ensureTrack(animation, property);
+    const track = findTrack(tracks, property)!;
+    tracks = setTracksProperty(
+      tracks,
+      property,
+      upsertKeyframeOnTrack(track, localT, value),
+    );
+    commit(
+      withStudio(project, {
+        canvasElements: studio.canvasElements.map((e) =>
+          e.id === id ? { ...e, animation: tracks } : e,
+        ),
+      }),
+    );
+  },
 
   toggleClipKeyframeAtPlayhead: (property) => {
     const { project, selectedClipId, playhead, commit } = get();

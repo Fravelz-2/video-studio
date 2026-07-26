@@ -10,9 +10,14 @@ import {
 } from "@video-studio/core";
 import { useClipDraggable } from "@/lib/drag-and-drop";
 import { downloadMediaAsset } from "@/lib/download-media";
+import { mediaApiUrl } from "@/lib/media-url";
 import { useTimelinePreview } from "@/hooks/useTimelinePreview";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
 import { useProjectStore } from "@/stores/project-store";
+import {
+  TIMELINE_CLIP_H,
+  TIMELINE_CLIP_TOP,
+} from "@/lib/timeline-layout";
 
 function clipColor(trackType: string, index: number): string {
   if (trackType === "audio") return index % 2 === 0 ? "bg-audio/80" : "bg-accent/70";
@@ -73,11 +78,21 @@ export function TimelineClip({
   );
   const previewFullWidthPx = sourceDur * timelineZoom;
   const previewOffsetPx = mediaIn * timelineZoom;
-  const showWaveform =
-    Boolean(preview.waveformUrl) &&
-    (track.type === "audio" || asset?.kind === "audio");
   const showFilmstrip =
     Boolean(preview.filmstripUrl) && track.type !== "audio";
+  /** Instant still while filmstrip job is pending (images only). */
+  const imageFallbackUrl =
+    !showFilmstrip && asset?.kind === "image"
+      ? mediaApiUrl(asset.id)
+      : null;
+  const showWaveform = Boolean(preview.waveformUrl) && (
+    track.type === "audio" ||
+    asset?.kind === "audio" ||
+    // Soft waveform under filmstrip on A/V clips
+    (showFilmstrip && asset?.kind === "video")
+  );
+  const hasVisualPreview =
+    showFilmstrip || showWaveform || Boolean(imageFallbackUrl);
 
   function selectionModeFromEvent(e: {
     metaKey: boolean;
@@ -289,9 +304,9 @@ export function TimelineClip({
           selectClip(clip.id, { mode: selectionModeFromEvent(e) });
         }
       }}
-      className={`absolute top-1 h-8 overflow-hidden rounded text-left text-base ${
-        showFilmstrip || showWaveform
-          ? "bg-black/50"
+      className={`absolute overflow-hidden rounded text-left text-base ${
+        hasVisualPreview
+          ? "bg-black/55"
           : clipColor(track.type, trackIndex)
       } ${selected ? "ring-2 ring-accent ring-offset-1 ring-offset-panel" : ""} ${
         activeTool === "razor"
@@ -303,25 +318,40 @@ export function TimelineClip({
       style={{
         left: clip.start * timelineZoom,
         width: widthPx,
+        top: TIMELINE_CLIP_TOP,
+        height: TIMELINE_CLIP_H,
       }}
       title={clip.label ?? clip.id}
     >
       {showFilmstrip ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-90"
+          className="pointer-events-none absolute inset-0 opacity-95"
           style={{
             backgroundImage: `url(${preview.filmstripUrl})`,
-            backgroundRepeat: "no-repeat",
+            backgroundRepeat: "repeat-x",
             backgroundSize: `${previewFullWidthPx}px 100%`,
             backgroundPosition: `${-previewOffsetPx}px 0`,
+          }}
+        />
+      ) : imageFallbackUrl ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-95"
+          style={{
+            backgroundImage: `url(${imageFallbackUrl})`,
+            backgroundRepeat: "repeat-x",
+            backgroundSize: "auto 100%",
+            backgroundPosition: "left center",
           }}
         />
       ) : null}
       {showWaveform ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-95"
+          className={`pointer-events-none absolute inset-x-0 opacity-95 ${
+            showFilmstrip ? "bottom-0 top-1/2" : "inset-0"
+          }`}
           style={{
             backgroundImage: `url(${preview.waveformUrl})`,
             backgroundRepeat: "no-repeat",
@@ -331,7 +361,7 @@ export function TimelineClip({
         />
       ) : null}
       {track.type === "audio" && !showWaveform ? (
-        <span className="pointer-events-none absolute inset-x-1 bottom-1 top-4 rounded-sm bg-white/15" />
+        <span className="pointer-events-none absolute inset-x-1 bottom-2 top-8 rounded-sm bg-white/15" />
       ) : null}
       {selected && enabled ? (
         <>
@@ -345,11 +375,11 @@ export function TimelineClip({
           />
         </>
       ) : null}
-      <span className="relative z-[1] block truncate px-1.5 pt-0.5 text-[10px] font-medium text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]">
-        {clip.label ?? clip.id.slice(0, 8)}
+      <span className="relative z-[1] block truncate px-2 pt-1 text-[11px] font-medium text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+        {clip.label ?? asset?.originalName ?? clip.id.slice(0, 8)}
       </span>
       {preview.status === "pending" || preview.status === "loading" ? (
-        <span className="pointer-events-none absolute bottom-0.5 right-1 z-[1] text-[9px] text-white/70">
+        <span className="pointer-events-none absolute bottom-1 right-1.5 z-[1] text-[9px] text-white/70">
           …
         </span>
       ) : null}

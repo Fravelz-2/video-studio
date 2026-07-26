@@ -18,6 +18,19 @@ pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + bu
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
+(faster-whisper + opencv for face-aware vertical crop).
+
+Smoke Automate A (Talking Head):
+
+```bash
+pnpm smoke:talking-head
+```
+
+Env doctor (FFmpeg, Whisper, face, music):
+
+```bash
+pnpm doctor:env
+```
 
 ## OpenVid assets (noncommercial)
 
@@ -32,6 +45,8 @@ pnpm exec tsx scripts/smoke-p2.ts
 ## Docs
 
 Product north star: [`docs/`](docs/README.md).
+
+**Agent docs** (API playbooks): [`/docs`](http://127.0.0.1:3000/docs) when the app is running — source [`apps/web/content/agents/`](apps/web/content/agents/), index [`llms.txt`](apps/web/public/llms.txt).
 
 ## Deploy
 

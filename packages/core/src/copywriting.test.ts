@@ -12,8 +12,18 @@ describe("buildCopyFromTranscript", () => {
       "Proyecto",
     );
     assert.ok(copy.title.length > 0);
+    assert.match(copy.title, /^[A-ZÁÉÍÓÚÑ]/i);
     assert.ok(copy.hashtags.some((h) => h.startsWith("#")));
-    assert.ok(copy.description.length > 0);
+    assert.ok(copy.hashtags.includes("#shorts"));
+    assert.ok(copy.description.includes("#"));
+  });
+
+  it("prefers a strong sentence for the title", () => {
+    const copy = buildCopyFromTranscript(
+      "Hola a todos. Cómo editar video más rápido con un tip clave. Fin.",
+      "Proyecto",
+    );
+    assert.match(copy.title.toLowerCase(), /cómo|tip|clave/);
   });
 });
 

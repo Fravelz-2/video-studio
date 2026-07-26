@@ -1,0 +1,26 @@
+# Video Studio — Agent docs
+
+> Local-first hybrid video editor. Prefer HTTP API over UI automation.
+
+## Primary
+
+- [Agent docs index](/docs)
+- [Auth (Bearer / token)](/docs/auth)
+- [Playbook: Talking Head → Short](/docs/playbook/talking-head-short)
+- [API overview](/docs/api)
+
+## API reference
+
+- [Projects](/docs/api/projects)
+- [Assets](/docs/api/assets)
+- [Jobs](/docs/api/jobs)
+- [Exports](/docs/api/exports)
+- [Presets](/docs/api/presets)
+- [Media](/docs/api/media)
+
+## Runtime notes
+
+- Base URL (local): `http://127.0.0.1:3000`
+- Auth header: `Authorization: Bearer $STUDIO_API_TOKEN`
+- Worker required: `pnpm worker`
+- Source markdown: `apps/web/content/agents/`

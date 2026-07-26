@@ -35,13 +35,35 @@ export interface Transform {
 }
 
 export type Effect =
-  | { type: "speed"; rate: number }
-  | { type: "opacity"; value: number }
-  | { type: "gain"; db: number }
+  | { type: "speed"; rate: number; enabled?: boolean; stackId?: string }
+  | { type: "opacity"; value: number; enabled?: boolean; stackId?: string }
+  | { type: "gain"; db: number; enabled?: boolean; stackId?: string }
+  | {
+      type: "filter";
+      id: ClipFilterId;
+      enabled?: boolean;
+      stackId?: string;
+    }
   | {
       type: "zoom";
       keyframes: Array<{ t: number; scale: number; x: number; y: number }>;
+      enabled?: boolean;
+      stackId?: string;
     };
+
+export type ClipFilterId =
+  | "none"
+  | "grayscale"
+  | "sepia"
+  | "blur"
+  | "contrastBoost";
+
+export type ClipTransitionType = "fade" | "crossfade";
+
+export interface ClipTransition {
+  type: ClipTransitionType;
+  durationSec: number;
+}
 
 export interface Clip {
   id: Id;
@@ -52,6 +74,8 @@ export interface Clip {
   out: number;
   transform: Transform;
   effects: Effect[];
+  /** Fade/crossfade applied at the end of this clip. */
+  transitionOut?: ClipTransition;
   /** Per-property keyframe tracks (local time 0…duration). */
   animation?: import("./keyframes").KeyframeTrack[];
   label?: string;
@@ -64,6 +88,8 @@ export interface Track {
   muted: boolean;
   locked: boolean;
   hidden: boolean;
+  /** Solo this track in the mixer (others effectively muted when any solo is on). */
+  solo?: boolean;
   clips: Clip[];
 }
 

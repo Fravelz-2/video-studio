@@ -8,14 +8,17 @@ import {
 } from "@video-studio/core";
 import { absoluteFromStorage, prisma, relativeToStorage, timelinePreviewRelPaths } from "@video-studio/db";
 import {
+  buildAutoZoomScaleKeyframes,
   detectKeepRanges,
   drawtextFilterFromFile,
   estimateFaceCenterX,
   exportMedia,
+  exportWithScaleKeyframes,
   extractThumbnail,
   fitVerticalSmart,
   mixBedMusic,
   noiseReduce,
+  pickSpeechDensityPeaks,
   probeFile,
   trimSegment,
   wordsToCues,
@@ -87,16 +90,47 @@ const exportStep: StepHandler = async (ctx) => {
   let subtitleFile: string | undefined;
   try {
     await access(srtPath);
-    if (ctx.options.burn !== false) subtitleFile = srtPath;
+    if (ctx.options.burn !== false) {
+      const { readFile } = await import("node:fs/promises");
+      const body = (await readFile(srtPath, "utf8")).trim();
+      if (body) subtitleFile = srtPath;
+    }
   } catch {
     /* no srt */
   }
-  await exportMedia({
-    input: ctx.workingPath,
-    output: out,
-    profile,
-    subtitleFile,
-  });
+
+  const videoTrack = ctx.project.tracks.find((t) => t.type === "video");
+  const clip = videoTrack?.clips[0];
+  const scaleTrack = clip?.animation?.find((tr) => tr.property === "scaleX");
+  const faceX =
+    typeof (ctx.project as { _faceX?: number })._faceX === "number"
+      ? (ctx.project as { _faceX?: number })._faceX
+      : 0.5;
+  const hasScaleKf =
+    scaleTrack &&
+    scaleTrack.keyframes.length >= 2 &&
+    scaleTrack.keyframes.some((k) => Math.abs(k.value - 1) > 0.02);
+
+  if (hasScaleKf && scaleTrack) {
+    await ctx.log(
+      `export with scale keyframes n=${scaleTrack.keyframes.length}`,
+    );
+    await exportWithScaleKeyframes({
+      input: ctx.workingPath,
+      output: out,
+      scaleKeyframes: scaleTrack.keyframes,
+      faceX,
+      profile,
+      subtitleFile,
+    });
+  } else {
+    await exportMedia({
+      input: ctx.workingPath,
+      output: out,
+      profile,
+      subtitleFile,
+    });
+  }
   await ctx.updateProgress(100);
   return {
     project: ctx.project,
@@ -214,6 +248,13 @@ const burnCaptions: StepHandler = async (ctx) => {
     await ctx.updateProgress(100);
     return { project: ctx.project };
   }
+  const { readFile } = await import("node:fs/promises");
+  const body = (await readFile(srtPath, "utf8")).trim();
+  if (!body) {
+    await ctx.log("captions.srt empty — skip burn");
+    await ctx.updateProgress(100);
+    return { project: ctx.project };
+  }
   const out = path.join(ctx.workDir, "burned.mp4");
   await exportMedia({
     input: ctx.workingPath,
@@ -228,14 +269,22 @@ const burnCaptions: StepHandler = async (ctx) => {
 const fitVertical: StepHandler = async (ctx) => {
   await ctx.updateProgress(20);
   const out = path.join(ctx.workDir, "vertical.mp4");
-  const faceX = await estimateFaceCenterX(ctx.workingPath);
-  const mode = await fitVerticalSmart(ctx.workingPath, out, faceX);
-  await ctx.log(`fit-vertical mode=${mode} faceX=${faceX.toFixed(2)}`);
+  const estimate = await estimateFaceCenterX(ctx.workingPath);
+  const mode = await fitVerticalSmart(ctx.workingPath, out, estimate);
+  await ctx.log(
+    `fit-vertical mode=${mode} faceX=${estimate.faceX.toFixed(2)} detected=${estimate.detected}`,
+  );
   await ctx.updateProgress(100);
   return {
-    project: { ...ctx.project, width: 1080, height: 1920 },
+    project: {
+      ...ctx.project,
+      width: 1080,
+      height: 1920,
+      // Stash for export auto-zoom pan (stripped on next client save is fine).
+      _faceX: estimate.faceX,
+    } as typeof ctx.project & { _faceX: number },
     workingPath: out,
-    result: { mode, faceX },
+    result: { mode, faceX: estimate.faceX, detected: estimate.detected },
   };
 };
 
@@ -349,13 +398,29 @@ const autoZoom: StepHandler = async (ctx) => {
       }>)
     : [];
 
-  const peaks: number[] = [];
-  const win = 2.5;
-  for (let t = 0; t < (words.at(-1)?.end ?? 0); t += win) {
-    const n = words.filter((w) => w.start >= t && w.start < t + win).length;
-    if (n >= 6) peaks.push(t + win / 2);
+  let peaks = pickSpeechDensityPeaks(words, {
+    windowSec: 2.5,
+    minWords: 6,
+    maxPeaks: 4,
+  });
+  if (!peaks.length) {
+    // Fallback: mid-clip punch so export still shows a mild zoom
+    peaks = [1.5];
   }
-  if (!peaks.length) peaks.push(1.5);
+
+  let faceX =
+    typeof (ctx.project as { _faceX?: number })._faceX === "number"
+      ? ((ctx.project as { _faceX?: number })._faceX as number)
+      : NaN;
+  if (!Number.isFinite(faceX)) {
+    const estimate = await estimateFaceCenterX(ctx.workingPath);
+    faceX = estimate.faceX;
+    await ctx.log(
+      `auto-zoom face detect faceX=${faceX.toFixed(2)} detected=${estimate.detected}`,
+    );
+  }
+  // Bias position X toward face when zooming (normalized -0.5..0.5 → transform.x)
+  const panX = (faceX - 0.5) * 0.35;
 
   const tracks = ctx.project.tracks.map((t) => {
     if (t.type !== "video") return t;
@@ -363,21 +428,20 @@ const autoZoom: StepHandler = async (ctx) => {
       ...t,
       clips: t.clips.map((c, idx) => {
         if (idx !== 0) return c;
-        const scaleKfs = [
-          createKeyframe(0, 1, "easeOutQuart"),
-          ...peaks.slice(0, 4).flatMap((pt) => {
-            const local = Math.min(c.duration * 0.9, Math.max(0.2, pt));
-            return [
-              createKeyframe(Math.max(0, local - 0.35), 1, "easeInOut"),
-              createKeyframe(local, 1.1, "easeOutQuart"),
-              createKeyframe(Math.min(c.duration, local + 0.5), 1.04, "easeInOut"),
-            ];
-          }),
-          createKeyframe(c.duration, 1, "linear"),
-        ];
+        const scaleKfs = buildAutoZoomScaleKeyframes(peaks, c.duration, 1.12);
+        const xKfs = scaleKfs.map((k) =>
+          createKeyframe(
+            k.t,
+            Math.abs(k.value - 1) > 0.02 ? panX : 0,
+            k.easingOut,
+          ),
+        );
         const animation = [
           ...(c.animation ?? []).filter(
-            (tr) => tr.property !== "scaleX" && tr.property !== "scaleY",
+            (tr) =>
+              tr.property !== "scaleX" &&
+              tr.property !== "scaleY" &&
+              tr.property !== "x",
           ),
           { property: "scaleX" as const, keyframes: scaleKfs },
           {
@@ -387,6 +451,7 @@ const autoZoom: StepHandler = async (ctx) => {
               id: `${k.id}y`,
             })),
           },
+          { property: "x" as const, keyframes: xKfs },
         ];
         return {
           ...c,
@@ -397,8 +462,16 @@ const autoZoom: StepHandler = async (ctx) => {
     };
   });
   await ctx.updateProgress(100);
-  await ctx.log(`auto-zoom peaks=${peaks.length}`);
-  return { project: { ...ctx.project, tracks } };
+  await ctx.log(
+    `auto-zoom peaks=${peaks.length} faceX=${faceX.toFixed(2)} panX=${panX.toFixed(3)}`,
+  );
+  return {
+    project: {
+      ...ctx.project,
+      tracks,
+      _faceX: faceX,
+    } as typeof ctx.project & { _faceX: number },
+  };
 };
 
 const bedMusic: StepHandler = async (ctx) => {
@@ -418,7 +491,9 @@ const bedMusic: StepHandler = async (ctx) => {
     /* no music dir */
   }
   if (!musicFile) {
-    await ctx.log("no music in storage/music — skip");
+    await ctx.log(
+      "no music in storage/music — skip (add .mp3/.wav/.m4a/.aac and re-enable)",
+    );
     await ctx.updateProgress(100);
     return { project: ctx.project };
   }
@@ -427,7 +502,10 @@ const bedMusic: StepHandler = async (ctx) => {
     input: ctx.workingPath,
     music: musicFile,
     output: out,
+    musicVolume: 0.14,
+    duck: true,
   });
+  await ctx.log(`bed-music mixed with ducking from ${path.basename(musicFile)}`);
   await ctx.updateProgress(100);
   return { project: ctx.project, workingPath: out };
 };

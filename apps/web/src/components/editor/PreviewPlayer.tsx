@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   IconMaximize,
   IconPause,
@@ -14,10 +15,16 @@ import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
 import { mediaApiUrl } from "@/lib/media-url";
 import {
+  downloadPlayheadStill,
+  openPlayheadInPhoto,
+} from "@/lib/editor-photo-actions";
+import {
   PROJECT_ASPECT_OPTIONS,
 } from "@/lib/project-format";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
+  clipFilterCss,
+  clipSpeedRate,
   compositionDuration,
   nextVideoClipStart,
   resolveClipVisualAt,
@@ -26,6 +33,7 @@ import {
 } from "@video-studio/core";
 
 export function PreviewPlayer() {
+  const router = useRouter();
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
   const playhead = useProjectStore((s) => s.playhead);
@@ -36,8 +44,10 @@ export function PreviewPlayer() {
   const seekRelative = useProjectStore((s) => s.seekRelative);
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
   const applyProjectFormat = useProjectStore((s) => s.applyProjectFormat);
+  const setEditorNotice = useProjectStore((s) => s.setEditorNotice);
   const studio = getStudio(project);
   const [formatOpen, setFormatOpen] = useState(false);
+  const [stillBusy, setStillBusy] = useState(false);
 
   const sectionRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -142,10 +152,12 @@ export function PreviewPlayer() {
     v.loop = false;
     const look = resolveLookAt(studio, playhead);
     const gain = primary
-      ? resolveClipVisualAt(primary.clip, playhead).gain
+      ? resolveClipVisualAt(primary.clip, playhead).gain *
+        (primary.opacityMul ?? 1)
       : 1;
     v.volume = Math.min(1, Math.max(0, look.masterVolume * gain));
-    v.playbackRate = playbackRate;
+    const clipRate = primary ? clipSpeedRate(primary.clip) : 1;
+    v.playbackRate = playbackRate * clipRate;
     v.muted = muteVideo;
   }, [studio, playhead, primary, muteVideo, playbackRate, previewSrc]);
 
@@ -437,7 +449,10 @@ export function PreviewPlayer() {
   }
 
   const lookAtPlayhead = resolveLookAt(studio, playhead);
-  const filter = `brightness(${1 + lookAtPlayhead.colorGrade.brightness}) contrast(${lookAtPlayhead.colorGrade.contrast}) saturate(${lookAtPlayhead.colorGrade.saturation})`;
+  const lookFilter = `brightness(${1 + lookAtPlayhead.colorGrade.brightness}) contrast(${lookAtPlayhead.colorGrade.contrast}) saturate(${lookAtPlayhead.colorGrade.saturation})`;
+  const clipFx = primary ? clipFilterCss(primary.clip) : "none";
+  const filter =
+    clipFx && clipFx !== "none" ? `${lookFilter} ${clipFx}` : lookFilter;
   const progress = duration > 0 ? Math.min(100, (playhead / duration) * 100) : 0;
 
   return (
@@ -461,6 +476,7 @@ export function PreviewPlayer() {
             overlayItems={overlayItems}
             filterCss={filter}
             activeClip={primary?.clip ?? null}
+            opacityMul={primary?.opacityMul ?? 1}
             muted={muteVideo}
             emptyLabel={
               !primary ? "Sin clip en el playhead" : null
@@ -614,6 +630,56 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title="Abrir fotograma en Photo"
+              disabled={stillBusy || !project}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    setStillBusy(true);
+                    useProjectStore.setState({ playing: false });
+                    await openPlayheadInPhoto((href) => router.push(href));
+                  } catch (err) {
+                    setEditorNotice(
+                      err instanceof Error
+                        ? err.message
+                        : "No se pudo abrir en Photo",
+                    );
+                  } finally {
+                    setStillBusy(false);
+                  }
+                })();
+              }}
+              className="rounded border border-transparent px-1.5 py-0.5 text-base text-muted hover:border-border hover:text-foreground disabled:opacity-40"
+            >
+              {stillBusy ? "…" : "Photo"}
+            </button>
+            <button
+              type="button"
+              title="Descargar fotograma"
+              disabled={stillBusy || !project}
+              onClick={() => {
+                void (async () => {
+                  try {
+                    setStillBusy(true);
+                    useProjectStore.setState({ playing: false });
+                    await downloadPlayheadStill();
+                  } catch (err) {
+                    setEditorNotice(
+                      err instanceof Error
+                        ? err.message
+                        : "No se pudo descargar el fotograma",
+                    );
+                  } finally {
+                    setStillBusy(false);
+                  }
+                })();
+              }}
+              className="rounded border border-transparent px-1.5 py-0.5 text-base text-muted hover:border-border hover:text-foreground disabled:opacity-40"
+            >
+              Frame
+            </button>
             <button
               type="button"
               title="Cambiar formato del proyecto"

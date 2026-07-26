@@ -6,14 +6,17 @@
     "dev": "pnpm --filter @video-studio/web dev",
     "build": "pnpm -r --filter @video-studio/web build",
     "worker": "pnpm --filter @video-studio/worker start",
-    "doctor": "pnpm --filter @video-studio/web doctor",
+    "doctor": "pnpm --filter @video-studio/web doctor && pnpm doctor:env",
+    "doctor:env": "pnpm --filter @video-studio/media exec tsx ../../scripts/doctor-env.ts",
+    "doctor:ui": "pnpm --filter @video-studio/web doctor",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm --filter @video-studio/web lint",
     "test": "pnpm --filter @video-studio/core test && pnpm --filter @video-studio/media test && pnpm --filter @video-studio/web test",
     "ci:check": "pnpm db:generate && pnpm typecheck && pnpm test && pnpm lint && pnpm build",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
-    "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4"
+    "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4",
+    "smoke:talking-head": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-talking-head.ts"
   },
   "engines": {
     "node": ">=22"

@@ -4,6 +4,7 @@ import type {
   StudioExtras,
 } from "@video-studio/core";
 import {
+  clipFilterCss,
   mockupChromeKind,
   resolveCanvasElementAt,
   resolveLookAt,
@@ -20,6 +21,9 @@ export type DrawMediaLayer = {
   naturalW: number;
   naturalH: number;
   clipVisual?: ResolvedClipVisual | null;
+  /** Per-clip CSS filter (excluding look grade). */
+  clipFilter?: string;
+  opacityMul?: number;
 };
 
 export type DrawFrameInput = {
@@ -547,7 +551,7 @@ function drawMediaLayer(
   const cy = dy + dh / 2;
   if (clipVisual) {
     const { transform, opacity } = clipVisual;
-    ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+    ctx.globalAlpha = Math.min(1, Math.max(0, opacity * (layer.opacityMul ?? 1)));
     ctx.translate(cx, cy);
     ctx.translate((transform.x / 100) * dw, (transform.y / 100) * dh);
     ctx.rotate((transform.rotation * Math.PI) / 180);
@@ -578,7 +582,8 @@ function drawMediaLayer(
       ctx.clip();
     }
   }
-  ctx.filter = gradeFilter;
+  const clipFx = layer.clipFilter && layer.clipFilter !== "none" ? layer.clipFilter : "";
+  ctx.filter = clipFx ? `${gradeFilter} ${clipFx}` : gradeFilter;
   ctx.drawImage(source, dx, dy, dw, dh);
   ctx.filter = "none";
   ctx.restore();

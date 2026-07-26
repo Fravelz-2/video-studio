@@ -14,6 +14,8 @@ import type {
   StudioExtras,
 } from "@video-studio/core";
 import {
+  clipFilterCss,
+  clipSpeedRate,
   compositionDuration,
   flattenVideoSegments,
   resolveClipVisualAt,
@@ -353,10 +355,17 @@ async function muxTimelineAudio(opts: {
     const inputIdx = assetIndex.get(job.assetId)!;
     const visual = resolveClipVisualAt(job.clip, overlapStart);
     const vol = Math.max(0, visual.gain * master);
-    const localIn = Math.max(0, job.clip.in + (overlapStart - job.clip.start));
-    const localOut = Math.max(
-      localIn + 0.05,
-      job.clip.in + (overlapEnd - job.clip.start),
+    const rate = clipSpeedRate(job.clip);
+    const localIn = Math.max(
+      0,
+      job.clip.in + (overlapStart - job.clip.start) * rate,
+    );
+    const localOut = Math.min(
+      job.clip.out,
+      Math.max(
+        localIn + 0.05,
+        job.clip.in + (overlapEnd - job.clip.start) * rate,
+      ),
     );
     const delayMs = Math.max(0, Math.round((overlapStart - rangeStart) * 1000));
     const label = `a${ji}`;
@@ -624,6 +633,8 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           naturalW: img.naturalWidth || 16,
           naturalH: img.naturalHeight || 9,
           clipVisual: visual,
+          clipFilter: clipFilterCss(layer.clip),
+          opacityMul: layer.opacityMul,
         });
       } else {
         const video = await getVideo(layer.clip.assetId);
@@ -640,6 +651,8 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           naturalW: nw,
           naturalH: nh,
           clipVisual: visual,
+          clipFilter: clipFilterCss(layer.clip),
+          opacityMul: layer.opacityMul,
         });
       }
     }

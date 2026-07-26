@@ -239,6 +239,14 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   }
                 />
                 <DropdownItem
+                  label="Abrir Photo"
+                  hint="/photo"
+                  onClick={() => {
+                    close();
+                    window.location.assign("/photo");
+                  }}
+                />
+                <DropdownItem
                   label="Pantalla completa (app)"
                   onClick={() => void toggleFullscreen()}
                 />
@@ -251,6 +259,53 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Exportar MP4…"
                   hint="Ctrl+E"
                   onClick={() => run(onExport)}
+                />
+                <DropdownItem
+                  label="Abrir fotograma en Photo"
+                  hint="Still"
+                  onClick={() => {
+                    close();
+                    void (async () => {
+                      try {
+                        const { openPlayheadInPhoto } = await import(
+                          "@/lib/editor-photo-actions"
+                        );
+                        await openPlayheadInPhoto((href) => {
+                          window.location.assign(href);
+                        });
+                      } catch (err) {
+                        useProjectStore
+                          .getState()
+                          .setEditorNotice(
+                            err instanceof Error
+                              ? err.message
+                              : "No se pudo capturar el fotograma",
+                          );
+                      }
+                    })();
+                  }}
+                />
+                <DropdownItem
+                  label="Descargar fotograma"
+                  onClick={() => {
+                    close();
+                    void (async () => {
+                      try {
+                        const { downloadPlayheadStill } = await import(
+                          "@/lib/editor-photo-actions"
+                        );
+                        await downloadPlayheadStill();
+                      } catch (err) {
+                        useProjectStore
+                          .getState()
+                          .setEditorNotice(
+                            err instanceof Error
+                              ? err.message
+                              : "No se pudo descargar el fotograma",
+                          );
+                      }
+                    })();
+                  }}
                 />
                 <DropdownItem
                   label="Ajustes"

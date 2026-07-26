@@ -429,3 +429,149 @@ export function addTrack(
     updatedAt: new Date().toISOString(),
   };
 }
+
+/**
+ * Slip: change media in/out without moving the clip on the timeline.
+ * Positive delta reveals later media (increases in/out).
+ */
+export function slipClip(
+  project: Project,
+  clipId: string,
+  deltaSec: number,
+): Project {
+  const found = getClipOnProject(project, clipId);
+  if (!found || Math.abs(deltaSec) < 1e-6) return project;
+  const { clip, track } = found;
+  if (track.locked) return project;
+  const mediaLen = Math.max(clip.out, clip.in + clip.duration);
+  let nextIn = clip.in + deltaSec;
+  let nextOut = clip.out + deltaSec;
+  // Keep duration; clamp so in >= 0
+  if (nextIn < 0) {
+    nextOut -= nextIn;
+    nextIn = 0;
+  }
+  const dur = clip.duration;
+  if (nextOut - nextIn !== dur) {
+    nextOut = nextIn + dur;
+  }
+  // Soft clamp: don't go negative duration
+  if (nextOut <= nextIn) return project;
+  void mediaLen;
+  return trimClip(project, track.id, clipId, { in: nextIn, out: nextOut });
+}
+
+/**
+ * Slide: move clip on timeline while keeping neighbors' media edges when possible.
+ * Shifts start by delta; duration and in/out unchanged.
+ */
+export function slideClip(
+  project: Project,
+  clipId: string,
+  deltaSec: number,
+): Project {
+  const found = getClipOnProject(project, clipId);
+  if (!found || Math.abs(deltaSec) < 1e-6) return project;
+  const { clip, track } = found;
+  if (track.locked) return project;
+  const desired = Math.max(0, clip.start + deltaSec);
+  const start = resolveNonOverlappingStart(
+    track.clips,
+    clipId,
+    clip.duration,
+    desired,
+  );
+  return moveClip(project, clipId, { trackId: track.id, start }) ?? project;
+}
+
+/**
+ * Roll: adjust the shared cut between two abutting clips.
+ * Moves the edit point by deltaSec (positive = later cut).
+ */
+export function rollEdit(
+  project: Project,
+  leftClipId: string,
+  rightClipId: string,
+  deltaSec: number,
+): Project {
+  if (Math.abs(deltaSec) < 1e-6) return project;
+  let leftTrackId: string | null = null;
+  let left: Clip | null = null;
+  let right: Clip | null = null;
+  for (const track of project.tracks) {
+    const a = track.clips.find((c) => c.id === leftClipId);
+    const b = track.clips.find((c) => c.id === rightClipId);
+    if (a && b) {
+      left = a;
+      right = b;
+      leftTrackId = track.id;
+      if (track.locked) return project;
+      break;
+    }
+  }
+  if (!left || !right || !leftTrackId) return project;
+  const leftEnd = left.start + left.duration;
+  if (Math.abs(leftEnd - right.start) > 0.12) return project;
+
+  const maxShrinkLeft = left.duration - 0.05;
+  const maxShrinkRight = right.duration - 0.05;
+  const d = Math.max(-maxShrinkLeft, Math.min(maxShrinkRight, deltaSec));
+  if (Math.abs(d) < 1e-6) return project;
+
+  let next = trimClip(project, leftTrackId, left.id, {
+    out: left.out + d,
+  });
+  next = trimClip(next, leftTrackId, right.id, {
+    in: right.in + d,
+    start: right.start + d,
+  });
+  return next;
+}
+
+/**
+ * Spacer: insert empty gap at `atSec` on a track by pushing later clips right.
+ */
+export function insertSpacer(
+  project: Project,
+  trackId: string,
+  atSec: number,
+  durationSec: number,
+): Project {
+  const dur = Math.max(0, durationSec);
+  if (dur < 1e-4) return project;
+  return {
+    ...project,
+    tracks: project.tracks.map((track) => {
+      if (track.id !== trackId || track.locked) return track;
+      return {
+        ...track,
+        clips: track.clips.map((clip) => {
+          if (clip.start >= atSec - 1e-6) {
+            return { ...clip, start: clip.start + dur };
+          }
+          return clip;
+        }),
+      };
+    }),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Close gaps on a track (pack clips left from t=0 preserving order). */
+export function closeGapsOnTrack(project: Project, trackId: string): Project {
+  return {
+    ...project,
+    tracks: project.tracks.map((track) => {
+      if (track.id !== trackId || track.locked) return track;
+      const sorted = [...track.clips].sort((a, b) => a.start - b.start);
+      let t = 0;
+      const clips = sorted.map((clip) => {
+        const next = { ...clip, start: t };
+        t += clip.duration;
+        return next;
+      });
+      return { ...track, clips };
+    }),
+    updatedAt: new Date().toISOString(),
+  };
+}

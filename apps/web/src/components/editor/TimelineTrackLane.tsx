@@ -14,6 +14,11 @@ import { useProjectStore, getStudio } from "@/stores/project-store";
 import { TimelineClip } from "@/components/editor/TimelineClip";
 import { KeyframeLanes } from "@/components/editor/KeyframeLane";
 import { IconLayers2 } from "@/components/icons";
+import {
+  TIMELINE_CLIP_H,
+  TIMELINE_CLIP_TOP,
+  TIMELINE_TRACK_ROW_H,
+} from "@/lib/timeline-layout";
 
 type Props = {
   track: Track;
@@ -154,7 +159,7 @@ export function TimelineTrackLane({
             : "bg-danger/10 ring-1 ring-inset ring-danger/50"
           : ""
       }`}
-      style={{ width: widthPx, height: 40 + extraKfHeight }}
+      style={{ width: widthPx, height: TIMELINE_TRACK_ROW_H + extraKfHeight }}
     >
       {sorted.map((clip, ci) => {
         const next = sorted[ci + 1];
@@ -172,8 +177,9 @@ export function TimelineTrackLane({
             />
             {adjacent ? (
               <span
-                className="absolute top-2 z-[1] text-white/80"
+                className="absolute z-[1] text-white/80"
                 style={{
+                  top: TIMELINE_CLIP_TOP + TIMELINE_CLIP_H / 2 - 6,
                   left: (clip.start + clip.duration) * timelineZoom - 8,
                 }}
               >
@@ -182,8 +188,11 @@ export function TimelineTrackLane({
             ) : null}
             {selectedClipId === clip.id && kfTrackCount > 0 ? (
               <div
-                className="absolute top-10 z-[1]"
-                style={{ left: clip.start * timelineZoom }}
+                className="absolute z-[1]"
+                style={{
+                  top: TIMELINE_TRACK_ROW_H,
+                  left: clip.start * timelineZoom,
+                }}
               >
                 <KeyframeLanes clip={clip} pxPerSec={timelineZoom} scrollLeft={0} />
               </div>

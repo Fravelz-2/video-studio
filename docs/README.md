@@ -21,6 +21,7 @@ Internal product and engineering docs for **Video Studio**: a hybrid web video e
 | Automation | [presets](automation/presets.md), [pipeline-engine](automation/pipeline-engine.md), [default-five](automation/default-five.md) |
 | Superpowers | [specs](superpowers/specs/), [plans](superpowers/plans/) — A/C/B automate specs dated 2026-07-25 |
 | AI | [capabilities](ai/capabilities.md), [providers](ai/providers.md), [prompts-and-schemas](ai/prompts-and-schemas.md) |
+| Agents (HTTP ops) | Served at `/docs` — source [`apps/web/content/agents/`](../apps/web/content/agents/), entry [`llms.txt`](../apps/web/public/llms.txt) |
 | Codebase | [structure](codebase/structure.md), [conventions](codebase/conventions.md) |
 | Roadmap | [phases](roadmap/phases.md), [desired-automation-features](roadmap/desired-automation-features.md), [p2-handoff](roadmap/p2-handoff.md) |
 | ADRs | [0001](adr/0001-hybrid-architecture.md), [0002](adr/0002-sqlite-job-queue.md), [0003](adr/0003-automation-first.md) |

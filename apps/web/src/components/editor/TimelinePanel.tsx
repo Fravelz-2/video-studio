@@ -29,6 +29,10 @@ import {
   useProjectStore,
 } from "@/stores/project-store";
 import {
+  TIMELINE_ELEMENT_ROW_H,
+  TIMELINE_TRACK_ROW_H,
+} from "@/lib/timeline-layout";
+import {
   collectSnapTargets,
   compositionDuration,
   frameSnap,
@@ -179,9 +183,10 @@ export function TimelinePanel() {
   const studio = getStudio(project);
   const elementLanes = sortedElementLanes(studio.canvasElements);
   const hasElements = elementLanes.length > 0;
-  const ELEMENT_ROW_H = 36;
+  const ELEMENT_ROW_H = TIMELINE_ELEMENT_ROW_H;
+  const TRACK_ROW_H = TIMELINE_TRACK_ROW_H;
   const elementsLaneH = elementLanes.length * ELEMENT_ROW_H;
-  const tracksH = project.tracks.length * 40 + elementsLaneH;
+  const tracksH = project.tracks.length * TRACK_ROW_H + elementsLaneH;
   const markerAtPlayhead = getMarkerAtPlayhead(project, playhead);
 
   return (
@@ -335,7 +340,8 @@ export function TimelinePanel() {
             ? elementLanes.map((el, i) => (
                 <div
                   key={el.id}
-                  className="mb-px flex h-9 items-center gap-1 bg-panel px-2"
+                  className="mb-px flex items-center gap-1 bg-panel px-2"
+                  style={{ height: ELEMENT_ROW_H }}
                   title={elementLabel(el)}
                 >
                   <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
@@ -348,7 +354,8 @@ export function TimelinePanel() {
           {project.tracks.map((track) => (
             <div
               key={track.id}
-              className="mb-px flex h-10 items-center gap-1 bg-panel px-2"
+              className="mb-px flex items-center gap-1 bg-panel px-2"
+              style={{ height: TRACK_ROW_H }}
             >
               <button
                 type="button"
@@ -493,8 +500,8 @@ export function TimelinePanel() {
                   }`}
                   style={{
                     left: dropCaret.timeSec * timelineZoom,
-                    top: elementsLaneH + caretTrackIndex * 40,
-                    height: 40,
+                    top: elementsLaneH + caretTrackIndex * TRACK_ROW_H,
+                    height: TRACK_ROW_H,
                   }}
                   aria-hidden
                 />

@@ -21,7 +21,7 @@ const MODULES: Array<{
 }> = [
   { id: "medios", label: "Medios", Icon: IconClapperboard },
   { id: "ia", label: "IA", Icon: IconBot },
-  { id: "texto", label: "Texto", Icon: IconType },
+  { id: "texto", label: "Subs", Icon: IconType },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },
