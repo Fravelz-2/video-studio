@@ -42,9 +42,9 @@ export function StudioShell({ projectId, onExport }: Props) {
       case "ia":
         return <AutomatePanel projectId={projectId} />;
       case "texto":
-        return <ElementsPanel mode="text" />;
+        return <ElementsPanel key="texto" mode="text" />;
       case "elementos":
-        return <ElementsPanel mode="elements" />;
+        return <ElementsPanel key="elementos" mode="elements" />;
       case "filtros":
         return <BackgroundsPanel />;
       case "audio":

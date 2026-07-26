@@ -17,9 +17,7 @@ export function AudioPanel() {
   const audioTracks = project?.tracks.filter((t) => t.type === "audio") ?? [];
   const found = getSelectedClip(project, selectedClipId);
   const selectedAudio =
-    found?.track.type === "audio" || found?.track.type === "video"
-      ? found.clip
-      : null;
+    found?.track.type === "audio" ? found.clip : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -125,9 +123,9 @@ export function AudioPanel() {
             </p>
           </div>
         ) : (
-          <p className="text-base text-muted">
-            Selecciona un clip en la timeline para recortar In/Out.
-          </p>
+            <p className="text-base text-muted">
+              Selecciona un clip de audio en la timeline para recortar In/Out.
+            </p>
         )}
 
         {audioTracks.map((t) => (

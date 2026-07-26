@@ -43,9 +43,6 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const selectedElementId = getStudio(project).selectedElementId;
   const selected = selectedElementId === el.id;
-  const selectClipsFromTimeToEnd = useProjectStore(
-    (s) => s.selectClipsFromTimeToEnd,
-  );
   const { start, duration } = elementTimelineBounds(el, compDur);
   const w = Math.max(16, duration * timelineZoom);
 
@@ -129,13 +126,9 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
           e.stopPropagation();
           if (activeTool === "razor") return;
           if (activeTool === "multi") {
-            if (e.shiftKey) {
-              // Same element lane only.
+            if (e.shiftKey || e.metaKey || e.ctrlKey) {
+              // Element lanes are single-select; modifiers only select this element.
               selectCanvasElement(el.id);
-              return;
-            }
-            if (e.metaKey || e.ctrlKey) {
-              selectClipsFromTimeToEnd(start);
               return;
             }
           }
@@ -165,19 +158,23 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
         }`}
         style={{ left: start * timelineZoom, width: w }}
       >
-        <span
-          className="absolute inset-y-0 left-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
-          onPointerDown={(e) => startTrim("in", e)}
-          aria-hidden
-        />
+        {selected && activeTool !== "razor" ? (
+          <span
+            className="absolute inset-y-0 left-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
+            onPointerDown={(e) => startTrim("in", e)}
+            aria-hidden
+          />
+        ) : null}
         <span className="pointer-events-none truncate pl-1 pr-1">
           {elementLabel(el)}
         </span>
-        <span
-          className="absolute inset-y-0 right-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
-          onPointerDown={(e) => startTrim("out", e)}
-          aria-hidden
-        />
+        {selected && activeTool !== "razor" ? (
+          <span
+            className="absolute inset-y-0 right-0 z-[1] w-1.5 cursor-ew-resize hover:bg-white/40"
+            onPointerDown={(e) => startTrim("out", e)}
+            aria-hidden
+          />
+        ) : null}
       </div>
     </div>
   );

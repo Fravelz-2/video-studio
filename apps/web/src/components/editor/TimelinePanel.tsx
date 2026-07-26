@@ -224,6 +224,7 @@ export function TimelinePanel() {
         <button
           type="button"
           title="Seleccionar (V)"
+          aria-pressed={activeTool === "select"}
           onClick={() => setActiveTool("select")}
           className={`rounded p-1.5 hover:bg-panel-elevated ${
             activeTool === "select"
@@ -236,6 +237,7 @@ export function TimelinePanel() {
         <button
           type="button"
           title="Multi-selección (A): clic=toggle · Ctrl=hasta el final · Shift=misma pista"
+          aria-pressed={activeTool === "multi"}
           onClick={() => setActiveTool("multi")}
           className={`rounded p-1.5 hover:bg-panel-elevated ${
             activeTool === "multi"
@@ -248,6 +250,7 @@ export function TimelinePanel() {
         <button
           type="button"
           title="Razor (B)"
+          aria-pressed={activeTool === "razor"}
           onClick={() => setActiveTool("razor")}
           className={`rounded p-1.5 hover:bg-panel-elevated ${
             activeTool === "razor"

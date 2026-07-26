@@ -546,13 +546,15 @@ export function MediaLibrary({ projectId }: Props) {
       />
       <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Biblioteca</h2>
-        <button
-          type="button"
-          className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
-          onClick={() => setFolderPromptOpen(true)}
-        >
-          Nueva carpeta
-        </button>
+        {tab === "importar" ? (
+          <button
+            type="button"
+            className="rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+            onClick={() => setFolderPromptOpen(true)}
+          >
+            Nueva carpeta
+          </button>
+        ) : null}
       </div>
 
       <div className="flex border-b border-border">
@@ -580,48 +582,50 @@ export function MediaLibrary({ projectId }: Props) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2 border-b border-border px-6 py-4">
-        {selectedFolderId ? (
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-muted">Importar en:</span>
-            <span className="truncate text-foreground">
-              {lib.folders.find((f) => f.id === selectedFolderId)?.name ??
-                "Carpeta"}
-            </span>
-            <button
-              type="button"
-              className="ml-auto text-accent hover:underline"
-              onClick={() => setSelectedFolderId(null)}
-            >
-              Usar raíz
-            </button>
+      {tab === "importar" ? (
+        <div className="flex flex-col gap-2 border-b border-border px-6 py-4">
+          {selectedFolderId ? (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-muted">Importar en:</span>
+              <span className="truncate text-foreground">
+                {lib.folders.find((f) => f.id === selectedFolderId)?.name ??
+                  "Carpeta"}
+              </span>
+              <button
+                type="button"
+                className="ml-auto text-accent hover:underline"
+                onClick={() => setSelectedFolderId(null)}
+              >
+                Usar raíz
+              </button>
+            </div>
+          ) : null}
+          <div className="relative">
+            <IconSearch className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar…"
+              aria-label="Buscar en la biblioteca"
+              className="w-full rounded-md border border-border bg-panel-elevated py-1.5 pl-7 pr-2 text-xs outline-none focus:border-accent"
+            />
           </div>
-        ) : null}
-        <div className="relative">
-          <IconSearch className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+          {importError ? (
+            <p className="text-base text-danger">{importError}</p>
+          ) : null}
           <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar…"
-            aria-label="Buscar en la biblioteca"
-            className="w-full rounded-md border border-border bg-panel-elevated py-1.5 pl-7 pr-2 text-xs outline-none focus:border-accent"
+            ref={inputRef}
+            type="file"
+            accept="video/*,audio/*,image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void onImport(f);
+              e.target.value = "";
+            }}
           />
         </div>
-        {importError ? (
-          <p className="text-base text-danger">{importError}</p>
-        ) : null}
-        <input
-          ref={inputRef}
-          type="file"
-          accept="video/*,audio/*,image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void onImport(f);
-            e.target.value = "";
-          }}
-        />
-      </div>
+      ) : null}
 
       {tab === "grabar" ? (
         <RecordingPanel projectId={projectId} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import type { AnimProperty, EasingId } from "@video-studio/core";
 import { findTrack, interpolateNumber } from "@video-studio/core";
 import { getSelectedClip, useProjectStore } from "@/stores/project-store";
@@ -39,6 +40,13 @@ export function GraphEditorPanel() {
 
   const found = getSelectedClip(project, selectedClipId);
   const clip = found?.clip;
+
+  useEffect(() => {
+    if (open && (!clip || !property)) {
+      setOpen(false);
+    }
+  }, [open, clip, property, setOpen]);
+
   if (!open || !clip || !property) return null;
 
   const tr = findTrack(clip.animation, property);

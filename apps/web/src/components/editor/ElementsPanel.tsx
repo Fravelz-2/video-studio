@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createId, TEXT_PRESETS, FONT_FAMILIES } from "@video-studio/core";
 import type { CanvasElement } from "@video-studio/core";
 import {
@@ -56,8 +56,20 @@ export function ElementsPanel({ mode = "elements" }: Props) {
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
   const selectCanvasElement = useProjectStore((s) => s.selectCanvasElement);
+  const openModule = useProjectStore((s) => s.openModule);
   const studio = getStudio(project);
   const [tab, setTab] = useState<Mode>(mode);
+
+  // Keep internal tabs aligned with ModuleNav (texto ↔ elementos).
+  useEffect(() => {
+    if (mode === "text" || mode === "elements") setTab(mode);
+  }, [mode]);
+
+  function chooseTab(next: Mode) {
+    setTab(next);
+    if (next === "text") openModule("texto");
+    else if (next === "elements") openModule("elementos");
+  }
 
   function timedDefaults() {
     const start = Math.max(0, playhead);
@@ -149,7 +161,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
           <button
             key={m}
             type="button"
-            onClick={() => setTab(m)}
+            onClick={() => chooseTab(m)}
             className={`flex-1 py-1.5 ${
               tab === m ? "border-b-2 border-accent text-accent" : "text-muted"
             }`}

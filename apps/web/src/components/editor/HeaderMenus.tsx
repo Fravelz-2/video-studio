@@ -231,6 +231,14 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   }
                 />
                 <DropdownItem
+                  label="Abrir Mockups"
+                  onClick={() =>
+                    run(() => {
+                      openModule("mockups");
+                    })
+                  }
+                />
+                <DropdownItem
                   label="Pantalla completa (app)"
                   onClick={() => void toggleFullscreen()}
                 />
@@ -249,14 +257,6 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   onClick={() =>
                     run(() => {
                       openModule("ajustes");
-                    })
-                  }
-                />
-                <DropdownItem
-                  label="Mockups"
-                  onClick={() =>
-                    run(() => {
-                      openModule("mockups");
                     })
                   }
                 />

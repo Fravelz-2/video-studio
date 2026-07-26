@@ -144,10 +144,14 @@ export function InspectorPanel() {
   const setInspectorWidth = useProjectStore((s) => s.setInspectorWidth);
   const playhead = useProjectStore((s) => s.playhead);
   const applyAnimationPreset = useProjectStore((s) => s.applyAnimationPreset);
+  const openModule = useProjectStore((s) => s.openModule);
 
   const studio = getStudio(project);
   const selectedEl = studio.canvasElements.find(
     (e) => e.id === studio.selectedElementId,
+  );
+  const selectedZoom = studio.zoomFragments.find(
+    (z) => z.id === studio.selectedZoomId,
   );
 
   const found = getSelectedClip(project, selectedClipId);
@@ -212,21 +216,31 @@ export function InspectorPanel() {
       </div>
       <div className="flex items-stretch gap-0.5 border-b border-border">
         <div className="flex min-w-0 flex-1">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              title={t.label}
-              onClick={() => setTab(t.id)}
-              className={`min-w-0 flex-1 truncate px-0.5 py-2 text-center text-xs ${
-                tab === t.id
-                  ? "border-b-2 border-accent text-accent"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          {selectedEl ? (
+            <p className="flex min-w-0 flex-1 items-center truncate px-1 py-2 text-xs font-medium text-accent">
+              Elemento · {selectedEl.type}
+            </p>
+          ) : selectedZoom ? (
+            <p className="flex min-w-0 flex-1 items-center truncate px-1 py-2 text-xs font-medium text-accent">
+              Zoom · fragmento
+            </p>
+          ) : (
+            tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                title={t.label}
+                onClick={() => setTab(t.id)}
+                className={`min-w-0 flex-1 truncate px-0.5 py-2 text-center text-xs ${
+                  tab === t.id
+                    ? "border-b-2 border-accent text-accent"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))
+          )}
         </div>
         <button
           type="button"
@@ -241,8 +255,7 @@ export function InspectorPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {selectedEl ? (
-          <Accordion title="Elemento canvas" defaultOpen>
-            <p className="text-base uppercase text-muted">{selectedEl.type}</p>
+          <Accordion title="Propiedades" defaultOpen>
             <SliderRow
               label="Opacidad"
               value={Math.round(selectedEl.opacity * 100)}
@@ -462,16 +475,35 @@ export function InspectorPanel() {
           </Accordion>
         ) : null}
 
-        {!clip && tab === "video" && !selectedEl ? (
+        {!selectedEl && selectedZoom ? (
+          <div className="space-y-3 p-3">
+            <p className="text-xs text-muted">
+              Zoom {selectedZoom.startTime.toFixed(1)}s –{" "}
+              {selectedZoom.endTime.toFixed(1)}s · nivel {selectedZoom.zoomLevel}
+            </p>
+            <p className="text-base text-muted">
+              Edita foco, velocidad y movimiento en el módulo Zoom.
+            </p>
+            <button
+              type="button"
+              onClick={() => openModule("zoom")}
+              className="w-full rounded border border-border px-2 py-1.5 text-base hover:border-accent"
+            >
+              Abrir módulo Zoom
+            </button>
+          </div>
+        ) : null}
+
+        {!selectedEl && !selectedZoom && !clip && tab === "video" ? (
           <p className="p-3 text-xs text-muted">Selecciona un clip en la timeline.</p>
         ) : null}
 
-        {tab === "video" && clip ? (
+        {!selectedEl && !selectedZoom && tab === "video" && clip ? (
           <>
             {multiSelect ? (
               <p className="mb-2 rounded border border-accent/30 bg-accent/10 px-2 py-1.5 text-xs text-accent">
-                {multiCount} clips seleccionados — transformaciones se aplican a
-                todos
+                {multiCount} clips seleccionados — se aplican a todos. Los
+                sliders muestran el clip primario.
               </p>
             ) : null}
             <Accordion title="Transformar">
@@ -703,7 +735,7 @@ export function InspectorPanel() {
           </>
         ) : null}
 
-        {tab === "audio" ? (
+        {!selectedEl && !selectedZoom && tab === "audio" ? (
           <div className="space-y-3 p-3">
             <SliderRow
               label="Ganancia"
@@ -722,8 +754,11 @@ export function InspectorPanel() {
           </div>
         ) : null}
 
-        {tab === "color" ? (
+        {!selectedEl && !selectedZoom && tab === "color" ? (
           <div className="space-y-3 p-3">
+            <p className="text-xs text-muted">
+              Color de secuencia (look global), no del clip seleccionado.
+            </p>
             <SliderRow
               label="Brillo"
               value={colorEq.brightness}
@@ -757,7 +792,7 @@ export function InspectorPanel() {
           </div>
         ) : null}
 
-        {tab === "efectos" ? (
+        {!selectedEl && !selectedZoom && tab === "efectos" ? (
           <div className="p-3 text-xs text-muted">
             Efectos de clip aún no disponibles. El módulo Zoom gestiona zoom
             cinemático de secuencia.

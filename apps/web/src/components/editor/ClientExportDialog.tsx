@@ -173,20 +173,30 @@ export function ClientExportPanel({
         </button>
       </div>
       <div className="flex flex-wrap gap-1">
-        {EXPORT_QUALITIES.map((q) => (
-          <button
-            key={q.id}
-            type="button"
-            onClick={() => setQuality(q.id)}
-            className={`rounded px-2 py-1 text-xs ${
-              quality === q.id
-                ? "bg-accent text-white"
-                : "border border-border text-muted"
-            }`}
-          >
-            {q.label}
-          </button>
-        ))}
+        {EXPORT_QUALITIES.map((q) => {
+          const disabled = mode === "fast" && q.id === "1080p";
+          const active = exportQuality === q.id;
+          return (
+            <button
+              key={q.id}
+              type="button"
+              disabled={disabled || busy}
+              title={
+                disabled
+                  ? "Rápido exporta como máximo a 720p"
+                  : undefined
+              }
+              onClick={() => setQuality(q.id)}
+              className={`rounded px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${
+                active
+                  ? "bg-accent text-white"
+                  : "border border-border text-muted"
+              }`}
+            >
+              {q.label}
+            </button>
+          );
+        })}
       </div>
       {exportCanvas ? (
         <p className="text-[11px] text-muted">
