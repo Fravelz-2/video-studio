@@ -58,17 +58,16 @@ export type EditorModuleId =
   | "medios"
   | "ia"
   | "texto"
-  | "transiciones"
   | "filtros"
   | "elementos"
   | "audio"
-  | "titulos"
+  | "zoom"
   | "mockups"
   | "ajustes";
 
 export type EditorToolId = "select" | "razor" | "multi";
 
-export type ClipSelectMode = "replace" | "toggle" | "range";
+export type ClipSelectMode = "replace" | "toggle" | "range" | "toEnd";
 
 export type ColorEq = {
   brightness: number;
@@ -164,6 +163,7 @@ type EditorState = {
     opts?: { mode?: ClipSelectMode },
   ) => void;
   setSelectedClipIds: (ids: string[]) => void;
+  selectClipsFromTimeToEnd: (fromStart: number) => void;
   isClipSelected: (id: string) => boolean;
   setPlayhead: (t: number) => void;
   setPlaying: (playing: boolean) => void;
@@ -385,6 +385,17 @@ function rangeClipIdsOnTrack(
   return sorted.slice(a, b + 1).map((c) => c.id);
 }
 
+/** All clips that start at or after `fromStart` (any track). */
+function clipIdsFromTimeToEnd(project: Project, fromStart: number): string[] {
+  const ids: string[] = [];
+  for (const track of project.tracks) {
+    for (const clip of track.clips) {
+      if (clip.start >= fromStart - 1e-6) ids.push(clip.id);
+    }
+  }
+  return ids;
+}
+
 /** Select timeline clips and clear canvas/zoom selection. */
 function clipSelectionPatch(
   project: Project,
@@ -592,7 +603,29 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       );
       return;
     }
+    if (mode === "toEnd") {
+      const found = findClip(project, id);
+      if (!found) {
+        set(clipSelectionPatch(project, [id]));
+        return;
+      }
+      set(
+        clipSelectionPatch(
+          project,
+          clipIdsFromTimeToEnd(project, found.clip.start),
+        ),
+      );
+      return;
+    }
     set(clipSelectionPatch(project, [id]));
+  },
+  /** Select every timeline clip from `fromStart` to the end (all tracks). */
+  selectClipsFromTimeToEnd: (fromStart: number) => {
+    const { project } = get();
+    if (!project) return;
+    set(
+      clipSelectionPatch(project, clipIdsFromTimeToEnd(project, fromStart)),
+    );
   },
   setSelectedClipIds: (ids) => {
     const { project } = get();

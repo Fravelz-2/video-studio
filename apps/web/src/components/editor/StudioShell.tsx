@@ -10,12 +10,12 @@ import { MediaLibrary } from "@/components/editor/MediaLibrary";
 import { MockupPanel } from "@/components/editor/MockupPanel";
 import { SettingsPanel } from "@/components/editor/SettingsPanel";
 import { ModuleNav } from "@/components/editor/ModuleNav";
-import { ModulePlaceholder } from "@/components/editor/ModulePlaceholder";
 import { PreviewPlayer } from "@/components/editor/PreviewPlayer";
 import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
 import { StatusBar } from "@/components/editor/StatusBar";
 import { TimelinePanel } from "@/components/editor/TimelinePanel";
 import { TopBar } from "@/components/editor/TopBar";
+import { ZoomPanel } from "@/components/editor/ZoomPanel";
 import { IconChevronLeft, IconChevronRight } from "@/components/icons";
 import { useEditorHotkeys } from "@/hooks/useEditorHotkeys";
 import { useProjectStore } from "@/stores/project-store";
@@ -42,7 +42,6 @@ export function StudioShell({ projectId, onExport }: Props) {
       case "ia":
         return <AutomatePanel projectId={projectId} />;
       case "texto":
-      case "titulos":
         return <ElementsPanel mode="text" />;
       case "elementos":
         return <ElementsPanel mode="elements" />;
@@ -50,12 +49,12 @@ export function StudioShell({ projectId, onExport }: Props) {
         return <BackgroundsPanel />;
       case "audio":
         return <AudioPanel />;
+      case "zoom":
+        return <ZoomPanel />;
       case "mockups":
         return <MockupPanel />;
       case "ajustes":
         return <SettingsPanel />;
-      case "transiciones":
-        return <ModulePlaceholder moduleId="transiciones" />;
       default:
         return <MediaLibrary projectId={projectId} />;
     }

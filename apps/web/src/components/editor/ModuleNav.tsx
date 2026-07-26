@@ -3,7 +3,7 @@
 import {
   IconBot,
   IconClapperboard,
-  IconLayers2,
+  IconMaximize,
   IconMusic,
   IconSettings,
   IconShapes,
@@ -23,10 +23,10 @@ const MODULES: Array<{
   { id: "medios", label: "Medios", Icon: IconClapperboard },
   { id: "ia", label: "IA", Icon: IconBot },
   { id: "texto", label: "Texto", Icon: IconType },
-  { id: "transiciones", label: "Transiciones", Icon: IconLayers2 },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "audio", label: "Audio", Icon: IconMusic },
+  { id: "zoom", label: "Zoom", Icon: IconMaximize },
   { id: "mockups", label: "Mockups", Icon: IconSmartphone },
 ];
 
