@@ -9,10 +9,12 @@
     "lint": "eslint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "pnpm --filter @video-studio/core exec node --import tsx --test ../../apps/web/src/lib/media-url.test.ts",
+    "screenshots:portfolio": "playwright test e2e/portfolio-screenshots.spec.ts",
     "doctor": "react-doctor . --yes --no-telemetry"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^2.0.1",
+    "@aws-sdk/client-s3": "^3.1095.0",
     "@ffmpeg/core": "0.12.9",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
@@ -34,6 +36,7 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

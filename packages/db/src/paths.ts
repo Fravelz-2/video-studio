@@ -15,6 +15,9 @@ export class UnsafeStoragePathError extends Error {
 }
 
 export function getStorageRoot(): string {
+  if (process.env.VERCEL) {
+    return "/tmp/video-studio-storage";
+  }
   const raw = process.env.STORAGE_ROOT ?? "./storage";
   return path.isAbsolute(raw) ? raw : path.resolve(REPO_ROOT, raw);
 }

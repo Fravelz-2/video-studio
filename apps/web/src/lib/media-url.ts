@@ -29,6 +29,12 @@ export function mediaApiUrl(assetId: string): string {
   return withStudioMediaToken(`/api/media/${assetId}`);
 }
 
+/** Preview URL for a shared library file (`path` = relative under RESOURCES_ROOT / R2 key). */
+export function libraryFileUrl(relPath: string): string {
+  const q = new URLSearchParams({ path: relPath });
+  return withStudioMediaToken(`/api/library/file?${q.toString()}`);
+}
+
 const EXPORT_NAME_RE = /^[a-zA-Z0-9._-]+$/;
 
 /** Authenticated download URL for a job export artifact (`<a href>`). */

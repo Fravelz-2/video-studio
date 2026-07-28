@@ -113,12 +113,37 @@ async function checkMusic(): Promise<void> {
   }
 }
 
+async function checkResources(): Promise<void> {
+  const r2 =
+    Boolean(process.env.R2_ACCOUNT_ID?.trim()) &&
+    Boolean(process.env.R2_ACCESS_KEY_ID?.trim()) &&
+    Boolean(process.env.R2_SECRET_ACCESS_KEY?.trim());
+  const bucket = process.env.R2_BUCKET?.trim() || "video-studio-recursos";
+  const mode = (process.env.LIBRARY_SOURCE ?? "r2").toLowerCase();
+  if (mode === "r2") {
+    if (r2) ok(`recursos library R2-only (bucket=${bucket})`);
+    else warn("LIBRARY_SOURCE=r2 but R2_* missing in .env");
+    return;
+  }
+  const { homedir } = await import("node:os");
+  const root =
+    process.env.RESOURCES_ROOT?.trim() ||
+    path.join(homedir(), "Videos", "recursos");
+  try {
+    await access(root);
+    ok(`recursos library local override @ ${root}`);
+  } catch {
+    warn(`recursos local missing (${root})`);
+  }
+}
+
 async function main() {
   console.log("Video Studio — automate env doctor\n");
   const ffmpegOk = await checkFfmpeg();
   await checkWhisper();
   await checkFace();
   await checkMusic();
+  await checkResources();
   console.log("");
   if (!ffmpegOk) {
     process.exit(1);

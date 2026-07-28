@@ -51,6 +51,14 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   transpilePackages: ["@video-studio/core"],
   serverExternalPackages: ["@prisma/client", "prisma", "@video-studio/db"],
+  // Monorepo: trace Prisma engines + empty SQLite template into serverless functions.
+  outputFileTracingRoot: monorepoRoot,
+  outputFileTracingIncludes: {
+    "/*": [
+      "./packages/db/src/generated/**/*",
+      "./apps/web/packages/db/src/generated/**/*",
+    ],
+  },
   // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
   // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.
   env: {

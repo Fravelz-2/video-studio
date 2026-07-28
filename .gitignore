@@ -32,6 +32,7 @@ storage/*.db-journal
 
 # Generated Prisma client
 packages/db/src/generated
+apps/web/packages
 
 # OS / IDE
 .DS_Store
@@ -43,3 +44,8 @@ packages/db/src/generated
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Playwright local captures (portfolio versions webp separately)
+apps/web/screenshots/
+apps/web/test-results/
+apps/web/playwright-report/

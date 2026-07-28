@@ -30,6 +30,23 @@ pnpm smoke:long-clips
 
 Product focus (invest vs freeze): [`docs/roadmap/product-focus.md`](docs/roadmap/product-focus.md).
 
+Shared recursos library (**R2-only** in the editor; local folder is sync source only):
+
+```bash
+# Browse in editor → Medios → Recursos (reads Cloudflare R2)
+pnpm sync:recursos   # upload ~/Videos/recursos → R2_BUCKET (needs R2_* in .env)
+pnpm smoke:library
+```
+
+Portfolio screenshots (Playwright → `apps/web/screenshots/*.png`; needs `.env` tokens + DB):
+
+```bash
+pnpm screenshots:portfolio
+```
+
+
+See [`docs/superpowers/specs/2026-07-26-recursos-library-design.md`](docs/superpowers/specs/2026-07-26-recursos-library-design.md).
+
 Env doctor (FFmpeg, Whisper, face, music):
 
 ```bash

@@ -22,6 +22,12 @@ Freeze surface; harden Automate. Derived from the functionality audit.
 
 > New editor chrome ships only if it improves Automate pack quality or “Abrir en editor”.
 
+## Shared recursos library
+
+- **Runtime:** Cloudflare R2 bucket `video-studio-recursos` (`LIBRARY_SOURCE=r2`) — not in git.
+- **Upload source:** `RESOURCES_ROOT` (`~/Videos/recursos`) via `pnpm sync:recursos`.
+- Spec: [recursos-library-design](../superpowers/specs/2026-07-26-recursos-library-design.md).
+
 ## Smokes
 
 ```bash

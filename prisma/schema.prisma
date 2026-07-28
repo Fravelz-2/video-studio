@@ -1,6 +1,8 @@
 generator client {
-  provider = "prisma-client-js"
-  output   = "../packages/db/src/generated"
+  provider      = "prisma-client-js"
+  output        = "../packages/db/src/generated"
+  // native = local/CI; rhel = Vercel Node serverless
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

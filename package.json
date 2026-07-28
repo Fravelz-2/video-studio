@@ -15,10 +15,14 @@
     "ci:check": "pnpm db:generate && pnpm typecheck && pnpm test && pnpm lint && pnpm build",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:vercel-template": "DATABASE_URL=\"file:../packages/db/sqlite-template.db\" prisma db push --skip-generate && node ./scripts/embed-sqlite-template.mjs",
     "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4",
     "smoke:talking-head": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-talking-head.ts",
     "smoke:talking-head:asr": "SMOKE_ASR=1 pnpm smoke:talking-head",
-    "smoke:long-clips": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-long-clips.ts"
+    "smoke:long-clips": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-long-clips.ts",
+    "sync:recursos": "pnpm --filter @video-studio/media exec tsx ../../scripts/sync-recursos-r2.ts",
+    "smoke:library": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-library.ts",
+    "screenshots:portfolio": "pnpm --filter @video-studio/web screenshots:portfolio"
   },
   "engines": {
     "node": ">=22"
