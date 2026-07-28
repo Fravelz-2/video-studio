@@ -6,6 +6,17 @@ const OUT_DIR = path.join(__dirname, "../screenshots");
 
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle").catch(() => undefined);
+  await page.addStyleTag({
+    content: `
+      nextjs-portal,
+      [data-next-badge],
+      [data-nextjs-dev-tools-button],
+      #__next-build-watcher {
+        display: none !important;
+        visibility: hidden !important;
+      }
+    `,
+  }).catch(() => undefined);
   await page.waitForTimeout(400);
 }
 
@@ -56,12 +67,14 @@ test.describe("portfolio screenshots", () => {
 
     // 5) / — secondary preset + ASR select expanded for capture
     await page.getByRole("button", { name: "Podcast → Clips" }).click();
-    await page.getByLabel("Idioma ASR").selectOption("en");
-    await page.locator('label:has-text("Idioma ASR") select').evaluate((el) => {
+    const asrSelect = page.locator('label:has-text("Idioma ASR") select');
+    await asrSelect.selectOption("en");
+    await asrSelect.evaluate((el) => {
       const select = el as HTMLSelectElement;
       select.size = select.options.length;
       select.style.height = "auto";
     });
+    await asrSelect.scrollIntoViewIfNeeded();
     await settle(page);
     await shot(page, "image6-home-asr");
   });
