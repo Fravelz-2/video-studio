@@ -28,7 +28,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 test.describe("portfolio screenshots", () => {
-  test("capture docs, photo, and automate home variants", async ({ page }) => {
+  test("capture docs, photo, and empty editor home", async ({ page }) => {
     // 1) /docs
     await page.goto("/docs");
     await expect(page.getByRole("heading").first()).toBeVisible({
@@ -48,34 +48,26 @@ test.describe("portfolio screenshots", () => {
     await settle(page);
     await shot(page, "image3-photo");
 
-    // 3) / — Automate home baseline
+    // 3) / — empty editor shell
     await page.goto("/");
-    await expect(
-      page.getByRole("heading", { name: /Talking Head/i }),
-    ).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Presets", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Video Studio" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByLabel("Módulos")).toBeVisible();
     await settle(page);
     await shot(page, "image4-home");
 
-    // 4) / — Más presets expanded
-    await page.getByRole("button", { name: "Más presets" }).click();
-    await expect(
-      page.getByRole("button", { name: "Solo Talking Head" }),
-    ).toBeVisible();
+    // 4) / — medios catalog open
+    await page.getByRole("button", { name: "Medios" }).click();
+    await expect(page.getByLabel("Catálogo")).toBeVisible();
     await settle(page);
-    await shot(page, "image5-home-presets");
+    await shot(page, "image5-home-medios");
 
-    // 5) / — secondary preset + ASR select expanded for capture
-    await page.getByRole("button", { name: "Podcast → Clips" }).click();
-    const asrSelect = page.locator('label:has-text("Idioma ASR") select');
-    await asrSelect.selectOption("en");
-    await asrSelect.evaluate((el) => {
-      const select = el as HTMLSelectElement;
-      select.size = select.options.length;
-      select.style.height = "auto";
-    });
-    await asrSelect.scrollIntoViewIfNeeded();
+    // 5) / — projects modal
+    await page.getByRole("button", { name: /^Proyecto$/i }).click();
+    await page.getByRole("menuitem", { name: /Proyectos/i }).click();
+    await expect(page.getByText(/Proyectos/i).first()).toBeVisible();
     await settle(page);
-    await shot(page, "image6-home-asr");
+    await shot(page, "image6-home-projects");
   });
 });

@@ -165,9 +165,7 @@ export function MockupPanel() {
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Mockups</h2>
         <p className="mt-1 text-base text-muted">
-          Satélite (congelado): no es el foco del producto — preferí Automate →
-          Shorts. Marco 2D/3D opcional; assets OpenVid son PolyForm
-          Noncommercial.
+          Marco 2D/3D opcional; assets OpenVid son PolyForm Noncommercial.
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">

@@ -71,6 +71,14 @@ export type EditorAsset = Pick<
   "id" | "kind" | "originalName" | "mimeType" | "bytes" | "probe"
 > & { createdAt?: string };
 
+/** Single-file preview shown when the player is in `media` mode. */
+export type MediaPreviewSource = {
+  id: string;
+  label: string;
+  mediaKind: "video" | "audio" | "image";
+  src: string;
+};
+
 export type EditorModuleId =
   | "medios"
   | "ia"
@@ -146,6 +154,10 @@ type EditorState = {
   playing: boolean;
   playbackRate: number;
   mediaDuration: number;
+  /** What the central player shows: composition timeline vs a single media source. */
+  playerSource: "timeline" | "media";
+  /** Active source when `playerSource === "media"`. */
+  mediaPreview: MediaPreviewSource | null;
   past: Project[];
   future: Project[];
   timelineZoom: number;
@@ -190,6 +202,9 @@ type EditorState = {
   seekToStart: () => void;
   seekToEnd: () => void;
   setMediaDuration: (sec: number) => void;
+  setPlayerSource: (source: "timeline" | "media") => void;
+  openMediaPreview: (source: MediaPreviewSource) => void;
+  clearMediaPreview: () => void;
   setTimelineZoom: (z: number) => void;
   nudgeTimelineZoom: (delta: number) => void;
   setTimelineHeight: (h: number) => void;
@@ -532,6 +547,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   playing: false,
   playbackRate: 1,
   mediaDuration: DEFAULT_TIMELINE_DURATION_SEC,
+  playerSource: "timeline",
+  mediaPreview: null,
   past: [],
   future: [],
   timelineZoom: 40,
@@ -579,6 +596,8 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       playhead: 0,
       playing: false,
       playbackRate: 1,
+      playerSource: "timeline",
+      mediaPreview: null,
       saveStatus: "idle",
       activeTool: "select",
       shortcutsHelpOpen: false,
@@ -705,6 +724,21 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set({
       mediaDuration:
         Number.isFinite(sec) && sec > 0 ? sec : DEFAULT_TIMELINE_DURATION_SEC,
+    }),
+  setPlayerSource: (source) => {
+    set({ playerSource: source, playing: false });
+  },
+  openMediaPreview: (source) =>
+    set({
+      mediaPreview: source,
+      playerSource: "media",
+      playing: false,
+    }),
+  clearMediaPreview: () =>
+    set({
+      mediaPreview: null,
+      playerSource: "timeline",
+      playing: false,
     }),
   setTimelineZoom: (z) => set({ timelineZoom: Math.min(200, Math.max(8, z)) }),
   nudgeTimelineZoom: (delta) => {

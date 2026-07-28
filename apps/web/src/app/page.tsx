@@ -1,9 +1,16 @@
-import { HomeStudioClient } from "@/components/HomeStudioClient";
-import { getOrCreateLatestProjectId } from "@/lib/projects/create-project";
+import { Suspense } from "react";
+import { EditorClient } from "@/components/EditorClient";
 
-export const dynamic = "force-dynamic";
-
-export default async function AutomateHomePage() {
-  const projectId = await getOrCreateLatestProjectId();
-  return <HomeStudioClient projectId={projectId} />;
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-dvh items-center justify-center bg-background text-muted">
+          Cargando editor…
+        </div>
+      }
+    >
+      <EditorClient />
+    </Suspense>
+  );
 }

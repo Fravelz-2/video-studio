@@ -11,7 +11,7 @@
     "doctor:ui": "pnpm --filter @video-studio/web doctor",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm --filter @video-studio/web lint",
-    "test": "pnpm --filter @video-studio/core test && pnpm --filter @video-studio/media test && pnpm --filter @video-studio/web test",
+    "test": "pnpm --filter @video-studio/core test && pnpm --filter @video-studio/media test && pnpm --filter @video-studio/db test && pnpm --filter @video-studio/web test",
     "ci:check": "pnpm db:generate && pnpm typecheck && pnpm test && pnpm lint && pnpm build",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",

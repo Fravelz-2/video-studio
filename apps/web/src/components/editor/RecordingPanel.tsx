@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api-fetch";
+import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import type { EditorAsset } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -124,6 +126,7 @@ function drawRoundedPip(
 }
 
 export function RecordingPanel({ projectId }: Props) {
+  const router = useRouter();
   const setAssets = useProjectStore((s) => s.setAssets);
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
 
@@ -457,7 +460,15 @@ export function RecordingPanel({ projectId }: Props) {
             });
             const fd = new FormData();
             fd.set("file", file);
-            fd.set("projectId", projectId);
+            const resolvedId = await ensureProjectPersisted();
+            if (!resolvedId) {
+              setError("No se pudo crear el proyecto");
+              return;
+            }
+            if (resolvedId !== projectId) {
+              router.replace(`/edit/${resolvedId}`);
+            }
+            fd.set("projectId", resolvedId);
             const res = await apiFetch("/api/assets", { method: "POST", body: fd });
             if (!res.ok) {
               setError("No se pudo guardar la grabación");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   IconChevronRight,
   IconFilm,
@@ -13,6 +14,11 @@ import {
 import type { EditorAsset } from "@/stores/project-store";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import { RecordingPanel } from "@/components/editor/RecordingPanel";
+import {
+  ResourcesBrowser,
+  type LibraryItem,
+  type LibrarySection,
+} from "@/components/editor/ResourcesBrowser";
 import { StudioConfirmDialog } from "@/components/editor/StudioConfirmDialog";
 import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
 import {
@@ -21,25 +27,16 @@ import {
 } from "@/lib/drag-and-drop";
 import { downloadMediaAsset } from "@/lib/download-media";
 import { apiFetch } from "@/lib/api-fetch";
-import { libraryFileUrl, mediaApiUrl } from "@/lib/media-url";
+import { mediaApiUrl } from "@/lib/media-url";
 import { formatFromMediaSize } from "@/lib/project-format";
+import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
-
-type LibraryKind = "video" | "audio" | "image";
-
-type LibraryItem = {
-  relPath: string;
-  name: string;
-  category: string;
-  kind: LibraryKind;
-  bytes: number;
-  source: "local" | "r2";
-};
 
 type LibraryResponse = {
   source: "local" | "r2" | "none";
   root: string | null;
   categories: string[];
+  sections?: LibrarySection[];
   items: LibraryItem[];
   tip?: string;
   error?: string;
@@ -139,6 +136,19 @@ function AssetRow({
     e.stopPropagation();
     const items = [
       {
+        id: "preview",
+        label: "Previsualizar",
+        hint: "Ver en el reproductor",
+        onSelect: () => {
+          useProjectStore.getState().openMediaPreview({
+            id: `asset:${asset.id}`,
+            label: asset.originalName,
+            mediaKind: asset.kind,
+            src: mediaApiUrl(asset.id),
+          });
+        },
+      },
+      {
         id: "place",
         label: "Añadir a timeline",
         hint: "Coloca el medio en una pista",
@@ -230,9 +240,17 @@ function AssetRow({
       <button
         ref={ref}
         type="button"
+        onClick={() => {
+          useProjectStore.getState().openMediaPreview({
+            id: `asset:${asset.id}`,
+            label: asset.originalName,
+            mediaKind: asset.kind,
+            src: mediaApiUrl(asset.id),
+          });
+        }}
         onDoubleClick={onPlace}
         className="flex min-w-0 flex-1 cursor-grab items-center gap-2 text-left active:cursor-grabbing"
-        title={`${asset.originalName} — arrastra al timeline o doble clic`}
+        title={`${asset.originalName} — clic: preview · doble clic: timeline · arrastra`}
       >
         <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
           {asset.kind === "image" || asset.kind === "video" ? (
@@ -410,6 +428,7 @@ function RootDropSection({
 }
 
 export function MediaLibrary({ projectId }: Props) {
+  const router = useRouter();
   const assets = useProjectStore((s) => s.assets);
   const project = useProjectStore((s) => s.project);
   const placeAssetOnTimeline = useProjectStore((s) => s.placeAssetOnTimeline);
@@ -419,6 +438,15 @@ export function MediaLibrary({ projectId }: Props) {
   const setAssets = useProjectStore((s) => s.setAssets);
   const studio = getStudio(project);
   const lib = studio.mediaLibrary ?? { folders: [], assetFolderIds: {} };
+
+  async function resolveProjectId(): Promise<string | null> {
+    const id = await ensureProjectPersisted();
+    if (!id) return null;
+    if (id !== projectId) {
+      router.replace(`/edit/${id}`);
+    }
+    return id;
+  }
 
   const [tab, setTab] = useState<"importar" | "recursos" | "grabar">(
     "importar",
@@ -440,9 +468,6 @@ export function MediaLibrary({ projectId }: Props) {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryBusyPath, setLibraryBusyPath] = useState<string | null>(null);
-  const [expandedLibCats, setExpandedLibCats] = useState<Record<string, boolean>>(
-    {},
-  );
   const inputRef = useRef<HTMLInputElement>(null);
 
   const pendingDeleteFolder =
@@ -491,9 +516,9 @@ export function MediaLibrary({ projectId }: Props) {
   useEffect(() => {
     if (tab !== "recursos") return;
     let cancelled = false;
-    setLibraryLoading(true);
-    setLibraryError(null);
     void (async () => {
+      setLibraryLoading(true);
+      setLibraryError(null);
       try {
         const res = await apiFetch("/api/library");
         const data = (await res.json()) as LibraryResponse;
@@ -504,13 +529,6 @@ export function MediaLibrary({ projectId }: Props) {
           return;
         }
         setLibrary(data);
-        setExpandedLibCats((prev) => {
-          const next = { ...prev };
-          for (const c of data.categories) {
-            if (next[c] === undefined) next[c] = true;
-          }
-          return next;
-        });
       } catch (err) {
         if (!cancelled) {
           setLibraryError(err instanceof Error ? err.message : String(err));
@@ -524,30 +542,19 @@ export function MediaLibrary({ projectId }: Props) {
     };
   }, [tab]);
 
-  const libraryVisible = useMemo(() => {
-    if (!library) return { categories: [] as string[], byCat: new Map<string, LibraryItem[]>() };
-    const qn = query.trim().toLowerCase();
-    const byCat = new Map<string, LibraryItem[]>();
-    for (const item of library.items) {
-      if (qn && !item.name.toLowerCase().includes(qn) && !item.relPath.toLowerCase().includes(qn)) {
-        continue;
-      }
-      const list = byCat.get(item.category) ?? [];
-      list.push(item);
-      byCat.set(item.category, list);
-    }
-    const categories = [...byCat.keys()].sort((a, b) => a.localeCompare(b, "es"));
-    return { categories, byCat };
-  }, [library, query]);
-
   async function onImportFromLibrary(item: LibraryItem) {
     setLibraryBusyPath(item.relPath);
     setLibraryError(null);
     try {
+      const resolvedId = await resolveProjectId();
+      if (!resolvedId) {
+        setLibraryError("No se pudo crear el proyecto");
+        return;
+      }
       const res = await apiFetch("/api/library/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId, relPath: item.relPath }),
+        body: JSON.stringify({ projectId: resolvedId, relPath: item.relPath }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -608,9 +615,14 @@ export function MediaLibrary({ projectId }: Props) {
     setImporting(true);
     setImportError(null);
     try {
+      const resolvedId = await resolveProjectId();
+      if (!resolvedId) {
+        setImportError("No se pudo crear el proyecto");
+        return;
+      }
       const fd = new FormData();
       fd.set("file", file);
-      fd.set("projectId", projectId);
+      fd.set("projectId", resolvedId);
       const res = await apiFetch("/api/assets", { method: "POST", body: fd });
       if (!res.ok) {
         setImportError("No se pudo importar el archivo");
@@ -836,7 +848,7 @@ export function MediaLibrary({ projectId }: Props) {
       {tab === "grabar" ? (
         <RecordingPanel projectId={projectId} />
       ) : tab === "recursos" ? (
-        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-6 py-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
           {libraryLoading ? (
             <p className="text-base text-muted">Cargando recursos…</p>
           ) : null}
@@ -845,86 +857,15 @@ export function MediaLibrary({ projectId }: Props) {
               {library.tip}
             </p>
           ) : null}
-          {!libraryLoading &&
-          library &&
-          libraryVisible.categories.length === 0 ? (
-            <p className="text-base text-muted">
-              No hay media en la biblioteca compartida.
-            </p>
+          {!libraryLoading && library ? (
+            <ResourcesBrowser
+              items={library.items}
+              sections={library.sections ?? []}
+              query={query}
+              busyPath={libraryBusyPath}
+              onImport={(item) => void onImportFromLibrary(item)}
+            />
           ) : null}
-          {libraryVisible.categories.map((cat) => {
-            const children = libraryVisible.byCat.get(cat) ?? [];
-            const expanded = query.trim()
-              ? true
-              : Boolean(expandedLibCats[cat]);
-            return (
-              <div key={cat} className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedLibCats((prev) => ({
-                      ...prev,
-                      [cat]: !prev[cat],
-                    }))
-                  }
-                  className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-xs hover:bg-panel-elevated"
-                >
-                  <IconChevronRight
-                    className={`h-3.5 w-3.5 text-muted transition-transform ${
-                      expanded ? "rotate-90" : ""
-                    }`}
-                  />
-                  <IconFolder className="h-3.5 w-3.5 text-muted" />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    {cat}
-                  </span>
-                  <span className="text-muted">{children.length}</span>
-                </button>
-                {expanded
-                  ? children.map((item) => (
-                      <div
-                        key={item.relPath}
-                        className="flex items-center gap-2 rounded-md py-1 pl-6 pr-1 hover:bg-panel-elevated"
-                      >
-                        <KindIcon kind={item.kind} />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs text-foreground">
-                            {item.name}
-                          </p>
-                          <p className="truncate font-mono text-base text-muted">
-                            {(item.bytes / 1024).toFixed(0)} KB
-                            {item.kind === "audio" || item.kind === "video" ? (
-                              <>
-                                {" · "}
-                                <a
-                                  href={libraryFileUrl(item.relPath)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-accent hover:underline"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  preview
-                                </a>
-                              </>
-                            ) : null}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={libraryBusyPath === item.relPath}
-                          onClick={() => void onImportFromLibrary(item)}
-                          className="shrink-0 rounded border border-border px-2 py-1 text-base hover:border-accent disabled:opacity-40"
-                        >
-                          {libraryBusyPath === item.relPath
-                            ? "…"
-                            : "Importar"}
-                        </button>
-                      </div>
-                    ))
-                  : null}
-              </div>
-            );
-          })}
         </div>
       ) : (
         <div

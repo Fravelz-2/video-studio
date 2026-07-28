@@ -84,13 +84,3 @@ export async function createProject(name = "Proyecto sin título") {
     name: project.name,
   };
 }
-
-export async function getOrCreateLatestProjectId(): Promise<string> {
-  const latest = await prisma.project.findFirst({
-    orderBy: { updatedAt: "desc" },
-    select: { id: true },
-  });
-  if (latest) return latest.id;
-  const created = await createProject();
-  return created.id;
-}

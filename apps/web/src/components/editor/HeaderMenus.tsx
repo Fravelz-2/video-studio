@@ -280,14 +280,6 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   }
                 />
                 <DropdownItem
-                  label="Abrir IA"
-                  onClick={() =>
-                    run(() => {
-                      openModule("ia");
-                    })
-                  }
-                />
-                <DropdownItem
                   label="Abrir Mockups"
                   onClick={() =>
                     run(() => {

@@ -6,10 +6,21 @@ import { REPO_ROOT, UnsafeStoragePathError } from "./paths";
 
 export type LibraryKind = "video" | "audio" | "image";
 
+export type LibrarySectionId = "audio" | "fondos" | "overlays" | "green";
+
+export type LibrarySection = {
+  id: LibrarySectionId;
+  label: string;
+  category: string;
+  kinds: LibraryKind[];
+};
+
 export type LibraryItem = {
   relPath: string;
   name: string;
   category: string;
+  /** Second path segment when present; null for files directly under category. */
+  subcategory: string | null;
   kind: LibraryKind;
   bytes: number;
   source: "local" | "r2";
@@ -19,9 +30,98 @@ export type LibraryListResult = {
   source: "local" | "r2" | "none";
   root: string | null;
   categories: string[];
+  sections: LibrarySection[];
   items: LibraryItem[];
   tip?: string;
 };
+
+/** Fixed CapCut-lite sections mapped from top-level resource folders. */
+export const LIBRARY_SECTIONS: readonly LibrarySection[] = [
+  {
+    id: "audio",
+    label: "Audio",
+    category: "Efectos de Sonidos",
+    kinds: ["audio"],
+  },
+  {
+    id: "fondos",
+    label: "Fondos",
+    category: "Fondos",
+    kinds: ["video", "image"],
+  },
+  {
+    id: "overlays",
+    label: "Overlays",
+    category: "Plantillas",
+    kinds: ["video", "image"],
+  },
+  {
+    id: "green",
+    label: "Pantalla verde",
+    category: "Pantalla verde",
+    kinds: ["video", "image"],
+  },
+] as const;
+
+const SUBCATEGORY_LABELS: Record<string, string> = {
+  click: "Click",
+  typing_: "Typing",
+  pop: "Pop",
+};
+
+/**
+ * Parse category + subcategory from a library relative path.
+ * `Efectos de Sonidos/click/Click 01.mp3` → category=Efectos…, subcategory=click
+ * `Fondos/foo.mp4` → subcategory=null
+ */
+export function parseLibraryRelPath(relPath: string): {
+  category: string;
+  subcategory: string | null;
+  name: string;
+} {
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const parts = normalized.split("/").filter(Boolean);
+  const name = parts[parts.length - 1] || normalized;
+  const category = parts[0] || "otros";
+  // File directly under category: [cat, file]
+  // File under subcategory: [cat, sub, ..., file]
+  const subcategory =
+    parts.length >= 3 ? parts[1]! : null;
+  return { category, subcategory, name };
+}
+
+/** Display label for a subcategory folder name (UI only). */
+export function subcategoryDisplayLabel(subcategory: string): string {
+  const mapped = SUBCATEGORY_LABELS[subcategory];
+  if (mapped) return mapped;
+  return subcategory
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function sectionIdForCategory(category: string): LibrarySectionId | null {
+  const found = LIBRARY_SECTIONS.find((s) => s.category === category);
+  return found?.id ?? null;
+}
+
+function buildSectionsForItems(items: LibraryItem[]): LibrarySection[] {
+  const present = new Set(items.map((i) => i.category));
+  return LIBRARY_SECTIONS.filter((s) => present.has(s.category));
+}
+
+function emptyListResult(
+  partial: Omit<LibraryListResult, "sections" | "categories" | "items"> & {
+    tip?: string;
+  },
+): LibraryListResult {
+  return {
+    ...partial,
+    categories: [],
+    sections: [],
+    items: [],
+  };
+}
 
 const MEDIA_EXT: Record<string, LibraryKind> = {
   ".wav": "audio",
@@ -143,11 +243,13 @@ async function walkLocal(
     } catch {
       continue;
     }
-    const category = rel.split("/")[0] || "otros";
+    const relPath = rel.replace(/\\/g, "/");
+    const { category, subcategory } = parseLibraryRelPath(relPath);
     out.push({
-      relPath: rel.replace(/\\/g, "/"),
+      relPath,
       name: ent.name,
       category,
+      subcategory,
       kind,
       bytes,
       source: "local",
@@ -234,12 +336,12 @@ export async function scanR2Library(): Promise<LibraryItem[]> {
       const ext = path.extname(key).toLowerCase();
       const kind = kindFromExt(ext);
       if (!kind) continue;
-      const name = path.basename(key);
-      const category = key.split("/")[0] || "otros";
+      const { category, subcategory, name } = parseLibraryRelPath(key);
       items.push({
         relPath: key,
         name,
         category,
+        subcategory,
         kind,
         bytes: obj.Size ?? 0,
         source: "r2",
@@ -259,29 +361,31 @@ export async function listLibrary(): Promise<LibraryListResult> {
   if (force === "local") {
     const localOk = await localLibraryReady(root);
     if (!localOk) {
-      return {
+      return emptyListResult({
         source: "none",
         root,
-        categories: [],
-        items: [],
         tip: `RESOURCES_ROOT no existe: ${root}`,
-      };
+      });
     }
     const items = await scanLocalLibrary(root);
     const categories = [...new Set(items.map((i) => i.category))].sort((a, b) =>
       a.localeCompare(b, "es"),
     );
-    return { source: "local", root, categories, items };
+    return {
+      source: "local",
+      root,
+      categories,
+      sections: buildSectionsForItems(items),
+      items,
+    };
   }
 
   if (!isR2Configured()) {
-    return {
+    return emptyListResult({
       source: "none",
       root: null,
-      categories: [],
-      items: [],
       tip: "Biblioteca en R2: configura R2_* en .env y ejecuta `pnpm sync:recursos`.",
-    };
+    });
   }
 
   const items = await scanR2Library();
@@ -292,6 +396,7 @@ export async function listLibrary(): Promise<LibraryListResult> {
     source: "r2",
     root: null,
     categories,
+    sections: buildSectionsForItems(items),
     items,
     tip:
       items.length === 0

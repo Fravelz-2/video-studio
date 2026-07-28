@@ -1,22 +1,23 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
 import { apiFetch } from "@/lib/api-fetch";
+import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import {
   emptyEditorProject,
   useProjectStore,
   type EditorAsset,
   type EditorModuleId,
 } from "@/stores/project-store";
+import { createId } from "@video-studio/core";
 
-type Props = { projectId: string };
+type Props = { projectId?: string };
 
 const LAST_MILE_MODULES = new Set<EditorModuleId>([
   "medios",
-  "ia",
   "texto",
   "audio",
   "ajustes",
@@ -35,7 +36,12 @@ function buildPayload() {
 }
 
 export function EditorClient({ projectId }: Props) {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const [draftId] = useState(() => createId());
+  const effectiveId = projectId ?? draftId;
+  const isDraft = !projectId;
+
   const project = useProjectStore((s) => s.project);
   const load = useProjectStore((s) => s.load);
   const setActiveModule = useProjectStore((s) => s.setActiveModule);
@@ -63,13 +69,22 @@ export function EditorClient({ projectId }: Props) {
       clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
+
+    if (isDraft) {
+      load(emptyEditorProject(effectiveId), []);
+      setSaveStatus("idle");
+      return () => {
+        ac.abort();
+      };
+    }
+
     void (async () => {
       try {
-        const res = await apiFetch(`/api/projects/${projectId}`, {
+        const res = await apiFetch(`/api/projects/${effectiveId}`, {
           signal: ac.signal,
         });
         if (!res.ok) {
-          if (!ac.signal.aborted) load(emptyEditorProject(projectId), []);
+          if (!ac.signal.aborted) load(emptyEditorProject(effectiveId), []);
           return;
         }
         const data = await res.json();
@@ -96,7 +111,7 @@ export function EditorClient({ projectId }: Props) {
           }),
         );
         // Ensure timeline id matches route (PATCH / load identity).
-        const p = { ...data.project, id: projectId };
+        const p = { ...data.project, id: effectiveId };
         load(p, assets);
         lastSerialized.current = JSON.stringify({
           name: p.name,
@@ -107,7 +122,7 @@ export function EditorClient({ projectId }: Props) {
         });
       } catch (err) {
         if ((err as { name?: string })?.name === "AbortError") return;
-        if (!ac.signal.aborted) load(emptyEditorProject(projectId), []);
+        if (!ac.signal.aborted) load(emptyEditorProject(effectiveId), []);
       }
     })();
     return () => {
@@ -117,7 +132,7 @@ export function EditorClient({ projectId }: Props) {
         saveTimer.current = null;
       }
     };
-  }, [projectId, load]);
+  }, [effectiveId, isDraft, load, setSaveStatus]);
 
   async function saveProjectNow(force = false) {
     if (savingRef.current) {
@@ -125,8 +140,31 @@ export function EditorClient({ projectId }: Props) {
       return;
     }
     const storeProject = useProjectStore.getState().project;
+    if (!storeProject) return;
+
+    if (isDraft) {
+      savingRef.current = true;
+      setSaveStatus("saving");
+      try {
+        const newId = await ensureProjectPersisted();
+        if (!newId) throw new Error("persist failed");
+        lastSerialized.current = buildPayload() ?? "";
+        setSaveStatus("saved");
+        router.replace(`/edit/${newId}`);
+      } catch {
+        setSaveStatus("error");
+      } finally {
+        savingRef.current = false;
+        if (pendingForceRef.current) {
+          pendingForceRef.current = false;
+          void saveProjectNow(true);
+        }
+      }
+      return;
+    }
+
     // Never PATCH route id with a different in-memory project (nav race).
-    if (!storeProject || storeProject.id !== projectId) return;
+    if (storeProject.id !== effectiveId) return;
     const payload = buildPayload();
     if (!payload) return;
     if (!force && payload === lastSerialized.current) {
@@ -138,19 +176,19 @@ export function EditorClient({ projectId }: Props) {
     savingRef.current = true;
     setSaveStatus("saving");
     try {
-      const res = await apiFetch(`/api/projects/${projectId}`, {
+      const res = await apiFetch(`/api/projects/${effectiveId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: payload,
       });
       if (!res.ok) throw new Error("save failed");
       // Drop result if user navigated away mid-save.
-      if (useProjectStore.getState().project?.id !== projectId) return;
+      if (useProjectStore.getState().project?.id !== effectiveId) return;
       lastSerialized.current = payload;
       const current = buildPayload();
       setSaveStatus(current === payload ? "saved" : "dirty");
     } catch {
-      if (useProjectStore.getState().project?.id === projectId) {
+      if (useProjectStore.getState().project?.id === effectiveId) {
         setSaveStatus("error");
       }
     } finally {
@@ -168,12 +206,14 @@ export function EditorClient({ projectId }: Props) {
 
   useEffect(() => {
     if (!project) return;
-    if (project.id !== projectId) return;
+    if (project.id !== effectiveId) return;
     const payload = buildPayload();
     if (!payload || payload === lastSerialized.current) return;
     if (useProjectStore.getState().saveStatus !== "dirty") {
       setSaveStatus("dirty");
     }
+    // Drafts only mark dirty; persist on explicit save / first upload.
+    if (isDraft) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       void saveProjectNow(false);
@@ -182,7 +222,7 @@ export function EditorClient({ projectId }: Props) {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on project
-  }, [project, projectId, setSaveStatus]);
+  }, [project, effectiveId, isDraft, setSaveStatus]);
 
   useEffect(() => {
     if (saveRequestNonce === 0) return;
@@ -212,7 +252,7 @@ export function EditorClient({ projectId }: Props) {
   return (
     <>
       <StudioShell
-        projectId={projectId}
+        projectId={project.id}
         onExport={() => useProjectStore.getState().openExportModal()}
       />
       <ClientExportDialog />

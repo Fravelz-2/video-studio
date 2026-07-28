@@ -1,6 +1,5 @@
 "use client";
 
-import { AutomatePanel } from "@/components/editor/AutomatePanel";
 import { AudioPanel } from "@/components/editor/AudioPanel";
 import { BackgroundsPanel } from "@/components/editor/BackgroundsPanel";
 import { CaptionsPanel } from "@/components/editor/CaptionsPanel";
@@ -39,8 +38,6 @@ export function StudioShell({ projectId, onExport }: Props) {
     switch (activeModule) {
       case "medios":
         return <MediaLibrary projectId={projectId} />;
-      case "ia":
-        return <AutomatePanel projectId={projectId} />;
       case "texto":
         return <CaptionsPanel />;
       case "elementos":

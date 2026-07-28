@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   IconMaximize,
+  IconMusic,
   IconPause,
   IconPlay,
   IconRepeat,
@@ -21,7 +22,11 @@ import {
 import {
   PROJECT_ASPECT_OPTIONS,
 } from "@/lib/project-format";
-import { getStudio, useProjectStore } from "@/stores/project-store";
+import {
+  getStudio,
+  useProjectStore,
+  type MediaPreviewSource,
+} from "@/stores/project-store";
 import {
   clipFilterCss,
   clipSpeedRate,
@@ -31,6 +36,237 @@ import {
   resolveLookAt,
   resolvePlaybackAt,
 } from "@video-studio/core";
+
+
+function PlayerSourceSwitcher() {
+  const playerSource = useProjectStore((s) => s.playerSource);
+  const mediaPreview = useProjectStore((s) => s.mediaPreview);
+  const setPlayerSource = useProjectStore((s) => s.setPlayerSource);
+
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-md border border-border bg-panel-elevated p-0.5"
+      role="tablist"
+      aria-label="Fuente del reproductor"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={playerSource === "timeline"}
+        onClick={() => setPlayerSource("timeline")}
+        className={`rounded px-2 py-0.5 text-base transition-colors ${
+          playerSource === "timeline"
+            ? "bg-accent-soft text-accent"
+            : "text-muted hover:text-foreground"
+        }`}
+      >
+        Timeline
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={playerSource === "media"}
+        disabled={!mediaPreview}
+        title={
+          mediaPreview
+            ? mediaPreview.label
+            : "Elige un medio en Recursos o Proyecto para previsualizar"
+        }
+        onClick={() => {
+          if (mediaPreview) setPlayerSource("media");
+        }}
+        className={`rounded px-2 py-0.5 text-base transition-colors disabled:opacity-40 ${
+          playerSource === "media"
+            ? "bg-accent-soft text-accent"
+            : "text-muted hover:text-foreground"
+        }`}
+      >
+        Preview
+      </button>
+    </div>
+  );
+}
+
+function MediaSourcePreview({ source }: { source: MediaPreviewSource }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [loop, setLoop] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const fps = 30;
+
+  useEffect(() => {
+    const el =
+      source.mediaKind === "audio" ? audioRef.current : videoRef.current;
+    if (!el || source.mediaKind === "image") return;
+    if (playing) {
+      void el.play().catch(() => setPlaying(false));
+    } else {
+      el.pause();
+    }
+  }, [playing, source.id, source.mediaKind]);
+
+  function seekTo(t: number) {
+    const next = Math.max(0, Math.min(duration || t, t));
+    setCurrent(next);
+    const el =
+      source.mediaKind === "audio" ? audioRef.current : videoRef.current;
+    if (el) {
+      try {
+        el.currentTime = next;
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function step(frames: number) {
+    seekTo(current + frames / fps);
+    setPlaying(false);
+  }
+
+  const progress = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+
+  return (
+    <>
+      <div className="relative min-h-0 flex-1 p-3">
+        <div className="relative flex h-full min-h-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
+          {source.mediaKind === "image" ? (
+            // eslint-disable-next-line @next/next/no-img-element -- auth-token media URL
+            <img
+              src={source.src}
+              alt={source.label}
+              className="max-h-full max-w-full object-contain"
+            />
+          ) : source.mediaKind === "audio" ? (
+            <div className="flex flex-col items-center gap-3 px-6 text-center">
+              <IconMusic className="h-12 w-12 text-audio" />
+              <p className="max-w-sm truncate text-sm text-foreground">
+                {source.label}
+              </p>
+              <audio
+                ref={audioRef}
+                src={source.src}
+                loop={loop}
+                preload="metadata"
+                onLoadedMetadata={(e) => {
+                  const d = e.currentTarget.duration;
+                  if (Number.isFinite(d)) setDuration(d);
+                }}
+                onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+                onEnded={() => {
+                  if (!loop) setPlaying(false);
+                }}
+              />
+            </div>
+          ) : (
+            <video
+              ref={videoRef}
+              src={source.src}
+              className="max-h-full max-w-full object-contain"
+              playsInline
+              loop={loop}
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                if (Number.isFinite(d)) setDuration(d);
+              }}
+              onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+              onEnded={() => {
+                if (!loop) setPlaying(false);
+              }}
+            />
+          )}
+          <div className="absolute bottom-2 left-2 z-10 max-w-[70%] truncate rounded bg-black/55 px-1.5 py-0.5 text-base text-white/85">
+            {source.label}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-[var(--layout-gap)] shrink-0 rounded-b-[var(--panel-radius)] bg-panel-elevated px-3 py-2">
+        <div className="mb-2">
+          <input
+            type="range"
+            min={0}
+            max={Math.max(duration, 0.01)}
+            step={1 / fps}
+            value={Math.min(current, duration || current)}
+            disabled={source.mediaKind === "image" || duration <= 0}
+            aria-label="Posición de preview"
+            aria-valuetext={formatTimecode(current, fps)}
+            onChange={(e) => seekTo(Number(e.target.value))}
+            className="studio-slider w-full"
+            style={{
+              background: `linear-gradient(to right, var(--accent) ${progress}%, var(--border) ${progress}%)`,
+            }}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <TimecodeInput
+            seconds={current}
+            fps={fps}
+            maxSeconds={duration || undefined}
+            onSeek={(t) => {
+              setPlaying(false);
+              seekTo(t);
+            }}
+          />
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              title="Frame anterior"
+              aria-label="Frame anterior"
+              disabled={source.mediaKind === "image"}
+              onClick={() => step(-1)}
+              className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-40"
+            >
+              <IconSkipBack className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              title={playing ? "Pausa" : "Play"}
+              aria-label={playing ? "Pausa" : "Reproducir"}
+              disabled={source.mediaKind === "image"}
+              onClick={() => setPlaying((p) => !p)}
+              className="rounded-full bg-accent p-2 text-white hover:bg-accent-hover disabled:opacity-40"
+            >
+              {playing ? (
+                <IconPause className="h-4 w-4" />
+              ) : (
+                <IconPlay className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              title="Frame siguiente"
+              aria-label="Frame siguiente"
+              disabled={source.mediaKind === "image"}
+              onClick={() => step(1)}
+              className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-40"
+            >
+              <IconSkipForward className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              title={loop ? "Loop activo" : "Activar loop"}
+              aria-label={loop ? "Desactivar loop" : "Activar loop"}
+              aria-pressed={loop}
+              disabled={source.mediaKind === "image"}
+              onClick={() => setLoop((v) => !v)}
+              className={`rounded p-1.5 hover:bg-panel-elevated disabled:opacity-40 ${
+                loop ? "text-accent" : "text-muted hover:text-foreground"
+              }`}
+            >
+              <IconRepeat className="h-4 w-4" />
+            </button>
+          </div>
+          <span className="text-base text-muted">Preview de medio</span>
+        </div>
+      </div>
+    </>
+  );
+}
 
 export function PreviewPlayer() {
   const router = useRouter();
@@ -45,6 +281,8 @@ export function PreviewPlayer() {
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
   const applyProjectFormat = useProjectStore((s) => s.applyProjectFormat);
   const setEditorNotice = useProjectStore((s) => s.setEditorNotice);
+  const playerSource = useProjectStore((s) => s.playerSource);
+  const mediaPreview = useProjectStore((s) => s.mediaPreview);
   const studio = getStudio(project);
   const [formatOpen, setFormatOpen] = useState(false);
   const [stillBusy, setStillBusy] = useState(false);
@@ -58,6 +296,7 @@ export function PreviewPlayer() {
   const seekingRef = useRef(false);
   /** While playing a video clip, playhead is driven by the element — not RAF. */
   const videoDrivenRef = useRef(false);
+  const timelineMode = playerSource === "timeline";
 
   useEffect(() => {
     loopRef.current = loop;
@@ -96,11 +335,13 @@ export function PreviewPlayer() {
   const suggestMobile = isLandscapeCanvas && primaryLooksPortrait;
 
   useEffect(() => {
+    if (!timelineMode) return;
     setMediaDuration(duration);
-  }, [duration, setMediaDuration]);
+  }, [duration, setMediaDuration, timelineMode]);
 
   /** If import probe failed, learn real duration from the element and fix the clip. */
   useEffect(() => {
+    if (!timelineMode) return;
     const v = videoRef.current;
     if (!v || !previewSrc || !primary || !primaryAsset) return;
 
@@ -143,10 +384,11 @@ export function PreviewPlayer() {
     v.addEventListener("loadedmetadata", onMeta);
     if (v.readyState >= 1) onMeta();
     return () => v.removeEventListener("loadedmetadata", onMeta);
-  }, [previewSrc, primary?.clip.id, primaryAsset?.id]);
+  }, [previewSrc, primary?.clip.id, primaryAsset?.id, timelineMode]);
 
   /** Keep element props in sync (volume / rate / mute). */
   useEffect(() => {
+    if (!timelineMode) return;
     const v = videoRef.current;
     if (!v) return;
     v.loop = false;
@@ -159,13 +401,14 @@ export function PreviewPlayer() {
     const clipRate = primary ? clipSpeedRate(primary.clip) : 1;
     v.playbackRate = playbackRate * clipRate;
     v.muted = muteVideo;
-  }, [studio, playhead, primary, muteVideo, playbackRate, previewSrc]);
+  }, [studio, playhead, primary, muteVideo, playbackRate, previewSrc, timelineMode]);
 
   /**
    * Seek video to mediaTime when paused / scrubbing / clip changes.
    * While video-driven playback is active, do NOT fight the decoder with seeks.
    */
   useEffect(() => {
+    if (!timelineMode) return;
     const v = videoRef.current;
     if (!v || !primary || !previewSrc) return;
     if (videoDrivenRef.current && playing && !scrubbing.current) return;
@@ -192,7 +435,7 @@ export function PreviewPlayer() {
       seekingRef.current = false;
       v.removeEventListener("seeked", onSeeked);
     };
-  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing]);
+  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing, timelineMode]);
 
   /**
    * Playback engine:
@@ -200,6 +443,12 @@ export function PreviewPlayer() {
    * - Gaps / no video: RAF advances playhead until the next clip or end.
    */
   useEffect(() => {
+    if (!timelineMode) {
+      videoDrivenRef.current = false;
+      const v = videoRef.current;
+      if (v && !v.paused) v.pause();
+      return;
+    }
     if (!playing) {
       videoDrivenRef.current = false;
       const v = videoRef.current;
@@ -413,7 +662,7 @@ export function PreviewPlayer() {
       const v = videoRef.current;
       if (v && !v.paused) v.pause();
     };
-  }, [playing, playbackRate, previewSrc]);
+  }, [playing, playbackRate, previewSrc, timelineMode]);
 
   function step(frames: number) {
     seekRelative(frames / fps);
@@ -460,13 +709,25 @@ export function PreviewPlayer() {
       ref={sectionRef}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
     >
-      <div className="flex items-center px-3 py-1.5">
+      <div className="flex items-center gap-3 px-3 py-1.5">
         <h2 className="text-xs font-medium text-muted">Reproductor</h2>
-        {playbackRate !== 1 ? (
-          <span className="ml-2 text-base text-accent">{playbackRate}x</span>
+        <PlayerSourceSwitcher />
+        {timelineMode && playbackRate !== 1 ? (
+          <span className="text-base text-accent">{playbackRate}x</span>
         ) : null}
       </div>
 
+      {!timelineMode && mediaPreview ? (
+        <MediaSourcePreview key={mediaPreview.id} source={mediaPreview} />
+      ) : !timelineMode && !mediaPreview ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-muted">
+          <p className="text-sm">Sin medio en preview</p>
+          <p className="text-base">
+            Abre Recursos o Proyecto y pulsa un archivo para previsualizarlo aquí.
+          </p>
+        </div>
+      ) : (
+      <>
       <div className="relative min-h-0 flex-1 p-3">
         <div className="relative h-full min-h-0 overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
           <VideoCanvas
@@ -700,7 +961,8 @@ export function PreviewPlayer() {
           </div>
         </div>
       </div>
-
+      </>
+      )}
     </section>
   );
 }
