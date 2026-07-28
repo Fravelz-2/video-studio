@@ -14,6 +14,11 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored OpenVid / FFmpeg WASM (not app source)
     "public/openvid/**",
+    // Local symlink/copy of workspace packages (gitignored artifact)
+    "packages/**",
+    "node_modules/**",
+    "test-results/**",
+    "screenshots/**",
   ]),
 ]);
 
