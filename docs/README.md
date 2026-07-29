@@ -19,7 +19,7 @@ Internal product and engineering docs for **Video Studio**: a hybrid web video e
 | Stack | [tech-stack](stack/tech-stack.md), [local-dev](stack/local-dev.md) |
 | Editor | [ui-layout](editor/ui-layout.md), [tools-catalog](editor/tools-catalog.md), [timeline-spec](editor/timeline-spec.md) |
 | Automation | [presets](automation/presets.md), [pipeline-engine](automation/pipeline-engine.md), [default-five](automation/default-five.md) |
-| Superpowers | [specs](superpowers/specs/), [plans](superpowers/plans/) — A/C/B automate specs dated 2026-07-25 |
+| Superpowers | [specs](superpowers/specs/), [plans](superpowers/plans/) — A/C/B automate specs dated 2026-07-25; project templates [spec](superpowers/specs/2026-07-28-project-templates-design.md) / [plan](superpowers/plans/2026-07-28-project-templates.md) |
 | AI | [capabilities](ai/capabilities.md), [providers](ai/providers.md), [prompts-and-schemas](ai/prompts-and-schemas.md) |
 | Agents (HTTP ops) | Served at `/docs` — source [`apps/web/content/agents/`](../apps/web/content/agents/), entry [`llms.txt`](../apps/web/public/llms.txt) |
 | Codebase | [structure](codebase/structure.md), [conventions](codebase/conventions.md) |

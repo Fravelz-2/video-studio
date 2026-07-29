@@ -1,5 +1,9 @@
 import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import {
+  parseStoredBindings,
+  parseVariableValues,
+} from "@/lib/templates/serialize";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 
@@ -66,7 +70,10 @@ export async function GET(_req: Request, { params }: Params) {
       width: project.width,
       height: project.height,
       transcriptId: project.transcriptId,
+      sourceTemplateId: project.sourceTemplateId,
+      variableValues: parseVariableValues(project.variableValuesJson),
     },
+    templateBindings: parseStoredBindings(project.variableValuesJson),
     assets,
     jobs: project.jobs,
     transcript,

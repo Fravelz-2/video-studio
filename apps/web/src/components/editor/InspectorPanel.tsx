@@ -26,6 +26,7 @@ import {
   type AnimProperty,
   type ClipFilterId,
   type ClipTransitionType,
+  type TemplateVariableKey,
   type TextBackgroundFit,
 } from "@video-studio/core";
 
@@ -301,6 +302,53 @@ export function InspectorPanel() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {selectedEl ? (
           <Accordion title="Propiedades" defaultOpen>
+            <label className="mb-3 block text-base text-muted">
+              Vincular a variable…
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const key = e.target.value as TemplateVariableKey | "";
+                  e.target.value = "";
+                  if (!key) return;
+                  const add = useProjectStore.getState().addDraftTemplateBinding;
+                  if (key === "color") {
+                    if (selectedEl.type === "text") {
+                      add({
+                        variableKey: "color",
+                        target: {
+                          kind: "canvasTextColor",
+                          elementId: selectedEl.id,
+                        },
+                      });
+                    } else if (selectedEl.type === "svg") {
+                      add({
+                        variableKey: "color",
+                        target: {
+                          kind: "canvasSvgColor",
+                          elementId: selectedEl.id,
+                        },
+                      });
+                    }
+                    return;
+                  }
+                  if (selectedEl.type === "text") {
+                    add({
+                      variableKey: key,
+                      target: {
+                        kind: "canvasTextContent",
+                        elementId: selectedEl.id,
+                      },
+                    });
+                  }
+                }}
+                className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
+              >
+                <option value="">Elegir…</option>
+                <option value="url">URL</option>
+                <option value="texto">Texto</option>
+                <option value="color">Color</option>
+              </select>
+            </label>
             <SliderRow
               label="Opacidad"
               keyframeProperty="opacity"
@@ -801,7 +849,31 @@ export function InspectorPanel() {
                 {multiCount} clips seleccionados — se aplican a todos. Los
                 sliders muestran el clip primario.
               </p>
-            ) : null}
+            ) : (
+              <label className="mb-3 block text-base text-muted">
+                Vincular a variable…
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const key = e.target.value as TemplateVariableKey | "";
+                    e.target.value = "";
+                    if (key !== "logo" || !found) return;
+                    useProjectStore.getState().addDraftTemplateBinding({
+                      variableKey: "logo",
+                      target: {
+                        kind: "clipAssetId",
+                        trackId: found.track.id,
+                        clipId: clip.id,
+                      },
+                    });
+                  }}
+                  className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
+                >
+                  <option value="">Elegir…</option>
+                  <option value="logo">Logo (reemplazar asset)</option>
+                </select>
+              </label>
+            )}
             <Accordion title="Transformar">
               <div className="mb-2 flex flex-wrap gap-1">
                 <button

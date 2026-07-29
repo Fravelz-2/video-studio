@@ -8,6 +8,8 @@ import {
   StudioDropdown,
 } from "@/components/editor/StudioDropdown";
 import { ProjectsModal } from "@/components/editor/ProjectsModal";
+import { SaveTemplateDialog } from "@/components/editor/SaveTemplateDialog";
+import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
 import { useProjectStore } from "@/stores/project-store";
 
 export type HeaderMenuId =
@@ -50,9 +52,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const commit = useProjectStore((s) => s.commit);
   const toggleShortcutsHelp = useProjectStore((s) => s.toggleShortcutsHelp);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
+  const draftBindings = useProjectStore((s) => s.draftTemplateBindings);
 
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [nameMenu, setNameMenu] = useState(menu);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   if (menu !== nameMenu) {
     setNameMenu(menu);
     if (menu === "proyecto") setNameDraft(project?.name ?? "");
@@ -138,10 +143,29 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownSeparator />
                 <div className="px-1 py-0.5">
                   <CreateProjectButton
-                    label="Nuevo proyecto"
+                    label="En blanco"
                     className="flex w-full flex-col items-start rounded px-2 py-2 text-left text-xs font-medium hover:bg-panel-elevated disabled:opacity-50"
                   />
                 </div>
+                <DropdownItem
+                  label="Desde plantilla…"
+                  hint="Variables"
+                  onClick={() =>
+                    run(() => {
+                      setPickerOpen(true);
+                    })
+                  }
+                />
+                {project ? (
+                  <DropdownItem
+                    label="Guardar como plantilla…"
+                    onClick={() =>
+                      run(() => {
+                        setSaveTemplateOpen(true);
+                      })
+                    }
+                  />
+                ) : null}
                 <DropdownItem
                   label="Proyectos…"
                   hint="Lista y ficha"
@@ -394,6 +418,19 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
       </div>
 
       <ProjectsModal />
+      <TemplatePickerDialog
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+      />
+      {project ? (
+        <SaveTemplateDialog
+          open={saveTemplateOpen}
+          onClose={() => setSaveTemplateOpen(false)}
+          projectId={project.id}
+          projectName={project.name}
+          bindings={draftBindings}
+        />
+      ) : null}
     </>
   );
 }

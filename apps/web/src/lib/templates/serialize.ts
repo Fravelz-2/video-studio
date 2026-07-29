@@ -34,8 +34,19 @@ export function parseTemplateAssetIds(raw: string): string[] {
 }
 
 export function parseVariableValues(raw: string): TemplateVariableValues {
-  const parsed = safeJsonParse<TemplateVariableValues>(raw);
-  return parsed.ok ? parsed.value : {};
+  const parsed = safeJsonParse<TemplateVariableValues & { _bindings?: unknown }>(
+    raw,
+  );
+  if (!parsed.ok) return {};
+  const { _bindings: _ignored, ...values } = parsed.value;
+  void _ignored;
+  return values;
+}
+
+export function parseStoredBindings(raw: string): TemplateBinding[] {
+  const parsed = safeJsonParse<{ _bindings?: TemplateBinding[] }>(raw);
+  if (!parsed.ok || !parsed.value._bindings) return [];
+  return parsed.value._bindings;
 }
 
 export function templateListItem(row: TemplateRow) {

@@ -14,6 +14,8 @@ import type {
   MockupState,
   Project,
   StudioExtras,
+  TemplateBinding,
+  TemplateVariableValues,
   Track,
   Transform,
 } from "@video-studio/core";
@@ -26,6 +28,7 @@ import {
   createId,
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
+  MIN_TIMELINE_DURATION_SEC,
   deleteClipKeyframe,
   deleteStudioKeyframe,
   elementTimelineBounds,
@@ -183,8 +186,20 @@ type EditorState = {
   saveRequestNonce: number;
   selectedAnimProperty: AnimProperty | null;
   graphEditorOpen: boolean;
+  sourceTemplateId: string | null;
+  variableValues: TemplateVariableValues;
+  templateBindings: TemplateBinding[];
+  draftTemplateBindings: TemplateBinding[];
   setProject: (p: Project) => void;
-  load: (p: Project, assets?: EditorAsset[]) => void;
+  load: (
+    p: Project,
+    assets?: EditorAsset[],
+    meta?: {
+      sourceTemplateId?: string | null;
+      variableValues?: TemplateVariableValues;
+      templateBindings?: TemplateBinding[];
+    },
+  ) => void;
   setAssets: (assets: EditorAsset[]) => void;
   selectClip: (
     id: string | null,
@@ -202,6 +217,8 @@ type EditorState = {
   seekToStart: () => void;
   seekToEnd: () => void;
   setMediaDuration: (sec: number) => void;
+  /** Manual composition length floor (seconds). Content can still extend it. */
+  setTimelineDurationSec: (sec: number) => void;
   setPlayerSource: (source: "timeline" | "media") => void;
   openMediaPreview: (source: MediaPreviewSource) => void;
   clearMediaPreview: () => void;
@@ -233,6 +250,10 @@ type EditorState = {
   openExportModal: () => void;
   closeExportModal: () => void;
   setEditorNotice: (msg: string | null) => void;
+  setVariableValues: (values: TemplateVariableValues) => void;
+  addDraftTemplateBinding: (binding: TemplateBinding) => void;
+  clearDraftTemplateBindings: () => void;
+  applyVariablesRemote: () => Promise<{ ok: boolean; error?: string }>;
   toggleSnap: () => void;
   setSnapEnabled: (on: boolean) => void;
   setDropCaret: (caret: DropCaretState) => void;
@@ -574,8 +595,12 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   gestureBaseline: null,
   selectedAnimProperty: null,
   graphEditorOpen: false,
+  sourceTemplateId: null,
+  variableValues: {},
+  templateBindings: [],
+  draftTemplateBindings: [],
   setProject: (p) => set({ project: p, saveStatus: "dirty" }),
-  load: (p, assets = []) => {
+  load: (p, assets = [], meta) => {
     const migrated = migrateProjectAnimation({
       ...p,
       studio: ensureStudio(p),
@@ -609,6 +634,10 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       mediaDuration: compositionDuration(migrated),
       selectedAnimProperty: null,
       graphEditorOpen: false,
+      sourceTemplateId: meta?.sourceTemplateId ?? null,
+      variableValues: meta?.variableValues ?? {},
+      templateBindings: meta?.templateBindings ?? [],
+      draftTemplateBindings: [],
     });
   },
   setAssets: (assets) => set({ assets }),
@@ -725,6 +754,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
       mediaDuration:
         Number.isFinite(sec) && sec > 0 ? sec : DEFAULT_TIMELINE_DURATION_SEC,
     }),
+  setTimelineDurationSec: (sec) => {
+    const { project, commit, playhead } = get();
+    if (!project) return;
+    const nextSec = Number.isFinite(sec)
+      ? Math.max(MIN_TIMELINE_DURATION_SEC, sec)
+      : DEFAULT_TIMELINE_DURATION_SEC;
+    const next = withStudio(project, { timelineDurationSec: nextSec });
+    commit(next);
+    const dur = compositionDuration(next);
+    if (playhead > dur) set({ playhead: dur });
+  },
   setPlayerSource: (source) => {
     set({ playerSource: source, playing: false });
   },
@@ -824,6 +864,62 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   openExportModal: () => set({ exportModalOpen: true }),
   closeExportModal: () => set({ exportModalOpen: false }),
   setEditorNotice: (msg) => set({ editorNotice: msg }),
+  setVariableValues: (values) => set({ variableValues: values }),
+  addDraftTemplateBinding: (binding) =>
+    set((s) => {
+      const key = `${binding.variableKey}:${JSON.stringify(binding.target)}`;
+      if (
+        s.draftTemplateBindings.some(
+          (b) => `${b.variableKey}:${JSON.stringify(b.target)}` === key,
+        )
+      ) {
+        return s;
+      }
+      return {
+        draftTemplateBindings: [...s.draftTemplateBindings, binding],
+      };
+    }),
+  clearDraftTemplateBindings: () => set({ draftTemplateBindings: [] }),
+  applyVariablesRemote: async () => {
+    const { project, variableValues, sourceTemplateId } = get();
+    if (!project || !sourceTemplateId) {
+      return { ok: false, error: "Sin plantilla de origen" };
+    }
+    try {
+      const { apiFetch } = await import("@/lib/api-fetch");
+      const res = await apiFetch(
+        `/api/projects/${project.id}/apply-variables`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ values: variableValues }),
+        },
+      );
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        return { ok: false, error: body?.error ?? `HTTP ${res.status}` };
+      }
+      const data = (await res.json()) as {
+        project: Project & {
+          sourceTemplateId?: string | null;
+          variableValues?: TemplateVariableValues;
+        };
+      };
+      set({
+        project: {
+          ...data.project,
+          studio: ensureStudio(data.project),
+        },
+        variableValues: data.project.variableValues ?? variableValues,
+        saveStatus: "dirty",
+      });
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "No se pudieron aplicar las variables" };
+    }
+  },
   setDropCaret: (caret) => set({ dropCaret: caret }),
   setWorkArea: (area) => {
     if (!area) {

@@ -4,11 +4,19 @@ import type { ReactNode } from "react";
 import { useThemeStore } from "@/stores/theme-store";
 import type { UiTheme } from "@/lib/theme";
 import { ClientExportInline } from "@/components/editor/ClientExportDialog";
+import { EditableNumber } from "@/components/editor/EditableNumber";
+import { VariablesPanel } from "@/components/editor/VariablesPanel";
 import {
   PROJECT_ASPECT_OPTIONS,
   PROJECT_SIZE_PRESETS,
 } from "@/lib/project-format";
 import { getStudio, useProjectStore } from "@/stores/project-store";
+import {
+  compositionDuration,
+  contentDuration,
+  MIN_TIMELINE_DURATION_SEC,
+  timelineDurationFloor,
+} from "@video-studio/core";
 
 const THEME_OPTIONS: Array<{ id: UiTheme; label: string }> = [
   { id: "dark", label: "Oscuro" },
@@ -45,6 +53,46 @@ function ThemeSettingsSection() {
             {opt.label}
           </button>
         ))}
+      </div>
+    </section>
+  );
+}
+
+function ProjectDurationSection() {
+  const project = useProjectStore((s) => s.project);
+  const setTimelineDurationSec = useProjectStore(
+    (s) => s.setTimelineDurationSec,
+  );
+
+  if (!project) return null;
+
+  const effective = compositionDuration(project);
+  const floor = timelineDurationFloor(project);
+  const content = contentDuration(project);
+  const contentExtends = content > floor + 1e-3;
+
+  return (
+    <section>
+      <SectionLabel>Duración</SectionLabel>
+      <div className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
+        <div className="min-w-0">
+          <p className="text-xs text-foreground">Timeline</p>
+          <p className="text-[11px] text-muted">
+            {contentExtends
+              ? `Contenido ${content.toFixed(1)}s · piso ${floor.toFixed(1)}s`
+              : "Mínimo editable; el contenido puede alargarla"}
+          </p>
+        </div>
+        <EditableNumber
+          value={effective}
+          min={MIN_TIMELINE_DURATION_SEC}
+          max={3600}
+          step={0.1}
+          suffix="s"
+          display={`${effective.toFixed(1)}s`}
+          title="Duración de la composición (clic para editar)"
+          onChange={(v) => setTimelineDurationSec(v)}
+        />
       </div>
     </section>
   );
@@ -135,8 +183,10 @@ export function SettingsPanel() {
         <h2 className="text-sm font-medium">Ajustes</h2>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
+        <VariablesPanel />
         <ThemeSettingsSection />
         <ProjectFormatSection />
+        <ProjectDurationSection />
         <section>
           <SectionLabel>Exportar</SectionLabel>
           <ClientExportInline compact />

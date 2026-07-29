@@ -13,10 +13,16 @@ Base: `http://127.0.0.1:3000` (local). Auth: [Auth](/docs/auth).
 | GET | `/api/presets` | Lista pipelines canónicos |
 | GET | `/api/projects` | Hasta 50 proyectos |
 | POST | `/api/projects` | `{ name? }` |
-| GET | `/api/projects/:id` | Proyecto + assets + jobs recientes |
+| POST | `/api/projects/from-template` | `{ templateId, name?, values? }` → instancia |
+| POST | `/api/projects/:id/apply-variables` | Reaplica `url`/`texto`/`logo`/`color` |
+| GET | `/api/projects/:id` | Proyecto + assets + jobs recientes (+ `sourceTemplateId` / `variableValues`) |
 | PATCH | `/api/projects/:id` | name / fps / size / timeline |
 | DELETE | `/api/projects/:id` | Borra proyecto |
 | POST | `/api/projects/from-prompt` | Prompt → proyecto borrador (experimental) |
+| GET | `/api/templates` | Lista plantillas (sistema + usuario) |
+| POST | `/api/templates` | `{ projectId, name?, bindings? }` guardar como plantilla |
+| GET | `/api/templates/:id` | Detalle + snapshot + bindings |
+| DELETE | `/api/templates/:id` | Solo `origin: user` |
 | GET | `/api/assets` | Hasta 50 assets |
 | POST | `/api/assets` | multipart `file` (+ `projectId` opcional) |
 | GET | `/api/assets/:id/timeline-preview` | Estado / encola preview |

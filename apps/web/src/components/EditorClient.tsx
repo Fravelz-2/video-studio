@@ -112,7 +112,11 @@ export function EditorClient({ projectId }: Props) {
         );
         // Ensure timeline id matches route (PATCH / load identity).
         const p = { ...data.project, id: effectiveId };
-        load(p, assets);
+        load(p, assets, {
+          sourceTemplateId: data.project.sourceTemplateId ?? null,
+          variableValues: data.project.variableValues ?? {},
+          templateBindings: data.templateBindings ?? [],
+        });
         lastSerialized.current = JSON.stringify({
           name: p.name,
           width: p.width,

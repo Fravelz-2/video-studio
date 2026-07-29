@@ -3,21 +3,19 @@ import {
   applyVariablesBodySchema,
   safeJsonParse,
   type Project,
-  type TemplateBinding,
   type TemplateVariableValues,
 } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
-import { parseVariableValues } from "@/lib/templates/serialize";
+import {
+  parseStoredBindings,
+  parseVariableValues,
+} from "@/lib/templates/serialize";
 
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
-
-type StoredVariableValues = TemplateVariableValues & {
-  _bindings?: TemplateBinding[];
-};
 
 export async function POST(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "projects-apply-variables");
@@ -85,11 +83,9 @@ export async function POST(req: Request, { params }: Params) {
     );
   }
 
-  const stored = parseVariableValues(
-    existing.variableValuesJson,
-  ) as StoredVariableValues;
-  const { _bindings, ...prevValues } = stored;
-  if (!_bindings?.length) {
+  const prevValues = parseVariableValues(existing.variableValuesJson);
+  const instanceBindings = parseStoredBindings(existing.variableValuesJson);
+  if (!instanceBindings.length) {
     return NextResponse.json(
       { error: "instance bindings missing" },
       { status: 400 },
@@ -108,7 +104,7 @@ export async function POST(req: Request, { params }: Params) {
 
   const { project: applied, warnings } = applyTemplateVariables(
     project,
-    _bindings,
+    instanceBindings,
     mergedValues,
   );
 
@@ -118,7 +114,7 @@ export async function POST(req: Request, { params }: Params) {
       timelineJson: JSON.stringify(applied),
       variableValuesJson: JSON.stringify({
         ...mergedValues,
-        _bindings,
+        _bindings: instanceBindings,
       }),
       width: applied.width,
       height: applied.height,
