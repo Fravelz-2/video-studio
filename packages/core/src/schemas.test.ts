@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   createJobBodySchema,
+  createTemplateBodySchema,
+  fromTemplateBodySchema,
   patchProjectBodySchema,
   stepOptionsSchema,
+  templateVariableValuesSchema,
 } from "./schemas";
 
 describe("stepOptionsSchema", () => {
@@ -63,5 +66,38 @@ describe("patchProjectBodySchema timeline size", () => {
       timeline: { tracks: [] },
     });
     assert.equal(r.success, true);
+  });
+});
+
+describe("template schemas", () => {
+  it("validates color hex on values", () => {
+    assert.equal(
+      templateVariableValuesSchema.safeParse({ color: "red" }).success,
+      false,
+    );
+    assert.equal(
+      templateVariableValuesSchema.safeParse({ color: "#abc" }).success,
+      true,
+    );
+    assert.equal(
+      templateVariableValuesSchema.safeParse({ color: "#aabbcc" }).success,
+      true,
+    );
+  });
+
+  it("requires projectId / templateId", () => {
+    assert.equal(createTemplateBodySchema.safeParse({}).success, false);
+    assert.equal(
+      createTemplateBodySchema.safeParse({ projectId: "p1" }).success,
+      true,
+    );
+    assert.equal(fromTemplateBodySchema.safeParse({}).success, false);
+    assert.equal(
+      fromTemplateBodySchema.safeParse({
+        templateId: "t1",
+        values: { url: "https://x.test" },
+      }).success,
+      true,
+    );
   });
 });

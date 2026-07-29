@@ -139,3 +139,57 @@ export const patchProjectBodySchema = z.object({
   height: z.number().optional(),
   fps: z.number().optional(),
 });
+
+export const templateVariableValuesSchema = z.object({
+  url: z.string().optional(),
+  texto: z.string().optional(),
+  logo: z.string().optional(),
+  color: z
+    .string()
+    .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
+    .optional(),
+});
+
+const templateBindingTargetSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("canvasTextContent"),
+    elementId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("canvasTextColor"),
+    elementId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("canvasSvgColor"),
+    elementId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("lookBackgroundColor"),
+  }),
+  z.object({
+    kind: z.literal("clipAssetId"),
+    trackId: z.string().min(1),
+    clipId: z.string().min(1),
+  }),
+]);
+
+export const templateBindingSchema = z.object({
+  variableKey: z.enum(["url", "texto", "logo", "color"]),
+  target: templateBindingTargetSchema,
+});
+
+export const createTemplateBodySchema = z.object({
+  projectId: z.string().min(1),
+  name: z.string().min(1).max(200).optional(),
+  bindings: z.array(templateBindingSchema).max(200).optional(),
+});
+
+export const fromTemplateBodySchema = z.object({
+  templateId: z.string().min(1),
+  name: z.string().min(1).max(200).optional(),
+  values: templateVariableValuesSchema.optional(),
+});
+
+export const applyVariablesBodySchema = z.object({
+  values: templateVariableValuesSchema,
+});
