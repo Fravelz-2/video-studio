@@ -96,8 +96,8 @@ export function wouldOverlap(
 
 /**
  * Find a valid non-overlapping start.
- * - snap-edge: if desired overlaps, try nearest edge placements within threshold;
- *   if none within threshold, still pick closest valid edge (CapCut-like stick).
+ * - snap-edge: if desired overlaps, magnet to the nearest free edge only when
+ *   that edge is within `edgeSnapThresholdSec`; otherwise return null.
  * - strict: return null if desired overlaps (no teleport).
  */
 export function findNonOverlappingPlacement(

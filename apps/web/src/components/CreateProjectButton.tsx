@@ -22,6 +22,8 @@ export function CreateProjectButton({
       <button
         type="button"
         disabled={busy}
+        aria-busy={busy}
+        aria-label={busy ? "Creando proyecto" : label}
         className={className}
         onClick={() => {
           void (async () => {
@@ -46,7 +48,9 @@ export function CreateProjectButton({
         {busy ? "Creando…" : label}
       </button>
       {error ? (
-        <span className="mt-0.5 px-2 text-base text-danger">{error}</span>
+        <span role="alert" aria-live="assertive" className="mt-0.5 px-2 text-base text-danger">
+          {error}
+        </span>
       ) : null}
     </span>
   );

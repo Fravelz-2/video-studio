@@ -38,6 +38,7 @@ export async function fitVerticalFace(
   const y = Math.max(0, Math.round((h - cropH) / 2));
 
   await mkdir(path.dirname(output), { recursive: true });
+  const hasAudio = Boolean(probe.audioCodec);
   await runCommand(getFfmpegPath(), [
     "-y",
     "-i",
@@ -50,10 +51,9 @@ export async function fitVerticalFace(
     "veryfast",
     "-crf",
     "23",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
+    ...(hasAudio
+      ? (["-c:a", "aac", "-b:a", "192k"] as const)
+      : (["-an"] as const)),
     "-movflags",
     "+faststart",
     output,
@@ -103,6 +103,8 @@ export async function trimSegment(
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
   const dur = Math.max(0.1, endSec - startSec);
+  const probe = await probeFile(input);
+  const hasAudio = Boolean(probe.audioCodec);
   await runCommand(getFfmpegPath(), [
     "-y",
     "-ss",
@@ -117,8 +119,7 @@ export async function trimSegment(
     "veryfast",
     "-crf",
     "23",
-    "-c:a",
-    "aac",
+    ...(hasAudio ? (["-c:a", "aac"] as const) : (["-an"] as const)),
     output,
   ]);
 }

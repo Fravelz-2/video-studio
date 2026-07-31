@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { TemplateBinding } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { apiFetch } from "@/lib/api-fetch";
@@ -20,6 +20,8 @@ export function SaveTemplateDialog({
   projectName,
   bindings,
 }: Props) {
+  const nameId = useId();
+  const errorId = useId();
   const [name, setName] = useState(
     projectName ? `${projectName} (plantilla)` : "Nueva plantilla",
   );
@@ -58,7 +60,7 @@ export function SaveTemplateDialog({
     <StudioDialog open={open} title="Guardar como plantilla" onClose={onClose}>
       {done ? (
         <div className="space-y-3">
-          <p className="text-xs text-foreground">
+          <p className="text-xs text-foreground" role="status">
             Plantilla guardada. Aparecerá en Proyectos → Plantillas.
           </p>
           <div className="flex justify-end">
@@ -73,12 +75,19 @@ export function SaveTemplateDialog({
         </div>
       ) : (
         <div className="space-y-4">
-          {error ? <p className="text-base text-danger">{error}</p> : null}
-          <label className="block text-base text-muted">
+          {error ? (
+            <p id={errorId} className="text-base text-danger" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <label htmlFor={nameId} className="block text-base text-muted">
             Nombre
             <input
+              id={nameId}
               value={name}
               onChange={(e) => setName(e.target.value)}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : undefined}
               className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
             />
           </label>
@@ -97,6 +106,7 @@ export function SaveTemplateDialog({
             <button
               type="button"
               disabled={busy || !name.trim()}
+              aria-busy={busy}
               onClick={() => void submit()}
               className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >

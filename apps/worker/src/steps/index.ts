@@ -33,7 +33,20 @@ import {
 import { spawn } from "node:child_process";
 import { access, copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { StepHandler } from "./types";
+
+type Word = { id?: string; start: number; end: number; text: string };
+
+function parseTranscriptWords(wordsJson: string | null | undefined): Word[] {
+  if (!wordsJson) return [];
+  try {
+    const parsed = JSON.parse(wordsJson) as unknown;
+    return Array.isArray(parsed) ? (parsed as Word[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 const probe: StepHandler = async (ctx) => {
   await ctx.updateProgress(10);
@@ -192,7 +205,7 @@ async function runWhisper(
   }
 
   const script = path.resolve(
-    path.dirname(new URL(import.meta.url).pathname),
+    path.dirname(fileURLToPath(import.meta.url)),
     "../../python/transcribe.py",
   );
   try {
@@ -407,13 +420,7 @@ const autoZoom: StepHandler = async (ctx) => {
     where: { projectId: ctx.project.id },
     orderBy: { createdAt: "desc" },
   });
-  const words = tr
-    ? (JSON.parse(tr.wordsJson) as Array<{
-        start: number;
-        end: number;
-        text: string;
-      }>)
-    : [];
+  const words = parseTranscriptWords(tr?.wordsJson);
 
   let peaks = pickSpeechDensityPeaks(words, {
     windowSec: 2.5,
@@ -516,13 +523,23 @@ const bedMusic: StepHandler = async (ctx) => {
     return { project: ctx.project };
   }
   const out = path.join(ctx.workDir, "with-music.mp4");
-  await mixBedMusic({
-    input: ctx.workingPath,
-    music: musicFile,
-    output: out,
-    musicVolume: 0.14,
-    duck: true,
-  });
+  try {
+    await mixBedMusic({
+      input: ctx.workingPath,
+      music: musicFile,
+      output: out,
+      musicVolume: 0.14,
+      duck: true,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/requires an audio stream/i.test(msg)) {
+      await ctx.log("bed-music skipped — program has no audio stream");
+      await ctx.updateProgress(100);
+      return { project: ctx.project };
+    }
+    throw err;
+  }
   await ctx.log(`bed-music mixed with ducking from ${path.basename(musicFile)}`);
   await ctx.updateProgress(100);
   return { project: ctx.project, workingPath: out };
@@ -558,13 +575,7 @@ const highlightDetect: StepHandler = async (ctx) => {
     where: { projectId: ctx.project.id },
     orderBy: { createdAt: "desc" },
   });
-  const words = tr
-    ? (JSON.parse(tr.wordsJson) as Array<{
-        start: number;
-        end: number;
-        text: string;
-      }>)
-    : [];
+  const words = parseTranscriptWords(tr?.wordsJson);
   if (!words.length) {
     throw new Error(
       "No transcript words — run transcribe with Whisper first (or seed words for tests)",
@@ -624,13 +635,7 @@ const clipBatch: StepHandler = async (ctx) => {
     where: { projectId: ctx.project.id },
     orderBy: { createdAt: "desc" },
   });
-  const words = tr
-    ? (JSON.parse(tr.wordsJson) as Array<{
-        start: number;
-        end: number;
-        text: string;
-      }>)
-    : [];
+  const words = parseTranscriptWords(tr?.wordsJson);
 
   for (let i = 0; i < selected.length; i++) {
     const h = selected[i];

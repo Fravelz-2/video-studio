@@ -125,8 +125,12 @@ function PhotoPreview() {
 
   if (!baseBlobUrl) {
     return (
-      <div className="flex h-full min-h-[280px] items-center justify-center rounded-lg border border-dashed border-border bg-panel/40 text-sm text-muted">
-        Sube una imagen o ábrela desde el editor
+      <div className="flex h-full min-h-[280px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-panel/40 px-4 text-center">
+        <p className="text-sm font-medium text-foreground">Sin imagen</p>
+        <p className="max-w-xs text-sm text-muted">
+          Sube una imagen con el botón de la barra lateral, o ábrela desde el
+          editor (fotograma o asset).
+        </p>
       </div>
     );
   }
@@ -531,7 +535,7 @@ export function PhotoShell() {
                 <button
                   type="button"
                   onClick={() => removeText(selectedText.id)}
-                  className="rounded px-2 py-1 text-xs text-red-400 hover:bg-panel-elevated"
+                  className="rounded px-2 py-1 text-xs text-danger hover:bg-panel-elevated"
                 >
                   Eliminar texto
                 </button>

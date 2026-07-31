@@ -1,4 +1,4 @@
-import { writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { getFfmpegPath, getFfprobePath, runCommand } from "./ffmpeg";
 
@@ -81,6 +81,26 @@ export async function detectKeepRanges(
   return keep;
 }
 
+async function cleanupSilenceTemps(
+  parts: string[],
+  listFile: string | null,
+): Promise<void> {
+  for (const part of parts) {
+    try {
+      await unlink(part);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (listFile) {
+    try {
+      await unlink(listFile);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 /** Cut and concat keep ranges into a single output file. */
 export async function renderSilenceCut(
   input: string,
@@ -89,39 +109,53 @@ export async function renderSilenceCut(
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
   const parts: string[] = [];
-  for (let i = 0; i < keep.length; i++) {
-    const part = `${output}.part${i}.mp4`;
+  let listFile: string | null = null;
+  try {
+    for (let i = 0; i < keep.length; i++) {
+      const part = `${output}.part${i}.mp4`;
+      await runCommand(getFfmpegPath(), [
+        "-y",
+        "-ss",
+        String(keep[i].start),
+        "-to",
+        String(keep[i].end),
+        "-i",
+        input,
+        "-c",
+        "copy",
+        part,
+      ]);
+      parts.push(part);
+    }
+    if (parts.length === 1) {
+      await runCommand(getFfmpegPath(), [
+        "-y",
+        "-i",
+        parts[0],
+        "-c",
+        "copy",
+        output,
+      ]);
+      return;
+    }
+    listFile = `${output}.txt`;
+    const list = parts
+      .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
+      .join("\n");
+    await writeFile(listFile, list, "utf8");
     await runCommand(getFfmpegPath(), [
       "-y",
-      "-ss",
-      String(keep[i].start),
-      "-to",
-      String(keep[i].end),
+      "-f",
+      "concat",
+      "-safe",
+      "0",
       "-i",
-      input,
+      listFile,
       "-c",
       "copy",
-      part,
+      output,
     ]);
-    parts.push(part);
+  } finally {
+    await cleanupSilenceTemps(parts, listFile);
   }
-  if (parts.length === 1) {
-    await runCommand(getFfmpegPath(), ["-y", "-i", parts[0], "-c", "copy", output]);
-    return;
-  }
-  const listFile = `${output}.txt`;
-  const list = parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n");
-  await writeFile(listFile, list, "utf8");
-  await runCommand(getFfmpegPath(), [
-    "-y",
-    "-f",
-    "concat",
-    "-safe",
-    "0",
-    "-i",
-    listFile,
-    "-c",
-    "copy",
-    output,
-  ]);
 }

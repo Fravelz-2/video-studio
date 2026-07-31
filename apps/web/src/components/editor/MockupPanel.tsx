@@ -136,7 +136,11 @@ export function MockupPanel() {
           ?.model;
 
   async function onCustomModel(file: File | null) {
-    if (!file || !project) return;
+    if (!file) return;
+    if (!project) {
+      setUploadError("Abre o crea un proyecto antes de subir un modelo.");
+      return;
+    }
     setUploading(true);
     setUploadError(null);
     try {
@@ -247,6 +251,12 @@ export function MockupPanel() {
             <li>
               <button
                 type="button"
+                disabled={!studio.mockup.customModelUrl}
+                title={
+                  studio.mockup.customModelUrl
+                    ? undefined
+                    : "Sube un GLB / GLTF primero"
+                }
                 onClick={() => {
                   if (studio.mockup.customModelUrl) {
                     setMockup({
@@ -255,7 +265,7 @@ export function MockupPanel() {
                     });
                   }
                 }}
-                className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base ${
+                className={`flex w-full items-center justify-between px-3 py-2.5 text-left text-base disabled:cursor-not-allowed disabled:opacity-50 ${
                   studio.mockup.mockup3dDevice === "custom"
                     ? "bg-accent-soft text-accent"
                     : "text-muted hover:bg-panel-elevated hover:text-foreground"
@@ -286,7 +296,7 @@ export function MockupPanel() {
             />
           </label>
           {uploadError ? (
-            <p className="mt-1 text-xs text-red-400">{uploadError}</p>
+            <p className="mt-1 text-xs text-danger">{uploadError}</p>
           ) : null}
         </section>
 
@@ -375,7 +385,7 @@ export function MockupPanel() {
               />
               <button
                 type="button"
-                className="w-full rounded border border-border py-1 text-base text-muted"
+                className="w-full rounded border border-border py-1 text-base text-muted hover:border-accent hover:text-foreground"
                 onClick={() => setMockup({ pose: { ...DEFAULT_MOCKUP_POSE } })}
               >
                 Reset transformar

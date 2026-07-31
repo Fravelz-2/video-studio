@@ -131,11 +131,14 @@ function Accordion({
     <div className="border-b border-transparent">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium"
       >
         {title}
-        <span className="text-muted">{open ? "−" : "+"}</span>
+        <span className="text-muted" aria-hidden>
+          {open ? "−" : "+"}
+        </span>
       </button>
       {open ? <div className="space-y-3 px-3 pb-3">{children}</div> : null}
     </div>
@@ -271,21 +274,48 @@ export function InspectorPanel() {
               Elemento · {selectedEl.type}
             </p>
           ) : (
-            tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                title={t.label}
-                onClick={() => setTab(t.id)}
-                className={`min-w-0 flex-1 truncate px-0.5 py-2 text-center text-xs ${
-                  tab === t.id
-                    ? "border-b-2 border-accent text-accent"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))
+            <div
+              role="tablist"
+              aria-label="Secciones del inspector"
+              className="flex min-w-0 flex-1"
+            >
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  title={t.label}
+                  aria-selected={tab === t.id}
+                  tabIndex={tab === t.id ? 0 : -1}
+                  onClick={() => setTab(t.id)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    e.preventDefault();
+                    const list = Array.from(
+                      e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(
+                        '[role="tab"]',
+                      ) ?? [],
+                    );
+                    const idx = list.indexOf(e.currentTarget);
+                    if (idx < 0 || list.length === 0) return;
+                    const nextIdx =
+                      e.key === "ArrowRight"
+                        ? (idx + 1) % list.length
+                        : (idx - 1 + list.length) % list.length;
+                    const next = tabs[nextIdx]!;
+                    setTab(next.id);
+                    list[nextIdx]?.focus();
+                  }}
+                  className={`min-w-0 flex-1 truncate px-0.5 py-2 text-center text-xs ${
+                    tab === t.id
+                      ? "border-b-2 border-accent text-accent"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <button
@@ -839,7 +869,15 @@ export function InspectorPanel() {
         ) : null}
 
         {!selectedEl && !clip && tab === "video" ? (
-          <p className="p-3 text-xs text-muted">Selecciona un clip en la timeline.</p>
+          <div className="rounded-md border border-dashed border-border p-3">
+            <p className="text-xs font-medium text-foreground">
+              Nada seleccionado
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              Selecciona un clip en la timeline o un elemento del canvas para
+              editar transformación, crop y animaciones.
+            </p>
+          </div>
         ) : null}
 
         {!selectedEl && tab === "video" && clip ? (
@@ -1112,9 +1150,14 @@ export function InspectorPanel() {
 
         {!selectedEl && tab === "audio" ? (
           !clip ? (
-            <p className="p-3 text-xs text-muted">
-              Selecciona un clip en la timeline.
-            </p>
+            <div className="rounded-md border border-dashed border-border p-3">
+              <p className="text-xs font-medium text-foreground">
+                Nada seleccionado
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Selecciona un clip en la timeline para ajustar su ganancia.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3 p-3">
               <SliderRow
@@ -1179,9 +1222,15 @@ export function InspectorPanel() {
 
         {!selectedEl && tab === "efectos" ? (
           !clip ? (
-            <p className="p-3 text-xs text-muted">
-              Selecciona un clip en la timeline.
-            </p>
+            <div className="rounded-md border border-dashed border-border p-3">
+              <p className="text-xs font-medium text-foreground">
+                Nada seleccionado
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Selecciona un clip en la timeline para añadir o reordenar
+                efectos.
+              </p>
+            </div>
           ) : (
             <div className="space-y-4 p-3">
               <div className="space-y-2">

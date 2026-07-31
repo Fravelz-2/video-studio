@@ -8,7 +8,7 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @video-studio/core exec node --import tsx --test ../../apps/web/src/lib/media-url.test.ts",
+    "test": "pnpm --filter @video-studio/core exec node --import tsx --test ../../apps/web/src/lib/media-url.test.ts ../../apps/web/src/lib/timecode.test.ts ../../apps/web/src/lib/api-response.test.ts",
     "screenshots:portfolio": "playwright test e2e/portfolio-screenshots.spec.ts",
     "doctor": "react-doctor . --yes --no-telemetry"
   },

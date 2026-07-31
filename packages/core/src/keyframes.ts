@@ -236,21 +236,19 @@ export function clampTracksToDuration(
   if (!tracks?.length) return tracks;
   const dur = Math.max(0, duration);
   return tracks
-    .map((tr) => ({
-      ...tr,
-      keyframes: sortKeyframes(
-        tr.keyframes
-          .map((kf) => ({
-            ...kf,
-            t: Math.min(dur, Math.max(0, kf.t)),
-          }))
-          .filter((kf, i, arr) => {
-            // Dedupe identical times after clamp (keep last).
-            const next = arr[i + 1];
-            return !next || Math.abs(next.t - kf.t) > 1e-6;
-          }),
-      ),
-    }))
+    .map((tr) => {
+      // Sort by time first, then clamp, so collisions keep the later-in-time value.
+      const keyframes = sortKeyframes(tr.keyframes)
+        .map((kf) => ({
+          ...kf,
+          t: Math.min(dur, Math.max(0, kf.t)),
+        }))
+        .filter((kf, i, arr) => {
+          const next = arr[i + 1];
+          return !next || Math.abs(next.t - kf.t) > 1e-6;
+        });
+      return { ...tr, keyframes };
+    })
     .filter((tr) => tr.keyframes.length > 0);
 }
 

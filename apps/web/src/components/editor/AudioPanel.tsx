@@ -112,12 +112,16 @@ export function AudioPanel() {
               />
             </div>
           </div>
-        ) : null}
+        ) : (
+          <p className="rounded-md border border-dashed border-border px-3 py-2 text-base text-muted">
+            Selecciona un clip en la timeline para ajustar su ganancia.
+          </p>
+        )}
 
         {selectedAudio ? (
           <div className="space-y-2 rounded border border-border p-2">
             <p className="text-base font-medium uppercase text-muted">
-              Trim clip seleccionado
+              Recorte In / Out
             </p>
             <div className="block text-base text-muted">
               <span className="mb-1 flex justify-between">
@@ -173,11 +177,19 @@ export function AudioPanel() {
               Duración: {selectedAudio.duration.toFixed(2)}s
             </p>
           </div>
-        ) : (
+        ) : selectedClip ? (
           <p className="text-base text-muted">
-            Selecciona un clip de audio en la timeline para recortar In/Out.
+            El recorte In/Out solo aplica a clips de audio. Selecciona un clip
+            en una pista de audio.
           </p>
-        )}
+        ) : null}
+
+        {audioTracks.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border px-3 py-3 text-base text-muted">
+            No hay pistas de audio. Importa un archivo de audio o añade una
+            pista desde la timeline.
+          </p>
+        ) : null}
 
         {audioTracks.map((t) => {
           const anySolo = audioTracks.some((x) => x.solo);
@@ -195,7 +207,11 @@ export function AudioPanel() {
                         : "text-muted hover:text-foreground"
                     }`}
                     onClick={() => setTrackFlags(t.id, { solo: !t.solo })}
-                    title="Solo"
+                    title={t.solo ? "Quitar solo" : "Solo esta pista"}
+                    aria-pressed={t.solo}
+                    aria-label={
+                      t.solo ? `Quitar solo: ${t.name}` : `Solo: ${t.name}`
+                    }
                   >
                     S
                   </button>
@@ -207,7 +223,19 @@ export function AudioPanel() {
                         : "text-muted hover:text-foreground"
                     }`}
                     onClick={() => setTrackFlags(t.id, { muted: !t.muted })}
-                    title="Mute"
+                    title={
+                      effectivelyMuted
+                        ? t.muted
+                          ? "Activar audio"
+                          : "Muteado por solo en otra pista"
+                        : "Silenciar pista"
+                    }
+                    aria-pressed={t.muted}
+                    aria-label={
+                      t.muted
+                        ? `Activar audio: ${t.name}`
+                        : `Silenciar: ${t.name}`
+                    }
                   >
                     M
                   </button>

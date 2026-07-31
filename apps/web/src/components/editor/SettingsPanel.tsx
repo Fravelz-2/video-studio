@@ -38,11 +38,16 @@ function ThemeSettingsSection() {
   return (
     <section>
       <SectionLabel>Tema</SectionLabel>
-      <div className="flex rounded-md border border-border p-0.5">
+      <div
+        className="flex rounded-md border border-border p-0.5"
+        role="group"
+        aria-label="Tema de la interfaz"
+      >
         {THEME_OPTIONS.map((opt) => (
           <button
             key={opt.id}
             type="button"
+            aria-pressed={theme === opt.id}
             onClick={() => setTheme(opt.id)}
             className={`flex-1 rounded px-2 py-1.5 text-xs transition-colors ${
               theme === opt.id
@@ -122,6 +127,7 @@ function ProjectFormatSection() {
                 key={opt.aspect}
                 type="button"
                 title={opt.hint}
+                aria-pressed={active}
                 onClick={() =>
                   applyProjectFormat({
                     w: opt.w,
@@ -152,6 +158,7 @@ function ProjectFormatSection() {
                 key={p.label}
                 type="button"
                 title={`${p.w}×${p.h}`}
+                aria-pressed={active}
                 onClick={() =>
                   applyProjectFormat({
                     w: p.w,
@@ -177,12 +184,19 @@ function ProjectFormatSection() {
 
 /** Theme, project format, and export — mockups live in the Mockups module. */
 export function SettingsPanel() {
+  const project = useProjectStore((s) => s.project);
+
   return (
     <div className="flex h-full min-h-0 flex-col pr-1">
       <div className="mb-3 flex items-center border-b border-border pb-2 pr-8">
         <h2 className="text-sm font-medium">Ajustes</h2>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
+        {!project ? (
+          <p className="rounded-md border border-dashed border-border px-3 py-3 text-base text-muted">
+            Abre o crea un proyecto para editar formato, duración y exportación.
+          </p>
+        ) : null}
         <VariablesPanel />
         <ThemeSettingsSection />
         <ProjectFormatSection />

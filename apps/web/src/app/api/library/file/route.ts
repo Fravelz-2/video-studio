@@ -4,6 +4,7 @@ import {
 } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
+import { jsonError, publicErrorMessage } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const relPath = url.searchParams.get("path");
   if (!relPath) {
-    return NextResponse.json({ error: "path required" }, { status: 400 });
+    return jsonError("path required", 400);
   }
 
   try {
@@ -31,10 +32,12 @@ export async function GET(req: Request) {
     return new NextResponse(webStream, { headers });
   } catch (err) {
     if (err instanceof UnsafeStoragePathError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+      return jsonError(publicErrorMessage(err, "invalid path"), 400);
     }
-    const message = err instanceof Error ? err.message : String(err);
-    const status = /not available|missing|ENOENT/i.test(message) ? 404 : 500;
-    return NextResponse.json({ error: message }, { status });
+    const raw = err instanceof Error ? err.message : "";
+    if (/not available|missing|ENOENT/i.test(raw)) {
+      return jsonError("library file not found", 404);
+    }
+    return jsonError("library file unavailable", 500);
   }
 }

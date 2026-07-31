@@ -2,12 +2,13 @@ import { createId } from "@video-studio/core";
 import {
   absoluteFromStorage,
   appendJobLog,
-  assertSafeId,
   prisma,
   timelinePreviewRelPaths,
 } from "@video-studio/db";
 import { access } from "node:fs/promises";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 
 export const runtime = "nodejs";
 
@@ -23,24 +24,21 @@ async function fileReady(rel: string): Promise<boolean> {
 }
 
 export async function GET(req: Request, { params }: Params) {
-  const { id } = await params;
-  try {
-    assertSafeId(id);
-  } catch {
-    return NextResponse.json({ error: "invalid asset id" }, { status: 400 });
-  }
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "asset id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
 
   const asset = await prisma.asset.findUnique({ where: { id } });
   if (!asset) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   const url = new URL(req.url);
-  const projectId = url.searchParams.get("projectId")?.trim() || null;
+  const projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
 
   const rel = timelinePreviewRelPaths(id);
-  const needWave =
-    asset.kind === "audio" || asset.kind === "video";
+  const needWave = asset.kind === "audio" || asset.kind === "video";
   const needStrip = asset.kind === "video" || asset.kind === "image";
 
   const waveformReady = needWave ? await fileReady(rel.waveform) : false;
@@ -74,7 +72,7 @@ export async function GET(req: Request, { params }: Params) {
     });
   }
 
-  if (!projectId) {
+  if (!projectIdRaw) {
     return NextResponse.json(
       {
         status: "missing",
@@ -85,9 +83,13 @@ export async function GET(req: Request, { params }: Params) {
     );
   }
 
+  const projectIdCheck = requireSafeId(projectIdRaw, "project id");
+  if (!projectIdCheck.ok) return projectIdCheck.response;
+  const projectId = projectIdCheck.id;
+
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
-    return NextResponse.json({ error: "project not found" }, { status: 404 });
+    return jsonError("project not found", 404);
   }
 
   // Dedup queued/running preview jobs for this asset.
@@ -121,6 +123,10 @@ export async function GET(req: Request, { params }: Params) {
       { status: 202 },
     );
   }
+
+  // Side-effecting GET: rate-limit job creation.
+  const limited = enforceMutationRateLimit(req, "timeline-preview");
+  if (limited) return limited;
 
   const jobId = createId();
   await prisma.job.create({

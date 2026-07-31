@@ -1,6 +1,5 @@
 import {
   absoluteFromStorage,
-  assertSafeId,
   prisma,
   timelinePreviewRelPaths,
 } from "@video-studio/db";
@@ -8,6 +7,7 @@ import { createReadStream } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
@@ -16,19 +16,18 @@ type Params = { params: Promise<{ id: string; file: string }> };
 const ALLOWED = new Set(["waveform.png", "filmstrip.jpg"]);
 
 export async function GET(_req: Request, { params }: Params) {
-  const { id, file } = await params;
-  try {
-    assertSafeId(id);
-  } catch {
-    return NextResponse.json({ error: "invalid asset id" }, { status: 400 });
-  }
+  const { id: rawId, file } = await params;
+  const idCheck = requireSafeId(rawId, "asset id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   if (!ALLOWED.has(file)) {
-    return NextResponse.json({ error: "invalid file" }, { status: 400 });
+    return jsonError("invalid file", 400);
   }
 
   const asset = await prisma.asset.findUnique({ where: { id } });
   if (!asset) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   const rel = timelinePreviewRelPaths(id);
@@ -37,16 +36,22 @@ export async function GET(_req: Request, { params }: Params) {
   try {
     abs = absoluteFromStorage(relPath);
   } catch {
-    return NextResponse.json({ error: "invalid path" }, { status: 400 });
+    return jsonError("invalid path", 400);
   }
 
   try {
     await access(abs);
   } catch {
-    return NextResponse.json({ error: "not ready" }, { status: 404 });
+    return jsonError("not ready", 404);
   }
 
-  const st = await stat(abs);
+  let st;
+  try {
+    st = await stat(abs);
+  } catch {
+    return jsonError("not ready", 404);
+  }
+
   const stream = createReadStream(abs);
   const webStream = Readable.toWeb(stream) as unknown as ReadableStream;
   const contentType =

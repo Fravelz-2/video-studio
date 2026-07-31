@@ -1,9 +1,15 @@
 import { createProject } from "@/lib/projects/create-project";
+import { jsonError } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 export const runtime = "nodejs";
+
+const createBodySchema = z.object({
+  name: z.string().trim().min(1).max(200).optional(),
+});
 
 export async function GET() {
   const projects = await prisma.project.findMany({
@@ -35,8 +41,14 @@ export async function POST(req: Request) {
 
   let name = "Proyecto sin título";
   try {
-    const body = (await req.json()) as { name?: string };
-    if (body.name?.trim()) name = body.name.trim();
+    const json = await req.json();
+    const parsed = createBodySchema.safeParse(json);
+    if (!parsed.success) {
+      return jsonError("invalid body", 400, {
+        details: parsed.error.flatten(),
+      });
+    }
+    if (parsed.data.name) name = parsed.data.name;
   } catch {
     /* empty body ok */
   }

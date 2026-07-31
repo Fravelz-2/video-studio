@@ -5,45 +5,43 @@ import {
   type JobPayload,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
-import { clientKey, rateLimit } from "@/lib/rate-limit";
+import { jsonError, requireSafeId } from "@/lib/api-response";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
-  const rl = rateLimit(`jobs:${clientKey(req)}`, {
-    limit: 20,
-    windowMs: 60_000,
-  });
-  if (!rl.ok) {
-    return NextResponse.json(
-      { error: "rate limit exceeded" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rl.retryAfterSec) },
-      },
-    );
-  }
+  const limited = enforceMutationRateLimit(req, "jobs");
+  if (limited) return limited;
 
   let json: unknown;
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
   const parsed = createJobBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
   const body = parsed.data;
+
+  const projectIdCheck = requireSafeId(body.projectId, "project id");
+  if (!projectIdCheck.ok) return projectIdCheck.response;
+
+  if (body.assetId) {
+    const assetIdCheck = requireSafeId(body.assetId, "asset id");
+    if (!assetIdCheck.ok) return assetIdCheck.response;
+  }
+
   const project = await prisma.project.findUnique({
-    where: { id: body.projectId },
+    where: { id: projectIdCheck.id },
   });
   if (!project) {
-    return NextResponse.json({ error: "project not found" }, { status: 404 });
+    return jsonError("project not found", 404);
   }
 
   const preset = body.presetId ? getPreset(body.presetId) : undefined;
@@ -56,7 +54,7 @@ export async function POST(req: Request) {
     [];
 
   if (!steps.length) {
-    return NextResponse.json({ error: "no steps" }, { status: 400 });
+    return jsonError("no steps", 400);
   }
 
   if (typeof body.bedMusicEnabled === "boolean") {
@@ -90,7 +88,7 @@ export async function POST(req: Request) {
   await prisma.job.create({
     data: {
       id: jobId,
-      projectId: body.projectId,
+      projectId: projectIdCheck.id,
       type: body.type,
       status: "queued",
       progress: 0,

@@ -42,6 +42,9 @@ export function StudioDropdown({
       if (e.key === "Escape") {
         e.preventDefault();
         onCloseEvent();
+        if (triggerId) {
+          document.getElementById(triggerId)?.focus();
+        }
         return;
       }
       const panel = panelRef.current;
@@ -109,7 +112,7 @@ export function StudioDropdown({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onPointer);
     };
-  }, [open]);
+  }, [open, triggerId]);
 
   if (!open) return null;
 
@@ -163,7 +166,9 @@ export function DropdownItem({
 }
 
 export function DropdownSeparator() {
-  return <hr className="my-1 border-0 border-t border-border" />;
+  return (
+    <hr role="separator" className="my-1 border-0 border-t border-border" />
+  );
 }
 
 /** Expose generated menu id pairing — consumers can pass triggerId into StudioDropdown. */

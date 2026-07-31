@@ -1,5 +1,8 @@
 import { resolveClipVisualAt } from "./resolve-animation";
-import { DEFAULT_TIMELINE_DURATION_SEC } from "./studio-extras";
+import {
+  DEFAULT_TIMELINE_DURATION_SEC,
+  MIN_TIMELINE_DURATION_SEC,
+} from "./studio-extras";
 import type { Clip, Project, Track, Transform } from "./types";
 import {
   clipSpeedRate,
@@ -79,18 +82,45 @@ function opacityOf(clip: Clip, timelineT?: number, mul = 1): number {
   return base * mul;
 }
 
-/** End of the last clip on the timeline (or default empty duration). */
-export function compositionDuration(project: Project | null | undefined): number {
-  if (!project) return DEFAULT_TIMELINE_DURATION_SEC;
+/**
+ * End of timeline content only (clips + canvas elements with explicit duration).
+ * Elements without `duration` stretch to the composition end and are ignored
+ * here to avoid circular dependence on {@link compositionDuration}.
+ */
+export function contentDuration(project: Project | null | undefined): number {
+  if (!project) return 0;
   let max = 0;
   for (const track of project.tracks) {
     for (const clip of track.clips) {
       max = Math.max(max, clip.start + clip.duration);
     }
   }
-  // Empty timeline keeps a default length for the ruler; otherwise use real end.
-  if (max <= 0) return DEFAULT_TIMELINE_DURATION_SEC;
+  for (const el of project.studio?.canvasElements ?? []) {
+    if (el.duration != null && el.duration > 0) {
+      max = Math.max(max, (el.start ?? 0) + el.duration);
+    }
+  }
   return max;
+}
+
+/** Manual duration floor from studio settings (defaults to 10s). */
+export function timelineDurationFloor(
+  project: Project | null | undefined,
+): number {
+  const raw = project?.studio?.timelineDurationSec;
+  if (raw != null && Number.isFinite(raw) && raw > 0) {
+    return Math.max(MIN_TIMELINE_DURATION_SEC, raw);
+  }
+  return DEFAULT_TIMELINE_DURATION_SEC;
+}
+
+/**
+ * Effective composition length: max(manual floor, content end).
+ * Empty projects stay at the default 10s so export/preview work without media.
+ */
+export function compositionDuration(project: Project | null | undefined): number {
+  if (!project) return DEFAULT_TIMELINE_DURATION_SEC;
+  return Math.max(timelineDurationFloor(project), contentDuration(project));
 }
 
 /** First timeline time at/after `from` that has a visible video/overlay clip. */

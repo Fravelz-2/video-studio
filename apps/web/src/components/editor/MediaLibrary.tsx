@@ -251,6 +251,7 @@ function AssetRow({
         onDoubleClick={onPlace}
         className="flex min-w-0 flex-1 cursor-grab items-center gap-2 text-left active:cursor-grabbing"
         title={`${asset.originalName} — clic: preview · doble clic: timeline · arrastra`}
+        aria-label={`Previsualizar ${asset.originalName}`}
       >
         <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
           {asset.kind === "image" || asset.kind === "video" ? (
@@ -313,7 +314,11 @@ function FolderRow({
       <button
         type="button"
         aria-expanded={expanded}
-        aria-label={expanded ? "Contraer carpeta" : "Desplegar carpeta"}
+        aria-label={
+          expanded
+            ? `Contraer carpeta ${name}`
+            : `Desplegar carpeta ${name}`
+        }
         onClick={onToggle}
         className="rounded p-0.5 text-muted hover:bg-panel hover:text-foreground"
       >
@@ -467,6 +472,7 @@ export function MediaLibrary({ projectId }: Props) {
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [libraryReloadKey, setLibraryReloadKey] = useState(0);
   const [libraryBusyPath, setLibraryBusyPath] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -540,7 +546,7 @@ export function MediaLibrary({ projectId }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [tab]);
+  }, [tab, libraryReloadKey]);
 
   async function onImportFromLibrary(item: LibraryItem) {
     setLibraryBusyPath(item.relPath);
@@ -746,9 +752,35 @@ export function MediaLibrary({ projectId }: Props) {
         ) : null}
       </div>
 
-      <div className="flex border-b border-border">
+      <div
+        className="flex border-b border-border"
+        role="tablist"
+        aria-label="Secciones de la biblioteca"
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          const order = ["importar", "recursos", "grabar"] as const;
+          const idx = order.indexOf(tab);
+          if (idx < 0) return;
+          e.preventDefault();
+          const next =
+            e.key === "ArrowRight"
+              ? order[(idx + 1) % order.length]!
+              : order[(idx - 1 + order.length) % order.length]!;
+          setTab(next);
+          requestAnimationFrame(() => {
+            (
+              (e.currentTarget as HTMLElement).querySelector(
+                `[role="tab"][aria-selected="true"]`,
+              ) as HTMLElement | null
+            )?.focus();
+          });
+        }}
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "importar"}
+          tabIndex={tab === "importar" ? 0 : -1}
           onClick={() => setTab("importar")}
           className={`flex-1 px-2 py-1.5 text-xs ${
             tab === "importar"
@@ -760,6 +792,9 @@ export function MediaLibrary({ projectId }: Props) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "recursos"}
+          tabIndex={tab === "recursos" ? 0 : -1}
           onClick={() => setTab("recursos")}
           className={`flex-1 px-2 py-1.5 text-xs ${
             tab === "recursos"
@@ -771,6 +806,9 @@ export function MediaLibrary({ projectId }: Props) {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === "grabar"}
+          tabIndex={tab === "grabar" ? 0 : -1}
           onClick={() => setTab("grabar")}
           className={`flex-1 px-2 py-1.5 text-xs ${
             tab === "grabar"
@@ -826,7 +864,7 @@ export function MediaLibrary({ projectId }: Props) {
           {importError && tab === "importar" ? (
             <p className="text-base text-danger">{importError}</p>
           ) : null}
-          {libraryError && tab === "recursos" ? (
+          {libraryError && tab === "recursos" && library ? (
             <p className="text-base text-danger">{libraryError}</p>
           ) : null}
           {tab === "importar" ? (
@@ -851,6 +889,18 @@ export function MediaLibrary({ projectId }: Props) {
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
           {libraryLoading ? (
             <p className="text-base text-muted">Cargando recursos…</p>
+          ) : null}
+          {!libraryLoading && libraryError && !library ? (
+            <div className="rounded-md border border-danger/40 bg-danger/5 px-3 py-3">
+              <p className="text-base text-danger">{libraryError}</p>
+              <button
+                type="button"
+                className="mt-2 rounded-md border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                onClick={() => setLibraryReloadKey((k) => k + 1)}
+              >
+                Reintentar
+              </button>
+            </div>
           ) : null}
           {!libraryLoading && library?.tip ? (
             <p className="rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
@@ -895,9 +945,11 @@ export function MediaLibrary({ projectId }: Props) {
             >
               <IconUpload className="h-8 w-8 opacity-70" />
               <p className="text-sm font-medium text-foreground">
-                {importing ? "Importando…" : "Arrastra un video aquí"}
+                {importing ? "Importando…" : "Arrastra media aquí"}
               </p>
-              <p className="text-base">MP4 / MOV recomendado</p>
+              <p className="text-base">
+                Video, audio o imagen · o haz clic para elegir
+              </p>
             </button>
           ) : (
             <>
@@ -1013,7 +1065,7 @@ export function MediaLibrary({ projectId }: Props) {
                 className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-border py-2 text-base text-muted hover:border-accent hover:text-accent"
               >
                 <IconUpload className="h-4 w-4" />
-                {importing ? "…" : "Importar"}
+                {importing ? "Importando…" : "Importar"}
               </button>
             </>
           )}

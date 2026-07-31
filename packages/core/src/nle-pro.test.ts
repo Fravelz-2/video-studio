@@ -10,6 +10,7 @@ import {
 import {
   closeGapsOnTrack,
   insertSpacer,
+  moveClipResult,
   rollEdit,
   slipClip,
 } from "./mutators/timeline";
@@ -122,6 +123,13 @@ describe("timeline slip/roll/spacer", () => {
     assert.ok(Math.abs(p.tracks[0].clips.find((c) => c.id === "b")!.start - 1.5) < 1e-6);
     p = closeGapsOnTrack(p, "t1");
     assert.ok(Math.abs(p.tracks[0].clips.find((c) => c.id === "b")!.start - 1) < 1e-6);
+  });
+
+  it("reports not_found when destination track is missing", () => {
+    const p = makeProject([makeClip({ id: "c1" })]);
+    const result = moveClipResult(p, "c1", { trackId: "missing", start: 0 });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.reason, "not_found");
   });
 });
 

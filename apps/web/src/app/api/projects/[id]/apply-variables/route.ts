@@ -7,6 +7,7 @@ import {
 } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import {
   parseStoredBindings,
@@ -21,75 +22,64 @@ export async function POST(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "projects-apply-variables");
   if (limited) return limited;
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   let json: unknown;
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
 
   const parsed = applyVariablesBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
 
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
   if (!existing.sourceTemplateId) {
-    return NextResponse.json(
-      { error: "project has no source template" },
-      { status: 400 },
-    );
+    return jsonError("project has no source template", 400);
   }
 
   const template = await prisma.template.findUnique({
     where: { id: existing.sourceTemplateId },
   });
   if (!template) {
-    return NextResponse.json(
-      { error: "source template not found" },
-      { status: 404 },
-    );
+    return jsonError("source template not found", 404);
   }
 
   const values = parsed.data.values;
   if (values.logo) {
-    const asset = await prisma.asset.findUnique({ where: { id: values.logo } });
+    const logoCheck = requireSafeId(values.logo, "logo asset id");
+    if (!logoCheck.ok) return logoCheck.response;
+    const asset = await prisma.asset.findUnique({
+      where: { id: logoCheck.id },
+    });
     if (!asset) {
-      return NextResponse.json(
-        { error: "logo asset not found" },
-        { status: 400 },
-      );
+      return jsonError("logo asset not found", 400);
     }
     if (asset.kind !== "image") {
-      return NextResponse.json(
-        { error: "logo must be an image asset" },
-        { status: 400 },
-      );
+      return jsonError("logo must be an image asset", 400);
     }
   }
 
   const timeline = safeJsonParse<Project>(existing.timelineJson);
   if (!timeline.ok) {
-    return NextResponse.json(
-      { error: "corrupt timeline json" },
-      { status: 400 },
-    );
+    return jsonError("corrupt timeline json", 400);
   }
 
   const prevValues = parseVariableValues(existing.variableValuesJson);
   const instanceBindings = parseStoredBindings(existing.variableValuesJson);
   if (!instanceBindings.length) {
-    return NextResponse.json(
-      { error: "instance bindings missing" },
-      { status: 400 },
-    );
+    return jsonError("instance bindings missing", 400);
   }
 
   const mergedValues: TemplateVariableValues = { ...prevValues, ...values };

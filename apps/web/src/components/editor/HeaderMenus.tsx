@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   DropdownItem,
@@ -54,6 +54,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const draftBindings = useProjectStore((s) => s.draftTemplateBindings);
 
+  const baseId = useId();
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [nameMenu, setNameMenu] = useState(menu);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -92,16 +93,48 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
     close();
   }
 
+  function triggerId(id: string) {
+    return `${baseId}-trigger-${id}`;
+  }
+
+  function menuPanelId(id: string) {
+    return `${baseId}-menu-${id}`;
+  }
+
   return (
     <>
-      <div className="hidden items-center gap-1 md:flex">
+      <div
+        className="hidden items-center gap-1 md:flex"
+        role="menubar"
+        aria-label="Menú principal"
+      >
         {MENUS.map(({ id, label }) => (
           <div key={id} className="relative">
             <button
               type="button"
+              id={triggerId(id)}
+              role="menuitem"
               aria-haspopup="menu"
               aria-expanded={menu === id}
+              aria-controls={menu === id ? menuPanelId(id) : undefined}
               onClick={() => setMenu(menu === id ? null : id)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && menu !== id) {
+                  e.preventDefault();
+                  setMenu(id);
+                } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  const idx = MENUS.findIndex((m) => m.id === id);
+                  const next =
+                    e.key === "ArrowRight"
+                      ? MENUS[(idx + 1) % MENUS.length]!
+                      : MENUS[(idx - 1 + MENUS.length) % MENUS.length]!;
+                  setMenu(next.id);
+                  requestAnimationFrame(() => {
+                    document.getElementById(triggerId(next.id))?.focus();
+                  });
+                }
+              }}
               className={`rounded px-2 py-1 text-xs hover:bg-panel-elevated hover:text-foreground ${
                 menu === id
                   ? "bg-panel-elevated text-foreground"
@@ -112,7 +145,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             </button>
 
             {id === "proyecto" ? (
-              <StudioDropdown open={menu === "proyecto"} onClose={close}>
+              <StudioDropdown
+                open={menu === "proyecto"}
+                onClose={close}
+                id={menuPanelId("proyecto")}
+                triggerId={triggerId("proyecto")}
+              >
                 <div className="px-3 py-2">
                   <label className="block text-base text-muted">
                     Nombre
@@ -187,7 +225,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             ) : null}
 
             {id === "editar" ? (
-              <StudioDropdown open={menu === "editar"} onClose={close}>
+              <StudioDropdown
+                open={menu === "editar"}
+                onClose={close}
+                id={menuPanelId("editar")}
+                triggerId={triggerId("editar")}
+              >
                 <DropdownItem
                   label="Deshacer"
                   hint="Ctrl+Z"
@@ -282,7 +325,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             ) : null}
 
             {id === "ver" ? (
-              <StudioDropdown open={menu === "ver"} onClose={close}>
+              <StudioDropdown
+                open={menu === "ver"}
+                onClose={close}
+                id={menuPanelId("ver")}
+                triggerId={triggerId("ver")}
+              >
                 <DropdownItem
                   label={
                     catalogOpen ? "Ocultar catálogo" : "Mostrar catálogo"
@@ -327,7 +375,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             ) : null}
 
             {id === "exportar" ? (
-              <StudioDropdown open={menu === "exportar"} onClose={close}>
+              <StudioDropdown
+                open={menu === "exportar"}
+                onClose={close}
+                id={menuPanelId("exportar")}
+                triggerId={triggerId("exportar")}
+              >
                 <DropdownItem
                   label="Exportar MP4…"
                   hint="Ctrl+E"
@@ -392,10 +445,15 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             ) : null}
 
             {id === "ayuda" ? (
-              <StudioDropdown open={menu === "ayuda"} onClose={close}>
+              <StudioDropdown
+                open={menu === "ayuda"}
+                onClose={close}
+                id={menuPanelId("ayuda")}
+                triggerId={triggerId("ayuda")}
+              >
                 <DropdownItem
                   label="Atajos de teclado"
-                  hint="? · Ctrl+/"
+                  hint="? · Shift+/ · Ctrl+/"
                   onClick={() =>
                     run(() => {
                       toggleShortcutsHelp();

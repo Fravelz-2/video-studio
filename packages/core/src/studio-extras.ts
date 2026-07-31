@@ -168,6 +168,12 @@ export interface StudioExtras {
   camera: CameraOverlay;
   selectedElementId: string | null;
   selectedZoomId: string | null;
+  /**
+   * Manual composition length floor (seconds). Effective duration is
+   * `max(timelineDurationSec, content end)`. Defaults to
+   * {@link DEFAULT_TIMELINE_DURATION_SEC} when omitted.
+   */
+  timelineDurationSec?: number;
   /** Composition-level look animation tracks. */
   animation?: import("./keyframes").KeyframeTrack[];
   /** Imported media folders (flat, one level). */
@@ -195,6 +201,9 @@ export const DEFAULT_EDITOR_LOOK: EditorLook = {
 
 /** Empty project / no-media timeline length (seconds). */
 export const DEFAULT_TIMELINE_DURATION_SEC = 10;
+
+/** Smallest editable composition length (seconds). */
+export const MIN_TIMELINE_DURATION_SEC = 1;
 
 export const DEFAULT_MOCKUP_POSE: MockupPose = {
   x: 0,
@@ -229,6 +238,7 @@ export const DEFAULT_STUDIO_EXTRAS: StudioExtras = {
   camera: DEFAULT_CAMERA,
   selectedElementId: null,
   selectedZoomId: null,
+  timelineDurationSec: DEFAULT_TIMELINE_DURATION_SEC,
 };
 
 export const TEXT_PRESETS = [

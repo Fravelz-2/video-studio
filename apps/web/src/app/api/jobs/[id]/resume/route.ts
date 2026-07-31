@@ -4,6 +4,7 @@ import {
   type HighlightCandidate,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { NextResponse } from "next/server";
 
@@ -16,19 +17,22 @@ export async function POST(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "jobs-resume");
   if (limited) return limited;
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "job id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   let json: unknown;
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
   const parsed = resumeJobBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
   const body = parsed.data;
 
@@ -37,20 +41,17 @@ export async function POST(req: Request, { params }: Params) {
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
   if (job.status !== "awaiting_review") {
-    return NextResponse.json(
-      { error: "job is not awaiting review" },
-      { status: 400 },
-    );
+    return jsonError("job is not awaiting review", 400);
   }
 
   let payload: JobPayload;
   try {
     payload = JSON.parse(job.payloadJson) as JobPayload;
   } catch {
-    return NextResponse.json({ error: "corrupt payload" }, { status: 400 });
+    return jsonError("corrupt payload", 400);
   }
 
   const selected: HighlightCandidate[] = body.selectedHighlights.map((h) => ({

@@ -24,6 +24,26 @@ export function TemplatePickerDialog({
   onClose,
   initialTemplateId = null,
 }: Props) {
+  return (
+    <StudioDialog open={open} title="Desde plantilla" onClose={onClose} wide>
+      {open ? (
+        <TemplatePickerBody
+          key={initialTemplateId ?? "none"}
+          onClose={onClose}
+          initialTemplateId={initialTemplateId}
+        />
+      ) : null}
+    </StudioDialog>
+  );
+}
+
+function TemplatePickerBody({
+  onClose,
+  initialTemplateId,
+}: {
+  onClose: () => void;
+  initialTemplateId: string | null;
+}) {
   const router = useRouter();
   const [templates, setTemplates] = useState<TemplateListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -33,10 +53,7 @@ export function TemplatePickerDialog({
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
     let cancelled = false;
-    setReady(false);
-    setError(null);
     void (async () => {
       try {
         const res = await apiFetch("/api/templates");
@@ -61,7 +78,7 @@ export function TemplatePickerDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, initialTemplateId]);
+  }, [initialTemplateId]);
 
   const selected = templates.find((t) => t.id === selectedId) ?? null;
 
@@ -100,10 +117,16 @@ export function TemplatePickerDialog({
   }
 
   return (
-    <StudioDialog open={open} title="Desde plantilla" onClose={onClose} wide>
-      {error ? <p className="mb-3 text-base text-danger">{error}</p> : null}
+    <>
+      {error ? (
+        <p className="mb-3 text-base text-danger" role="alert">
+          {error}
+        </p>
+      ) : null}
       {!ready ? (
-        <p className="text-base text-muted">Cargando…</p>
+        <p className="text-base text-muted" role="status" aria-live="polite">
+          Cargando…
+        </p>
       ) : templates.length === 0 ? (
         <p className="text-base text-muted">No hay plantillas disponibles.</p>
       ) : (
@@ -196,6 +219,6 @@ export function TemplatePickerDialog({
           </div>
         </div>
       )}
-    </StudioDialog>
+    </>
   );
 }

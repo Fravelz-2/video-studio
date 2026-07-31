@@ -69,16 +69,18 @@ export function KeyframeToggle({
         ? !selectedEl
         : !clip;
 
+  const accessibleName = label
+    ? `${label}: ${atPlayhead ? "Quitar" : "Añadir"} keyframe`
+    : atPlayhead
+      ? "Quitar keyframe"
+      : "Añadir keyframe";
+
   return (
     <button
       type="button"
-      title={
-        label
-          ? `${label}: ${atPlayhead ? "Quitar" : "Añadir"} keyframe`
-          : atPlayhead
-            ? "Quitar keyframe"
-            : "Añadir keyframe"
-      }
+      title={accessibleName}
+      aria-label={accessibleName}
+      aria-pressed={Boolean(atPlayhead)}
       disabled={disabled}
       onClick={() => {
         if (effectiveScope === "look") toggleLook(property);

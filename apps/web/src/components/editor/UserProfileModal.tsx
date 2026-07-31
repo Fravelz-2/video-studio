@@ -94,6 +94,7 @@ export function UserProfileModal() {
                 type="button"
                 onClick={clearAvatar}
                 className="ml-2 text-xs text-muted hover:text-danger"
+                aria-label="Quitar foto de perfil"
               >
                 Quitar
               </button>
@@ -104,9 +105,10 @@ export function UserProfileModal() {
           </div>
         </div>
 
-        <label className="block text-base text-muted">
+        <label className="block text-base text-muted" htmlFor={`${fileInputId}-name`}>
           Nombre de usuario
           <input
+            id={`${fileInputId}-name`}
             value={nameDraft}
             onChange={(e) => setNameDraft(e.target.value)}
             onBlur={commitName}
@@ -118,6 +120,7 @@ export function UserProfileModal() {
             }}
             placeholder="Tu nombre"
             maxLength={64}
+            autoComplete="nickname"
             className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs text-foreground outline-none focus:border-accent"
           />
         </label>

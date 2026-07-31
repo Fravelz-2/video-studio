@@ -102,7 +102,13 @@ export function GraphEditorPanel() {
           Cerrar
         </button>
       </div>
-      <svg width={w} height={h} className="w-full rounded bg-black/40">
+      <svg
+        width={w}
+        height={h}
+        className="w-full rounded bg-black/40"
+        role="img"
+        aria-label={`Curva de animación: ${LABELS[property] ?? property}`}
+      >
         <line
           x1={toX(localT)}
           y1={0}
@@ -175,6 +181,7 @@ export function GraphEditorPanel() {
             <button
               type="button"
               className="text-danger"
+              aria-label={`Eliminar keyframe en ${kf.t.toFixed(2)}s`}
               onClick={() => deleteKf(property, kf.id)}
             >
               ×

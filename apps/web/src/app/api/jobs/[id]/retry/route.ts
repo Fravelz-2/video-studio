@@ -1,5 +1,6 @@
 import { retryJobBodySchema, type JobPayload } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { NextResponse } from "next/server";
 
@@ -20,7 +21,11 @@ export async function POST(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "jobs-retry");
   if (limited) return limited;
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "job id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   let json: unknown = {};
   try {
     json = await req.json();
@@ -29,25 +34,26 @@ export async function POST(req: Request, { params }: Params) {
   }
   const parsed = retryJobBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
   const body = parsed.data;
+
+  if (body.stepId) {
+    const stepCheck = requireSafeId(body.stepId, "step id");
+    if (!stepCheck.ok) return stepCheck.response;
+  }
 
   const job = await prisma.job.findUnique({
     where: { id },
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
   if (job.status !== "failed" && job.status !== "cancelled") {
-    return NextResponse.json(
-      { error: "only failed/cancelled jobs can be retried" },
-      { status: 400 },
-    );
+    return jsonError("only failed/cancelled jobs can be retried", 400);
   }
 
   const payload = parsePayload(job.payloadJson);
@@ -67,7 +73,7 @@ export async function POST(req: Request, { params }: Params) {
       job.steps.find((s) => s.status === "failed") ??
       job.steps.find((s) => s.status !== "completed");
     if (!failed) {
-      return NextResponse.json({ error: "no step to retry" }, { status: 400 });
+      return jsonError("no step to retry", 400);
     }
     const fromOrder = failed.sortOrder;
     for (const s of job.steps) {

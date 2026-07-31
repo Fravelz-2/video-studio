@@ -18,4 +18,5 @@ export * from "./responsive-layout";
 export * from "./clip-effects";
 export * from "./effect-catalog";
 export * from "./photo-presets";
+export * from "./captions";
 export * from "./templates";

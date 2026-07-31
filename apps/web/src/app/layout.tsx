@@ -23,15 +23,30 @@ function siteMetadataBase(): URL {
   }
 }
 
+const SITE_DESCRIPTION =
+  "Editor de vídeo híbrido local — automatización, timeline y export.";
+
 export const metadata: Metadata = {
   metadataBase: siteMetadataBase(),
   title: {
     default: "Video Studio",
     template: "%s · Video Studio",
   },
-  description:
-    "Editor de vídeo híbrido local — automatización, timeline y export.",
+  description: SITE_DESCRIPTION,
   applicationName: "Video Studio",
+  keywords: [
+    "video editor",
+    "timeline",
+    "automatización",
+    "export",
+    "Video Studio",
+  ],
+  authors: [{ name: "Video Studio" }],
+  creator: "Video Studio",
+  icons: {
+    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   robots: {
     index: false,
     follow: false,
@@ -39,25 +54,23 @@ export const metadata: Metadata = {
   },
   openGraph: {
     type: "website",
-    locale: "es",
+    locale: "es_ES",
     siteName: "Video Studio",
     title: "Video Studio",
-    description:
-      "Editor de vídeo híbrido local — automatización, timeline y export.",
+    description: SITE_DESCRIPTION,
     images: [
       {
         url: "/brand/og.png",
         width: 1200,
         height: 630,
-        alt: "Video Studio",
+        alt: "Video Studio — editor de vídeo híbrido",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title: "Video Studio",
-    description:
-      "Editor de vídeo híbrido local — automatización, timeline y export.",
+    description: SITE_DESCRIPTION,
     images: ["/brand/og.png"],
   },
 };

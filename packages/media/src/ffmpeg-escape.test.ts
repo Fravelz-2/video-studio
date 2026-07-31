@@ -29,6 +29,16 @@ describe("escapeFilterPath", () => {
   });
 });
 
+describe("subtitlesFilter", () => {
+  it("builds unquoted subtitles= with escaped path", async () => {
+    const { subtitlesFilter } = await import("./ffmpeg-escape");
+    assert.equal(
+      subtitlesFilter("/tmp/cap:tions.srt"),
+      "subtitles=/tmp/cap\\:tions.srt",
+    );
+  });
+});
+
 describe("writeDrawtextFile + filter", () => {
   it("writes file and builds textfile filter", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "drawtext-"));

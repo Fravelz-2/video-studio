@@ -1,9 +1,10 @@
-import { assertSafeId, exportsDir, thumbsDir } from "@video-studio/db";
+import { exportsDir, thumbsDir } from "@video-studio/db";
 import { createReadStream } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
@@ -26,17 +27,15 @@ function isAllowedExportName(name: string): boolean {
 }
 
 export async function GET(_req: Request, { params }: Params) {
-  const { jobId, file } = await params;
+  const { jobId: rawJobId, file } = await params;
 
-  try {
-    assertSafeId(jobId);
-  } catch {
-    return NextResponse.json({ error: "invalid job id" }, { status: 400 });
-  }
+  const idCheck = requireSafeId(rawJobId, "job id");
+  if (!idCheck.ok) return idCheck.response;
+  const jobId = idCheck.id;
 
   const safe = path.basename(file);
   if (!isAllowedExportName(safe)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    return jsonError("forbidden", 403);
   }
 
   let exportsPath: string;
@@ -45,7 +44,7 @@ export async function GET(_req: Request, { params }: Params) {
     exportsPath = path.join(exportsDir(jobId), safe);
     thumbsPath = path.join(thumbsDir(jobId), safe);
   } catch {
-    return NextResponse.json({ error: "invalid path" }, { status: 400 });
+    return jsonError("invalid path", 400);
   }
 
   let abs: string | null = null;
@@ -59,7 +58,7 @@ export async function GET(_req: Request, { params }: Params) {
     }
   }
   if (!abs) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   const st = await stat(abs);

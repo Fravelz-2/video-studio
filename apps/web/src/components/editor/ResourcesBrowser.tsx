@@ -301,9 +301,15 @@ export function ResourcesBrowser({
 
   if (activeSections.length === 0) {
     return (
-      <p className="text-base text-muted">
-        No hay media en la biblioteca compartida.
-      </p>
+      <div className="rounded-md border border-dashed border-border px-3 py-6 text-center">
+        <p className="text-sm font-medium text-foreground">
+          Biblioteca compartida vacía
+        </p>
+        <p className="mt-1 text-base text-muted">
+          Añade audio, fondos u overlays al directorio de recursos del servidor,
+          o importa archivos desde la pestaña Proyecto.
+        </p>
+      </div>
     );
   }
 
@@ -320,6 +326,7 @@ export function ResourcesBrowser({
               <button
                 key={section.id}
                 type="button"
+                aria-pressed={active}
                 onClick={() => selectSection(section.id)}
                 className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs transition-colors ${
                   active
@@ -387,7 +394,18 @@ export function ResourcesBrowser({
 
       <div className="min-h-0 flex-1 overflow-y-auto pt-1">
         {visibleItems.length === 0 ? (
-          <p className="text-base text-muted">Sin coincidencias.</p>
+          <div className="rounded-md border border-dashed border-border px-3 py-5 text-center">
+            <p className="text-sm font-medium text-foreground">
+              {query.trim()
+                ? "Sin resultados"
+                : "Nada en esta categoría"}
+            </p>
+            <p className="mt-1 text-base text-muted">
+              {query.trim()
+                ? `No hay coincidencias para «${query.trim()}». Prueba otro término o limpia la búsqueda.`
+                : "Cambia de sección o subcategoría, o importa media propia en Proyecto."}
+            </p>
+          </div>
         ) : isAudioSection ? (
           <div className="space-y-1.5">
             {visibleItems.map((item) => {
@@ -416,13 +434,20 @@ export function ResourcesBrowser({
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={`Importar ${item.name}`}
-                    title="Importar al proyecto"
+                    aria-busy={busy}
+                    aria-label={
+                      busy
+                        ? `Importando ${item.name}…`
+                        : `Importar ${item.name}`
+                    }
+                    title={busy ? "Importando…" : "Importar al proyecto"}
                     onClick={() => onImport(item)}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border text-muted hover:border-accent hover:text-accent disabled:opacity-40"
                   >
                     {busy ? (
-                      <span className="text-base">…</span>
+                      <span className="text-[10px] font-medium" aria-hidden>
+                        …
+                      </span>
                     ) : (
                       <IconPlus className="h-3.5 w-3.5" />
                     )}
@@ -448,8 +473,13 @@ export function ResourcesBrowser({
                     <button
                       type="button"
                       disabled={busy}
-                      aria-label={`Importar ${item.name}`}
-                      title="Importar al proyecto"
+                      aria-busy={busy}
+                      aria-label={
+                        busy
+                          ? `Importando ${item.name}…`
+                          : `Importar ${item.name}`
+                      }
+                      title={busy ? "Importando…" : "Importar al proyecto"}
                       onClick={(e) => {
                         e.stopPropagation();
                         onImport(item);
@@ -457,7 +487,9 @@ export function ResourcesBrowser({
                       className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md border border-border bg-panel/90 text-muted opacity-90 hover:border-accent hover:text-accent disabled:opacity-40"
                     >
                       {busy ? (
-                        <span className="text-base">…</span>
+                        <span className="text-[10px] font-medium" aria-hidden>
+                          …
+                        </span>
                       ) : (
                         <IconPlus className="h-3.5 w-3.5" />
                       )}

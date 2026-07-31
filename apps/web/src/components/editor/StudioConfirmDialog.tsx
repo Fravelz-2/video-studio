@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 
 type Props = {
@@ -24,10 +25,19 @@ export function StudioConfirmDialog({
   onClose,
   onConfirm,
 }: Props) {
+  const descId = useId();
+
   return (
-    <StudioDialog open={open} title={title} onClose={onClose}>
+    <StudioDialog
+      open={open}
+      title={title}
+      onClose={onClose}
+      descriptionId={descId}
+    >
       <div className="space-y-4">
-        <p className="text-sm text-muted">{message}</p>
+        <p id={descId} className="text-sm text-muted">
+          {message}
+        </p>
         <div className="flex justify-end gap-2">
           <button
             type="button"

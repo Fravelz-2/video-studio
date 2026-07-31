@@ -68,6 +68,7 @@ export function StudioPromptDialog({
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={placeholder}
+            aria-required="true"
             className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs text-foreground outline-none focus:border-accent"
           />
         </label>

@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   applyEasing,
+  clampTracksToDuration,
   createKeyframe,
   interpolateNumber,
   sampleTrack,
 } from "./keyframes";
 import { resolveClipVisualAt } from "./resolve-animation";
 import { migrateProjectAnimation } from "./migrate-animation";
-import { upsertClipKeyframe, applyClipAnimationPreset } from "./mutators/keyframes";
+import {
+  upsertClipKeyframe,
+  applyClipAnimationPreset,
+  moveClipKeyframe,
+} from "./mutators/keyframes";
 import { DEFAULT_TRANSFORM, type Project } from "./types";
 import { DEFAULT_STUDIO_EXTRAS } from "./studio-extras";
 
@@ -103,6 +108,30 @@ describe("sampleTrack", () => {
   });
 });
 
+describe("clampTracksToDuration", () => {
+  it("dedupes non-adjacent keyframes that collide after clamp", () => {
+    const tracks = [
+      {
+        property: "opacity" as const,
+        keyframes: [
+          { id: "a", t: 10, value: 1, easingOut: "linear" as const },
+          { id: "b", t: 0, value: 0, easingOut: "linear" as const },
+          { id: "c", t: 8, value: 0.5, easingOut: "linear" as const },
+        ],
+      },
+    ];
+    const clamped = clampTracksToDuration(tracks, 5);
+    const kfs = clamped?.[0]?.keyframes ?? [];
+    assert.equal(kfs.length, 2);
+    assert.equal(kfs[0]!.t, 0);
+    assert.equal(kfs[0]!.value, 0);
+    assert.equal(kfs[1]!.t, 5);
+    // Later original time (t=10) wins over t=8 when both clamp to duration.
+    assert.equal(kfs[1]!.id, "a");
+    assert.equal(kfs[1]!.value, 1);
+  });
+});
+
 describe("mutators", () => {
   function emptyProject(): Project {
     return {
@@ -148,6 +177,24 @@ describe("mutators", () => {
     p = applyClipAnimationPreset(p, "c1", "fadeIn", { duration: 0.5 });
     const opacity = resolveClipVisualAt(p.tracks[0]!.clips[0]!, 0).opacity;
     assert.equal(opacity, 0);
+  });
+
+  it("merges keyframes when move lands on another time", () => {
+    let p = emptyProject();
+    p = upsertClipKeyframe(p, "c1", "opacity", 0, 0);
+    p = upsertClipKeyframe(p, "c1", "opacity", 2, 1);
+    const kfs = p.tracks[0]!.clips[0]!.animation!.find(
+      (tr) => tr.property === "opacity",
+    )!.keyframes;
+    const movingId = kfs.find((kf) => kf.t === 2)!.id;
+    p = moveClipKeyframe(p, "c1", "opacity", movingId, 0);
+    const next = p.tracks[0]!.clips[0]!.animation!.find(
+      (tr) => tr.property === "opacity",
+    )!.keyframes;
+    assert.equal(next.length, 1);
+    assert.equal(next[0]!.id, movingId);
+    assert.equal(next[0]!.t, 0);
+    assert.equal(next[0]!.value, 1);
   });
 });
 

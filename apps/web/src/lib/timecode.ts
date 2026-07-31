@@ -1,7 +1,8 @@
 /** Format seconds as HH:MM:SS:FF at project fps. */
 export function formatTimecode(seconds: number, fps: number): string {
   const f = Math.max(1, Math.round(fps) || 30);
-  const totalFrames = Math.floor(Math.max(0, seconds) * f + 1e-9);
+  const safeSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const totalFrames = Math.floor(safeSec * f + 1e-9);
   const ff = totalFrames % f;
   const totalSec = Math.floor(totalFrames / f);
   const ss = totalSec % 60;
@@ -19,9 +20,18 @@ export function formatTimecode(seconds: number, fps: number): string {
  */
 export function parseTimecode(input: string, fps: number): number | null {
   const f = Math.max(1, Math.round(fps) || 30);
-  const cleaned = input.trim().replace(/[;,]/g, ":");
-  if (!cleaned) return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
 
+  // Bare seconds (optional fraction) must be handled before turning `.` into `:`,
+  // otherwise "12.5" becomes SS:FF (12s + 5 frames) instead of 12.5 seconds.
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return n;
+  }
+
+  const cleaned = trimmed.replace(/[;,.]/g, ":");
   const parts = cleaned.split(":").map((p) => p.trim());
   if (parts.some((p) => p === "" || !/^\d+(\.\d+)?$/.test(p))) return null;
 
@@ -34,7 +44,6 @@ export function parseTimecode(input: string, fps: number): number | null {
   let ff = 0;
 
   if (nums.length === 1) {
-    // Bare number → seconds (may include fraction).
     return Math.max(0, nums[0]!);
   }
   if (nums.length === 2) {

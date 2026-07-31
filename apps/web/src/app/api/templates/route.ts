@@ -1,6 +1,7 @@
 import { createTemplateBodySchema } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import { createTemplateFromProject } from "@/lib/templates/create-from-project";
 import { ensureSystemTemplates } from "@/lib/templates/ensure-system";
 import { templateListItem } from "@/lib/templates/serialize";
@@ -26,23 +27,25 @@ export async function POST(req: Request) {
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
 
   const parsed = createTemplateBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
 
-  const result = await createTemplateFromProject(parsed.data);
+  const projectIdCheck = requireSafeId(parsed.data.projectId, "project id");
+  if (!projectIdCheck.ok) return projectIdCheck.response;
+
+  const result = await createTemplateFromProject({
+    ...parsed.data,
+    projectId: projectIdCheck.id,
+  });
   if (!result.ok) {
-    return NextResponse.json(
-      { error: result.error },
-      { status: result.status },
-    );
+    return jsonError(result.error, result.status);
   }
 
   return NextResponse.json({ template: templateListItem(result.template) });

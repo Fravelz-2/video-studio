@@ -1,5 +1,6 @@
 import { fromTemplateBodySchema } from "@video-studio/core";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import { instantiateTemplate } from "@/lib/templates/instantiate";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 
@@ -13,23 +14,30 @@ export async function POST(req: Request) {
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
 
   const parsed = fromTemplateBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
 
-  const result = await instantiateTemplate(parsed.data);
+  const templateIdCheck = requireSafeId(parsed.data.templateId, "template id");
+  if (!templateIdCheck.ok) return templateIdCheck.response;
+
+  if (parsed.data.values?.logo) {
+    const logoCheck = requireSafeId(parsed.data.values.logo, "logo asset id");
+    if (!logoCheck.ok) return logoCheck.response;
+  }
+
+  const result = await instantiateTemplate({
+    ...parsed.data,
+    templateId: templateIdCheck.id,
+  });
   if (!result.ok) {
-    return NextResponse.json(
-      { error: result.error },
-      { status: result.status },
-    );
+    return jsonError(result.error, result.status);
   }
 
   return NextResponse.json({

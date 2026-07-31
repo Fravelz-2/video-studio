@@ -4,7 +4,8 @@ import {
   relativeToStorage,
   uploadsDir,
 } from "@video-studio/db";
-import { clientKey, rateLimit } from "@/lib/rate-limit";
+import { jsonError, publicErrorMessage } from "@/lib/api-response";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -37,23 +38,14 @@ function runFfmpeg(args: string[]): Promise<void> {
  * Create a project + silent placeholder asset for prompt-to-video jobs (no upload).
  */
 export async function POST(req: Request) {
-  const rl = rateLimit(`prompt-projects:${clientKey(req)}`, {
-    limit: 20,
-    windowMs: 60_000,
-  });
-  if (!rl.ok) {
-    return NextResponse.json(
-      { error: "rate limit exceeded" },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
-    );
-  }
+  const limited = enforceMutationRateLimit(req, "prompt-projects");
+  if (limited) return limited;
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
   const body = parsed.data;
   const projectId = createId();
@@ -62,27 +54,34 @@ export async function POST(req: Request) {
   await mkdir(dir, { recursive: true });
   const filePath = path.join(dir, "placeholder.mp4");
 
-  await runFfmpeg([
-    "-y",
-    "-f",
-    "lavfi",
-    "-i",
-    "color=c=black:s=1080x1920:d=1",
-    "-f",
-    "lavfi",
-    "-i",
-    "anullsrc=r=44100:cl=stereo",
-    "-c:v",
-    "libx264",
-    "-t",
-    "1",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-shortest",
-    filePath,
-  ]);
+  try {
+    await runFfmpeg([
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=1080x1920:d=1",
+      "-f",
+      "lavfi",
+      "-i",
+      "anullsrc=r=44100:cl=stereo",
+      "-c:v",
+      "libx264",
+      "-t",
+      "1",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-shortest",
+      filePath,
+    ]);
+  } catch (err) {
+    return jsonError(
+      publicErrorMessage(err, "failed to create placeholder video"),
+      500,
+    );
+  }
 
   const name = body.name?.trim() || body.prompt.slice(0, 60);
   const now = new Date().toISOString();

@@ -5,7 +5,6 @@ import {
   type Project,
 } from "@video-studio/core";
 import {
-  assertSafeId,
   prisma,
   readLibraryFileBuffer,
   relativeToStorage,
@@ -15,6 +14,8 @@ import {
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { jsonError, publicErrorMessage, requireSafeId } from "@/lib/api-response";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 
 export const runtime = "nodejs";
 
@@ -26,31 +27,34 @@ const EXT_BY_KIND: Record<string, string> = {
 
 /** Copy a library item into project uploads as a normal Asset. */
 export async function POST(req: Request) {
+  const limited = enforceMutationRateLimit(req, "library-import");
+  if (limited) return limited;
+
   let body: { projectId?: string; relPath?: string };
   try {
     body = (await req.json()) as { projectId?: string; relPath?: string };
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
 
-  const projectId = body.projectId?.trim();
+  const projectIdRaw = body.projectId?.trim();
   const relPath = body.relPath?.trim();
-  if (!projectId || !relPath) {
-    return NextResponse.json(
-      { error: "projectId and relPath required" },
-      { status: 400 },
-    );
+  if (!projectIdRaw || !relPath) {
+    return jsonError("projectId and relPath required", 400);
   }
 
-  try {
-    assertSafeId(projectId);
-  } catch {
-    return NextResponse.json({ error: "invalid project id" }, { status: 400 });
-  }
+  const projectIdCheck = requireSafeId(projectIdRaw, "project id");
+  if (!projectIdCheck.ok) return projectIdCheck.response;
+  const projectId = projectIdCheck.id;
 
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
-    return NextResponse.json({ error: "project not found" }, { status: 404 });
+    return jsonError("project not found", 404);
+  }
+
+  const timelineParsed = safeJsonParse<Project>(project.timelineJson);
+  if (!timelineParsed.ok) {
+    return jsonError("corrupt timeline json", 400);
   }
 
   let file;
@@ -58,10 +62,9 @@ export async function POST(req: Request) {
     file = await readLibraryFileBuffer(relPath);
   } catch (err) {
     if (err instanceof UnsafeStoragePathError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+      return jsonError(publicErrorMessage(err, "invalid path"), 400);
     }
-    const message = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: message }, { status: 404 });
+    return jsonError(publicErrorMessage(err, "library file not found"), 404);
   }
 
   const ext =
@@ -89,13 +92,6 @@ export async function POST(req: Request) {
     data: { projectId, assetId: id },
   });
 
-  const timelineParsed = safeJsonParse<Project>(project.timelineJson);
-  if (!timelineParsed.ok) {
-    return NextResponse.json(
-      { error: "corrupt timeline json" },
-      { status: 400 },
-    );
-  }
   const timeline = timelineParsed.value;
   const assetIds = Array.from(new Set([...(timeline.assetIds ?? []), id]));
   const nextTimeline = { ...timeline, assetIds, id: project.id };

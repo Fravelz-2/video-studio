@@ -19,7 +19,11 @@ export function BackgroundsPanel() {
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   async function onCustomImage(file: File | null) {
-    if (!file || !project) return;
+    if (!file) return;
+    if (!project) {
+      setUploadError("Abre o crea un proyecto antes de subir un fondo.");
+      return;
+    }
     setUploading(true);
     setUploadError(null);
     try {
@@ -51,7 +55,11 @@ export function BackgroundsPanel() {
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
-        <div className="flex flex-wrap gap-1">
+        <div
+          className="flex flex-wrap gap-1"
+          role="group"
+          aria-label="Tipo de fondo"
+        >
           {(
             [
               ["none", "Ninguno"],
@@ -63,11 +71,12 @@ export function BackgroundsPanel() {
             <button
               key={k}
               type="button"
+              aria-pressed={look.backgroundKind === k}
               onClick={() => setLook({ backgroundKind: k })}
               className={`rounded px-2 py-1 text-base ${
                 look.backgroundKind === k
                   ? "bg-accent text-white"
-                  : "border border-border text-muted"
+                  : "border border-border text-muted hover:border-muted hover:text-foreground"
               }`}
             >
               {label}
@@ -97,6 +106,8 @@ export function BackgroundsPanel() {
                     <button
                       key={item.index}
                       type="button"
+                      aria-label={`Wallpaper ${item.filename}`}
+                      aria-pressed={look.wallpaperIndex === item.index}
                       onClick={() =>
                         setLook({
                           backgroundKind: "wallpaper",
@@ -113,7 +124,7 @@ export function BackgroundsPanel() {
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={item.previewUrl}
-                        alt={item.filename}
+                        alt=""
                         className="h-full w-full object-cover"
                       />
                     </button>
@@ -131,7 +142,10 @@ export function BackgroundsPanel() {
 
         {look.backgroundKind === "image" ? (
           <div className="space-y-2">
-            <label className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-6 text-base text-muted hover:border-accent hover:text-accent">
+            <label
+              className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-6 text-base text-muted hover:border-accent hover:text-accent"
+              aria-busy={uploading}
+            >
               {uploading ? "Subiendo…" : "Subir imagen de fondo"}
               <input
                 type="file"
@@ -159,7 +173,7 @@ export function BackgroundsPanel() {
               </p>
             )}
             {uploadError ? (
-              <p className="text-xs text-red-400">{uploadError}</p>
+              <p className="text-xs text-danger">{uploadError}</p>
             ) : null}
           </div>
         ) : null}
@@ -180,6 +194,7 @@ export function BackgroundsPanel() {
                 min={min}
                 max={max}
                 step={1}
+                title={label}
                 onChange={(v) => setLook({ [key]: v })}
               />
             </span>

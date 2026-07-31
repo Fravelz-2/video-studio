@@ -1,13 +1,13 @@
 import { createId, emptyProbe, safeJsonParse } from "@video-studio/core";
 import type { Project } from "@video-studio/core";
 import {
-  assertSafeId,
   prisma,
   relativeToStorage,
   uploadsDir,
 } from "@video-studio/db";
 import { reconcileUploadMeta } from "@/lib/media-magic";
-import { clientKey, rateLimit } from "@/lib/rate-limit";
+import { jsonError, requireSafeId } from "@/lib/api-response";
+import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -82,24 +82,13 @@ function resolveUploadMeta(file: File): {
 }
 
 export async function POST(req: Request) {
-  const rl = rateLimit(`assets:${clientKey(req)}`, {
-    limit: 20,
-    windowMs: 60_000,
-  });
-  if (!rl.ok) {
-    return NextResponse.json(
-      { error: "rate limit exceeded" },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rl.retryAfterSec) },
-      },
-    );
-  }
+  const limited = enforceMutationRateLimit(req, "assets");
+  if (limited) return limited;
 
   const form = await req.formData();
   const file = form.get("file");
   if (!(file instanceof File)) {
-    return NextResponse.json({ error: "file required" }, { status: 400 });
+    return jsonError("file required", 400);
   }
 
   const limit = maxUploadBytes();
@@ -112,24 +101,33 @@ export async function POST(req: Request) {
 
   const claimed = resolveUploadMeta(file);
   if (!claimed) {
-    return NextResponse.json(
-      { error: "unsupported media type" },
-      { status: 415 },
-    );
+    return jsonError("unsupported media type", 415);
   }
 
   const existingProjectId = form.get("projectId");
-  const linkToProject =
+  const linkToProjectRaw =
     typeof existingProjectId === "string" && existingProjectId.length > 0
       ? existingProjectId
       : null;
 
-  if (linkToProject) {
-    try {
-      assertSafeId(linkToProject);
-    } catch {
-      return NextResponse.json({ error: "invalid project id" }, { status: 400 });
+  let linkToProject: string | null = null;
+  let linkedTimeline: Project | null = null;
+  if (linkToProjectRaw) {
+    const idCheck = requireSafeId(linkToProjectRaw, "project id");
+    if (!idCheck.ok) return idCheck.response;
+    linkToProject = idCheck.id;
+
+    const project = await prisma.project.findUnique({
+      where: { id: linkToProject },
+    });
+    if (!project) {
+      return jsonError("project not found", 404);
     }
+    const timelineParsed = safeJsonParse<Project>(project.timelineJson);
+    if (!timelineParsed.ok) {
+      return jsonError("corrupt timeline json", 400);
+    }
+    linkedTimeline = { ...timelineParsed.value, id: project.id };
   }
 
   const buf = Buffer.from(await file.arrayBuffer());
@@ -142,10 +140,7 @@ export async function POST(req: Request) {
 
   const meta = reconcileUploadMeta(claimed, buf);
   if (!meta) {
-    return NextResponse.json(
-      { error: "file content does not match declared type" },
-      { status: 400 },
-    );
+    return jsonError("file content does not match declared type", 400);
   }
 
   const id = createId();
@@ -177,26 +172,14 @@ export async function POST(req: Request) {
     probe: emptyProbe(),
   };
 
-  if (linkToProject) {
-    const project = await prisma.project.findUnique({
-      where: { id: linkToProject },
-    });
-    if (!project) {
-      return NextResponse.json({ error: "project not found" }, { status: 404 });
-    }
+  if (linkToProject && linkedTimeline) {
     await prisma.projectAsset.create({
       data: { projectId: linkToProject, assetId: id },
     });
-    const timelineParsed = safeJsonParse<Project>(project.timelineJson);
-    if (!timelineParsed.ok) {
-      return NextResponse.json(
-        { error: "corrupt timeline json" },
-        { status: 400 },
-      );
-    }
-    const timeline = timelineParsed.value;
-    const assetIds = Array.from(new Set([...(timeline.assetIds ?? []), id]));
-    const nextTimeline = { ...timeline, assetIds, id: project.id };
+    const assetIds = Array.from(
+      new Set([...(linkedTimeline.assetIds ?? []), id]),
+    );
+    const nextTimeline = { ...linkedTimeline, assetIds };
     await prisma.project.update({
       where: { id: linkToProject },
       data: { timelineJson: JSON.stringify(nextTimeline) },

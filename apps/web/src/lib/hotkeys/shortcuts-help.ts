@@ -50,7 +50,7 @@ export const shortcutSections: ShortcutSection[] = [
     rows: [
       { keys: "Ctrl+S / Cmd+S", desc: "Guardar proyecto ahora" },
       { keys: "Ctrl+E / Cmd+E", desc: "Abrir exportar MP4" },
-      { keys: "? / Ctrl+/", desc: "Mostrar atajos" },
+      { keys: "? / Shift+/ / Ctrl+/", desc: "Mostrar u ocultar atajos" },
       { keys: "Esc", desc: "Cerrar modal / cancelar gesto / deseleccionar" },
     ],
   },

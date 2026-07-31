@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AgentMarkdown } from "@/components/docs/AgentMarkdown";
+import { docsPageMetadata } from "@/components/docs/docs-seo";
 import { getAgentDocBySlug } from "@/lib/agent-docs";
 
 const RESOURCES = [
@@ -29,11 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!isResource(resource)) {
     return { title: "API", robots: { index: false, follow: false } };
   }
-  const doc = await getAgentDocBySlug(`api-${resource}`);
-  return {
-    title: doc?.title ?? `API — ${resource}`,
-    robots: { index: false, follow: false },
-  };
+  return docsPageMetadata(`/docs/api/${resource}`);
 }
 
 export default async function ApiResourcePage({ params }: Props) {

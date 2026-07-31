@@ -88,6 +88,43 @@ export function StudioContextMenuHost() {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+        return;
+      }
+      const panel = panelRef.current;
+      if (!panel) return;
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+      );
+      if (items.length === 0) return;
+
+      const currentIndex = items.findIndex((el) => el === document.activeElement);
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[0]
+            : items[(currentIndex + 1) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[items.length - 1]
+            : items[(currentIndex - 1 + items.length) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        items[0]?.focus();
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
       }
     }
     function onPointer(e: MouseEvent) {
@@ -98,7 +135,13 @@ export function StudioContextMenuHost() {
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("mousedown", onPointer, true);
     window.addEventListener("scroll", onClose, true);
+    const t = window.setTimeout(() => {
+      panelRef.current
+        ?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')
+        ?.focus();
+    }, 0);
     return () => {
+      window.clearTimeout(t);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mousedown", onPointer, true);
       window.removeEventListener("scroll", onClose, true);
@@ -133,7 +176,7 @@ export function StudioContextMenuHost() {
       {items.map((item) => (
         <div key={item.id}>
           {item.separatorBefore ? (
-            <hr className="my-1 border-0 border-t border-border" />
+            <hr role="separator" className="my-1 border-0 border-t border-border" />
           ) : null}
           <button
             type="button"
@@ -143,6 +186,14 @@ export function StudioContextMenuHost() {
               if (item.disabled) return;
               item.onSelect();
               close();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                if (item.disabled) return;
+                item.onSelect();
+                close();
+              }
             }}
             className={`flex w-full flex-col items-start px-3 py-2 text-left outline-none hover:bg-panel-elevated focus-visible:bg-panel-elevated disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent ${
               item.danger ? "text-danger" : "text-foreground"

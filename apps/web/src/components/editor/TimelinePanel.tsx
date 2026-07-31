@@ -23,6 +23,7 @@ import {
 import { TimelineElementsLane, elementLabel, sortedElementLanes } from "@/components/editor/TimelineElementsLane";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { TimelineWorkArea } from "@/components/editor/TimelineWorkArea";
+import { EditableNumber } from "@/components/editor/EditableNumber";
 import {
   getMarkerAtPlayhead,
   getStudio,
@@ -36,6 +37,7 @@ import {
   collectSnapTargets,
   compositionDuration,
   frameSnap,
+  MIN_TIMELINE_DURATION_SEC,
   pxThresholdToSec,
   snapTime,
 } from "@video-studio/core";
@@ -70,6 +72,9 @@ export function TimelinePanel() {
   const toggleSnap = useProjectStore((s) => s.toggleSnap);
   const setSnapEnabled = useProjectStore((s) => s.setSnapEnabled);
   const dropCaret = useProjectStore((s) => s.dropCaret);
+  const setTimelineDurationSec = useProjectStore(
+    (s) => s.setTimelineDurationSec,
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineBodyRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
@@ -188,6 +193,7 @@ export function TimelinePanel() {
   const elementsLaneH = elementLanes.length * ELEMENT_ROW_H;
   const tracksH = project.tracks.length * TRACK_ROW_H + elementsLaneH;
   const markerAtPlayhead = getMarkerAtPlayhead(project, playhead);
+  const compositionDur = compositionDuration(project);
 
   return (
     <div
@@ -317,6 +323,19 @@ export function TimelinePanel() {
           <IconBookmark className="h-4 w-4" />
         </button>
         <div className="ml-auto flex items-center gap-2 pr-1">
+          <span className="text-base text-muted">Duración</span>
+          <EditableNumber
+            value={compositionDur}
+            min={MIN_TIMELINE_DURATION_SEC}
+            max={3600}
+            step={0.1}
+            suffix="s"
+            display={`${compositionDur.toFixed(1)}s`}
+            title="Duración de la composición (clic para editar)"
+            onChange={(v) => setTimelineDurationSec(v)}
+            className="font-mono text-base text-foreground"
+          />
+          <span className="mx-1 h-4 w-px bg-border" />
           <span className="text-base text-muted">Zoom</span>
           <input
             type="range"

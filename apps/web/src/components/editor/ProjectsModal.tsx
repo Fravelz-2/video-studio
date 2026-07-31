@@ -64,11 +64,11 @@ export function ProjectsModal() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTemplateId, setPickerTemplateId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setTab("proyectos");
-  }, [open]);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) setTab("proyectos");
+  }
 
   useEffect(() => {
     if (!open || tab !== "proyectos") return;
@@ -229,7 +229,11 @@ export function ProjectsModal() {
         ) : null}
 
         {!showDetail ? (
-          <div className="mb-3 flex rounded-md border border-border p-0.5">
+          <div
+            className="mb-3 flex rounded-md border border-border p-0.5"
+            role="tablist"
+            aria-label="Tipo de listado"
+          >
             {(
               [
                 ["proyectos", "Proyectos"],
@@ -239,6 +243,9 @@ export function ProjectsModal() {
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={tab === id}
+                tabIndex={tab === id ? 0 : -1}
                 onClick={() => {
                   setTab(id);
                   setConfirmId(null);

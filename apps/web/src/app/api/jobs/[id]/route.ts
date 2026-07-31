@@ -1,37 +1,35 @@
 import { safeJsonParse } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, { params }: Params) {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "job id");
+  if (!idCheck.ok) return idCheck.response;
+
   const job = await prisma.job.findUnique({
-    where: { id },
+    where: { id: idCheck.id },
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   const payload = safeJsonParse(job.payloadJson);
   if (!payload.ok) {
-    return NextResponse.json(
-      { error: "corrupt job payload" },
-      { status: 400 },
-    );
+    return jsonError("corrupt job payload", 400);
   }
 
   let result = null;
   if (job.resultJson) {
     const parsed = safeJsonParse(job.resultJson);
     if (!parsed.ok) {
-      return NextResponse.json(
-        { error: "corrupt job result" },
-        { status: 400 },
-      );
+      return jsonError("corrupt job result", 400);
     }
     result = parsed.value;
   }

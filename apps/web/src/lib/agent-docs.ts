@@ -106,16 +106,4 @@ export async function getAgentDocByHref(href: string): Promise<AgentDoc | null> 
   return getAgentDocBySlug(slug);
 }
 
-/** Nav order for the docs sidebar */
-export const DOCS_NAV: Array<{ href: string; label: string }> = [
-  { href: "/docs", label: "Overview" },
-  { href: "/docs/auth", label: "Auth" },
-  { href: "/docs/playbook/talking-head-short", label: "Playbook" },
-  { href: "/docs/api", label: "API" },
-  { href: "/docs/api/projects", label: "Projects" },
-  { href: "/docs/api/assets", label: "Assets" },
-  { href: "/docs/api/jobs", label: "Jobs" },
-  { href: "/docs/api/exports", label: "Exports" },
-  { href: "/docs/api/presets", label: "Presets" },
-  { href: "/docs/api/media", label: "Media" },
-];
+export { DOCS_NAV } from "@/components/docs/docs-nav-data";

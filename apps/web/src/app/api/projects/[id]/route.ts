@@ -1,5 +1,6 @@
 import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { jsonError, requireSafeId } from "@/lib/api-response";
 import {
   parseStoredBindings,
   parseVariableValues,
@@ -12,7 +13,11 @@ export const runtime = "nodejs";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: Request, { params }: Params) {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   const project = await prisma.project.findUnique({
     where: { id },
     include: {
@@ -26,15 +31,12 @@ export async function GET(_req: Request, { params }: Params) {
     },
   });
   if (!project) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   const timeline = safeJsonParse<Record<string, unknown>>(project.timelineJson);
   if (!timeline.ok) {
-    return NextResponse.json(
-      { error: "corrupt timeline json" },
-      { status: 400 },
-    );
+    return jsonError("corrupt timeline json", 400);
   }
 
   const assets = [];
@@ -53,10 +55,7 @@ export async function GET(_req: Request, { params }: Params) {
   if (project.transcripts[0]) {
     const words = safeJsonParse(project.transcripts[0].wordsJson);
     if (!words.ok) {
-      return NextResponse.json(
-        { error: "corrupt transcript json" },
-        { status: 400 },
-      );
+      return jsonError("corrupt transcript json", 400);
     }
     transcript = { ...project.transcripts[0], words: words.value };
   }
@@ -84,36 +83,36 @@ export async function PATCH(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "projects-patch");
   if (limited) return limited;
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   let json: unknown;
   try {
     json = await req.json();
   } catch {
-    return NextResponse.json({ error: "invalid json" }, { status: 400 });
+    return jsonError("invalid json", 400);
   }
   const parsed = patchProjectBodySchema.safeParse(json);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "invalid body", details: parsed.error.flatten() },
-      { status: 400 },
-    );
+    return jsonError("invalid body", 400, {
+      details: parsed.error.flatten(),
+    });
   }
   const body = parsed.data;
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   let timeline = body.timeline;
   if (!timeline) {
-    const parsed = safeJsonParse(existing.timelineJson);
-    if (!parsed.ok) {
-      return NextResponse.json(
-        { error: "corrupt timeline json" },
-        { status: 400 },
-      );
+    const parsedTimeline = safeJsonParse(existing.timelineJson);
+    if (!parsedTimeline.ok) {
+      return jsonError("corrupt timeline json", 400);
     }
-    timeline = parsed.value as typeof body.timeline;
+    timeline = parsedTimeline.value as typeof body.timeline;
   }
 
   const updated = await prisma.project.update({
@@ -129,10 +128,7 @@ export async function PATCH(req: Request, { params }: Params) {
 
   const out = safeJsonParse(updated.timelineJson);
   if (!out.ok) {
-    return NextResponse.json(
-      { error: "corrupt timeline after save" },
-      { status: 500 },
-    );
+    return jsonError("corrupt timeline after save", 500);
   }
   return NextResponse.json({ project: out.value });
 }
@@ -141,10 +137,14 @@ export async function DELETE(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "projects-delete");
   if (limited) return limited;
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
   const existing = await prisma.project.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "not found" }, { status: 404 });
+    return jsonError("not found", 404);
   }
 
   await prisma.project.delete({ where: { id } });

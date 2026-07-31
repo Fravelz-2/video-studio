@@ -544,6 +544,7 @@ export function RecordingPanel({ projectId }: Props) {
             type="button"
             role="switch"
             aria-checked={cameraEnabled}
+            aria-label="Cámara"
             disabled={busy || cameraBusy}
             onClick={() => void toggleCamera()}
             className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
@@ -597,6 +598,7 @@ export function RecordingPanel({ projectId }: Props) {
                 type="button"
                 role="switch"
                 aria-checked={cameraVisible}
+                aria-label="Mostrar cámara en producto"
                 disabled={busy}
                 onClick={() => setCameraVisible((v) => !v)}
                 className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
@@ -611,13 +613,18 @@ export function RecordingPanel({ projectId }: Props) {
               </button>
             </div>
             <p className="text-base text-muted">Posición PiP</p>
-            <div className="flex flex-wrap gap-1">
+            <div
+              className="flex flex-wrap gap-1"
+              role="group"
+              aria-label="Posición PiP"
+            >
               {LAYOUTS.map((l) => (
                 <button
                   key={l.id}
                   type="button"
                   disabled={busy || !cameraVisible}
                   title={l.label}
+                  aria-pressed={pipLayout === l.id}
                   onClick={() => setPipLayout(l.id)}
                   className={`min-w-8 rounded-md border px-2 py-1 text-base disabled:opacity-40 ${
                     pipLayout === l.id
@@ -727,12 +734,17 @@ export function RecordingPanel({ projectId }: Props) {
       {/* Countdown */}
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-foreground">Cuenta atrás</p>
-        <div className="flex flex-wrap gap-1">
+        <div
+          className="flex flex-wrap gap-1"
+          role="group"
+          aria-label="Cuenta atrás"
+        >
           {PRESETS.map((p) => (
             <button
               key={String(p.id)}
               type="button"
               disabled={busy}
+              aria-pressed={countdownPreset === p.id}
               onClick={() => setCountdownPreset(p.id)}
               className={`rounded-md border px-2 py-1 text-base disabled:opacity-50 ${
                 countdownPreset === p.id
@@ -763,13 +775,22 @@ export function RecordingPanel({ projectId }: Props) {
       {!recording && countdownLeft == null ? (
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || !screenReady}
+          title={
+            !screenReady
+              ? "Elige una pantalla antes de grabar"
+              : saving
+                ? "Guardando grabación…"
+                : undefined
+          }
           onClick={() => void start()}
           className="w-full rounded-md bg-accent py-2 text-xs font-semibold text-white disabled:opacity-50"
         >
-          {countdownSeconds > 0
-            ? `Iniciar (${countdownSeconds}s)`
-            : "Iniciar grabación"}
+          {!screenReady
+            ? "Elige una pantalla para grabar"
+            : countdownSeconds > 0
+              ? `Iniciar (${countdownSeconds}s)`
+              : "Iniciar grabación"}
         </button>
       ) : countdownLeft != null ? (
         <button

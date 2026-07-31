@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -9,24 +9,38 @@ type Props = {
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Optional id of descriptive text inside the dialog (aria-describedby). */
+  descriptionId?: string;
 };
 
-export function StudioDialog({ open, title, onClose, children, wide }: Props) {
+const FOCUSABLE =
+  'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+export function StudioDialog({
+  open,
+  title,
+  onClose,
+  children,
+  wide,
+  descriptionId,
+}: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
     lastFocusRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
     const focusables = () =>
-      panel?.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      ) ?? [];
+      panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [];
 
     const id = requestAnimationFrame(() => {
+      const bodyFirst =
+        bodyRef.current?.querySelector<HTMLElement>(FOCUSABLE) ?? null;
       const list = focusables();
-      (list[0] ?? panel)?.focus();
+      (bodyFirst ?? list[0] ?? panel)?.focus();
     });
 
     function onKeyDown(e: KeyboardEvent) {
@@ -74,7 +88,8 @@ export function StudioDialog({ open, title, onClose, children, wide }: Props) {
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
         tabIndex={-1}
         className={`max-h-[85vh] w-full cursor-default overflow-y-auto rounded-[var(--panel-radius)] border border-border bg-panel shadow-2xl outline-none ${
           wide ? "max-w-lg" : "max-w-md"
@@ -82,16 +97,21 @@ export function StudioDialog({ open, title, onClose, children, wide }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-sm font-semibold">
+            {title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Cerrar diálogo"
             className="rounded px-2 py-1 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
           >
             Esc
           </button>
         </div>
-        <div className="p-4">{children}</div>
+        <div ref={bodyRef} className="p-4">
+          {children}
+        </div>
       </div>
     </div>
   );

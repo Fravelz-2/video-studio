@@ -524,9 +524,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   const duration = Math.max(0.05, rangeEnd - rangeStart);
 
   const segs = flattenVideoSegments(opts.project);
-  if (segs.length === 0) {
-    throw new Error("Añade un clip de vídeo o imagen a la timeline");
-  }
+  // Empty timeline is allowed: export background + canvas elements / look.
 
   const kindOf = new Map(opts.assets.map((a) => [a.id, a.kind]));
 
@@ -553,13 +551,15 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     return img;
   }
 
-  // Prefetch first segment media (may start after t=0).
-  const firstSeg = segs[0]!;
-  const firstKind = kindOf.get(firstSeg.clip.assetId) ?? "video";
-  if (firstKind === "image") {
-    await getImage(firstSeg.clip.assetId);
-  } else {
-    await getVideo(firstSeg.clip.assetId);
+  // Prefetch first segment media when present (may start after t=0).
+  const firstSeg = segs[0];
+  if (firstSeg) {
+    const firstKind = kindOf.get(firstSeg.clip.assetId) ?? "video";
+    if (firstKind === "image") {
+      await getImage(firstSeg.clip.assetId);
+    } else {
+      await getVideo(firstSeg.clip.assetId);
+    }
   }
 
   if (opts.signal?.aborted) throw new Error("Export cancelado");
@@ -582,7 +582,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
   const bakerVideo = hasAnyVideo ? makeVideoEl() : null;
   let baker: Mockup3DBaker | null = null;
   const deviceId = opts.studio.mockup.mockup3dDevice;
-  if (deviceId && bakerVideo) {
+  if (deviceId && bakerVideo && firstSeg) {
     report(6, "Cargando mockup 3D…");
     const seedVideoId =
       segs.find((s) => (kindOf.get(s.clip.assetId) ?? "video") === "video")

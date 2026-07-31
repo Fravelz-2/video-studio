@@ -19,7 +19,7 @@ const MODULES: Array<{
   disabled?: boolean;
 }> = [
   { id: "medios", label: "Medios", Icon: IconClapperboard },
-  { id: "texto", label: "Subs", Icon: IconType },
+  { id: "texto", label: "Texto", Icon: IconType },
   { id: "audio", label: "Audio", Icon: IconMusic },
   { id: "elementos", label: "Elementos", Icon: IconShapes },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal },

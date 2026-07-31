@@ -1,4 +1,4 @@
-import { claimNextJob, runJob } from "./runner";
+import { claimNextJob, reclaimCrashedJobs, runJob } from "./runner";
 import { assertFfmpegAvailable } from "@video-studio/media";
 import { PRESETS } from "@video-studio/core";
 
@@ -30,6 +30,17 @@ async function main(): Promise<void> {
   } catch (err) {
     console.warn(
       "[worker] FFmpeg missing:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+  try {
+    const n = await reclaimCrashedJobs();
+    if (n > 0) {
+      console.log(`[worker] reclaimed ${n} crashed job(s) → queued`);
+    }
+  } catch (err) {
+    console.warn(
+      "[worker] reclaim failed:",
       err instanceof Error ? err.message : err,
     );
   }

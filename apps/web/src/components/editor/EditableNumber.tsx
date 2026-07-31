@@ -129,6 +129,7 @@ export function EditableNumber({
       type="button"
       disabled={disabled}
       title={title}
+      aria-label={`${title}: ${shown}`}
       onClick={startEdit}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") startEdit(e);

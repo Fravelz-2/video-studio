@@ -81,8 +81,13 @@ export function moveClipKeyframe(
     const tr = findTrack(clip.animation, property);
     if (!tr) return clip;
     const t = Math.min(Math.max(0, nextT), clip.duration);
+    // Drop other keyframes that land on the same time (keep the moved one).
     const keyframes = sortKeyframes(
-      tr.keyframes.map((kf) => (kf.id === keyframeId ? { ...kf, t } : kf)),
+      tr.keyframes
+        .filter(
+          (kf) => kf.id === keyframeId || Math.abs(kf.t - t) > 1e-3,
+        )
+        .map((kf) => (kf.id === keyframeId ? { ...kf, t } : kf)),
     );
     return {
       ...clip,

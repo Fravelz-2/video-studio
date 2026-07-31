@@ -61,6 +61,15 @@ export function TopBar({ onExport }: Props) {
             ? "Error al guardar"
             : "Listo";
 
+  const statusClass =
+    saveStatus === "error"
+      ? "text-danger"
+      : saveStatus === "dirty"
+        ? "text-muted"
+        : saveStatus === "saving"
+          ? "text-accent"
+          : "text-muted";
+
   return (
     <header className="flex min-h-14 shrink-0 items-center gap-4 bg-transparent px-5 py-3">
       <div className="flex min-w-0 flex-1 items-center gap-4">
@@ -93,13 +102,14 @@ export function TopBar({ onExport }: Props) {
         <span className="max-w-[220px] truncate text-xs font-medium">
           {project?.name ?? "Proyecto sin título"}
         </span>
-        <span className="text-base text-muted">{statusLabel}</span>
+        <span className={`text-base ${statusClass}`}>{statusLabel}</span>
       </div>
 
       <div className="flex flex-1 items-center justify-end gap-1.5">
         <button
           type="button"
-          title="Deshacer"
+          title="Deshacer (Ctrl+Z)"
+          aria-label="Deshacer"
           disabled={past.length === 0}
           aria-disabled={past.length === 0}
           onClick={() => undo()}
@@ -109,7 +119,8 @@ export function TopBar({ onExport }: Props) {
         </button>
         <button
           type="button"
-          title="Rehacer"
+          title="Rehacer (Ctrl+Shift+Z)"
+          aria-label="Rehacer"
           disabled={future.length === 0}
           aria-disabled={future.length === 0}
           onClick={() => redo()}
@@ -120,6 +131,7 @@ export function TopBar({ onExport }: Props) {
         <button
           type="button"
           title="Pantalla completa de la app"
+          aria-label="Pantalla completa de la app"
           onClick={() => void toggleFullscreen()}
           className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
         >

@@ -26,9 +26,63 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+/** Max age for a `running` job before it is failed as stale (default 2h). */
+function staleRunningMs(): number {
+  const raw = Number(process.env.JOB_STALE_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 2 * 60 * 60 * 1000;
+}
+
+/**
+ * After a worker crash, re-queue jobs left in `running` so the queue is not
+ * permanently blocked (single-worker claim assumes at most one running job).
+ */
+export async function reclaimCrashedJobs(): Promise<number> {
+  const stuck = await prisma.job.findMany({
+    where: { status: "running" },
+    select: { id: true },
+  });
+  for (const job of stuck) {
+    await prisma.jobStep.updateMany({
+      where: { jobId: job.id, status: "running" },
+      data: { status: "queued", progress: 0 },
+    });
+    await prisma.job.update({
+      where: { id: job.id },
+      data: {
+        status: "queued",
+        startedAt: null,
+        finishedAt: null,
+        error: null,
+      },
+    });
+    await appendJobLog("job.reclaimed", {
+      jobId: job.id,
+      reason: "worker-startup",
+    });
+  }
+  return stuck.length;
+}
+
 export async function claimNextJob(): Promise<string | null> {
   const running = await prisma.job.findFirst({ where: { status: "running" } });
-  if (running) return null;
+  if (running) {
+    const started =
+      running.startedAt?.getTime() ?? running.createdAt.getTime();
+    if (Date.now() - started < staleRunningMs()) return null;
+    // Hung job (e.g. ffmpeg never exited) — fail it so the queue can proceed.
+    await prisma.jobStep.updateMany({
+      where: { jobId: running.id, status: "running" },
+      data: {
+        status: "failed",
+        log: "Paso cancelado: job stale (timeout). Reintenta o cancela.",
+      },
+    });
+    await failJob(
+      running.id,
+      `Job stale: running > ${Math.round(staleRunningMs() / 60000)} min without finish (set JOB_STALE_MS to tune).`,
+      null,
+    );
+  }
 
   const next = await prisma.job.findFirst({
     where: { status: "queued" },
@@ -36,10 +90,13 @@ export async function claimNextJob(): Promise<string | null> {
   });
   if (!next) return null;
 
-  await prisma.job.update({
-    where: { id: next.id },
-    data: { status: "running", startedAt: new Date(), progress: 0 },
+  // Atomic claim — lose the race cleanly if another worker grabbed it.
+  const claimed = await prisma.job.updateMany({
+    where: { id: next.id, status: "queued" },
+    data: { status: "running", startedAt: new Date(), progress: 0, error: null },
   });
+  if (claimed.count === 0) return null;
+
   await appendJobLog("job.started", { jobId: next.id });
   return next.id;
 }
@@ -49,7 +106,10 @@ export async function runJob(jobId: string): Promise<void> {
     where: { id: jobId },
     include: { steps: { orderBy: { sortOrder: "asc" } }, project: true },
   });
-  if (!jobRow) return;
+  if (!jobRow) {
+    await failJob(jobId, "Job not found after claim");
+    return;
+  }
 
   const payload = parseJson<JobPayload>(jobRow.payloadJson, { steps: [] });
   const project = parseJson<Project>(jobRow.project.timelineJson, {
@@ -88,6 +148,7 @@ export async function runJob(jobId: string): Promise<void> {
     return;
   }
 
+  try {
   const sourcePath = absoluteFromStorage(asset.storagePath);
   const workDir = tmpDir(jobId);
   const outDir = exportsDir(jobId);
@@ -115,8 +176,6 @@ export async function runJob(jobId: string): Promise<void> {
 
   const weights = jobRow.steps.map(() => 1);
   const totalWeight = weights.reduce((a: number, b: number) => a + b, 0) || 1;
-
-  try {
     for (let i = 0; i < jobRow.steps.length; i++) {
       const stepRow = jobRow.steps[i];
       const key = stepRow.key as PipelineStepKey;

@@ -139,9 +139,7 @@ export async function composeStudioStill(
   );
 
   const segs = flattenVideoSegments(opts.project);
-  if (segs.length === 0) {
-    throw new Error("Añade un clip de vídeo o imagen a la timeline");
-  }
+  // Empty timeline is allowed: still frame of background + canvas elements.
 
   const kindOf = new Map<string, AssetKind>(
     opts.assets.map((a) => [a.id, a.kind]),
@@ -186,8 +184,8 @@ export async function composeStudioStill(
   const bakerVideo = hasAnyVideo ? makeVideoEl() : null;
   let baker: Mockup3DBaker | null = null;
   const deviceId = opts.studio.mockup.mockup3dDevice;
-  if (deviceId && bakerVideo) {
-    const firstSeg = segs[0]!;
+  const firstSeg = segs[0];
+  if (deviceId && bakerVideo && firstSeg) {
     const seedVideoId =
       segs.find((s) => (kindOf.get(s.clip.assetId) ?? "video") === "video")
         ?.clip.assetId ?? firstSeg.clip.assetId;

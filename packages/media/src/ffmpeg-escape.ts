@@ -14,6 +14,11 @@ export function escapeFilterPath(filePath: string): string {
   return filePath.replace(/\\/g, "\\\\").replace(/:/g, "\\:");
 }
 
+/** `subtitles=` vf fragment with a safely escaped path (no shell quoting). */
+export function subtitlesFilter(subtitleFile: string): string {
+  return `subtitles=${escapeFilterPath(subtitleFile)}`;
+}
+
 /**
  * Write sanitized text to `dir/drawtext-N.txt` and return the absolute path
  * suitable for `drawtext=textfile=...`.

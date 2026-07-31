@@ -227,7 +227,10 @@ export function moveClipResult(
   }
 
   const dest = project.tracks.find((t) => t.id === target.trackId);
-  if (!dest || dest.locked) {
+  if (!dest) {
+    return { ok: false, reason: "not_found", project };
+  }
+  if (dest.locked) {
     return { ok: false, reason: "locked", project };
   }
   if (dest.type !== sourceTrack.type) {
@@ -443,7 +446,6 @@ export function slipClip(
   if (!found || Math.abs(deltaSec) < 1e-6) return project;
   const { clip, track } = found;
   if (track.locked) return project;
-  const mediaLen = Math.max(clip.out, clip.in + clip.duration);
   let nextIn = clip.in + deltaSec;
   let nextOut = clip.out + deltaSec;
   // Keep duration; clamp so in >= 0
@@ -452,12 +454,11 @@ export function slipClip(
     nextIn = 0;
   }
   const dur = clip.duration;
-  if (nextOut - nextIn !== dur) {
+  if (Math.abs(nextOut - nextIn - dur) > 1e-9) {
     nextOut = nextIn + dur;
   }
   // Soft clamp: don't go negative duration
   if (nextOut <= nextIn) return project;
-  void mediaLen;
   return trimClip(project, track.id, clipId, { in: nextIn, out: nextOut });
 }
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { buildZoompanExprs } from "./auto-zoom";
 import { buildBedMusicDuckFilter } from "./bed-music";
 import { getFfmpegPath, runCommand } from "./ffmpeg";
+import { subtitlesFilter } from "./ffmpeg-escape";
 import { probeFile } from "./probe";
 
 export type ExportProfile =
@@ -33,6 +34,8 @@ export async function exportMedia(opts: {
   await mkdir(path.dirname(opts.output), { recursive: true });
   const profile = (opts.profile ?? "youtube-1080") as ExportProfile;
   const p = PROFILES[profile] ?? PROFILES["youtube-1080"];
+  const probe = await probeFile(opts.input);
+  const hasAudio = Boolean(probe.audioCodec);
 
   const vf: string[] = [
     `scale=${p.w}:${p.h}:force_original_aspect_ratio=increase`,
@@ -40,8 +43,7 @@ export async function exportMedia(opts: {
     ...(opts.extraVf ?? []),
   ];
   if (opts.subtitleFile) {
-    const escaped = opts.subtitleFile.replace(/\\/g, "/").replace(/:/g, "\\:");
-    vf.push(`subtitles='${escaped}'`);
+    vf.push(subtitlesFilter(opts.subtitleFile));
   }
 
   const args = [
@@ -56,16 +58,15 @@ export async function exportMedia(opts: {
     "veryfast",
     "-crf",
     "23",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
+    ...(hasAudio
+      ? (["-c:a", "aac", "-b:a", "192k"] as const)
+      : (["-an"] as const)),
     "-movflags",
     "+faststart",
     opts.output,
   ];
 
-  if (opts.extraAf?.length) {
+  if (hasAudio && opts.extraAf?.length) {
     const i = args.indexOf("-c:v");
     args.splice(i, 0, "-af", opts.extraAf.join(","));
   }
@@ -110,16 +111,32 @@ export async function noiseReduce(
   output: string,
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
-  await runCommand(getFfmpegPath(), [
+  const probe = await probeFile(input);
+  if (!probe.audioCodec) {
+    await runCommand(getFfmpegPath(), [
+      "-y",
+      "-i",
+      input,
+      "-c",
+      "copy",
+      output,
+    ]);
+    return;
+  }
+  const args = [
     "-y",
     "-i",
     input,
     "-af",
     "afftdn=nf=-25",
-    "-c:v",
-    "copy",
+    ...(probe.videoCodec
+      ? (["-c:v", "copy"] as const)
+      : (["-vn"] as const)),
+    "-c:a",
+    "aac",
     output,
-  ]);
+  ];
+  await runCommand(getFfmpegPath(), args);
 }
 
 export async function mixBedMusic(opts: {
@@ -131,11 +148,18 @@ export async function mixBedMusic(opts: {
   duck?: boolean;
 }): Promise<void> {
   await mkdir(path.dirname(opts.output), { recursive: true });
+  const probe = await probeFile(opts.input);
+  if (!probe.audioCodec) {
+    throw new Error(
+      "bed-music requires an audio stream on the program input (voice/video)",
+    );
+  }
   const vol = opts.musicVolume ?? 0.14;
   const duck = opts.duck !== false;
   const filter = duck
     ? buildBedMusicDuckFilter(vol)
     : `[1:a]volume=${vol}[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=2[a]`;
+  const hasVideo = Boolean(probe.videoCodec);
   await runCommand(getFfmpegPath(), [
     "-y",
     "-i",
@@ -146,12 +170,9 @@ export async function mixBedMusic(opts: {
     opts.music,
     "-filter_complex",
     filter,
-    "-map",
-    "0:v",
-    "-map",
-    "[a]",
-    "-c:v",
-    "copy",
+    ...(hasVideo
+      ? (["-map", "0:v", "-map", "[a]", "-c:v", "copy"] as const)
+      : (["-map", "[a]", "-vn"] as const)),
     "-c:a",
     "aac",
     "-shortest",
@@ -183,6 +204,7 @@ export async function exportWithScaleKeyframes(opts: {
   });
   const duration = probe.durationSec ?? 1;
   const frames = Math.max(1, Math.ceil(duration * fps));
+  const hasAudio = Boolean(probe.audioCodec);
   // d=1 → one output frame per input frame; fps drives timeline via `on`
   const vfParts = [
     `scale=${p.w}:${p.h}:force_original_aspect_ratio=increase`,
@@ -190,8 +212,7 @@ export async function exportWithScaleKeyframes(opts: {
     `zoompan=z='${exprs.z}':x='${exprs.x}':y='${exprs.y}':d=1:s=${exprs.s}:fps=${fps}`,
   ];
   if (opts.subtitleFile) {
-    const escaped = opts.subtitleFile.replace(/\\/g, "/").replace(/:/g, "\\:");
-    vfParts.push(`subtitles='${escaped}'`);
+    vfParts.push(subtitlesFilter(opts.subtitleFile));
   }
   await runCommand(getFfmpegPath(), [
     "-y",
@@ -207,10 +228,9 @@ export async function exportWithScaleKeyframes(opts: {
     "veryfast",
     "-crf",
     "23",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
+    ...(hasAudio
+      ? (["-c:a", "aac", "-b:a", "192k"] as const)
+      : (["-an"] as const)),
     "-movflags",
     "+faststart",
     opts.output,

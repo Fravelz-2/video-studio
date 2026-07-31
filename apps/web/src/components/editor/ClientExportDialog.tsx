@@ -12,7 +12,6 @@ import { mediaApiUrl } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
-  flattenVideoSegments,
 } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 
@@ -57,17 +56,8 @@ export function ClientExportPanel({
       setError("No hay proyecto cargado");
       return;
     }
-    const segs = flattenVideoSegments(project);
-    if (segs.length === 0) {
-      setError("Añade un clip de vídeo o imagen a la timeline");
-      return;
-    }
-    const hasVisual = segs.some((s) => {
-      const a = assets.find((x) => x.id === s.clip.assetId);
-      return a?.kind === "video" || a?.kind === "image";
-    });
-    if (!hasVisual) {
-      setError("La timeline no tiene clips de vídeo o imagen exportables");
+    if (fullDuration <= 0) {
+      setError("Duración de timeline inválida");
       return;
     }
 
@@ -117,7 +107,10 @@ export function ClientExportPanel({
   return (
     <div className={compact ? "space-y-2" : "space-y-3"}>
       {!compact ? (
-        <p className="text-xs text-muted">Exporta la composición de la timeline.</p>
+        <p className="text-xs text-muted">
+          Exporta la composición de la timeline ({fullDuration.toFixed(1)}s).
+          Funciona también sin clips de vídeo (fondo, textos, elementos).
+        </p>
       ) : null}
       {workArea ? (
         <label
@@ -214,7 +207,7 @@ export function ClientExportPanel({
           ? `${message || "Exportando…"} ${progress}%`
           : rangeActive
             ? `Descargar (${exportDuration.toFixed(1)}s)`
-            : "Descargar MP4"}
+          : `Descargar MP4 (${exportDuration.toFixed(1)}s)`}
       </button>
       {busy ? (
         <button

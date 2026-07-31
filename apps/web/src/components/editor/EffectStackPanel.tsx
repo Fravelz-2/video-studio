@@ -27,7 +27,9 @@ export function EffectStackPanel({ clip }: Props) {
           Bypass, reordenar y eliminar (estilo NLE).
         </p>
         {stack.length === 0 ? (
-          <p className="text-base text-muted">Sin efectos en el clip.</p>
+          <p className="rounded-md border border-dashed border-border px-3 py-2 text-base text-muted">
+            Sin efectos en el clip. Añade uno desde el catálogo de abajo.
+          </p>
         ) : (
           <ul className="space-y-1">
             {stack.map((fx, index) => (
@@ -37,7 +39,17 @@ export function EffectStackPanel({ clip }: Props) {
               >
                 <button
                   type="button"
-                  title="Bypass"
+                  title={
+                    fx.enabled !== false
+                      ? "Desactivar (bypass)"
+                      : "Activar efecto"
+                  }
+                  aria-label={
+                    fx.enabled !== false
+                      ? `Desactivar efecto ${fx.type}`
+                      : `Activar efecto ${fx.type}`
+                  }
+                  aria-pressed={fx.enabled !== false}
                   onClick={() => toggleSelectedEffect(fx.stackId)}
                   className={`rounded px-1.5 font-mono text-base ${
                     fx.enabled !== false
@@ -62,6 +74,7 @@ export function EffectStackPanel({ clip }: Props) {
                   onClick={() => reorderSelectedEffects(index, index - 1)}
                   className="px-1 text-base text-muted hover:text-foreground disabled:opacity-30"
                   title="Subir"
+                  aria-label={`Subir efecto ${fx.type}`}
                 >
                   ↑
                 </button>
@@ -71,6 +84,7 @@ export function EffectStackPanel({ clip }: Props) {
                   onClick={() => reorderSelectedEffects(index, index + 1)}
                   className="px-1 text-base text-muted hover:text-foreground disabled:opacity-30"
                   title="Bajar"
+                  aria-label={`Bajar efecto ${fx.type}`}
                 >
                   ↓
                 </button>
@@ -79,6 +93,7 @@ export function EffectStackPanel({ clip }: Props) {
                   onClick={() => removeSelectedEffect(fx.stackId)}
                   className="px-1 text-base text-danger"
                   title="Eliminar"
+                  aria-label={`Eliminar efecto ${fx.type}`}
                 >
                   ×
                 </button>
