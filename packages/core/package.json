@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test src/copywriting.test.ts src/keyframes.test.ts src/responsive-layout.test.ts src/schemas.test.ts src/clip-effects.test.ts src/nle-pro.test.ts src/photo-presets.test.ts src/text-background.test.ts src/captions.test.ts src/templates.test.ts src/resolve-playback.test.ts"
+    "test": "node --import tsx --test src/copywriting.test.ts src/keyframes.test.ts src/responsive-layout.test.ts src/schemas.test.ts src/clip-effects.test.ts src/nle-pro.test.ts src/photo-presets.test.ts src/text-background.test.ts src/captions.test.ts src/templates.test.ts src/resolve-playback.test.ts src/step-errors.test.ts"
   },
   "devDependencies": {
     "tsx": "^4.23.1",

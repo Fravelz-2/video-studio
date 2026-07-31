@@ -1,4 +1,7 @@
-import { retryJobBodySchema, type JobPayload } from "@video-studio/core";
+import {
+  retryJobBodySchema,
+  type JobPayload,
+} from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
@@ -16,7 +19,18 @@ function parsePayload(raw: string): JobPayload {
   }
 }
 
-/** Re-queue a failed job: full pipeline or from a failed step. */
+function parseStepResult(raw: string | null | undefined): {
+  workingPath?: string;
+} {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as { workingPath?: string };
+  } catch {
+    return {};
+  }
+}
+
+/** Re-queue a failed/cancelled job: full pipeline or from a failed step. */
 export async function POST(req: Request, { params }: Params) {
   const limited = enforceMutationRateLimit(req, "jobs-retry");
   if (limited) return limited;
@@ -57,6 +71,7 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const payload = parsePayload(job.payloadJson);
+  let retryFromKey: string | null = null;
 
   if (body.mode === "pipeline") {
     await prisma.jobStep.updateMany({
@@ -65,17 +80,47 @@ export async function POST(req: Request, { params }: Params) {
     });
     delete payload.workingPath;
     delete payload.selectedHighlights;
+    await prisma.job.update({
+      where: { id },
+      data: {
+        status: "queued",
+        progress: 0,
+        error: null,
+        finishedAt: null,
+        startedAt: null,
+        resultJson: null,
+        payloadJson: JSON.stringify(payload),
+      },
+    });
   } else {
+    const byId = body.stepId
+      ? job.steps.find((s) => s.id === body.stepId)
+      : undefined;
+    if (body.stepId && !byId) {
+      return jsonError("stepId does not belong to this job", 400);
+    }
     const failed =
-      (body.stepId
-        ? job.steps.find((s) => s.id === body.stepId)
-        : null) ??
+      byId ??
       job.steps.find((s) => s.status === "failed") ??
+      job.steps.find((s) => s.status === "cancelled") ??
       job.steps.find((s) => s.status !== "completed");
     if (!failed) {
       return jsonError("no step to retry", 400);
     }
+    retryFromKey = failed.key;
     const fromOrder = failed.sortOrder;
+
+    // Resume media from last completed step so retry does not restart from source.
+    const prior = job.steps
+      .filter((s) => s.sortOrder < fromOrder && s.status === "completed")
+      .at(-1);
+    const priorPath = parseStepResult(prior?.resultJson).workingPath;
+    if (priorPath) {
+      payload.workingPath = priorPath;
+    } else {
+      delete payload.workingPath;
+    }
+
     for (const s of job.steps) {
       if (s.sortOrder >= fromOrder) {
         await prisma.jobStep.update({
@@ -84,21 +129,26 @@ export async function POST(req: Request, { params }: Params) {
         });
       }
     }
+
+    // Keep prior resultJson (partial artifacts) until the job finishes again.
+    await prisma.job.update({
+      where: { id },
+      data: {
+        status: "queued",
+        progress: 0,
+        error: null,
+        finishedAt: null,
+        startedAt: null,
+        payloadJson: JSON.stringify(payload),
+      },
+    });
   }
 
-  await prisma.job.update({
-    where: { id },
-    data: {
-      status: "queued",
-      progress: 0,
-      error: null,
-      finishedAt: null,
-      startedAt: null,
-      resultJson: null,
-      payloadJson: JSON.stringify(payload),
-    },
+  await appendJobLog("job.retried", {
+    jobId: id,
+    mode: body.mode,
+    stepKey: retryFromKey,
   });
-  await appendJobLog("job.retried", { jobId: id, mode: body.mode });
 
   const updated = await prisma.job.findUnique({
     where: { id },

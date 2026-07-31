@@ -5,6 +5,7 @@ import type {
   PipelineStepKey,
   Project,
 } from "@video-studio/core";
+import { formatPipelineStepError } from "@video-studio/core";
 import {
   absoluteFromStorage,
   appendJobLog,
@@ -371,7 +372,7 @@ export async function runJob(jobId: string): Promise<void> {
       where: { jobId, status: "running" },
     });
     const stepKey = runningStep?.key ?? null;
-    const message = formatStepFailure(stepKey, raw);
+    const message = formatPipelineStepError(stepKey, raw);
     if (runningStep) {
       await prisma.jobStep.update({
         where: { id: runningStep.id },
@@ -380,22 +381,6 @@ export async function runJob(jobId: string): Promise<void> {
     }
     await failJob(jobId, message, stepKey);
   }
-}
-
-function formatStepFailure(stepKey: string | null, raw: string): string {
-  const key = stepKey ?? "pipeline";
-  const hint =
-    key === "transcribe"
-      ? " Comprueba `pnpm doctor:env` y `pip install -r apps/worker/python/requirements.txt`."
-      : key === "bed-music"
-        ? " Añade audio en storage/music/ o desactiva bed music."
-        : key === "clip-batch"
-          ? " Reanuda tras revisar highlights (selectedHighlights)."
-          : key === "highlight-detect"
-            ? " Necesita transcript con palabras (ASR)."
-            : "";
-  if (raw.startsWith(`Paso «${key}»`)) return raw;
-  return `Paso «${key}» falló: ${raw}.${hint}`.trim();
 }
 
 async function failJob(
