@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { assertStudioAuth } from "@/lib/studio-auth";
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const result = assertStudioAuth(req);
   if (!result.ok) {
     return NextResponse.json(

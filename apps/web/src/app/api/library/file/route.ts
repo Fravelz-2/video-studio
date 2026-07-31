@@ -8,7 +8,7 @@ import { jsonError, publicErrorMessage } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
-/** Stream a library file for preview (Bearer auth via middleware). */
+/** Stream a library file for preview (Bearer auth via proxy). */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const relPath = url.searchParams.get("path");

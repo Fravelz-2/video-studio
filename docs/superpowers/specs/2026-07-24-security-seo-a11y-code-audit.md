@@ -17,7 +17,7 @@ Assumes the product may be deployed beyond localhost; local-only intent is noted
 
 ### S1 — Critical: unauthenticated API surface — **REMEDIATED (2026-07-25)**
 
-Middleware requires `Authorization: Bearer ${STUDIO_API_TOKEN}`. Missing env → 503; bad/missing Bearer → 401. See `apps/web/src/middleware.ts`, `apps/web/src/lib/studio-auth.ts`.
+Middleware requires `Authorization: Bearer ${STUDIO_API_TOKEN}`. Missing env → 503; bad/missing Bearer → 401. See `apps/web/src/proxy.ts`, `apps/web/src/lib/studio-auth.ts`.
 
 ~~All `/api/*` routes had no auth.~~
 
