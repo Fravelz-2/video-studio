@@ -348,28 +348,50 @@ export function PreviewPlayer() {
     const v = videoRef.current;
     if (!v || !previewSrc || !primary || !primaryAsset) return;
 
+    const assetId = primaryAsset.id;
+    const clipId = primary.clip.id;
+
     const onMeta = () => {
       const mediaDur = v.duration;
       const vw = v.videoWidth || null;
       const vh = v.videoHeight || null;
       if (!Number.isFinite(mediaDur) || mediaDur <= 0) return;
       const store = useProjectStore.getState();
-      const nextAssets = store.assets.map((a) =>
-        a.id === primaryAsset.id
-          ? {
-              ...a,
-              probe: {
-                ...a.probe,
-                durationSec: mediaDur,
-                width: vw ?? a.probe.width,
-                height: vh ?? a.probe.height,
-              },
-            }
-          : a,
-      );
-      store.setAssets(nextAssets);
+      const asset = store.assets.find((a) => a.id === assetId);
+      if (!asset) return;
 
-      const clip = primary.clip;
+      const nextDuration = mediaDur;
+      const nextWidth = vw ?? asset.probe.width;
+      const nextHeight = vh ?? asset.probe.height;
+      const probeChanged =
+        asset.probe.durationSec !== nextDuration ||
+        asset.probe.width !== nextWidth ||
+        asset.probe.height !== nextHeight;
+
+      if (probeChanged) {
+        store.setAssets(
+          store.assets.map((a) =>
+            a.id === assetId
+              ? {
+                  ...a,
+                  probe: {
+                    ...a.probe,
+                    durationSec: nextDuration,
+                    width: nextWidth,
+                    height: nextHeight,
+                  },
+                }
+              : a,
+          ),
+        );
+      }
+
+      const project = store.project;
+      if (!project) return;
+      const clip =
+        project.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId) ??
+        null;
+      if (!clip) return;
       const looksLikeFallback =
         clip.in === 0 &&
         clip.duration <= 5.05 &&
@@ -387,7 +409,7 @@ export function PreviewPlayer() {
     v.addEventListener("loadedmetadata", onMeta);
     if (v.readyState >= 1) onMeta();
     return () => v.removeEventListener("loadedmetadata", onMeta);
-  }, [previewSrc, primary, primaryAsset, timelineMode]);
+  }, [previewSrc, primary?.clip.id, primaryAsset?.id, timelineMode]);
 
   /** Keep element props in sync (volume / rate / mute). */
   useEffect(() => {
@@ -438,7 +460,7 @@ export function PreviewPlayer() {
       seekingRef.current = false;
       v.removeEventListener("seeked", onSeeked);
     };
-  }, [playhead, primary, previewSrc, playing, timelineMode]);
+  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing, timelineMode]);
 
   /**
    * Playback engine:
