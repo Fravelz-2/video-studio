@@ -1,7 +1,6 @@
 /**
  * Smoke Long → Highlights / Podcast → Clips (Automate C).
- * Seeds a dense synthetic transcript (WHISPER_MODE=off) and runs
- * highlight-detect → clip-batch with pre-selected windows.
+ * Exercises the review gate: highlight-detect → awaiting_review → resume → clip-batch.
  *
  * Usage: pnpm smoke:long-clips
  */
@@ -150,16 +149,11 @@ async function main() {
     data: { transcriptId },
   });
 
-  const selectedHighlights = [
-    { start: 0.4, end: 2.4, score: 0.9, reason: "smoke-a" },
-    { start: 2.5, end: 4.6, score: 0.85, reason: "smoke-b" },
-  ];
-
   const steps = [
     { key: "probe" },
     {
       key: "highlight-detect",
-      options: { maxHighlights: 3, windowSec: 5, awaitReview: false },
+      options: { maxHighlights: 3, windowSec: 5, awaitReview: true },
     },
     { key: "clip-batch", options: { profile: "shorts-1080" } },
   ];
@@ -175,7 +169,6 @@ async function main() {
       payloadJson: JSON.stringify({
         presetId: "long-highlights",
         steps,
-        selectedHighlights,
       }),
       startedAt: new Date(),
       steps: {
@@ -191,15 +184,82 @@ async function main() {
   });
 
   await runJob(jobId);
+  const paused = await prisma.job.findUnique({ where: { id: jobId } });
+  if (paused?.status !== "awaiting_review") {
+    console.log(
+      JSON.stringify(
+        {
+          status: paused?.status,
+          error: paused?.error,
+          phase: "awaiting_review",
+        },
+        null,
+        2,
+      ),
+    );
+    process.exit(1);
+  }
+
+  let highlights: Array<{
+    start: number;
+    end: number;
+    score: number;
+    reason: string;
+  }> = [];
+  if (paused.resultJson) {
+    try {
+      const result = JSON.parse(paused.resultJson) as {
+        highlights?: typeof highlights;
+      };
+      highlights = result.highlights ?? [];
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!highlights.length) {
+    highlights = [
+      { start: 0.4, end: 2.4, score: 0.9, reason: "smoke-a" },
+      { start: 2.5, end: 4.6, score: 0.85, reason: "smoke-b" },
+    ];
+  }
+
+  const selectedHighlights = highlights.slice(0, 2).map((h) => ({
+    start: h.start,
+    end: Math.max(h.end, h.start + 0.5),
+    score: h.score,
+    reason: h.reason,
+  }));
+
+  const payload = JSON.parse(paused.payloadJson) as Record<string, unknown>;
+  payload.selectedHighlights = selectedHighlights;
+  await prisma.job.update({
+    where: { id: jobId },
+    data: {
+      status: "queued",
+      error: null,
+      finishedAt: null,
+      payloadJson: JSON.stringify(payload),
+    },
+  });
+  const clipStep = await prisma.jobStep.findFirst({
+    where: { jobId, key: "clip-batch" },
+  });
+  if (clipStep) {
+    await prisma.jobStep.update({
+      where: { id: clipStep.id },
+      data: { status: "queued", progress: 0, log: null },
+    });
+  }
+
+  await runJob(jobId);
   const job = await prisma.job.findUnique({
     where: { id: jobId },
     include: { steps: true },
   });
   const outDir = path.join(REPO_ROOT, "storage/exports", jobId);
-  const required = [
-    path.join(outDir, "clip-1.mp4"),
-    path.join(outDir, "clip-2.mp4"),
-  ];
+  const required = selectedHighlights.map((_, i) =>
+    path.join(outDir, `clip-${i + 1}.mp4`),
+  );
   const missing: string[] = [];
   for (const f of required) {
     try {
@@ -224,6 +284,9 @@ async function main() {
   const summary = {
     status: job?.status,
     error: job?.error,
+    reviewGate: "awaiting_review→resume",
+    highlightCount: highlights.length,
+    exported: selectedHighlights.length,
     ttfpsSec,
     missing,
     steps: job?.steps.map((s) => ({

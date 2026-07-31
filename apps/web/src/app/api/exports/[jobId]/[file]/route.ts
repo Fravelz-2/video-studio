@@ -19,11 +19,15 @@ const ALLOWED = new Set([
   "script.json",
 ]);
 
-const CLIP_FLAT = /^clip-([1-9]\d?)\.(mp4|srt|jpg|json)$/;
+/** Flat clip aliases from clip-batch (`clip-1` … `clip-100`). */
+const CLIP_FLAT = /^clip-([1-9]\d{0,2})\.(mp4|srt|jpg|json)$/;
 
 function isAllowedExportName(name: string): boolean {
   if (ALLOWED.has(name)) return true;
-  return CLIP_FLAT.test(name);
+  const m = CLIP_FLAT.exec(name);
+  if (!m) return false;
+  const n = Number(m[1]);
+  return n >= 1 && n <= 100;
 }
 
 export async function GET(_req: Request, { params }: Params) {

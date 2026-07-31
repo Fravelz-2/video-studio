@@ -50,9 +50,5 @@ apps/web/screenshots/
 apps/web/test-results/
 apps/web/playwright-report/
 
-<<<<<<< HEAD
-# Local git worktrees
-=======
-# Git worktrees (local agent isolation)
->>>>>>> improve/talking-head-errors
+# Local git worktrees (agent isolation)
 .worktrees/

@@ -4,7 +4,9 @@ import {
   createJobBodySchema,
   createTemplateBodySchema,
   fromTemplateBodySchema,
+  MIN_HIGHLIGHT_DURATION_SEC,
   patchProjectBodySchema,
+  resumeJobBodySchema,
   stepOptionsSchema,
   templateVariableValuesSchema,
 } from "./schemas";
@@ -51,6 +53,41 @@ describe("createJobBodySchema", () => {
       steps: [{ key: "timeline-preview" }],
     });
     assert.equal(preview.success, true);
+  });
+});
+
+describe("resumeJobBodySchema", () => {
+  it("accepts valid selected highlights", () => {
+    const r = resumeJobBodySchema.safeParse({
+      selectedHighlights: [
+        { start: 1, end: 1 + MIN_HIGHLIGHT_DURATION_SEC + 0.1, score: 0.8 },
+      ],
+    });
+    assert.equal(r.success, true);
+  });
+
+  it("rejects inverted or too-short ranges", () => {
+    assert.equal(
+      resumeJobBodySchema.safeParse({
+        selectedHighlights: [{ start: 2, end: 1 }],
+      }).success,
+      false,
+    );
+    assert.equal(
+      resumeJobBodySchema.safeParse({
+        selectedHighlights: [
+          { start: 0, end: MIN_HIGHLIGHT_DURATION_SEC },
+        ],
+      }).success,
+      false,
+    );
+  });
+
+  it("requires at least one highlight", () => {
+    assert.equal(
+      resumeJobBodySchema.safeParse({ selectedHighlights: [] }).success,
+      false,
+    );
   });
 });
 
