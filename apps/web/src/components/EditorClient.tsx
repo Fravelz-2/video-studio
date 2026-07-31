@@ -7,21 +7,17 @@ import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
 import { apiFetch } from "@/lib/api-fetch";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import {
+  editorPathWithModule,
+  resolveEditorModuleParam,
+} from "@/lib/editor-module";
+import {
   emptyEditorProject,
   useProjectStore,
   type EditorAsset,
-  type EditorModuleId,
 } from "@/stores/project-store";
 import { createId } from "@video-studio/core";
 
 type Props = { projectId?: string };
-
-const LAST_MILE_MODULES = new Set<EditorModuleId>([
-  "medios",
-  "texto",
-  "audio",
-  "ajustes",
-]);
 
 function buildPayload() {
   const p = useProjectStore.getState().project;
@@ -56,9 +52,9 @@ export function EditorClient({ projectId }: Props) {
   const pendingForceRef = useRef(false);
 
   useEffect(() => {
-    const raw = searchParams.get("module");
-    if (!raw || !LAST_MILE_MODULES.has(raw as EditorModuleId)) return;
-    setActiveModule(raw as EditorModuleId);
+    const module = resolveEditorModuleParam(searchParams.get("module"));
+    if (!module) return;
+    setActiveModule(module);
     setCatalogOpen(true);
   }, [searchParams, setActiveModule, setCatalogOpen]);
 
@@ -154,7 +150,10 @@ export function EditorClient({ projectId }: Props) {
         if (!newId) throw new Error("persist failed");
         lastSerialized.current = buildPayload() ?? "";
         setSaveStatus("saved");
-        router.replace(`/edit/${newId}`);
+        // Keep Automate last-mile deep link across draft → persisted navigation.
+        router.replace(
+          editorPathWithModule(newId, searchParams.get("module")),
+        );
       } catch {
         setSaveStatus("error");
       } finally {
