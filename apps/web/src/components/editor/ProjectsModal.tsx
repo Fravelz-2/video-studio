@@ -9,6 +9,7 @@ import { StudioDialog } from "@/components/editor/StudioDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
 import { IconTrash2 } from "@/components/icons";
 import { apiFetch } from "@/lib/api-fetch";
+import { editorPathWithModule } from "@/lib/editor-module";
 import { exportApiUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -334,11 +335,16 @@ export function ProjectsModal() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Link
-                      href={`/edit/${detail.id}`}
+                      href={editorPathWithModule(
+                        detail.id,
+                        detail.jobs.some((j) => j.status === "completed")
+                          ? "texto"
+                          : "ia",
+                      )}
                       onClick={closeProjectsModal}
                       className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
                     >
-                      Abrir editor
+                      Abrir en editor
                     </Link>
                     {confirmId === detail.id ? (
                       <div className="flex items-center gap-1.5">
