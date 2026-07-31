@@ -31,6 +31,26 @@ const exportProfileSchema = z.enum([
   "proxy-540",
 ]);
 
+/** Min spoken span (seconds) accepted by the review gate / clip-batch. */
+export const MIN_HIGHLIGHT_DURATION_SEC = 0.4;
+
+const highlightRangeSchema = z
+  .object({
+    start: boundedNumber(0, 36_000),
+    end: boundedNumber(0, 36_000),
+    score: boundedNumber(0, 1).optional(),
+    reason: z.string().max(500).optional(),
+  })
+  .superRefine((h, ctx) => {
+    if (!(h.end > h.start + MIN_HIGHLIGHT_DURATION_SEC)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `each highlight needs end > start + ${MIN_HIGHLIGHT_DURATION_SEC}s`,
+        path: ["end"],
+      });
+    }
+  });
+
 /**
  * Bounded step options — rejects absurd ranges that can DoS the worker.
  * Unknown keys are stripped via catchall reject (strict object).
@@ -50,17 +70,7 @@ export const stepOptionsSchema = z
     maxHighlights: boundedNumber(1, 100).optional(),
     awaitReview: z.boolean().optional(),
     prompt: z.string().max(4000).optional(),
-    selectedHighlights: z
-      .array(
-        z.object({
-          start: boundedNumber(0, 36_000),
-          end: boundedNumber(0, 36_000),
-          score: boundedNumber(0, 1).optional(),
-          reason: z.string().max(500).optional(),
-        }),
-      )
-      .max(100)
-      .optional(),
+    selectedHighlights: z.array(highlightRangeSchema).max(100).optional(),
   })
   .strict();
 
@@ -91,17 +101,7 @@ export const createJobBodySchema = z.object({
 });
 
 export const resumeJobBodySchema = z.object({
-  selectedHighlights: z
-    .array(
-      z.object({
-        start: z.number(),
-        end: z.number(),
-        score: z.number().optional(),
-        reason: z.string().optional(),
-      }),
-    )
-    .min(1)
-    .max(100),
+  selectedHighlights: z.array(highlightRangeSchema).min(1).max(100),
 });
 
 export const retryJobBodySchema = z.object({

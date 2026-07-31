@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
+import { ClipJobActions } from "@/components/editor/ClipJobActions";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
 import { IconTrash2 } from "@/components/icons";
 import { apiFetch } from "@/lib/api-fetch";
-import { exportApiUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type ProjectListItem = {
@@ -64,6 +64,7 @@ export function ProjectsModal() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTemplateId, setPickerTemplateId] = useState<string | null>(null);
+  const [jobsRefresh, setJobsRefresh] = useState(0);
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
@@ -156,7 +157,7 @@ export function ProjectsModal() {
     return () => {
       cancelled = true;
     };
-  }, [open, detailId, tab]);
+  }, [open, detailId, tab, jobsRefresh]);
 
   async function deleteProject(id: string) {
     setDeletingId(id);
@@ -358,27 +359,15 @@ export function ProjectsModal() {
                             <span className="font-mono text-muted">{j.id}</span>
                             <span>{j.status}</span>
                           </div>
-                          {j.status === "completed" ? (
-                            <div className="mt-1 flex gap-2">
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "final.mp4")}
-                              >
-                                MP4
-                              </a>
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "cover.jpg")}
-                              >
-                                Thumb
-                              </a>
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "copy.json")}
-                              >
-                                Copy
-                              </a>
-                            </div>
+                          {j.status === "awaiting_review" ||
+                          j.status === "completed" ? (
+                            <ClipJobActions
+                              jobId={j.id}
+                              status={j.status}
+                              onStatusChange={() =>
+                                setJobsRefresh((n) => n + 1)
+                              }
+                            />
                           ) : null}
                         </li>
                       ))}

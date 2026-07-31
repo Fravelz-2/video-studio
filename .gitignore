@@ -49,3 +49,6 @@ yarn-error.log*
 apps/web/screenshots/
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Local git worktrees
+.worktrees/
