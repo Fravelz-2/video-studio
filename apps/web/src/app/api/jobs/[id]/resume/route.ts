@@ -63,14 +63,18 @@ export async function POST(req: Request, { params }: Params) {
 
   payload.selectedHighlights = selected;
 
-  for (const s of job.steps) {
-    if (s.key === "clip-batch" || s.status === "queued") {
-      await prisma.jobStep.update({
-        where: { id: s.id },
-        data: { status: "queued", progress: 0, log: null },
-      });
-    }
-  }
+  await Promise.all(
+    job.steps.flatMap((s) =>
+      s.key === "clip-batch" || s.status === "queued"
+        ? [
+            prisma.jobStep.update({
+              where: { id: s.id },
+              data: { status: "queued", progress: 0, log: null },
+            }),
+          ]
+        : [],
+    ),
+  );
 
   await prisma.job.update({
     where: { id },

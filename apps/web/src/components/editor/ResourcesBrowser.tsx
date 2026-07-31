@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   IconFilm,
@@ -83,11 +84,12 @@ function useInView<T extends HTMLElement>() {
   return { ref, inView };
 }
 
+const AUDIO_WAVEFORM_BARS = [3, 7, 5, 9, 4, 8, 6, 10, 5, 7, 4, 8];
+
 function AudioWaveform() {
-  const bars = [3, 7, 5, 9, 4, 8, 6, 10, 5, 7, 4, 8];
   return (
     <div className="flex h-7 items-end gap-0.5 opacity-70" aria-hidden>
-      {bars.map((h, i) => (
+      {AUDIO_WAVEFORM_BARS.map((h, i) => (
         <span
           key={i}
           className="w-0.5 rounded-sm bg-audio"
@@ -149,13 +151,13 @@ function ResourceThumb({
           )}
         </span>
       ) : item.kind === "image" ? (
-        // Library URLs carry studio auth tokens; next/image is not suitable here.
-        // eslint-disable-next-line @next/next/no-img-element -- authenticated library preview
-        <img
+        <Image
           src={url}
           alt=""
-          loading="lazy"
-          className="h-full w-full object-cover"
+          fill
+          unoptimized
+          sizes="64px"
+          className="object-cover"
         />
       ) : (
         <video

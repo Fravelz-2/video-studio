@@ -2,6 +2,7 @@
 
 import type { CSSProperties, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 import { useCanvasDropLayer, catalogElementToCanvas } from "@/lib/drag-and-drop";
@@ -426,11 +427,13 @@ export function VideoCanvas({
               muted={muted}
             />
           ) : stillImageSrc ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <Image
               src={stillImageSrc}
               alt=""
-              className="h-full w-full object-contain"
+              fill
+              sizes="100vw"
+              unoptimized
+              className="object-contain"
               style={{
                 filter: filterCss,
                 backgroundColor: "#000",
@@ -451,20 +454,26 @@ export function VideoCanvas({
             if (!src) return null;
             const visual = resolveClipVisualAt(clip, playhead);
             return (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <div
                 key={clip.id}
-                src={src}
-                alt=""
-                className="pointer-events-none absolute inset-0 m-auto max-h-full max-w-full object-contain"
-                style={{
-                  opacity: visual.opacity,
-                  transform: clipCssTransform(visual.transform),
-                  transformOrigin: "center center",
-                  ...clipCropStyle(visual.transform),
-                }}
-                draggable={false}
-              />
+                className="pointer-events-none absolute inset-0"
+              >
+                <Image
+                  src={src}
+                  alt=""
+                  fill
+                  sizes="100vw"
+                  unoptimized
+                  className="m-auto max-h-full max-w-full object-contain"
+                  style={{
+                    opacity: visual.opacity,
+                    transform: clipCssTransform(visual.transform),
+                    transformOrigin: "center center",
+                    ...clipCropStyle(visual.transform),
+                  }}
+                  draggable={false}
+                />
+              </div>
             );
           })}
 
@@ -496,11 +505,15 @@ export function VideoCanvas({
 
           <div ref={layerRef} className="pointer-events-none absolute inset-0">
             {[...studio.canvasElements]
-              .filter((e) => e.visible !== false)
-              .map((el) =>
-                resolveCanvasElementAt(el, playhead, compositionDur),
-              )
-              .filter((el) => el.active)
+              .flatMap((e) => {
+                if (e.visible === false) return [];
+                const resolved = resolveCanvasElementAt(
+                  e,
+                  playhead,
+                  compositionDur,
+                );
+                return resolved.active ? [resolved] : [];
+              })
               .sort((a, b) => a.zIndex - b.zIndex)
               .map((el) => (
                 <CanvasElementView

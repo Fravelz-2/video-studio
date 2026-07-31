@@ -171,15 +171,17 @@ export async function composeStudioStill(
 
   const images = await preloadStudioImages(opts.studio);
 
-  let hasAnyVideo = false;
-  for (const seg of segs) {
-    const kind = kindOf.get(seg.clip.assetId) ?? "video";
-    if (kind === "image") await getImage(seg.clip.assetId);
-    else {
-      hasAnyVideo = true;
-      await getVideo(seg.clip.assetId);
-    }
-  }
+  const hasAnyVideo = segs.some(
+    (seg) => (kindOf.get(seg.clip.assetId) ?? "video") !== "image",
+  );
+  await Promise.all(
+    segs.map(async (seg) => {
+      const assetId = seg.clip.assetId;
+      const kind = kindOf.get(assetId) ?? "video";
+      if (kind === "image") await getImage(assetId);
+      else await getVideo(assetId);
+    }),
+  );
 
   const bakerVideo = hasAnyVideo ? makeVideoEl() : null;
   let baker: Mockup3DBaker | null = null;
@@ -218,10 +220,11 @@ export async function composeStudioStill(
     const frame = resolvePlaybackAt(opts.project, t);
     const layers: DrawMediaLayer[] = [];
     for (const layer of frame.videoLayers) {
-      const kind = kindOf.get(layer.clip.assetId) ?? "video";
+      const assetId = layer.clip.assetId;
+      const kind = kindOf.get(assetId) ?? "video";
       const visual = resolveClipVisualAt(layer.clip, t);
       if (kind === "image") {
-        const img = await getImage(layer.clip.assetId);
+        const img = await getImage(assetId);
         layers.push({
           source: img,
           naturalW: img.naturalWidth || 16,
@@ -231,7 +234,7 @@ export async function composeStudioStill(
           opacityMul: layer.opacityMul,
         });
       } else {
-        const video = await getVideo(layer.clip.assetId);
+        const video = await getVideo(assetId);
         const mediaT = layer.mediaTime;
         if (Math.abs(video.currentTime - mediaT) > 0.04) {
           await seekVideoTo(video, mediaT);

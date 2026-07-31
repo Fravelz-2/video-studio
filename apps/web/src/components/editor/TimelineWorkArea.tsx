@@ -75,9 +75,26 @@ export function TimelineWorkArea({ duration, timelineZoom, fps }: Props) {
   const left = area ? area.start * timelineZoom : 0;
   const width = area ? Math.max(8, (area.end - area.start) * timelineZoom) : 0;
 
+  function activateCreate(e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) {
+    if (workArea) return;
+    if (
+      "target" in e &&
+      (e.target as HTMLElement).closest("button")
+    ) {
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX =
+      "clientX" in e ? e.clientX : rect.left + rect.width / 2;
+    createAt(clientX, e.currentTarget);
+  }
+
   return (
     <div
       className="relative mb-0.5 h-4 bg-panel-elevated/80"
+      role={area ? undefined : "button"}
+      tabIndex={area ? -1 : 0}
+      aria-label={area ? undefined : "Marcar rango de exportación"}
       onDoubleClick={(e) => {
         if (workArea) return;
         createAt(e.clientX, e.currentTarget);
@@ -87,11 +104,17 @@ export function TimelineWorkArea({ duration, timelineZoom, fps }: Props) {
           ? undefined
           : "Clic para marcar un rango de exportación"
       }
-      onClick={(e) => {
-        if (workArea) return;
-        if ((e.target as HTMLElement).closest("button")) return;
-        createAt(e.clientX, e.currentTarget);
-      }}
+      onClick={area ? undefined : activateCreate}
+      onKeyDown={
+        area
+          ? undefined
+          : (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                activateCreate(e);
+              }
+            }
+      }
     >
       {!area ? (
         <span className="pointer-events-none sticky left-2 top-0 inline-flex h-full items-center text-[10px] text-muted">

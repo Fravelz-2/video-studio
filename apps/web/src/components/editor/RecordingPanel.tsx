@@ -154,6 +154,7 @@ export function RecordingPanel({ projectId }: Props) {
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const displayStreamRef = useRef<MediaStream | null>(null);
+  const displayEndedHandlerRef = useRef<(() => void) | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const composeStreamRef = useRef<MediaStream | null>(null);
   const previewLoopRef = useRef(0);
@@ -193,7 +194,16 @@ export function RecordingPanel({ projectId }: Props) {
   }, []);
 
   const stopDisplayTracks = useCallback(() => {
-    displayStreamRef.current?.getTracks().forEach((t) => t.stop());
+    const stream = displayStreamRef.current;
+    const onEnded = displayEndedHandlerRef.current;
+    if (stream) {
+      const track = stream.getVideoTracks()[0];
+      if (track && onEnded && track.onended === onEnded) {
+        track.onended = null;
+      }
+    }
+    displayEndedHandlerRef.current = null;
+    stream?.getTracks().forEach((t) => t.stop());
     displayStreamRef.current = null;
     if (screenVideoRef.current) {
       screenVideoRef.current.srcObject = null;
@@ -275,7 +285,7 @@ export function RecordingPanel({ projectId }: Props) {
       screenVideoRef.current = screenVideo;
       await screenVideo.play().catch(() => undefined);
       setScreenReady(true);
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      const onDisplayEnded = () => {
         stopCompose();
         stopDisplayTracks();
         if (mediaRef.current?.state === "recording") {
@@ -283,7 +293,10 @@ export function RecordingPanel({ projectId }: Props) {
           setRecording(false);
           clearElapsedTimer();
         }
-      });
+      };
+      displayEndedHandlerRef.current = onDisplayEnded;
+      const track = stream.getVideoTracks()[0];
+      if (track) track.onended = onDisplayEnded;
       ensureComposeLoop();
     },
     [clearElapsedTimer, ensureComposeLoop, stopCompose, stopDisplayTracks],
@@ -765,7 +778,13 @@ export function RecordingPanel({ projectId }: Props) {
               max={120}
               disabled={busy}
               value={customCountdown}
-              onChange={(e) => setCustomCountdown(Number(e.target.value))}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw) return;
+                const n = Number(raw);
+                if (!Number.isFinite(n)) return;
+                setCustomCountdown(n);
+              }}
               className="w-20 rounded-md border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent disabled:opacity-50"
             />
           </label>

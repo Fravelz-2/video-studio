@@ -85,13 +85,15 @@ export function GraphEditorPanel() {
             onChange={(e) => setProperty(e.target.value as AnimProperty)}
             className="rounded border border-border bg-panel-elevated px-1 py-0.5 text-xs"
           >
-            {(clip.animation ?? [])
-              .filter((t) => t.keyframes.length)
-              .map((t) => (
-                <option key={t.property} value={t.property}>
-                  {LABELS[t.property] ?? t.property}
-                </option>
-              ))}
+            {(clip.animation ?? []).flatMap((t) =>
+              t.keyframes.length
+                ? [
+                    <option key={t.property} value={t.property}>
+                      {LABELS[t.property] ?? t.property}
+                    </option>,
+                  ]
+                : [],
+            )}
           </select>
         </div>
         <button

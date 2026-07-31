@@ -43,8 +43,10 @@ export const WALLPAPER_CATEGORIES: WallpaperCategory[] = CATEGORY_CONFIGS.map(
   },
 );
 
-export const WALLPAPER_MAP = new Map(
-  WALLPAPER_CATEGORIES.flatMap((c) => c.items).map((i) => [i.index, i]),
+export const WALLPAPER_MAP = new Map<number, WallpaperItem>(
+  WALLPAPER_CATEGORIES.flatMap((c) =>
+    c.items.map((i) => [i.index, i] as const),
+  ),
 );
 
 export function getWallpaperByIndex(index: number) {

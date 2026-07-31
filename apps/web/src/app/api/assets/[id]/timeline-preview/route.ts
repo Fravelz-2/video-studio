@@ -23,23 +23,10 @@ async function fileReady(rel: string): Promise<boolean> {
   }
 }
 
-export async function GET(req: Request, { params }: Params) {
-  const { id: rawId } = await params;
-  const idCheck = requireSafeId(rawId, "asset id");
-  if (!idCheck.ok) return idCheck.response;
-  const id = idCheck.id;
-
-  const asset = await prisma.asset.findUnique({ where: { id } });
-  if (!asset) {
-    return jsonError("not found", 404);
-  }
-
-  const url = new URL(req.url);
-  const projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
-
+async function previewStatus(id: string, assetKind: string) {
   const rel = timelinePreviewRelPaths(id);
-  const needWave = asset.kind === "audio" || asset.kind === "video";
-  const needStrip = asset.kind === "video" || asset.kind === "image";
+  const needWave = assetKind === "audio" || assetKind === "video";
+  const needStrip = assetKind === "video" || assetKind === "image";
 
   const waveformReady = needWave ? await fileReady(rel.waveform) : false;
   const filmstripReady = needStrip ? await fileReady(rel.filmstrip) : false;
@@ -51,13 +38,33 @@ export async function GET(req: Request, { params }: Params) {
 
   // Audio only needs waveform; video needs filmstrip (waveform optional).
   const usable =
-    asset.kind === "audio"
+    assetKind === "audio"
       ? waveformReady
-      : asset.kind === "image"
+      : assetKind === "image"
         ? filmstripReady
-        : asset.kind === "video"
+        : assetKind === "video"
           ? filmstripReady
           : false;
+
+  return { waveformReady, filmstripReady, ready, usable };
+}
+
+/** Read-only status check — never enqueues work. */
+export async function GET(_req: Request, { params }: Params) {
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "asset id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
+  const asset = await prisma.asset.findUnique({ where: { id } });
+  if (!asset) {
+    return jsonError("not found", 404);
+  }
+
+  const { waveformReady, filmstripReady, usable } = await previewStatus(
+    id,
+    asset.kind,
+  );
 
   if (usable) {
     return NextResponse.json({
@@ -70,6 +77,78 @@ export async function GET(req: Request, { params }: Params) {
         ? `/api/assets/${id}/timeline/filmstrip.jpg`
         : null,
     });
+  }
+
+  const url = new URL(_req.url);
+  const projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
+  if (projectIdRaw) {
+    const projectIdCheck = requireSafeId(projectIdRaw, "project id");
+    if (projectIdCheck.ok) {
+      const recent = await prisma.job.findMany({
+        where: {
+          projectId: projectIdCheck.id,
+          type: "preview",
+          status: { in: ["queued", "running"] },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      });
+      const existing = recent.find((j) => {
+        try {
+          const p = JSON.parse(j.payloadJson) as { assetId?: string };
+          return p.assetId === id;
+        } catch {
+          return false;
+        }
+      });
+      if (existing) {
+        return NextResponse.json(
+          {
+            status: "pending",
+            kind: asset.kind,
+            jobId: existing.id,
+            waveformUrl: null,
+            filmstripUrl: null,
+          },
+          { status: 202 },
+        );
+      }
+    }
+  }
+
+  return NextResponse.json({
+    status: "missing",
+    kind: asset.kind,
+    waveformUrl: null,
+    filmstripUrl: null,
+  });
+}
+
+/** Enqueue timeline preview generation (side-effecting). */
+export async function POST(req: Request, { params }: Params) {
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "asset id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
+  const asset = await prisma.asset.findUnique({ where: { id } });
+  if (!asset) {
+    return jsonError("not found", 404);
+  }
+
+  let projectIdRaw: string | null = null;
+  const contentType = req.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      const body = (await req.json()) as { projectId?: string };
+      projectIdRaw = body.projectId?.trim() || null;
+    } catch {
+      projectIdRaw = null;
+    }
+  }
+  if (!projectIdRaw) {
+    const url = new URL(req.url);
+    projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
   }
 
   if (!projectIdRaw) {
@@ -90,6 +169,24 @@ export async function GET(req: Request, { params }: Params) {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) {
     return jsonError("project not found", 404);
+  }
+
+  const { waveformReady, filmstripReady, ready, usable } = await previewStatus(
+    id,
+    asset.kind,
+  );
+
+  if (usable) {
+    return NextResponse.json({
+      status: "ready",
+      kind: asset.kind,
+      waveformUrl: waveformReady
+        ? `/api/assets/${id}/timeline/waveform.png`
+        : null,
+      filmstripUrl: filmstripReady
+        ? `/api/assets/${id}/timeline/filmstrip.jpg`
+        : null,
+    });
   }
 
   // Dedup queued/running preview jobs for this asset.
@@ -124,7 +221,6 @@ export async function GET(req: Request, { params }: Params) {
     );
   }
 
-  // Side-effecting GET: rate-limit job creation.
   const limited = enforceMutationRateLimit(req, "timeline-preview");
   if (limited) return limited;
 

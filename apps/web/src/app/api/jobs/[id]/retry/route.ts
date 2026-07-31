@@ -121,14 +121,23 @@ export async function POST(req: Request, { params }: Params) {
       delete payload.workingPath;
     }
 
-    for (const s of job.steps) {
-      if (s.sortOrder >= fromOrder) {
-        await prisma.jobStep.update({
-          where: { id: s.id },
-          data: { status: "queued", progress: 0, log: null, resultJson: null },
-        });
-      }
-    }
+    await Promise.all(
+      job.steps.flatMap((s) =>
+        s.sortOrder >= fromOrder
+          ? [
+              prisma.jobStep.update({
+                where: { id: s.id },
+                data: {
+                  status: "queued",
+                  progress: 0,
+                  log: null,
+                  resultJson: null,
+                },
+              }),
+            ]
+          : [],
+      ),
+    );
 
     // Keep prior resultJson (partial artifacts) until the job finishes again.
     await prisma.job.update({

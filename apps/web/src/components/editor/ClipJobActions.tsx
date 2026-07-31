@@ -156,12 +156,13 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
           <ul className="max-h-48 space-y-1.5 overflow-y-auto">
             {highlights.map((h, i) => (
               <li
-                key={`${h.start}-${h.end}-${i}`}
+                key={`${h.start}-${h.end}-${h.score}-${h.reason}`}
                 className="rounded border border-border px-2 py-1.5"
               >
                 <div className="flex items-start gap-2">
                   <input
                     type="checkbox"
+                    aria-label={`Seleccionar clip (${h.start.toFixed(1)}s–${h.end.toFixed(1)}s)`}
                     checked={Boolean(selection[i])}
                     onChange={(e) =>
                       setSelected((prev) => {
@@ -190,13 +191,16 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
                       min={0}
                       value={Number(h.start.toFixed(1))}
                       onChange={(e) => {
-                        const v = Number(e.target.value);
+                        const raw = e.target.value;
+                        if (!raw) return;
+                        const v = Number(raw);
+                        if (!Number.isFinite(v)) return;
                         setEdited((prev) => {
                           const base = prev ?? highlights.map((x) => ({ ...x }));
                           const next = [...base];
                           next[i] = {
                             ...next[i],
-                            start: Number.isFinite(v) ? v : next[i].start,
+                            start: v,
                           };
                           return next;
                         });
@@ -212,13 +216,16 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
                       min={0}
                       value={Number(h.end.toFixed(1))}
                       onChange={(e) => {
-                        const v = Number(e.target.value);
+                        const raw = e.target.value;
+                        if (!raw) return;
+                        const v = Number(raw);
+                        if (!Number.isFinite(v)) return;
                         setEdited((prev) => {
                           const base = prev ?? highlights.map((x) => ({ ...x }));
                           const next = [...base];
                           next[i] = {
                             ...next[i],
-                            end: Number.isFinite(v) ? v : next[i].end,
+                            end: v,
                           };
                           return next;
                         });

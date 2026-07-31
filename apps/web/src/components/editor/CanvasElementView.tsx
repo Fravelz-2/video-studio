@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import Image from "next/image";
 import type { CanvasElement } from "@video-studio/core";
 import {
   COMPOSITION_REF_HEIGHT,
@@ -165,7 +166,7 @@ type Props = {
 };
 
 export function CanvasElementView({ el, selected, onSelect }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLButtonElement>(null);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const beginGesture = useProjectStore((s) => s.beginGesture);
   const endGesture = useProjectStore((s) => s.endGesture);
@@ -214,12 +215,8 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
 
   return (
     <div
-      ref={ref}
       data-canvas-el={el.id}
-      role="button"
-      tabIndex={0}
-      aria-label="Elemento del canvas"
-      className={`pointer-events-auto absolute cursor-grab active:cursor-grabbing ${
+      className={`pointer-events-auto absolute ${
         selected ? "ring-2 ring-accent" : ""
       } ${locked ? "cursor-default" : ""}`}
       style={{
@@ -230,46 +227,45 @@ export function CanvasElementView({ el, selected, onSelect }: Props) {
         opacity: el.opacity,
         transform: `rotate(${el.rotation}deg)`,
       }}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSelect();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
     >
-      {el.type === "image" ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={withStudioMediaToken(el.imagePath)}
-          alt=""
-          className="h-full w-full object-contain"
-          draggable={false}
-        />
-      ) : el.type === "svg" ? (
-        renderSvgShape(el.svgId, el.color ?? "#fff")
-      ) : (
-        <TextElementFace el={el} />
-      )}
+      <button
+        type="button"
+        ref={ref}
+        aria-label="Elemento del canvas"
+        className={`h-full w-full cursor-grab border-0 bg-transparent p-0 active:cursor-grabbing ${
+          locked ? "cursor-default" : ""
+        }`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect();
+        }}
+      >
+        {el.type === "image" ? (
+          <div className="relative h-full w-full">
+            <Image
+              src={withStudioMediaToken(el.imagePath)}
+              alt=""
+              fill
+              unoptimized
+              sizes="100vw"
+              className="object-contain"
+              draggable={false}
+            />
+          </div>
+        ) : el.type === "svg" ? (
+          renderSvgShape(el.svgId, el.color ?? "#fff")
+        ) : (
+          <TextElementFace el={el} />
+        )}
+      </button>
 
       {selected && !locked
         ? CORNERS.map((c) => (
             <span
               key={c.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`Redimensionar ${c.id}`}
+              aria-hidden
               title="Arrastra para redimensionar · Shift = libre"
               onPointerDown={(e) => startResize(c.id, e)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect();
-                }
-              }}
               className={`absolute z-10 h-3 w-3 rounded-sm border-2 border-accent bg-white shadow-sm ${c.className}`}
               style={{ cursor: c.cursor }}
             />

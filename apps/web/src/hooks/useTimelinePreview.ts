@@ -41,6 +41,7 @@ export function useTimelinePreview(
 
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let enqueueStarted = false;
 
     async function poll() {
       try {
@@ -53,6 +54,7 @@ export function useTimelinePreview(
           waveformUrl?: string | null;
           filmstripUrl?: string | null;
         };
+        if (cancelled) return;
         if (data.status === "ready") {
           setFetched({
             assetId: assetId!,
@@ -73,6 +75,31 @@ export function useTimelinePreview(
           }
           return;
         }
+        if (data.status === "missing" && !enqueueStarted) {
+          enqueueStarted = true;
+          const enqueue = await apiFetch(
+            `/api/assets/${assetId}/timeline-preview`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ projectId }),
+            },
+          );
+          if (cancelled) return;
+          if (!enqueue.ok && enqueue.status !== 202) {
+            setFetched({
+              assetId: assetId!,
+              projectId: projectId!,
+              data: {
+                status: "error",
+                waveformUrl: null,
+                filmstripUrl: null,
+              },
+            });
+            return;
+          }
+        }
+        if (cancelled) return;
         setFetched({
           assetId: assetId!,
           projectId: projectId!,

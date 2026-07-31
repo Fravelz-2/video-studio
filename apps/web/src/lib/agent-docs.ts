@@ -66,21 +66,28 @@ export function slugForHref(href: string): string | undefined {
 export async function listAgentDocs(): Promise<AgentDocMeta[]> {
   const dir = contentDir();
   const files = await readdir(dir);
-  const docs: AgentDocMeta[] = [];
-  for (const file of files) {
-    if (!file.endsWith(".md")) continue;
-    const slug = file.slice(0, -3);
-    const href = SLUG_TO_HREF[slug];
-    if (!href) continue;
-    const raw = await readFile(path.join(dir, file), "utf8");
-    const { title } = parseFrontmatter(raw);
-    docs.push({
-      slug,
-      href,
-      title: title ?? slug,
-    });
-  }
-  return docs.sort((a, b) => a.href.localeCompare(b.href));
+  const entries = await Promise.all(
+    files.flatMap((file) => {
+      if (!file.endsWith(".md")) return [];
+      return [
+        (async () => {
+          const slug = file.slice(0, -3);
+          const href = SLUG_TO_HREF[slug];
+          if (!href) return null;
+          const raw = await readFile(path.join(dir, file), "utf8");
+          const { title } = parseFrontmatter(raw);
+          return {
+            slug,
+            href,
+            title: title ?? slug,
+          };
+        })(),
+      ];
+    }),
+  );
+  return entries
+    .filter((doc): doc is AgentDocMeta => doc !== null)
+    .sort((a, b) => a.href.localeCompare(b.href));
 }
 
 export async function getAgentDocBySlug(slug: string): Promise<AgentDoc | null> {

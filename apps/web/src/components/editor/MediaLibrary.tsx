@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import NextImage from "next/image";
 import { useRouter } from "next/navigation";
 import {
   IconChevronRight,
@@ -206,14 +207,20 @@ function AssetRow({
             },
           ]
         : []),
-      ...folders
-        .filter((f) => f.id !== folderId)
-        .map((f, i) => ({
-          id: `move-${f.id}`,
-          label: `Mover a «${f.name}»`,
-          separatorBefore: folderId == null && i === 0,
-          onSelect: () => onMoveToFolder(f.id),
-        })),
+      ...folders.flatMap((f, i, arr) => {
+        if (f.id === folderId) return [];
+        const visibleIndex = arr
+          .slice(0, i)
+          .filter((folder) => folder.id !== folderId).length;
+        return [
+          {
+            id: `move-${f.id}`,
+            label: `Mover a «${f.name}»`,
+            separatorBefore: folderId == null && visibleIndex === 0,
+            onSelect: () => onMoveToFolder(f.id),
+          },
+        ];
+      }),
       {
         id: "remove",
         label: "Quitar de biblioteca",
@@ -253,13 +260,14 @@ function AssetRow({
         title={`${asset.originalName} — clic: preview · doble clic: timeline · arrastra`}
         aria-label={`Previsualizar ${asset.originalName}`}
       >
-        <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
+        <span className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
           {asset.kind === "image" || asset.kind === "video" ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <NextImage
               src={mediaApiUrl(asset.id)}
               alt=""
-              className="h-full w-full object-cover"
+              fill
+              unoptimized
+              className="object-cover"
               draggable={false}
             />
           ) : (
@@ -521,14 +529,14 @@ export function MediaLibrary({ projectId }: Props) {
 
   useEffect(() => {
     if (tab !== "recursos") return;
-    let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
       setLibraryLoading(true);
       setLibraryError(null);
       try {
-        const res = await apiFetch("/api/library");
+        const res = await apiFetch("/api/library", { signal: controller.signal });
         const data = (await res.json()) as LibraryResponse;
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         if (!res.ok) {
           setLibraryError(data.error ?? "No se pudo cargar la biblioteca");
           setLibrary(null);
@@ -536,15 +544,14 @@ export function MediaLibrary({ projectId }: Props) {
         }
         setLibrary(data);
       } catch (err) {
-        if (!cancelled) {
-          setLibraryError(err instanceof Error ? err.message : String(err));
-        }
+        if (controller.signal.aborted) return;
+        setLibraryError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (!cancelled) setLibraryLoading(false);
+        setLibraryLoading(false);
       }
     })();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [tab, libraryReloadKey]);
 

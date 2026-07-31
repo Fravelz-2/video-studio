@@ -14,23 +14,7 @@ import {
   TIMELINE_CLIP_TOP,
 } from "@/lib/timeline-layout";
 import { getStudio, useProjectStore } from "@/stores/project-store";
-
-export function elementLabel(el: CanvasElement): string {
-  if (el.type === "text") {
-    const t = el.content.trim().replace(/\s+/g, " ");
-    return t.length > 28 ? `${t.slice(0, 28)}…` : t || "Texto";
-  }
-  if (el.type === "svg") return el.svgId || "Forma";
-  const parts = el.imagePath.split("/");
-  return parts[parts.length - 1] || "Imagen";
-}
-
-/** One timeline row per canvas element (top = higher zIndex). */
-export function sortedElementLanes(
-  elements: CanvasElement[],
-): CanvasElement[] {
-  return [...elements].sort((a, b) => b.zIndex - a.zIndex || a.id.localeCompare(b.id));
-}
+import { elementLabel, sortedElementLanes } from "./timeline-elements-lane-utils";
 
 function elementPreviewStyle(el: CanvasElement): CSSProperties {
   if (el.type === "image") {
@@ -146,9 +130,8 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
       style={{ width: widthPx, height: TIMELINE_ELEMENT_ROW_H }}
       aria-label={`Pista elemento: ${elementLabel(el)}`}
     >
-      <div
-        role="button"
-        tabIndex={0}
+      <button
+        type="button"
         title={elementLabel(el)}
         onClick={(e) => {
           e.stopPropagation();
@@ -174,7 +157,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
           }
           startMove(e);
         }}
-        className={`absolute flex items-end overflow-hidden rounded text-base text-white ${
+        className={`absolute flex items-end overflow-hidden rounded border-0 p-0 text-base text-white ${
           activeTool === "razor"
             ? "cursor-col-resize"
             : "cursor-grab active:cursor-grabbing"
@@ -208,7 +191,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
             aria-hidden
           />
         ) : null}
-      </div>
+      </button>
     </div>
   );
 }

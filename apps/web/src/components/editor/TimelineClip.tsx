@@ -42,7 +42,7 @@ export function TimelineClip({
   selected,
   adjacent,
 }: Props) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLButtonElement>(null);
   const selectClip = useProjectStore((s) => s.selectClip);
   const activeTool = useProjectStore((s) => s.activeTool);
   const splitAtTime = useProjectStore((s) => s.splitAtTime);
@@ -274,10 +274,9 @@ export function TimelineClip({
   }
 
   return (
-    <div
+    <button
+      type="button"
       ref={ref}
-      role="button"
-      tabIndex={0}
       data-studio-context-menu="clip"
       onContextMenu={openMenu}
       onPointerDown={(e) => {
@@ -298,13 +297,7 @@ export function TimelineClip({
         }
         selectClip(clip.id, { mode: selectionModeFromEvent(e) });
       }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          selectClip(clip.id, { mode: selectionModeFromEvent(e) });
-        }
-      }}
-      className={`absolute overflow-hidden rounded text-left text-base ${
+      className={`absolute overflow-hidden rounded border-0 p-0 text-left text-base ${
         hasVisualPreview
           ? "bg-black/55"
           : clipColor(track.type, trackIndex)
@@ -386,6 +379,6 @@ export function TimelineClip({
       {adjacent ? (
         <span className="pointer-events-none absolute right-0 top-0 text-white/80" />
       ) : null}
-    </div>
+    </button>
   );
 }

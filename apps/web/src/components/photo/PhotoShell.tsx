@@ -354,9 +354,13 @@ export function PhotoShell() {
                     type="number"
                     min={1}
                     value={customWidth}
-                    onChange={(e) =>
-                      setCustomSize(Number(e.target.value), customHeight)
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (!raw) return;
+                      const w = Number(raw);
+                      if (!Number.isFinite(w)) return;
+                      setCustomSize(w, customHeight);
+                    }}
                     className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
                   />
                 </label>
@@ -366,9 +370,13 @@ export function PhotoShell() {
                     type="number"
                     min={1}
                     value={customHeight}
-                    onChange={(e) =>
-                      setCustomSize(customWidth, Number(e.target.value))
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (!raw) return;
+                      const h = Number(raw);
+                      if (!Number.isFinite(h)) return;
+                      setCustomSize(customWidth, h);
+                    }}
                     className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
                   />
                 </label>
@@ -486,13 +494,16 @@ export function PhotoShell() {
             </ul>
             {selectedText ? (
               <div className="flex flex-col gap-2">
-                <input
-                  value={selectedText.text}
-                  onChange={(e) =>
-                    updateText(selectedText.id, { text: e.target.value })
-                  }
-                  className="rounded border border-border bg-background px-2 py-1 text-xs"
-                />
+                <label className="flex flex-col gap-1 text-base text-muted">
+                  Contenido
+                  <input
+                    value={selectedText.text}
+                    onChange={(e) =>
+                      updateText(selectedText.id, { text: e.target.value })
+                    }
+                    className="rounded border border-border bg-background px-2 py-1 text-xs"
+                  />
+                </label>
                 <label className="flex flex-col gap-1 text-base text-muted">
                   Tamaño {selectedText.fontSize}
                   <input

@@ -167,7 +167,7 @@ export function DropdownItem({
 
 export function DropdownSeparator() {
   return (
-    <hr role="separator" className="my-1 border-0 border-t border-border" />
+    <hr className="my-1 border-0 border-t border-border" />
   );
 }
 

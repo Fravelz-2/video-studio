@@ -103,7 +103,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     "es" | "en" | "auto"
   >("es");
   const [showAllPresets, setShowAllPresets] = useState(!homeMode);
-  const [bedMusicReady, setBedMusicReady] = useState<boolean | null>(null);
+  const bedMusicReadyRef = useRef<boolean | null>(null);
   const [bedMusicFile, setBedMusicFile] = useState<string | null>(null);
   const [copyPreview, setCopyPreview] = useState<{
     title: string;
@@ -163,22 +163,26 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
   useEffect(() => {
     if (hydratedProject.current === projectId) return;
     hydratedProject.current = projectId;
+    let cancelled = false;
     void (async () => {
       try {
         const [projRes, envRes] = await Promise.all([
           apiFetch(`/api/projects/${projectId}`),
           apiFetch("/api/env-status"),
         ]);
+        if (cancelled) return;
         if (envRes.ok) {
           const env = (await envRes.json()) as {
             bedMusicReady?: boolean;
             bedMusicFile?: string | null;
           };
-          setBedMusicReady(Boolean(env.bedMusicReady));
+          if (cancelled) return;
+          bedMusicReadyRef.current = Boolean(env.bedMusicReady);
           setBedMusicFile(env.bedMusicFile ?? null);
         }
         if (!projRes.ok) return;
         const data = await projRes.json();
+        if (cancelled) return;
         const jobs = (data.jobs ?? []) as Array<{ id: string; status: string }>;
         const interesting = jobs.find((j) =>
           ["running", "queued", "awaiting_review", "completed", "failed"].includes(
@@ -190,6 +194,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
         /* ignore hydrate errors */
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [projectId, pollJob]);
 
   useEffect(() => {
@@ -244,7 +251,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
       );
       return;
     }
-    if (bedMusic && bedMusicReady === false) {
+    if (bedMusic && bedMusicReadyRef.current === false) {
       setError(
         "Música bed activada pero no hay archivos en storage/music/. Añade un mp3/wav o desactiva el checkbox.",
       );
@@ -436,12 +443,12 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             </p>
           </div>
           {!homeMode ? (
-            <a
+            <Link
               href="/docs"
               className="shrink-0 text-base text-accent hover:underline"
             >
               Docs agentes
-            </a>
+            </Link>
           ) : (
             <Link
               href={`/edit/${projectId}`}
@@ -624,12 +631,13 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 <ul className="space-y-1.5">
                   {highlights.map((h, i) => (
                     <li
-                      key={`${h.start}-${h.end}-${i}`}
+                      key={`${h.start}-${h.end}-${h.score}-${h.reason}`}
                       className="flex flex-col gap-1.5 rounded border border-border px-2 py-1.5 text-base"
                     >
                       <div className="flex items-start gap-2">
                         <input
                           type="checkbox"
+                          aria-label={`Seleccionar clip (${h.start.toFixed(1)}s–${h.end.toFixed(1)}s)`}
                           checked={Boolean(selection[i])}
                           onChange={(e) =>
                             setSelected((prev) => {
@@ -658,7 +666,10 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                             min={0}
                             value={Number(h.start.toFixed(1))}
                             onChange={(e) => {
-                              const v = Number(e.target.value);
+                              const raw = e.target.value;
+                              if (!raw) return;
+                              const v = Number(raw);
+                              if (!Number.isFinite(v)) return;
                               setEditedHighlights((prev) => {
                                 const base =
                                   prev ??
@@ -666,7 +677,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                                 const next = [...base];
                                 next[i] = {
                                   ...next[i],
-                                  start: Number.isFinite(v) ? v : next[i].start,
+                                  start: v,
                                 };
                                 return next;
                               });
@@ -682,7 +693,10 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                             min={0}
                             value={Number(h.end.toFixed(1))}
                             onChange={(e) => {
-                              const v = Number(e.target.value);
+                              const raw = e.target.value;
+                              if (!raw) return;
+                              const v = Number(raw);
+                              if (!Number.isFinite(v)) return;
                               setEditedHighlights((prev) => {
                                 const base =
                                   prev ??
@@ -690,7 +704,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                                 const next = [...base];
                                 next[i] = {
                                   ...next[i],
-                                  end: Number.isFinite(v) ? v : next[i].end,
+                                  end: v,
                                 };
                                 return next;
                               });

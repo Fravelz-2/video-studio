@@ -335,11 +335,14 @@ async function muxTimelineAudio(opts: {
   const uniqueAssets = [...new Set(jobs.map((j) => j.assetId))];
   const assetIndex = new Map<string, number>();
   for (let i = 0; i < uniqueAssets.length; i++) {
-    const id = uniqueAssets[i]!;
-    assetIndex.set(id, i + 1); // input 0 is silent video
-    const src = await fetchFile(opts.resolveMediaUrl(id));
-    await ffmpeg.writeFile(`src${i}.bin`, src);
+    assetIndex.set(uniqueAssets[i]!, i + 1); // input 0 is silent video
   }
+  await Promise.all(
+    uniqueAssets.map(async (id, i) => {
+      const src = await fetchFile(opts.resolveMediaUrl(id));
+      await ffmpeg.writeFile(`src${i}.bin`, src);
+    }),
+  );
 
   const master = Math.max(0, Math.min(2, opts.masterVolume));
   const filterParts: string[] = [];
@@ -347,8 +350,9 @@ async function muxTimelineAudio(opts: {
 
   for (let ji = 0; ji < jobs.length; ji++) {
     const job = jobs[ji]!;
-    const clipEnd = job.clip.start + job.clip.duration;
-    const overlapStart = Math.max(job.clip.start, rangeStart);
+    const { start: clipStart, duration, in: clipIn, out: clipOut } = job.clip;
+    const clipEnd = clipStart + duration;
+    const overlapStart = Math.max(clipStart, rangeStart);
     const overlapEnd = Math.min(clipEnd, rangeEnd);
     if (overlapEnd - overlapStart < 0.05) continue;
 
@@ -358,13 +362,13 @@ async function muxTimelineAudio(opts: {
     const rate = clipSpeedRate(job.clip);
     const localIn = Math.max(
       0,
-      job.clip.in + (overlapStart - job.clip.start) * rate,
+      clipIn + (overlapStart - clipStart) * rate,
     );
     const localOut = Math.min(
-      job.clip.out,
+      clipOut,
       Math.max(
         localIn + 0.05,
-        job.clip.in + (overlapEnd - job.clip.start) * rate,
+        clipIn + (overlapEnd - clipStart) * rate,
       ),
     );
     const delayMs = Math.max(0, Math.round((overlapStart - rangeStart) * 1000));
@@ -378,9 +382,11 @@ async function muxTimelineAudio(opts: {
   if (filterParts.length === 0) {
     try {
       await ffmpeg.deleteFile("silent.mp4");
-      for (let i = 0; i < uniqueAssets.length; i++) {
-        await ffmpeg.deleteFile(`src${i}.bin`);
-      }
+      await Promise.all(
+        uniqueAssets.map((_, i) =>
+          ffmpeg.deleteFile(`src${i}.bin`).catch(() => undefined),
+        ),
+      );
     } catch {
       /* ignore */
     }
@@ -420,9 +426,11 @@ async function muxTimelineAudio(opts: {
   } catch {
     try {
       await ffmpeg.deleteFile("silent.mp4");
-      for (let i = 0; i < uniqueAssets.length; i++) {
-        await ffmpeg.deleteFile(`src${i}.bin`);
-      }
+      await Promise.all(
+        uniqueAssets.map((_, i) =>
+          ffmpeg.deleteFile(`src${i}.bin`).catch(() => undefined),
+        ),
+      );
     } catch {
       /* ignore */
     }
@@ -434,9 +442,11 @@ async function muxTimelineAudio(opts: {
   try {
     await ffmpeg.deleteFile("silent.mp4");
     await ffmpeg.deleteFile("out.mp4");
-    for (let i = 0; i < uniqueAssets.length; i++) {
-      await ffmpeg.deleteFile(`src${i}.bin`);
-    }
+    await Promise.all(
+      uniqueAssets.map((_, i) =>
+        ffmpeg.deleteFile(`src${i}.bin`).catch(() => undefined),
+      ),
+    );
   } catch {
     /* ignore */
   }
@@ -569,14 +579,17 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
 
   // Prefetch all timeline media used by segments.
   let hasAnyVideo = false;
-  for (const seg of segs) {
-    const kind = kindOf.get(seg.clip.assetId) ?? "video";
-    if (kind === "image") await getImage(seg.clip.assetId);
-    else {
-      hasAnyVideo = true;
-      await getVideo(seg.clip.assetId);
-    }
-  }
+  const uniqueSegAssets = [...new Set(segs.map((s) => s.clip.assetId))];
+  await Promise.all(
+    uniqueSegAssets.map(async (assetId) => {
+      const kind = kindOf.get(assetId) ?? "video";
+      if (kind === "image") await getImage(assetId);
+      else {
+        hasAnyVideo = true;
+        await getVideo(assetId);
+      }
+    }),
+  );
 
   // Dedicated element for 3D bake so pool seeks stay independent.
   const bakerVideo = hasAnyVideo ? makeVideoEl() : null;
@@ -624,10 +637,11 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
     const frame = resolvePlaybackAt(opts.project, t);
     const layers: DrawMediaLayer[] = [];
     for (const layer of frame.videoLayers) {
-      const kind = kindOf.get(layer.clip.assetId) ?? "video";
+      const assetId = layer.clip.assetId;
+      const kind = kindOf.get(assetId) ?? "video";
       const visual = resolveClipVisualAt(layer.clip, t);
       if (kind === "image") {
-        const img = await getImage(layer.clip.assetId);
+        const img = await getImage(assetId);
         layers.push({
           source: img,
           naturalW: img.naturalWidth || 16,
@@ -637,7 +651,7 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           opacityMul: layer.opacityMul,
         });
       } else {
-        const video = await getVideo(layer.clip.assetId);
+        const video = await getVideo(assetId);
         const mediaT = layer.mediaTime;
         if (Math.abs(video.currentTime - mediaT) > 0.04) {
           await seekVideoTo(video, mediaT);
@@ -925,13 +939,11 @@ async function encodeWithFfmpegFrames(opts: {
     opts.onProgress(90, "Vídeo listo…");
     return new Blob([out.buffer as ArrayBuffer], { type: "video/mp4" });
   } finally {
-    for (const name of written) {
-      try {
-        await ffmpeg.deleteFile(name);
-      } catch {
-        /* ignore */
-      }
-    }
+    await Promise.all(
+      written.map((name) =>
+        ffmpeg.deleteFile(name).catch(() => undefined),
+      ),
+    );
     try {
       await ffmpeg.deleteFile("silent.mp4");
     } catch {

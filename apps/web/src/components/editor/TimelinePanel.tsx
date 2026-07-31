@@ -20,7 +20,11 @@ import {
   IconTrash2,
   IconUndo2,
 } from "@/components/icons";
-import { TimelineElementsLane, elementLabel, sortedElementLanes } from "@/components/editor/TimelineElementsLane";
+import { TimelineElementsLane } from "@/components/editor/TimelineElementsLane";
+import {
+  elementLabel,
+  sortedElementLanes,
+} from "@/components/editor/timeline-elements-lane-utils";
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { TimelineWorkArea } from "@/components/editor/TimelineWorkArea";
 import { EditableNumber } from "@/components/editor/EditableNumber";
@@ -144,9 +148,11 @@ export function TimelinePanel() {
     if (project) {
       // Markers always magnetize the playhead; clip edges join when imán is on.
       const threshold = pxThresholdToSec(timelineZoom, 12);
-      const markerTargets = project.markers
-        .filter((m) => m.label !== "__color")
-        .map((m) => ({ time: Math.max(0, m.time), kind: "marker" as const }));
+      const markerTargets = project.markers.flatMap((m) =>
+        m.label === "__color"
+          ? []
+          : [{ time: Math.max(0, m.time), kind: "marker" as const }],
+      );
       const targets = snapEnabled
         ? collectSnapTargets(project).filter((x) => x.kind !== "playhead")
         : markerTargets;
@@ -485,16 +491,18 @@ export function TimelinePanel() {
                   {formatRuler(t)}
                 </span>
               ))}
-              {project.markers
-                .filter((m) => m.label !== "__color")
-                .map((m) => (
-                  <span
-                    key={m.id}
-                    title={m.label}
-                    className="pointer-events-none absolute top-0 z-[1] h-full w-0.5 bg-accent"
-                    style={{ left: m.time * timelineZoom }}
-                  />
-                ))}
+              {project.markers.flatMap((m) =>
+                m.label === "__color"
+                  ? []
+                  : [
+                      <span
+                        key={m.id}
+                        title={m.label}
+                        className="pointer-events-none absolute top-0 z-[1] h-full w-0.5 bg-accent"
+                        style={{ left: m.time * timelineZoom }}
+                      />,
+                    ],
+              )}
             </div>
 
             <div className="relative">

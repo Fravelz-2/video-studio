@@ -176,7 +176,7 @@ export function StudioContextMenuHost() {
       {items.map((item) => (
         <div key={item.id}>
           {item.separatorBefore ? (
-            <hr role="separator" className="my-1 border-0 border-t border-border" />
+            <hr className="my-1 border-0 border-t border-border" />
           ) : null}
           <button
             type="button"

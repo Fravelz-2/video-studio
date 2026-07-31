@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   IconMaximize,
@@ -133,11 +134,13 @@ function MediaSourcePreview({ source }: { source: MediaPreviewSource }) {
       <div className="relative min-h-0 flex-1 p-3">
         <div className="relative flex h-full min-h-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
           {source.mediaKind === "image" ? (
-            // eslint-disable-next-line @next/next/no-img-element -- auth-token media URL
-            <img
+            <Image
               src={source.src}
               alt={source.label}
-              className="max-h-full max-w-full object-contain"
+              fill
+              unoptimized
+              className="object-contain"
+              sizes="100vw"
             />
           ) : source.mediaKind === "audio" ? (
             <div className="flex flex-col items-center gap-3 px-6 text-center">
@@ -384,7 +387,7 @@ export function PreviewPlayer() {
     v.addEventListener("loadedmetadata", onMeta);
     if (v.readyState >= 1) onMeta();
     return () => v.removeEventListener("loadedmetadata", onMeta);
-  }, [previewSrc, primary?.clip.id, primaryAsset?.id, timelineMode]);
+  }, [previewSrc, primary, primaryAsset, timelineMode]);
 
   /** Keep element props in sync (volume / rate / mute). */
   useEffect(() => {
@@ -435,7 +438,7 @@ export function PreviewPlayer() {
       seekingRef.current = false;
       v.removeEventListener("seeked", onSeeked);
     };
-  }, [playhead, primary?.clip.id, primary?.mediaTime, previewSrc, playing, timelineMode]);
+  }, [playhead, primary, previewSrc, playing, timelineMode]);
 
   /**
    * Playback engine:
@@ -459,13 +462,39 @@ export function PreviewPlayer() {
     let raf = 0;
     let cancelled = false;
     let attached = false;
+    let readyTimer = 0;
+    let seekTimer = 0;
+    let onReadyListener: (() => void) | null = null;
+    let onSeekedListener: (() => void) | null = null;
 
     const detachVideoListeners = () => {
       const v = videoRef.current;
       if (!v || !attached) return;
-      v.removeEventListener("timeupdate", onTimeUpdate);
-      v.removeEventListener("ended", onEnded);
+      v.ontimeupdate = null;
+      v.onended = null;
       attached = false;
+    };
+
+    const clearPendingSeekReady = () => {
+      const v = videoRef.current;
+      if (v) {
+        if (onReadyListener) {
+          v.onloadeddata = null;
+          onReadyListener = null;
+        }
+        if (onSeekedListener) {
+          v.onseeked = null;
+          onSeekedListener = null;
+        }
+      }
+      if (readyTimer) {
+        window.clearTimeout(readyTimer);
+        readyTimer = 0;
+      }
+      if (seekTimer) {
+        window.clearTimeout(seekTimer);
+        seekTimer = 0;
+      }
     };
 
     const stopAtEnd = (at: number) => {
@@ -606,12 +635,20 @@ export function PreviewPlayer() {
           return;
         }
         const onReady = () => {
-          v.removeEventListener("loadeddata", onReady);
+          if (onReadyListener === onReady) onReadyListener = null;
+          v.onloadeddata = null;
+          if (readyTimer) {
+            window.clearTimeout(readyTimer);
+            readyTimer = 0;
+          }
           resolve();
         };
-        v.addEventListener("loadeddata", onReady);
-        window.setTimeout(() => {
-          v.removeEventListener("loadeddata", onReady);
+        onReadyListener = onReady;
+        v.onloadeddata = onReady;
+        readyTimer = window.setTimeout(() => {
+          readyTimer = 0;
+          if (onReadyListener === onReady) onReadyListener = null;
+          v.onloadeddata = null;
           resolve();
         }, 2000);
       });
@@ -625,23 +662,29 @@ export function PreviewPlayer() {
             if (done) return;
             done = true;
             seekingRef.current = false;
-            v.removeEventListener("seeked", finish);
+            if (onSeekedListener === finish) onSeekedListener = null;
+            v.onseeked = null;
+            if (seekTimer) {
+              window.clearTimeout(seekTimer);
+              seekTimer = 0;
+            }
             resolve();
           };
-          v.addEventListener("seeked", finish);
+          onSeekedListener = finish;
+          v.onseeked = finish;
           try {
             v.currentTime = target;
           } catch {
             finish();
             return;
           }
-          window.setTimeout(finish, 400);
+          seekTimer = window.setTimeout(finish, 400);
         });
       }
       if (cancelled || !useProjectStore.getState().playing) return;
 
-      v.addEventListener("timeupdate", onTimeUpdate);
-      v.addEventListener("ended", onEnded);
+      v.ontimeupdate = onTimeUpdate;
+      v.onended = onEnded;
       attached = true;
       try {
         await v.play();
@@ -658,9 +701,14 @@ export function PreviewPlayer() {
       cancelled = true;
       videoDrivenRef.current = false;
       cancelAnimationFrame(raf);
-      detachVideoListeners();
+      clearPendingSeekReady();
       const v = videoRef.current;
-      if (v && !v.paused) v.pause();
+      if (v) {
+        v.ontimeupdate = null;
+        v.onended = null;
+        attached = false;
+        if (!v.paused) v.pause();
+      }
     };
   }, [playing, playbackRate, previewSrc, timelineMode]);
 

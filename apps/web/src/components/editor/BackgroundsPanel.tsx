@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import { apiFetch } from "@/lib/api-fetch";
@@ -115,17 +116,18 @@ export function BackgroundsPanel() {
                           backgroundImageUrl: null,
                         })
                       }
-                      className={`aspect-video overflow-hidden rounded border ${
+                      className={`relative aspect-video overflow-hidden rounded border ${
                         look.wallpaperIndex === item.index
                           ? "border-accent"
                           : "border-border"
                       }`}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <Image
                         src={item.previewUrl}
                         alt=""
-                        className="h-full w-full object-cover"
+                        fill
+                        sizes="120px"
+                        className="object-cover"
                       />
                     </button>
                   ))}
@@ -159,12 +161,14 @@ export function BackgroundsPanel() {
               />
             </label>
             {look.backgroundImageUrl ? (
-              <div className="overflow-hidden rounded border border-border">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+              <div className="relative h-40 overflow-hidden rounded border border-border">
+                <Image
                   src={withStudioMediaToken(look.backgroundImageUrl)}
                   alt="Fondo personalizado"
-                  className="max-h-40 w-full object-cover"
+                  fill
+                  unoptimized
+                  sizes="100vw"
+                  className="object-cover"
                 />
               </div>
             ) : (

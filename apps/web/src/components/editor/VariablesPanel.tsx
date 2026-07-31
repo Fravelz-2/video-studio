@@ -16,9 +16,12 @@ export function VariablesPanel() {
   async function apply() {
     setBusy(true);
     setMessage(null);
-    const result = await applyVariablesRemote();
-    setBusy(false);
-    setMessage(result.ok ? "Variables aplicadas" : (result.error ?? "Error"));
+    try {
+      const result = await applyVariablesRemote();
+      setMessage(result.ok ? "Variables aplicadas" : (result.error ?? "Error"));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

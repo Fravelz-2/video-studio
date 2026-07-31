@@ -434,12 +434,19 @@ export function CaptionsPanel() {
                 <p className="text-xs font-medium uppercase text-muted">
                   Cue seleccionado
                 </p>
-                <textarea
-                  className="min-h-20 w-full rounded border border-border bg-panel-elevated px-2 py-1.5 text-xs"
-                  value={selectedCaption.label ?? ""}
-                  onChange={(e) => updateSelectedClipLabel(e.target.value)}
-                  placeholder="Texto del subtítulo"
-                />
+                <label
+                  htmlFor="caption-cue-text"
+                  className="block text-base text-muted"
+                >
+                  Texto del subtítulo
+                  <textarea
+                    id="caption-cue-text"
+                    className="mt-0.5 min-h-20 w-full rounded border border-border bg-panel-elevated px-2 py-1.5 text-xs"
+                    value={selectedCaption.label ?? ""}
+                    onChange={(e) => updateSelectedClipLabel(e.target.value)}
+                    placeholder="Ej.: diálogo o narración"
+                  />
+                </label>
                 <div className="grid grid-cols-2 gap-2 text-base text-muted">
                   <label>
                     Inicio
@@ -450,8 +457,9 @@ export function CaptionsPanel() {
                       className="mt-0.5 w-full rounded border border-border bg-panel-elevated px-2 py-1"
                       value={Number(selectedCaption.start.toFixed(2))}
                       onChange={(e) => {
-                        const start = Number(e.target.value);
-                        if (!Number.isFinite(start)) return;
+                        const raw = e.target.value;
+                        const start = raw ? Number(raw) : undefined;
+                        if (start === undefined || !Number.isFinite(start)) return;
                         useProjectStore
                           .getState()
                           .trimClipById(selectedCaption.id, {
@@ -469,8 +477,9 @@ export function CaptionsPanel() {
                       className="mt-0.5 w-full rounded border border-border bg-panel-elevated px-2 py-1"
                       value={Number(selectedCaption.duration.toFixed(2))}
                       onChange={(e) => {
-                        const d = Number(e.target.value);
-                        if (!Number.isFinite(d) || d < 0.1) return;
+                        const raw = e.target.value;
+                        const d = raw ? Number(raw) : undefined;
+                        if (d === undefined || !Number.isFinite(d) || d < 0.1) return;
                         trimSelectedClip({
                           out: selectedCaption.in + d,
                         });

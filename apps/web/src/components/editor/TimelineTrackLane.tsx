@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import type { Track } from "@video-studio/core";
 import {
   findNonOverlappingPlacement,
@@ -141,6 +141,10 @@ export function TimelineTrackLane({
   );
 
   const sorted = [...track.clips].sort((a, b) => a.start - b.start);
+  const selectedClipIdSet = useMemo(
+    () => new Set(selectedClipIds),
+    [selectedClipIds],
+  );
   const selectedClip = sorted.find((c) => c.id === selectedClipId);
   const kfTrackCount =
     selectedClip?.animation?.filter((t) => t.keyframes.length > 0).length ?? 0;
@@ -149,8 +153,17 @@ export function TimelineTrackLane({
   return (
     <div
       ref={ref}
+      role="button"
+      tabIndex={0}
+      aria-label="Limpiar selección de clip"
       onClick={(e) => {
         if (e.target === e.currentTarget) clearSelection();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          clearSelection();
+        }
       }}
       className={`relative mb-px ${track.hidden ? "opacity-40" : ""} ${
         isOver
@@ -172,7 +185,7 @@ export function TimelineTrackLane({
               track={track}
               trackIndex={trackIndex}
               timelineZoom={timelineZoom}
-              selected={selectedClipIds.includes(clip.id)}
+              selected={selectedClipIdSet.has(clip.id)}
               adjacent={Boolean(adjacent)}
             />
             {adjacent ? (

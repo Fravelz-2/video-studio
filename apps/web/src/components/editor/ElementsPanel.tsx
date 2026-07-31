@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState } from "react";
 import { createId, TEXT_PRESETS, FONT_FAMILIES } from "@video-studio/core";
 import type { CanvasElement } from "@video-studio/core";
@@ -192,13 +193,14 @@ export function ElementsPanel({ mode = "elements" }: Props) {
                     label: item.name,
                   }}
                   onClick={() => addImage(item.imagePath, "pinned")}
-                  className="aspect-square cursor-grab overflow-hidden rounded border border-border bg-panel-elevated active:cursor-grabbing"
+                  className="relative aspect-square cursor-grab overflow-hidden rounded border border-border bg-panel-elevated active:cursor-grabbing"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Image
                     src={getImagePreviewPath(item)}
                     alt={item.name}
-                    className="h-full w-full object-contain"
+                    fill
+                    sizes="120px"
+                    className="object-contain"
                     draggable={false}
                   />
                 </CatalogTile>
@@ -206,23 +208,25 @@ export function ElementsPanel({ mode = "elements" }: Props) {
             </div>
             <p className="text-base text-muted uppercase">Formas</p>
             <div className="grid grid-cols-3 gap-1.5">
-              {SVG_CATEGORIES.flatMap((c) => c.items).map((item) => (
-                <CatalogTile
-                  key={item.id}
-                  title={item.name}
-                  payload={{
-                    type: STUDIO_CATALOG_ELEMENT_DRAG,
-                    kind: "svg",
-                    category: "shapes",
-                    svgId: item.id,
-                    label: item.name,
-                  }}
-                  onClick={() => addSvg(item.id, "shapes")}
-                  className="flex aspect-square cursor-grab items-center justify-center rounded border border-border bg-panel-elevated p-2 text-white active:cursor-grabbing"
-                >
-                  {renderSvgShape(item.id, "#a855f7")}
-                </CatalogTile>
-              ))}
+              {SVG_CATEGORIES.flatMap((c) =>
+                c.items.map((item) => (
+                  <CatalogTile
+                    key={item.id}
+                    title={item.name}
+                    payload={{
+                      type: STUDIO_CATALOG_ELEMENT_DRAG,
+                      kind: "svg",
+                      category: "shapes",
+                      svgId: item.id,
+                      label: item.name,
+                    }}
+                    onClick={() => addSvg(item.id, "shapes")}
+                    className="flex aspect-square cursor-grab items-center justify-center rounded border border-border bg-panel-elevated p-2 text-white active:cursor-grabbing"
+                  >
+                    {renderSvgShape(item.id, "#a855f7")}
+                  </CatalogTile>
+                )),
+              )}
             </div>
             {IMAGE_CATEGORIES.map((cat) => (
               <div key={cat.id}>
@@ -240,13 +244,14 @@ export function ElementsPanel({ mode = "elements" }: Props) {
                         label: item.name,
                       }}
                       onClick={() => addImage(item.imagePath, cat.id)}
-                      className="aspect-square cursor-grab overflow-hidden rounded border border-border bg-panel-elevated active:cursor-grabbing"
+                      className="relative aspect-square cursor-grab overflow-hidden rounded border border-border bg-panel-elevated active:cursor-grabbing"
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
+                      <Image
                         src={getImagePreviewPath(item)}
                         alt={item.name}
-                        className="h-full w-full object-contain"
+                        fill
+                        sizes="120px"
+                        className="object-contain"
                         draggable={false}
                       />
                     </CatalogTile>
