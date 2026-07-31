@@ -14,7 +14,10 @@ export const talkingHeadShort: Pipeline = {
     { key: "transcribe", options: { language: "es" } },
     { key: "fit-vertical", options: { aspect: "9:16" } },
     { key: "auto-zoom" },
-    { key: "burn-captions", options: { burn: true } },
+    {
+      key: "burn-captions",
+      options: { burn: true, profile: "shorts-1080" },
+    },
     { key: "bed-music", options: { enabled: false } },
     { key: "thumbnail" },
     { key: "copywriting", options: { platform: "youtube_shorts" } },
@@ -34,7 +37,10 @@ export const talkingHeadShortMvp: Pipeline = {
     },
     { key: "transcribe", options: { language: "es" } },
     { key: "fit-vertical", options: { aspect: "9:16" } },
-    { key: "burn-captions", options: { burn: true } },
+    {
+      key: "burn-captions",
+      options: { burn: true, profile: "shorts-1080" },
+    },
     { key: "thumbnail" },
     { key: "export", options: { profile: "shorts-1080", burn: false } },
   ],
