@@ -503,7 +503,11 @@ export function VideoCanvas({
             </div>
           ) : null}
 
-          <div ref={layerRef} className="pointer-events-none absolute inset-0">
+          <div
+            ref={layerRef}
+            data-canvas-layer
+            className="pointer-events-none absolute inset-0"
+          >
             {[...studio.canvasElements]
               .flatMap((e) => {
                 if (e.visible === false) return [];

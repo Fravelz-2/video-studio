@@ -9,6 +9,7 @@ export * from "./mutators/timeline";
 export * from "./mutators/keyframes";
 export * from "./studio-extras";
 export * from "./text-background";
+export * from "./text-layout";
 export * from "./keyframes";
 export * from "./resolve-animation";
 export * from "./resolve-playback";

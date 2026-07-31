@@ -7,6 +7,7 @@ import {
   computeTextBackgroundRect,
   hexWithOpacity,
   linearGradientEndpoints,
+  measureTextBlock,
   mockupChromeKind,
   pathRoundedRect,
   resolveCanvasElementAt,
@@ -19,6 +20,7 @@ import {
   scaleDesignPx,
   scaledTextCornerRadii,
   scaledTextPadding,
+  wrapTextToLines,
 } from "@video-studio/core";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
@@ -253,16 +255,15 @@ function drawElement(
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
 
-    const lines = String(el.content ?? "").split("\n");
-    const lineH = fontPx * 1.15;
-    let contentW = 0;
-    for (const line of lines) {
-      contentW = Math.max(contentW, ctx.measureText(line).width);
-    }
-    const contentH = Math.max(lineH, lines.length * lineH);
-
     const pad = resolveTextPadding(el.padding);
+    const padPx = scaledTextPadding(pad, frameH);
     const fit = resolveTextBackgroundFit(el.backgroundFit);
+    const maxTextW = Math.max(0, w - padPx.left - padPx.right);
+    const measure = (s: string) => ctx.measureText(s).width;
+    const lines = wrapTextToLines(String(el.content ?? ""), maxTextW, measure);
+    const lineH = fontPx * 1.15;
+    const { contentW, contentH } = measureTextBlock(lines, lineH, measure);
+
     const bgRect = computeTextBackgroundRect({
       boxW: w,
       boxH: h,
@@ -313,20 +314,15 @@ function drawElement(
       ctx.fill();
     }
 
-    const padPx = scaledTextPadding(pad, frameH);
-    const textX = fit === "fill" ? padPx.left : padPx.left;
-    const textY = fit === "fill" ? padPx.top : padPx.top;
-    const maxTextW =
-      fit === "fill"
-        ? Math.max(0, w - padPx.left - padPx.right)
-        : Math.max(0, bgRect.w - padPx.left - padPx.right);
+    const textX = padPx.left;
+    const textY = padPx.top;
 
     ctx.fillStyle = el.color;
     ctx.shadowColor = "rgba(0,0,0,0.65)";
     ctx.shadowBlur = 2;
     ctx.shadowOffsetY = 1;
     lines.forEach((line, i) => {
-      ctx.fillText(line, textX, textY + i * lineH, maxTextW || undefined);
+      ctx.fillText(line, textX, textY + i * lineH);
     });
     ctx.shadowColor = "transparent";
     ctx.shadowBlur = 0;
