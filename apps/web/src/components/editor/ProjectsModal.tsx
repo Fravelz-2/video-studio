@@ -40,6 +40,11 @@ type TemplateListItem = {
   updatedAt: string;
 };
 
+type CopyPreview = {
+  title: string;
+  hashtags: string[];
+};
+
 type Tab = "proyectos" | "plantillas";
 
 export function ProjectsModal() {
@@ -64,6 +69,7 @@ export function ProjectsModal() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTemplateId, setPickerTemplateId] = useState<string | null>(null);
+  const [copyByJob, setCopyByJob] = useState<Record<string, CopyPreview>>({});
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
@@ -144,12 +150,48 @@ export function ProjectsModal() {
           assets: data.assets,
           jobs: data.jobs,
         });
+        setCopyByJob({});
         setDetailReadyFor(detailId);
         setError(null);
+
+        const completed = data.jobs.filter((j) => j.status === "completed");
+        if (completed.length) {
+          const entries = await Promise.all(
+            completed.map(async (j) => {
+              try {
+                const copyRes = await fetch(exportApiUrl(j.id, "copy.json"));
+                if (!copyRes.ok) return null;
+                const copy = (await copyRes.json()) as {
+                  title?: unknown;
+                  hashtags?: unknown;
+                };
+                const title =
+                  typeof copy.title === "string" ? copy.title.trim() : "";
+                const hashtags = Array.isArray(copy.hashtags)
+                  ? copy.hashtags.filter(
+                      (h): h is string =>
+                        typeof h === "string" && h.trim().length > 0,
+                    )
+                  : [];
+                if (!title && !hashtags.length) return null;
+                return [j.id, { title, hashtags }] as const;
+              } catch {
+                return null;
+              }
+            }),
+          );
+          if (cancelled) return;
+          const next: Record<string, CopyPreview> = {};
+          for (const entry of entries) {
+            if (entry) next[entry[0]] = entry[1];
+          }
+          setCopyByJob(next);
+        }
       } catch {
         if (cancelled) return;
         setError("No se pudo cargar el proyecto.");
         setDetail(null);
+        setCopyByJob({});
         setDetailReadyFor(null);
       }
     })();
@@ -359,25 +401,47 @@ export function ProjectsModal() {
                             <span>{j.status}</span>
                           </div>
                           {j.status === "completed" ? (
-                            <div className="mt-1 flex gap-2">
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "final.mp4")}
-                              >
-                                MP4
-                              </a>
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "cover.jpg")}
-                              >
-                                Thumb
-                              </a>
-                              <a
-                                className="text-accent hover:underline"
-                                href={exportApiUrl(j.id, "copy.json")}
-                              >
-                                Copy
-                              </a>
+                            <div className="mt-1 space-y-1.5">
+                              <div className="flex flex-wrap gap-2">
+                                <a
+                                  className="text-accent hover:underline"
+                                  href={exportApiUrl(j.id, "output.mp4")}
+                                >
+                                  MP4
+                                </a>
+                                <a
+                                  className="text-accent hover:underline"
+                                  href={exportApiUrl(j.id, "captions.srt")}
+                                >
+                                  SRT
+                                </a>
+                                <a
+                                  className="text-accent hover:underline"
+                                  href={exportApiUrl(j.id, "cover.jpg")}
+                                >
+                                  Thumb
+                                </a>
+                                <a
+                                  className="text-accent hover:underline"
+                                  href={exportApiUrl(j.id, "copy.json")}
+                                >
+                                  Copy
+                                </a>
+                              </div>
+                              {copyByJob[j.id] ? (
+                                <div className="rounded bg-panel-elevated px-2 py-1.5 text-[11px] leading-snug text-muted">
+                                  {copyByJob[j.id].title ? (
+                                    <p className="font-medium text-foreground">
+                                      {copyByJob[j.id].title}
+                                    </p>
+                                  ) : null}
+                                  {copyByJob[j.id].hashtags.length ? (
+                                    <p className="mt-0.5 break-words">
+                                      {copyByJob[j.id].hashtags.join(" ")}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              ) : null}
                             </div>
                           ) : null}
                         </li>

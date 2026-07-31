@@ -4,6 +4,7 @@ import {
   createId,
   createKeyframe,
   scoreHighlightWindows,
+  sliceWordsToWindow,
   type ScriptScene,
 } from "@video-studio/core";
 import { absoluteFromStorage, prisma, relativeToStorage, timelinePreviewRelPaths } from "@video-studio/db";
@@ -647,22 +648,19 @@ const clipBatch: StepHandler = async (ctx) => {
     const vertical = path.join(dir, "vertical.mp4");
     await fitVerticalSmart(trimmed, vertical);
 
-    const sliceWords = words
-      .filter((w) => w.start >= h.start && w.end <= h.end)
-      .map((w) => ({
-        ...w,
-        start: Math.max(0, w.start - h.start),
-        end: Math.max(0, w.end - h.start),
-      }));
+    // Overlap-based slice so words straddling highlight edges are kept.
+    const sliceWords = sliceWordsToWindow(words, h.start, h.end);
     const srtPath = path.join(dir, "captions.srt");
-    await writeSrtFile(srtPath, wordsToCues(sliceWords));
+    const cues = wordsToCues(sliceWords);
+    await writeSrtFile(srtPath, cues);
 
     const out = path.join(dir, "output.mp4");
     await exportMedia({
       input: vertical,
       output: out,
       profile,
-      subtitleFile: srtPath,
+      // Skip burn when SRT is empty — avoids fragile FFmpeg subtitle filter.
+      subtitleFile: cues.length ? srtPath : undefined,
     });
 
     const thumb = path.join(dir, "cover.jpg");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { wordsToCues } from "./captions";
+import { sliceWordsToWindow, wordsToCues } from "./captions";
 
 test("wordsToCues groups by maxWords", () => {
   const words = [
@@ -23,4 +23,28 @@ test("wordsToCues groups by maxWords", () => {
 
 test("wordsToCues empty", () => {
   assert.deepEqual(wordsToCues([]), []);
+});
+
+test("sliceWordsToWindow keeps edge-overlapping words", () => {
+  const words = [
+    { start: 0.8, end: 1.2, text: "edge" },
+    { start: 1.0, end: 1.4, text: "inside" },
+    { start: 2.0, end: 2.3, text: "after" },
+  ];
+  const sliced = sliceWordsToWindow(words, 1.0, 2.0);
+  assert.equal(sliced.length, 2);
+  assert.equal(sliced[0].text, "edge");
+  assert.equal(sliced[0].start, 0);
+  assert.ok(Math.abs(sliced[0].end - 0.2) < 1e-9);
+  assert.equal(sliced[1].text, "inside");
+  assert.equal(sliced[1].start, 0);
+  assert.ok(Math.abs(sliced[1].end - 0.4) < 1e-9);
+});
+
+test("sliceWordsToWindow empty / invalid window", () => {
+  assert.deepEqual(sliceWordsToWindow([], 0, 1), []);
+  assert.deepEqual(
+    sliceWordsToWindow([{ start: 0, end: 1, text: "x" }], 2, 2),
+    [],
+  );
 });
