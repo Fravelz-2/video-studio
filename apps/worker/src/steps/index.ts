@@ -274,10 +274,16 @@ const burnCaptions: StepHandler = async (ctx) => {
     return { project: ctx.project };
   }
   const out = path.join(ctx.workDir, "burned.mp4");
+  // Prefer step/export/job profile; after fit-vertical the frame is already 9:16 —
+  // defaulting to youtube-1080 would destroy the Short crop when ASR produced SRT.
+  const profile =
+    (ctx.options.profile as string) ||
+    ctx.exportProfile ||
+    (ctx.project.width <= ctx.project.height ? "shorts-1080" : "youtube-1080");
   await exportMedia({
     input: ctx.workingPath,
     output: out,
-    profile: (ctx.exportProfile as string) || "youtube-1080",
+    profile,
     subtitleFile: srtPath,
   });
   await ctx.updateProgress(100);

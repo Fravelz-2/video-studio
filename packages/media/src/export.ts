@@ -36,12 +36,17 @@ export async function exportMedia(opts: {
   const p = PROFILES[profile] ?? PROFILES["youtube-1080"];
   const probe = await probeFile(opts.input);
   const hasAudio = Boolean(probe.audioCodec);
+  const alreadySized =
+    probe.width === p.w && probe.height === p.h;
 
-  const vf: string[] = [
-    `scale=${p.w}:${p.h}:force_original_aspect_ratio=increase`,
-    `crop=${p.w}:${p.h}`,
-    ...(opts.extraVf ?? []),
-  ];
+  const vf: string[] = [];
+  if (!alreadySized) {
+    vf.push(
+      `scale=${p.w}:${p.h}:force_original_aspect_ratio=increase`,
+      `crop=${p.w}:${p.h}`,
+    );
+  }
+  if (opts.extraVf?.length) vf.push(...opts.extraVf);
   if (opts.subtitleFile) {
     vf.push(subtitlesFilter(opts.subtitleFile));
   }
@@ -50,8 +55,7 @@ export async function exportMedia(opts: {
     "-y",
     "-i",
     opts.input,
-    "-vf",
-    vf.join(","),
+    ...(vf.length ? (["-vf", vf.join(",")] as const) : []),
     "-c:v",
     "libx264",
     "-preset",
