@@ -16,46 +16,12 @@ import {
 import { access, copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { runJob } from "../apps/worker/src/runner";
-
-async function ensureFixture(): Promise<string> {
-  const fixture = path.join(REPO_ROOT, "storage/fixtures/sample.mp4");
-  try {
-    await access(fixture);
-    return fixture;
-  } catch {
-    /* generate */
-  }
-  await mkdir(path.dirname(fixture), { recursive: true });
-  const { spawn } = await import("node:child_process");
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(
-      "ffmpeg",
-      [
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        "sine=frequency=440:duration=5",
-        "-f",
-        "lavfi",
-        "-i",
-        "color=c=gray:s=1280x720:d=5",
-        "-shortest",
-        "-c:v",
-        "libx264",
-        "-c:a",
-        "aac",
-        fixture,
-      ],
-      { stdio: "inherit" },
-    );
-    child.on("error", reject);
-    child.on("close", (code) =>
-      code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}`)),
-    );
-  });
-  return fixture;
-}
+import {
+  ensureSmokeDatabase,
+  ensureSmokeFixture,
+  smokeFail,
+  smokePass,
+} from "./lib/smoke-fixture";
 
 function denseWords(durationSec: number, count: number) {
   const words: Array<{ id: string; start: number; end: number; text: string }> =
@@ -94,7 +60,8 @@ function denseWords(durationSec: number, count: number) {
 async function main() {
   process.env.WHISPER_MODE = "off";
 
-  const fixture = await ensureFixture();
+  await ensureSmokeDatabase(REPO_ROOT);
+  const fixture = await ensureSmokeFixture(REPO_ROOT);
   const assetId = createId();
   const projectId = createId();
   const dir = uploadsDir(assetId);
@@ -267,11 +234,15 @@ async function main() {
   };
   console.log(JSON.stringify(summary, null, 2));
   if (job?.status !== "completed" || missing.length) {
-    process.exit(1);
+    smokeFail("smoke:long-clips", {
+      status: job?.status,
+      error: job?.error,
+      missing,
+    });
   }
+  smokePass("smoke:long-clips (job completed, clip-1/clip-2 present)");
 }
 
 main().catch((err) => {
-  console.error(err);
-  process.exit(1);
+  smokeFail("smoke:long-clips crashed", err);
 });

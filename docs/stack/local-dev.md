@@ -19,10 +19,11 @@ pnpm install
 cp .env.example .env
 # Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_API_TOKEN to the same secret
 pnpm db:generate
-pnpm db:push
+pnpm db:push:app      # writes to repo-root storage/dev.db (same as app/smokes)
 pnpm dev              # Next on 127.0.0.1:3000
 pnpm worker           # second terminal
-pnpm doctor           # react-doctor
+pnpm doctor:env       # automate env (loads .env); WHISPER_MODE=off for hermetic-only
+pnpm smoke:hermetic   # talking-head + long-clips without ASR
 pnpm test             # node:test suites
 pnpm ci:check         # generate + typecheck + test + lint + build
 ```
@@ -52,9 +53,14 @@ Packages: **faster-whisper** (ASR) + **opencv-python-headless** (face-aware `fit
 - Optional cloud later: document keys in `.env`; set `NEXT_PUBLIC_CLOUD_AI=1` to show the Automate privacy banner.
 
 ```bash
-pnpm doctor:env   # FFmpeg + Whisper + face + storage/music
-pnpm doctor       # react-doctor UI + doctor:env
+pnpm doctor:env          # FFmpeg + Whisper + face + music + fixture + R2 (loads .env)
+pnpm doctor:env:strict   # same, but exit 1 if any warning remains
+pnpm doctor              # react-doctor UI + doctor:env
+pnpm smoke:hermetic      # talking-head + long-clips (WHISPER_MODE=off)
+pnpm smoke:library       # R2 recursos list + buffer read
 ```
+
+`doctor:env` exits **1** when FFmpeg is missing or when `WHISPER_MODE` is not `off` and faster-whisper cannot import (Automate ASR would fail). Soft warnings (opencv, bed music, empty R2) stay exit 0 unless `--strict`.
 
 Bed music: drop `.mp3`/`.wav`/`.m4a` into `storage/music/` and enable the checkbox in Automate (ducking on by default).
 
@@ -78,6 +84,8 @@ ffprobe -hide_banner -version | head -n 1
 | Preview black | Codec not browser-playable — generate proxy (P5+) |
 | Whisper slow | Use `small`/`base` model |
 | Transcribe fails instantly | Install faster-whisper (see above) or `WHISPER_MODE=off` for empty tests |
+| Smoke / app: `Asset` table missing | Prisma CLI resolved `file:./storage/dev.db` under `prisma/`; app uses repo-root `storage/dev.db`. Fix: `pnpm db:push:app` |
+| `pnpm doctor:env` fails on Whisper | Expected when `WHISPER_MODE=local` without packages; install requirements or `WHISPER_MODE=off` for hermetic smokes |
 
 ## Editor / agent tooling
 
