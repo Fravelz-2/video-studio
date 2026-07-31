@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { useRouter } from "next/navigation";
 import type { TemplateVariable, TemplateVariableValues } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
@@ -34,6 +39,30 @@ export function TemplatePickerDialog({
         />
       ) : null}
     </StudioDialog>
+  );
+}
+
+function fieldForVariable(
+  v: TemplateVariable,
+  values: TemplateVariableValues,
+  setValues: Dispatch<SetStateAction<TemplateVariableValues>>,
+) {
+  const key = v.key;
+  const value = values[key] ?? "";
+  const mono = key === "logo" || key === "video" || key === "color";
+  return (
+    <label key={key} className="block text-base text-muted">
+      {v.label}
+      {key === "logo" || key === "video" ? " (asset id)" : ""}
+      <input
+        value={value}
+        onChange={(e) =>
+          setValues((prev) => ({ ...prev, [key]: e.target.value }))
+        }
+        placeholder={key === "url" ? "https://…" : key === "color" ? "#RRGGBB" : undefined}
+        className={`mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent${mono ? " font-mono" : ""}`}
+      />
+    </label>
   );
 }
 
@@ -88,10 +117,10 @@ function TemplatePickerBody({
     setError(null);
     try {
       const cleaned: TemplateVariableValues = {};
-      if (values.url?.trim()) cleaned.url = values.url.trim();
-      if (values.texto?.trim()) cleaned.texto = values.texto.trim();
-      if (values.logo?.trim()) cleaned.logo = values.logo.trim();
-      if (values.color?.trim()) cleaned.color = values.color.trim();
+      for (const v of selected?.variables ?? []) {
+        const raw = values[v.key]?.trim();
+        if (raw) cleaned[v.key] = raw;
+      }
 
       const res = await apiFetch("/api/projects/from-template", {
         method: "POST",
@@ -150,53 +179,14 @@ function TemplatePickerBody({
             </select>
           </label>
 
-          {selected ? (
+          {selected && selected.variables.length > 0 ? (
             <div className="space-y-3">
               <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
                 Variables
               </p>
-              <label className="block text-base text-muted">
-                URL
-                <input
-                  value={values.url ?? ""}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, url: e.target.value }))
-                  }
-                  placeholder="https://…"
-                  className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
-                />
-              </label>
-              <label className="block text-base text-muted">
-                Texto
-                <input
-                  value={values.texto ?? ""}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, texto: e.target.value }))
-                  }
-                  className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
-                />
-              </label>
-              <label className="block text-base text-muted">
-                Logo (asset id)
-                <input
-                  value={values.logo ?? ""}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, logo: e.target.value }))
-                  }
-                  className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
-                />
-              </label>
-              <label className="block text-base text-muted">
-                Color
-                <input
-                  value={values.color ?? ""}
-                  onChange={(e) =>
-                    setValues((v) => ({ ...v, color: e.target.value }))
-                  }
-                  placeholder="#RRGGBB"
-                  className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
-                />
-              </label>
+              {selected.variables.map((v) =>
+                fieldForVariable(v, values, setValues),
+              )}
             </div>
           ) : null}
 

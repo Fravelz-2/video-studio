@@ -5,6 +5,7 @@ import {
   scanTemplatePlaceholders,
   substitutePlaceholders,
   validateTemplateVariableValues,
+  variablesForBindings,
   type TemplateBinding,
 } from "./templates";
 import type { Project } from "./types";
@@ -120,5 +121,76 @@ describe("templates", () => {
     assert.equal(validateTemplateVariableValues({ color: "red" }).ok, false);
     assert.equal(validateTemplateVariableValues({ color: "#abc" }).ok, true);
     assert.equal(validateTemplateVariableValues({ color: "#aabbcc" }).ok, true);
+  });
+
+  it("applies video to bound clip assetId", () => {
+    const now = new Date().toISOString();
+    const project = baseProject({
+      tracks: [
+        {
+          id: "tv1",
+          type: "video",
+          name: "V1",
+          muted: false,
+          locked: false,
+          hidden: false,
+          clips: [
+            {
+              id: "c1",
+              assetId: "old-video",
+              start: 0,
+              duration: 5,
+              in: 0,
+              out: 5,
+              transform: {
+                x: 0,
+                y: 0,
+                scaleX: 1,
+                scaleY: 1,
+                rotation: 0,
+              },
+              effects: [],
+            },
+          ],
+        },
+      ],
+      assetIds: ["old-video"],
+      studio: { ...DEFAULT_STUDIO_EXTRAS, canvasElements: [] },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const bindings: TemplateBinding[] = [
+      {
+        variableKey: "video",
+        target: {
+          kind: "clipAssetId",
+          trackId: "tv1",
+          clipId: "c1",
+        },
+      },
+    ];
+    const { project: next, warnings } = applyTemplateVariables(project, bindings, {
+      video: "new-video",
+    });
+    assert.equal(warnings.length, 0);
+    assert.equal(next.tracks[0]!.clips[0]!.assetId, "new-video");
+    assert.ok(next.assetIds.includes("new-video"));
+  });
+
+  it("variablesForBindings keeps only used keys", () => {
+    const vars = variablesForBindings([
+      {
+        variableKey: "texto",
+        target: { kind: "canvasTextContent", elementId: "el1" },
+      },
+      {
+        variableKey: "video",
+        target: { kind: "clipAssetId", trackId: "t", clipId: "c" },
+      },
+    ]);
+    assert.deepEqual(
+      vars.map((v) => v.key).sort(),
+      ["texto", "video"],
+    );
   });
 });

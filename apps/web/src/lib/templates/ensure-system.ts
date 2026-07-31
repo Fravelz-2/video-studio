@@ -1,6 +1,6 @@
 import {
   DEFAULT_STUDIO_EXTRAS,
-  MVP_TEMPLATE_VARIABLES,
+  variablesForBindings,
   type Project,
   type TemplateBinding,
 } from "@video-studio/core";
@@ -87,7 +87,7 @@ export async function ensureSystemTemplates(): Promise<void> {
       name: "Promo URL",
       origin: "system",
       snapshotJson: JSON.stringify(project),
-      variablesJson: JSON.stringify(MVP_TEMPLATE_VARIABLES),
+      variablesJson: JSON.stringify(variablesForBindings(bindings)),
       bindingsJson: JSON.stringify(bindings),
       assetIdsJson: JSON.stringify([]),
     },

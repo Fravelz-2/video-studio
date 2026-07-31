@@ -895,9 +895,14 @@ export function InspectorPanel() {
                   onChange={(e) => {
                     const key = e.target.value as TemplateVariableKey | "";
                     e.target.value = "";
-                    if (key !== "logo" || !found) return;
+                    if (
+                      (key !== "logo" && key !== "video") ||
+                      !found
+                    ) {
+                      return;
+                    }
                     useProjectStore.getState().addDraftTemplateBinding({
-                      variableKey: "logo",
+                      variableKey: key,
                       target: {
                         kind: "clipAssetId",
                         trackId: found.track.id,
@@ -909,6 +914,7 @@ export function InspectorPanel() {
                 >
                   <option value="">Elegir…</option>
                   <option value="logo">Logo (reemplazar asset)</option>
+                  <option value="video">Video (reemplazar asset)</option>
                 </select>
               </label>
             )}

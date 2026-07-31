@@ -48,6 +48,21 @@ export async function instantiateTemplate(opts: {
       };
     }
   }
+  if (values.video) {
+    const asset = await prisma.asset.findUnique({
+      where: { id: values.video },
+    });
+    if (!asset) {
+      return { ok: false as const, error: "video asset not found", status: 400 };
+    }
+    if (asset.kind !== "video") {
+      return {
+        ok: false as const,
+        error: "video must be a video asset",
+        status: 400,
+      };
+    }
+  }
 
   const newId = createId();
   const newName = opts.name?.trim() || `${template.name} (copia)`;

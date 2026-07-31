@@ -137,4 +137,27 @@ describe("template schemas", () => {
       true,
     );
   });
+
+  it("accepts video asset id in values and bindings", () => {
+    assert.equal(
+      templateVariableValuesSchema.safeParse({ video: "vid123" }).success,
+      true,
+    );
+    assert.equal(
+      createTemplateBodySchema.safeParse({
+        projectId: "p1",
+        bindings: [
+          {
+            variableKey: "video",
+            target: {
+              kind: "clipAssetId",
+              trackId: "t1",
+              clipId: "c1",
+            },
+          },
+        ],
+      }).success,
+      true,
+    );
+  });
 });

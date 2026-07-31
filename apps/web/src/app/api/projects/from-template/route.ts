@@ -31,6 +31,13 @@ export async function POST(req: Request) {
     const logoCheck = requireSafeId(parsed.data.values.logo, "logo asset id");
     if (!logoCheck.ok) return logoCheck.response;
   }
+  if (parsed.data.values?.video) {
+    const videoCheck = requireSafeId(
+      parsed.data.values.video,
+      "video asset id",
+    );
+    if (!videoCheck.ok) return videoCheck.response;
+  }
 
   const result = await instantiateTemplate({
     ...parsed.data,

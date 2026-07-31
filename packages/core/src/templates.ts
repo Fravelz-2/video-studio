@@ -2,7 +2,12 @@ import { createId } from "./id";
 import type { CanvasElement } from "./studio-extras";
 import type { Clip, Marker, Project, Track } from "./types";
 
-export type TemplateVariableKey = "url" | "texto" | "logo" | "color";
+export type TemplateVariableKey =
+  | "url"
+  | "texto"
+  | "logo"
+  | "color"
+  | "video";
 
 export type TemplateVariableType = "string" | "assetId" | "color";
 
@@ -29,6 +34,7 @@ export interface TemplateVariableValues {
   texto?: string;
   logo?: string;
   color?: string;
+  video?: string;
 }
 
 export const MVP_TEMPLATE_VARIABLES: TemplateVariable[] = [
@@ -36,9 +42,10 @@ export const MVP_TEMPLATE_VARIABLES: TemplateVariable[] = [
   { key: "texto", type: "string", label: "Texto" },
   { key: "logo", type: "assetId", label: "Logo" },
   { key: "color", type: "color", label: "Color" },
+  { key: "video", type: "assetId", label: "Video" },
 ];
 
-const PLACEHOLDER_RE = /\{\{(url|texto|logo|color)\}\}/g;
+const PLACEHOLDER_RE = /\{\{(url|texto|logo|color|video)\}\}/g;
 const COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 const VARIABLE_KEYS = new Set<TemplateVariableKey>([
@@ -46,7 +53,10 @@ const VARIABLE_KEYS = new Set<TemplateVariableKey>([
   "texto",
   "logo",
   "color",
+  "video",
 ]);
+
+const CLIP_ASSET_KEYS = new Set<TemplateVariableKey>(["logo", "video"]);
 
 export function isTemplateVariableKey(value: string): value is TemplateVariableKey {
   return VARIABLE_KEYS.has(value as TemplateVariableKey);
@@ -165,8 +175,10 @@ export function applyTemplateVariables(
         );
         continue;
       }
-      if (binding.variableKey !== "logo") {
-        warnings.push(`Binding clipAssetId requiere variable logo`);
+      if (!CLIP_ASSET_KEYS.has(binding.variableKey)) {
+        warnings.push(
+          `Binding clipAssetId requiere variable logo o video`,
+        );
         continue;
       }
       clip.assetId = value;
@@ -304,4 +316,13 @@ export function mergeTemplateBindings(
     out.push(b);
   }
   return out;
+}
+
+/** Keep only catalog entries referenced by at least one binding. */
+export function variablesForBindings(
+  bindings: TemplateBinding[],
+  catalog: TemplateVariable[] = MVP_TEMPLATE_VARIABLES,
+): TemplateVariable[] {
+  const used = new Set(bindings.map((b) => b.variableKey));
+  return catalog.filter((v) => used.has(v.key));
 }

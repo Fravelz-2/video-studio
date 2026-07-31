@@ -144,6 +144,7 @@ export const templateVariableValuesSchema = z.object({
   url: z.string().optional(),
   texto: z.string().optional(),
   logo: z.string().optional(),
+  video: z.string().optional(),
   color: z
     .string()
     .regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
@@ -174,7 +175,7 @@ const templateBindingTargetSchema = z.discriminatedUnion("kind", [
 ]);
 
 export const templateBindingSchema = z.object({
-  variableKey: z.enum(["url", "texto", "logo", "color"]),
+  variableKey: z.enum(["url", "texto", "logo", "color", "video"]),
   target: templateBindingTargetSchema,
 });
 

@@ -70,6 +70,19 @@ export async function POST(req: Request, { params }: Params) {
       return jsonError("logo must be an image asset", 400);
     }
   }
+  if (values.video) {
+    const videoCheck = requireSafeId(values.video, "video asset id");
+    if (!videoCheck.ok) return videoCheck.response;
+    const asset = await prisma.asset.findUnique({
+      where: { id: videoCheck.id },
+    });
+    if (!asset) {
+      return jsonError("video asset not found", 400);
+    }
+    if (asset.kind !== "video") {
+      return jsonError("video must be a video asset", 400);
+    }
+  }
 
   const timeline = safeJsonParse<Project>(existing.timelineJson);
   if (!timeline.ok) {

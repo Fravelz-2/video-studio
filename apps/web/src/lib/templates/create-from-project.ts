@@ -1,9 +1,9 @@
 import {
   createId,
   mergeTemplateBindings,
-  MVP_TEMPLATE_VARIABLES,
   safeJsonParse,
   scanTemplatePlaceholders,
+  variablesForBindings,
   type Project,
   type TemplateBinding,
 } from "@video-studio/core";
@@ -39,6 +39,7 @@ export async function createTemplateFromProject(opts: {
 
   const scanned = scanTemplatePlaceholders(project);
   const bindings = mergeTemplateBindings(scanned, opts.bindings ?? []);
+  const variables = variablesForBindings(bindings);
   const name = opts.name?.trim() || `${row.name} (plantilla)`;
 
   const template = await prisma.template.create({
@@ -47,7 +48,7 @@ export async function createTemplateFromProject(opts: {
       name,
       origin: "user",
       snapshotJson: JSON.stringify(project),
-      variablesJson: JSON.stringify(MVP_TEMPLATE_VARIABLES),
+      variablesJson: JSON.stringify(variables),
       bindingsJson: JSON.stringify(bindings),
       assetIdsJson: JSON.stringify(project.assetIds),
     },

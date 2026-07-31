@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { withStudioMediaToken } from "@/lib/media-url";
+import {
+  TIMELINE_PREVIEW_MAX_POLLS,
+  TIMELINE_PREVIEW_POLL_MS,
+  decideTimelinePreviewPoll,
+} from "./timeline-preview-poll";
 
 export type TimelinePreviewState = {
   status: "idle" | "loading" | "ready" | "pending" | "error";
@@ -42,6 +47,26 @@ export function useTimelinePreview(
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
     let enqueueStarted = false;
+    let attempt = 0;
+
+    function stop() {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function setError() {
+      setFetched({
+        assetId: assetId!,
+        projectId: projectId!,
+        data: {
+          status: "error",
+          waveformUrl: null,
+          filmstripUrl: null,
+        },
+      });
+    }
 
     async function poll() {
       try {
@@ -55,7 +80,16 @@ export function useTimelinePreview(
           filmstripUrl?: string | null;
         };
         if (cancelled) return;
-        if (data.status === "ready") {
+
+        attempt += 1;
+        const decision = decideTimelinePreviewPoll({
+          status: data.status,
+          enqueueStarted,
+          attempt,
+          maxAttempts: TIMELINE_PREVIEW_MAX_POLLS,
+        });
+
+        if (decision.type === "ready") {
           setFetched({
             assetId: assetId!,
             projectId: projectId!,
@@ -69,13 +103,17 @@ export function useTimelinePreview(
                 : null,
             },
           });
-          if (timer) {
-            clearInterval(timer);
-            timer = null;
-          }
+          stop();
           return;
         }
-        if (data.status === "missing" && !enqueueStarted) {
+
+        if (decision.type === "give_up") {
+          setError();
+          stop();
+          return;
+        }
+
+        if (decision.type === "enqueue") {
           enqueueStarted = true;
           const enqueue = await apiFetch(
             `/api/assets/${assetId}/timeline-preview`,
@@ -87,18 +125,12 @@ export function useTimelinePreview(
           );
           if (cancelled) return;
           if (!enqueue.ok && enqueue.status !== 202) {
-            setFetched({
-              assetId: assetId!,
-              projectId: projectId!,
-              data: {
-                status: "error",
-                waveformUrl: null,
-                filmstripUrl: null,
-              },
-            });
+            setError();
+            stop();
             return;
           }
         }
+
         if (cancelled) return;
         setFetched({
           assetId: assetId!,
@@ -111,25 +143,18 @@ export function useTimelinePreview(
         });
       } catch {
         if (!cancelled) {
-          setFetched({
-            assetId: assetId!,
-            projectId: projectId!,
-            data: {
-              status: "error",
-              waveformUrl: null,
-              filmstripUrl: null,
-            },
-          });
+          setError();
+          stop();
         }
       }
     }
 
     void poll();
-    timer = setInterval(() => void poll(), 2500);
+    timer = setInterval(() => void poll(), TIMELINE_PREVIEW_POLL_MS);
 
     return () => {
       cancelled = true;
-      if (timer) clearInterval(timer);
+      stop();
     };
   }, [assetId, projectId, enabled, inactive]);
 

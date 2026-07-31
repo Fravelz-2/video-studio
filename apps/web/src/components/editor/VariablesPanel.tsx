@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { TemplateVariable, TemplateVariableValues } from "@video-studio/core";
+import { apiFetch } from "@/lib/api-fetch";
 import { useProjectStore } from "@/stores/project-store";
 
 export function VariablesPanel() {
@@ -10,6 +12,30 @@ export function VariablesPanel() {
   const applyVariablesRemote = useProjectStore((s) => s.applyVariablesRemote);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [variables, setVariables] = useState<TemplateVariable[]>([]);
+
+  useEffect(() => {
+    if (!sourceTemplateId) {
+      setVariables([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiFetch(`/api/templates/${sourceTemplateId}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          template: { variables: TemplateVariable[] };
+        };
+        if (!cancelled) setVariables(data.template.variables);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sourceTemplateId]);
 
   if (!sourceTemplateId) return null;
 
@@ -24,52 +50,36 @@ export function VariablesPanel() {
     }
   }
 
+  function setKey(key: keyof TemplateVariableValues, raw: string) {
+    setVariableValues({ ...values, [key]: raw });
+  }
+
   return (
     <section className="space-y-3">
       <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted">
         Variables de plantilla
       </p>
-      <label className="block text-base text-muted">
-        URL
-        <input
-          value={values.url ?? ""}
-          onChange={(e) =>
-            setVariableValues({ ...values, url: e.target.value })
-          }
-          className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
-        />
-      </label>
-      <label className="block text-base text-muted">
-        Texto
-        <input
-          value={values.texto ?? ""}
-          onChange={(e) =>
-            setVariableValues({ ...values, texto: e.target.value })
-          }
-          className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
-        />
-      </label>
-      <label className="block text-base text-muted">
-        Logo (asset id)
-        <input
-          value={values.logo ?? ""}
-          onChange={(e) =>
-            setVariableValues({ ...values, logo: e.target.value })
-          }
-          className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
-        />
-      </label>
-      <label className="block text-base text-muted">
-        Color
-        <input
-          value={values.color ?? ""}
-          onChange={(e) =>
-            setVariableValues({ ...values, color: e.target.value })
-          }
-          placeholder="#RRGGBB"
-          className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 font-mono text-xs outline-none focus:border-accent"
-        />
-      </label>
+      {variables.map((v) => {
+        const mono = v.key === "logo" || v.key === "video" || v.key === "color";
+        return (
+          <label key={v.key} className="block text-base text-muted">
+            {v.label}
+            {v.key === "logo" || v.key === "video" ? " (asset id)" : ""}
+            <input
+              value={values[v.key] ?? ""}
+              onChange={(e) => setKey(v.key, e.target.value)}
+              placeholder={
+                v.key === "url"
+                  ? "https://…"
+                  : v.key === "color"
+                    ? "#RRGGBB"
+                    : undefined
+              }
+              className={`mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent${mono ? " font-mono" : ""}`}
+            />
+          </label>
+        );
+      })}
       <button
         type="button"
         disabled={busy}
