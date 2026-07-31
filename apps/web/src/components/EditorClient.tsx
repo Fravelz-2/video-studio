@@ -52,9 +52,9 @@ export function EditorClient({ projectId }: Props) {
   const pendingForceRef = useRef(false);
 
   useEffect(() => {
-    const module = resolveEditorModuleParam(searchParams.get("module"));
-    if (!module) return;
-    setActiveModule(module);
+    const editorModule = resolveEditorModuleParam(searchParams.get("module"));
+    if (!editorModule) return;
+    setActiveModule(editorModule);
     setCatalogOpen(true);
   }, [searchParams, setActiveModule, setCatalogOpen]);
 

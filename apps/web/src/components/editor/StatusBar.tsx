@@ -18,10 +18,7 @@ export function StatusBar() {
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!project?.id) {
-      setReviewJobId(null);
-      return;
-    }
+    if (!project?.id) return;
     let cancelled = false;
     const projectId = project.id;
 
@@ -52,6 +49,7 @@ export function StatusBar() {
   const bytes = assets.reduce((sum, a) => sum + (a.bytes ?? 0), 0);
   const clipCount =
     project?.tracks.reduce((sum, t) => sum + t.clips.length, 0) ?? 0;
+  const activeReviewJobId = project?.id ? reviewJobId : null;
 
   return (
     <footer
@@ -65,7 +63,7 @@ export function StatusBar() {
         aria-live="polite"
         aria-atomic="true"
       >
-        {reviewJobId && project ? (
+        {activeReviewJobId && project ? (
           <button
             type="button"
             onClick={() => openProjectsModal(project.id)}

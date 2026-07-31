@@ -387,17 +387,17 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
         }),
       );
       load({ ...data.project, id: projectId }, nextAssets);
-      const module = job ? lastMileModule(job) : "texto";
+      const editorModule = job ? lastMileModule(job) : "texto";
       if (homeMode) {
-        router.push(editorPathWithModule(projectId, module));
+        router.push(editorPathWithModule(projectId, editorModule));
         return;
       }
-      setActiveModule(module);
+      setActiveModule(editorModule);
       setCatalogOpen(true);
       // Keep URL shareable for Subs/IA deep links after Abrir en editor.
-      router.replace(editorPathWithModule(projectId, module));
+      router.replace(editorPathWithModule(projectId, editorModule));
       setEditorNotice(
-        module === "texto"
+        editorModule === "texto"
           ? "Automate listo — revisa subtítulos y ajusta solo lo necesario"
           : "Automate listo — revisa el resultado en IA / timeline",
       );
