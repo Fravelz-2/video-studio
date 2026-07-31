@@ -20,3 +20,4 @@ export * from "./effect-catalog";
 export * from "./photo-presets";
 export * from "./captions";
 export * from "./templates";
+export * from "./step-errors";
