@@ -12,14 +12,20 @@ const requireFromRoot = createRequire(path.join(monorepoRoot, "package.json"));
 const { config: loadDotenv } = requireFromRoot("dotenv") as typeof import("dotenv");
 loadDotenv({ path: path.join(monorepoRoot, ".env") });
 
+const isDev = process.env.NODE_ENV === "development";
+
 // React Refresh / DevTools need eval() in development; keep production strict.
 const scriptSrc = [
   "'self'",
   "'unsafe-inline'",
   "'wasm-unsafe-eval'",
   "blob:",
-  ...(process.env.NODE_ENV === "development" ? ["'unsafe-eval'"] : []),
+  ...(isDev ? ["'unsafe-eval'"] : []),
 ].join(" ");
+
+// HMR (webpack/turbopack) uses WebSockets; some browsers are strict about
+// matching connect-src for ws/wss even for same-origin.
+const connectSrc = ["'self'", ...(isDev ? ["ws:", "wss:"] : [])].join(" ");
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -39,7 +45,7 @@ const securityHeaders = [
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",
       "font-src 'self' data:",
-      "connect-src 'self'",
+      `connect-src ${connectSrc}`,
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",
       "base-uri 'self'",

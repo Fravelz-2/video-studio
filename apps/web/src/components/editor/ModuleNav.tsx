@@ -42,6 +42,7 @@ function ModuleButton({
   satellite,
   active,
   onSelect,
+  compact,
 }: {
   id: EditorModuleId;
   label: string;
@@ -50,6 +51,7 @@ function ModuleButton({
   satellite?: boolean;
   active: boolean;
   onSelect: (id: EditorModuleId) => void;
+  compact?: boolean;
 }) {
   return (
     <button
@@ -63,7 +65,11 @@ function ModuleButton({
       }
       disabled={disabled}
       onClick={() => onSelect(id)}
-      className={`flex min-w-0 flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`flex shrink-0 flex-col items-center gap-1 rounded-md text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+        compact
+          ? "min-h-11 min-w-[4.25rem] px-2 py-1.5"
+          : "min-w-0 px-1.5 py-2.5"
+      } ${
         active
           ? "bg-accent-soft text-accent"
           : satellite
@@ -79,9 +85,42 @@ function ModuleButton({
   );
 }
 
-export function ModuleNav() {
+type Props = {
+  variant?: "rail" | "bottom";
+};
+
+export function ModuleNav({ variant = "rail" }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const setActiveModule = useProjectStore((s) => s.setActiveModule);
+  const openModule = useProjectStore((s) => s.openModule);
+
+  function onSelect(id: EditorModuleId) {
+    if (variant === "bottom") {
+      openModule(id);
+      return;
+    }
+    setActiveModule(id);
+  }
+
+  if (variant === "bottom") {
+    const all = [...MODULES, ...FOOTER_MODULES];
+    return (
+      <nav
+        className="flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-panel px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+        aria-label="Módulos"
+      >
+        {all.map((m) => (
+          <ModuleButton
+            key={m.id}
+            {...m}
+            compact
+            active={activeModule === m.id}
+            onSelect={onSelect}
+          />
+        ))}
+      </nav>
+    );
+  }
 
   return (
     <nav
@@ -93,7 +132,7 @@ export function ModuleNav() {
           key={m.id}
           {...m}
           active={activeModule === m.id}
-          onSelect={setActiveModule}
+          onSelect={onSelect}
         />
       ))}
       <div className="mt-auto flex flex-col gap-1 pt-2">
@@ -102,7 +141,7 @@ export function ModuleNav() {
             key={m.id}
             {...m}
             active={activeModule === m.id}
-            onSelect={setActiveModule}
+            onSelect={onSelect}
           />
         ))}
       </div>

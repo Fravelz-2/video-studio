@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { AutomatePanel } from "@/components/editor/AutomatePanel";
 import { AudioPanel } from "@/components/editor/AudioPanel";
 import { BackgroundsPanel } from "@/components/editor/BackgroundsPanel";
@@ -16,7 +17,7 @@ import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
 import { StatusBar } from "@/components/editor/StatusBar";
 import { TimelinePanel } from "@/components/editor/TimelinePanel";
 import { TopBar } from "@/components/editor/TopBar";
-import { IconChevronLeft, IconChevronRight } from "@/components/icons";
+import { IconChevronLeft, IconChevronRight, IconX } from "@/components/icons";
 import { useEditorHotkeys } from "@/hooks/useEditorHotkeys";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -25,15 +26,57 @@ type Props = {
   onExport: () => void;
 };
 
+const MODULE_LABELS: Record<string, string> = {
+  medios: "Medios",
+  ia: "IA",
+  texto: "Subs",
+  elementos: "Elementos",
+  filtros: "Fondos",
+  audio: "Audio",
+  mockups: "Mockups",
+  ajustes: "Ajustes",
+};
+
 export function StudioShell({ projectId, onExport }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const catalogOpen = useProjectStore((s) => s.catalogOpen);
   const catalogWidth = useProjectStore((s) => s.catalogWidth);
   const setCatalogWidth = useProjectStore((s) => s.setCatalogWidth);
+  const setCatalogOpen = useProjectStore((s) => s.setCatalogOpen);
   const toggleCatalog = useProjectStore((s) => s.toggleCatalog);
   const inspectorOpen = useProjectStore((s) => s.inspectorOpen);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
+  const timelineCollapsed = useProjectStore((s) => s.timelineCollapsed);
+  const setTimelineHeight = useProjectStore((s) => s.setTimelineHeight);
+  const [compact, setCompact] = useState(false);
+  const [layoutReady, setLayoutReady] = useState(false);
   useEditorHotkeys({ enabled: true });
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px)");
+    function apply(isCompact: boolean) {
+      setCompact(isCompact);
+      if (isCompact) {
+        useProjectStore.setState({
+          catalogOpen: false,
+          inspectorOpen: false,
+        });
+        const h = useProjectStore.getState().timelineHeight;
+        if (h > 220) setTimelineHeight(200);
+      } else {
+        useProjectStore.setState({
+          catalogOpen: true,
+          inspectorOpen: true,
+          timelineCollapsed: false,
+        });
+      }
+    }
+    apply(mq.matches);
+    setLayoutReady(true);
+    const onChange = (e: MediaQueryListEvent) => apply(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [setTimelineHeight]);
 
   function modulePanel() {
     switch (activeModule) {
@@ -64,7 +107,6 @@ export function StudioShell({ projectId, onExport }: Props) {
     const startW = catalogWidth;
 
     function onMove(ev: PointerEvent) {
-      // Right edge: drag right → wider, drag left → narrower.
       const dx = ev.clientX - startX;
       setCatalogWidth(startW + dx);
     }
@@ -80,6 +122,18 @@ export function StudioShell({ projectId, onExport }: Props) {
     window.addEventListener("pointerup", onUp);
   }
 
+  const catalogTitle = MODULE_LABELS[activeModule] ?? "Catálogo";
+
+  if (!layoutReady) {
+    return (
+      <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+        <TopBar onExport={onExport} />
+        <div className="min-h-0 flex-1" aria-busy="true" />
+        <ShortcutsHelpDialog />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
       <a
@@ -88,85 +142,136 @@ export function StudioShell({ projectId, onExport }: Props) {
       >
         Saltar al contenido principal
       </a>
-      <div className="flex items-center justify-center bg-accent-soft/80 px-3 py-1 text-base text-accent xl:hidden">
-        Escritorio recomendado (≥1280px) para editar con comodidad.
-      </div>
       <TopBar onExport={onExport} />
-      <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
-        <ModuleNav />
-        {catalogOpen ? (
-          <aside
-            className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-4 py-3"
-            style={{ width: catalogWidth }}
-            aria-label="Catálogo"
-          >
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Redimensionar ancho del catálogo"
-              title="Redimensionar panel"
-              onPointerDown={startCatalogResize}
-              className="absolute inset-y-0 right-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
-            >
-              <span
-                className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
-                aria-hidden
-              />
-            </div>
-            <button
-              type="button"
-              title="Ocultar panel"
-              aria-label="Ocultar panel de catálogo"
-              aria-expanded={true}
-              aria-controls="catalog-panel"
-              onClick={() => toggleCatalog()}
-              className="absolute right-3 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
-            >
-              <IconChevronLeft className="h-4 w-4" />
-            </button>
-            <div id="catalog-panel" className="min-h-0 flex-1 overflow-hidden">
-              {modulePanel()}
-            </div>
-          </aside>
-        ) : (
-          <button
-            type="button"
-            title="Mostrar panel"
-            aria-label="Mostrar panel de catálogo"
-            aria-expanded={false}
-            onClick={() => toggleCatalog()}
-            className="flex w-7 shrink-0 items-center justify-center self-stretch rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
-          >
-            <IconChevronRight className="h-4 w-4" />
-          </button>
-        )}
-        <main
-          id="studio-main"
-          className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]"
-          tabIndex={-1}
-        >
-          <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
-            <PreviewPlayer />
-            {inspectorOpen ? (
-              <InspectorPanel />
+
+      <div
+        id="studio-main"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        tabIndex={-1}
+      >
+        {!compact ? (
+          <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
+            <ModuleNav variant="rail" />
+            {catalogOpen ? (
+              <aside
+                className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-4 py-3"
+                style={{ width: catalogWidth }}
+                aria-label="Catálogo"
+              >
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Redimensionar ancho del catálogo"
+                  title="Redimensionar panel"
+                  onPointerDown={startCatalogResize}
+                  className="absolute inset-y-0 right-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
+                >
+                  <span
+                    className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
+                    aria-hidden
+                  />
+                </div>
+                <button
+                  type="button"
+                  title="Ocultar panel"
+                  aria-label="Ocultar panel de catálogo"
+                  aria-expanded={true}
+                  aria-controls="catalog-panel"
+                  onClick={() => toggleCatalog()}
+                  className="absolute right-3 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+                >
+                  <IconChevronLeft className="h-4 w-4" />
+                </button>
+                <div
+                  id="catalog-panel"
+                  className="min-h-0 flex-1 overflow-hidden"
+                >
+                  {modulePanel()}
+                </div>
+              </aside>
             ) : (
               <button
                 type="button"
-                title="Mostrar inspector"
-                aria-label="Mostrar panel inspector"
+                title="Mostrar panel"
+                aria-label="Mostrar panel de catálogo"
                 aria-expanded={false}
-                onClick={() => toggleInspector()}
+                onClick={() => toggleCatalog()}
                 className="flex w-7 shrink-0 items-center justify-center self-stretch rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
               >
-                <IconChevronLeft className="h-4 w-4" />
+                <IconChevronRight className="h-4 w-4" />
               </button>
             )}
+            <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
+              <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
+                <PreviewPlayer />
+                {inspectorOpen ? (
+                  <InspectorPanel />
+                ) : (
+                  <button
+                    type="button"
+                    title="Mostrar inspector"
+                    aria-label="Mostrar panel inspector"
+                    aria-expanded={false}
+                    onClick={() => toggleInspector()}
+                    className="flex w-7 shrink-0 items-center justify-center self-stretch rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
+                  >
+                    <IconChevronLeft className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <GraphEditorPanel />
+              <TimelinePanel />
+            </div>
           </div>
-          <GraphEditorPanel />
-          <TimelinePanel />
-        </main>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-0">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
+              <PreviewPlayer />
+              {!timelineCollapsed ? <TimelinePanel /> : null}
+            </div>
+            <ModuleNav variant="bottom" />
+          </div>
+        )}
       </div>
-      <StatusBar />
+
+      {!compact ? <StatusBar /> : null}
+
+      {compact && catalogOpen ? (
+        <div
+          className="fixed inset-0 z-40 flex flex-col bg-background"
+          role="dialog"
+          aria-modal="true"
+          aria-label={catalogTitle}
+        >
+          <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
+            <h2 className="text-sm font-medium">{catalogTitle}</h2>
+            <button
+              type="button"
+              title="Cerrar"
+              aria-label="Cerrar catálogo"
+              onClick={() => setCatalogOpen(false)}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground"
+            >
+              <IconX className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden px-3 py-2">
+            {modulePanel()}
+          </div>
+        </div>
+      ) : null}
+
+      {compact && inspectorOpen ? (
+        <div
+          className="fixed inset-0 z-40 flex flex-col bg-background"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Inspector"
+        >
+          <InspectorPanel variant="sheet" />
+        </div>
+      ) : null}
+
       <ShortcutsHelpDialog />
     </div>
   );

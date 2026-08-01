@@ -7,9 +7,11 @@ import {
   DropdownSeparator,
   StudioDropdown,
 } from "@/components/editor/StudioDropdown";
+import { PosterPickerDialog } from "@/components/editor/PosterPickerDialog";
 import { ProjectsModal } from "@/components/editor/ProjectsModal";
 import { SaveTemplateDialog } from "@/components/editor/SaveTemplateDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
+import { IconEllipsis } from "@/components/icons";
 import { useProjectStore } from "@/stores/project-store";
 
 export type HeaderMenuId =
@@ -59,6 +61,8 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const [nameMenu, setNameMenu] = useState(menu);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [posterPickerOpen, setPosterPickerOpen] = useState(false);
+  const [mobileMenusOpen, setMobileMenusOpen] = useState(false);
   if (menu !== nameMenu) {
     setNameMenu(menu);
     if (menu === "proyecto") setNameDraft(project?.name ?? "");
@@ -66,6 +70,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
 
   function close() {
     setMenu(null);
+    setMobileMenusOpen(false);
   }
 
   function run(fn: () => void) {
@@ -103,11 +108,32 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
 
   return (
     <>
-      <div
-        className="hidden items-center gap-1 md:flex"
-        role="menubar"
-        aria-label="Menú principal"
-      >
+      <div className="relative shrink-0">
+        <button
+          type="button"
+          title="Menú"
+          aria-label="Abrir menú principal"
+          aria-expanded={mobileMenusOpen}
+          aria-haspopup="menu"
+          onClick={() => {
+            setMobileMenusOpen((open) => {
+              if (open) setMenu(null);
+              return !open;
+            });
+          }}
+          className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:hidden"
+        >
+          <IconEllipsis className="h-5 w-5" />
+        </button>
+        <div
+          className={
+            mobileMenusOpen
+              ? "absolute left-0 top-full z-50 mt-1 flex min-w-[10rem] flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl lg:static lg:mt-0 lg:min-w-0 lg:flex-row lg:items-center lg:gap-1 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
+              : "hidden items-center gap-1 lg:flex"
+          }
+          role="menubar"
+          aria-label="Menú principal"
+        >
         {MENUS.map(({ id, label }) => (
           <div key={id} className="relative">
             <button
@@ -135,7 +161,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   });
                 }
               }}
-              className={`rounded px-2 py-1 text-xs hover:bg-panel-elevated hover:text-foreground ${
+              className={`min-h-10 w-full rounded px-3 py-2 text-left text-xs hover:bg-panel-elevated hover:text-foreground lg:min-h-0 lg:w-auto lg:px-2 lg:py-1 lg:text-center ${
                 menu === id
                   ? "bg-panel-elevated text-foreground"
                   : "text-muted"
@@ -200,6 +226,17 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                     onClick={() =>
                       run(() => {
                         setSaveTemplateOpen(true);
+                      })
+                    }
+                  />
+                ) : null}
+                {project ? (
+                  <DropdownItem
+                    label="Elegir portada…"
+                    hint="Frame del video"
+                    onClick={() =>
+                      run(() => {
+                        setPosterPickerOpen(true);
                       })
                     }
                   />
@@ -489,6 +526,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
             ) : null}
           </div>
         ))}
+        </div>
       </div>
 
       <ProjectsModal />
@@ -503,6 +541,13 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
           projectId={project.id}
           projectName={project.name}
           bindings={draftBindings}
+        />
+      ) : null}
+      {project ? (
+        <PosterPickerDialog
+          open={posterPickerOpen}
+          onClose={() => setPosterPickerOpen(false)}
+          projectId={project.id}
         />
       ) : null}
     </>

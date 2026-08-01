@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   IconMaximize,
   IconMusic,
+  IconPanelRight,
   IconPause,
   IconPlay,
   IconRepeat,
@@ -284,6 +285,7 @@ export function PreviewPlayer() {
   const setMediaDuration = useProjectStore((s) => s.setMediaDuration);
   const applyProjectFormat = useProjectStore((s) => s.applyProjectFormat);
   const setEditorNotice = useProjectStore((s) => s.setEditorNotice);
+  const setInspectorOpen = useProjectStore((s) => s.setInspectorOpen);
   const playerSource = useProjectStore((s) => s.playerSource);
   const mediaPreview = useProjectStore((s) => s.mediaPreview);
   const studio = getStudio(project);
@@ -905,23 +907,25 @@ export function PreviewPlayer() {
             }}
           />
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <TimecodeInput
-            seconds={playhead}
-            fps={fps}
-            maxSeconds={duration}
-            onSeek={(t) => {
-              useProjectStore.setState({ playing: false, playbackRate: 1 });
-              setPlayhead(t);
-            }}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+          <div className="min-w-0 max-w-full shrink">
+            <TimecodeInput
+              seconds={playhead}
+              fps={fps}
+              maxSeconds={duration}
+              onSeek={(t) => {
+                useProjectStore.setState({ playing: false, playbackRate: 1 });
+                setPlayhead(t);
+              }}
+            />
+          </div>
           <div className="flex items-center gap-1">
             <button
               type="button"
               title="Frame anterior"
               aria-label="Frame anterior"
               onClick={() => step(-1)}
-              className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
             >
               <IconSkipBack className="h-4 w-4" />
             </button>
@@ -930,7 +934,7 @@ export function PreviewPlayer() {
               title={playing ? "Pausa" : "Play"}
               aria-label={playing ? "Pausa" : "Reproducir"}
               onClick={handlePlayPause}
-              className="rounded-full bg-accent p-2 text-white hover:bg-accent-hover"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-accent text-white hover:bg-accent-hover lg:h-auto lg:w-auto lg:p-2"
             >
               {playing ? (
                 <IconPause className="h-4 w-4" />
@@ -943,7 +947,7 @@ export function PreviewPlayer() {
               title="Frame siguiente"
               aria-label="Frame siguiente"
               onClick={() => step(1)}
-              className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+              className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
             >
               <IconSkipForward className="h-4 w-4" />
             </button>
@@ -953,14 +957,23 @@ export function PreviewPlayer() {
               aria-label={loop ? "Desactivar loop" : "Activar loop"}
               aria-pressed={loop}
               onClick={() => setLoop((v) => !v)}
-              className={`rounded p-1.5 hover:bg-panel-elevated ${
+              className={`flex h-11 w-11 items-center justify-center rounded-md hover:bg-panel-elevated lg:h-auto lg:w-auto lg:rounded lg:p-1.5 ${
                 loop ? "text-accent" : "text-muted hover:text-foreground"
               }`}
             >
               <IconRepeat className="h-4 w-4" />
             </button>
+            <button
+              type="button"
+              title="Propiedades"
+              aria-label="Abrir inspector de propiedades"
+              onClick={() => setInspectorOpen(true)}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:hidden"
+            >
+              <IconPanelRight className="h-4 w-4" />
+            </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2">
             <button
               type="button"
               title="Abrir fotograma en Photo"

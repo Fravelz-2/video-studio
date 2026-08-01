@@ -41,8 +41,10 @@ export async function POST(req: Request) {
   if (!projectIdCheck.ok) return projectIdCheck.response;
 
   const result = await createTemplateFromProject({
-    ...parsed.data,
     projectId: projectIdCheck.id,
+    name: parsed.data.name,
+    bindings: parsed.data.bindings,
+    posterAtSec: parsed.data.posterAtSec,
   });
   if (!result.ok) {
     return jsonError(result.error, result.status);

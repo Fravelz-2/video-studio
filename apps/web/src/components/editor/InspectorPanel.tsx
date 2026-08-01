@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { IconChevronRight } from "@/components/icons";
+import { IconChevronRight, IconX } from "@/components/icons";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import { EffectStackPanel } from "@/components/editor/EffectStackPanel";
 import { KeyframeToggle } from "@/components/editor/KeyframeToggle";
@@ -145,8 +145,13 @@ function Accordion({
   );
 }
 
-export function InspectorPanel() {
+type InspectorProps = {
+  variant?: "dock" | "sheet";
+};
+
+export function InspectorPanel({ variant = "dock" }: InspectorProps) {
   const [tab, setTab] = useState<Tab>("video");
+  const sheet = variant === "sheet";
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectedClipIds = useProjectStore((s) => s.selectedClipIds);
@@ -251,22 +256,42 @@ export function InspectorPanel() {
 
   return (
     <aside
-      className="relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3"
-      style={{ width: inspectorWidth }}
+      className={
+        sheet
+          ? "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-panel p-3"
+          : "relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3"
+      }
+      style={sheet ? undefined : { width: inspectorWidth }}
+      aria-label="Inspector"
     >
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Redimensionar ancho del inspector"
-        title="Redimensionar inspector"
-        onPointerDown={startResize}
-        className="absolute inset-y-0 left-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
-      >
-        <span
-          className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
-          aria-hidden
-        />
-      </div>
+      {!sheet ? (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Redimensionar ancho del inspector"
+          title="Redimensionar inspector"
+          onPointerDown={startResize}
+          className="absolute inset-y-0 left-0 z-20 flex w-2 cursor-ew-resize items-center justify-center hover:bg-accent/20"
+        >
+          <span
+            className="pointer-events-none h-10 w-0.5 rounded-full bg-border"
+            aria-hidden
+          />
+        </div>
+      ) : (
+        <div className="mb-2 flex h-10 shrink-0 items-center justify-between">
+          <h2 className="text-sm font-medium">Inspector</h2>
+          <button
+            type="button"
+            title="Cerrar"
+            aria-label="Cerrar inspector"
+            onClick={() => toggleInspector()}
+            className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground"
+          >
+            <IconX className="h-5 w-5" />
+          </button>
+        </div>
+      )}
       <div className="flex items-stretch gap-0.5 border-b border-border">
         <div className="flex min-w-0 flex-1">
           {selectedEl ? (
@@ -318,15 +343,17 @@ export function InspectorPanel() {
             </div>
           )}
         </div>
-        <button
-          type="button"
-          title="Ocultar inspector"
-          aria-label="Ocultar panel inspector"
-          onClick={() => toggleInspector()}
-          className="shrink-0 self-center rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
-        >
-          <IconChevronRight className="h-4 w-4" />
-        </button>
+        {!sheet ? (
+          <button
+            type="button"
+            title="Ocultar inspector"
+            aria-label="Ocultar panel inspector"
+            onClick={() => toggleInspector()}
+            className="shrink-0 self-center rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          >
+            <IconChevronRight className="h-4 w-4" />
+          </button>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">

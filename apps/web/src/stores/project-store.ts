@@ -170,6 +170,8 @@ type EditorState = {
   activeModule: EditorModuleId;
   catalogOpen: boolean;
   inspectorOpen: boolean;
+  /** Collapses the timeline panel to maximize preview (mobile-friendly). */
+  timelineCollapsed: boolean;
   activeTool: EditorToolId;
   colorEq: ColorEq;
   saveStatus: "idle" | "dirty" | "saving" | "saved" | "error";
@@ -238,6 +240,8 @@ type EditorState = {
   toggleCatalog: () => void;
   setInspectorOpen: (open: boolean) => void;
   toggleInspector: () => void;
+  setTimelineCollapsed: (collapsed: boolean) => void;
+  toggleTimelineCollapsed: () => void;
   setActiveTool: (tool: EditorToolId) => void;
   setColorEq: (eq: ColorEq | ((prev: ColorEq) => ColorEq)) => void;
   setSaveStatus: (s: EditorState["saveStatus"]) => void;
@@ -579,6 +583,7 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   activeModule: "medios",
   catalogOpen: true,
   inspectorOpen: true,
+  timelineCollapsed: false,
   activeTool: "select",
   colorEq: { brightness: 0, contrast: 1, saturation: 1 },
   saveStatus: "idle",
@@ -818,6 +823,9 @@ export const useProjectStore = create<EditorState>((set, get) => ({
   toggleCatalog: () => set((s) => ({ catalogOpen: !s.catalogOpen })),
   setInspectorOpen: (open) => set({ inspectorOpen: open }),
   toggleInspector: () => set((s) => ({ inspectorOpen: !s.inspectorOpen })),
+  setTimelineCollapsed: (collapsed) => set({ timelineCollapsed: collapsed }),
+  toggleTimelineCollapsed: () =>
+    set((s) => ({ timelineCollapsed: !s.timelineCollapsed })),
   setActiveTool: (tool) => set({ activeTool: tool }),
   setColorEq: (eq) => {
     const { project, gestureBaseline, commit, applyEphemeral, playhead } =

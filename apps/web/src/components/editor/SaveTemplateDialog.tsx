@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { TemplateBinding } from "@video-studio/core";
+import { PosterFramePicker } from "@/components/editor/PosterFramePicker";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { apiFetch } from "@/lib/api-fetch";
 
@@ -25,9 +26,20 @@ export function SaveTemplateDialog({
   const [name, setName] = useState(
     projectName ? `${projectName} (plantilla)` : "Nueva plantilla",
   );
+  const [posterAtSec, setPosterAtSec] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setName(projectName ? `${projectName} (plantilla)` : "Nueva plantilla");
+      setPosterAtSec(null);
+      setBusy(false);
+      setError(null);
+      setDone(false);
+    }
+  }, [open, projectName]);
 
   async function submit() {
     if (!name.trim()) return;
@@ -41,6 +53,7 @@ export function SaveTemplateDialog({
           projectId,
           name: name.trim(),
           bindings: bindings?.length ? bindings : undefined,
+          posterAtSec: posterAtSec ?? undefined,
         }),
       });
       if (!res.ok) {
@@ -91,6 +104,11 @@ export function SaveTemplateDialog({
               className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
             />
           </label>
+          <PosterFramePicker
+            projectId={projectId}
+            value={posterAtSec}
+            onChange={setPosterAtSec}
+          />
           <p className="text-base text-muted">
             Se detectarán placeholders {"{{url}}"}, {"{{texto}}"}, etc. en textos
             del canvas.

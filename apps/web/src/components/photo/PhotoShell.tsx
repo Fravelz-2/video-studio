@@ -150,6 +150,9 @@ export function PhotoShell() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [hydrating, setHydrating] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"origen" | "canvas" | "ajustes">(
+    "canvas",
+  );
 
   const baseBlobUrl = usePhotoStore((s) => s.baseBlobUrl);
   const projectId = usePhotoStore((s) => s.projectId);
@@ -296,7 +299,11 @@ export function PhotoShell() {
       </header>
 
       <div className="grid min-h-0 flex-1 gap-3 p-3 lg:grid-cols-[280px_1fr_280px]">
-        <aside className="flex min-h-0 flex-col gap-3 overflow-auto rounded-lg border border-border bg-panel p-3 text-sm">
+        <aside
+          className={`min-h-0 flex-col gap-3 overflow-auto rounded-lg border border-border bg-panel p-3 text-sm ${
+            mobileTab === "origen" ? "flex" : "hidden"
+          } lg:flex`}
+        >
           <section>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
               Origen
@@ -424,14 +431,22 @@ export function PhotoShell() {
           </section>
         </aside>
 
-        <main className="min-h-0 min-w-0">
+        <main
+          className={`min-h-0 min-w-0 ${
+            mobileTab === "canvas" ? "block" : "hidden"
+          } lg:block`}
+        >
           <PhotoPreview />
           {error ? (
             <p className="mt-2 text-center text-xs text-red-400">{error}</p>
           ) : null}
         </main>
 
-        <aside className="flex min-h-0 flex-col gap-3 overflow-auto rounded-lg border border-border bg-panel p-3 text-sm">
+        <aside
+          className={`min-h-0 flex-col gap-3 overflow-auto rounded-lg border border-border bg-panel p-3 text-sm ${
+            mobileTab === "ajustes" ? "flex" : "hidden"
+          } lg:flex`}
+        >
           <section>
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
               Ajustes
@@ -585,6 +600,32 @@ export function PhotoShell() {
           </section>
         </aside>
       </div>
+
+      <nav
+        className="flex shrink-0 border-t border-border bg-panel pb-[max(0.35rem,env(safe-area-inset-bottom))] lg:hidden"
+        aria-label="Secciones Photo"
+      >
+        {(
+          [
+            ["origen", "Origen"],
+            ["canvas", "Lienzo"],
+            ["ajustes", "Ajustes"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setMobileTab(id)}
+            className={`flex min-h-11 flex-1 items-center justify-center text-xs ${
+              mobileTab === id
+                ? "bg-accent-soft text-accent"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }

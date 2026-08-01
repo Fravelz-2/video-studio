@@ -74,6 +74,23 @@ export function thumbsDir(jobId: string): string {
   return resolveUnderStorage("thumbs", assertSafeId(jobId));
 }
 
+/** Project/template cover frame (YouTube Shorts–style poster). */
+export function projectPosterRelPath(projectId: string): string {
+  return `posters/projects/${assertSafeId(projectId)}/cover.jpg`;
+}
+
+export function templatePosterRelPath(templateId: string): string {
+  return `posters/templates/${assertSafeId(templateId)}/cover.jpg`;
+}
+
+export function projectPosterDir(projectId: string): string {
+  return resolveUnderStorage("posters", "projects", assertSafeId(projectId));
+}
+
+export function templatePosterDir(templateId: string): string {
+  return resolveUnderStorage("posters", "templates", assertSafeId(templateId));
+}
+
 export function tmpDir(jobId: string): string {
   return resolveUnderStorage("tmp", assertSafeId(jobId));
 }

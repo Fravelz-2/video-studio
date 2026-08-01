@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   IconBookmark,
+  IconEllipsis,
   IconEye,
   IconEyeOff,
   IconFilm,
@@ -83,6 +84,7 @@ export function TimelinePanel() {
   const timelineBodyRef = useRef<HTMLDivElement>(null);
   const scrubbingRef = useRef(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [razorHoverSecRaw, setRazorHoverSec] = useState<number | null>(null);
   const razorHoverSec = activeTool === "razor" ? razorHoverSecRaw : null;
 
@@ -203,7 +205,7 @@ export function TimelinePanel() {
 
   return (
     <div
-      className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
+      className="relative flex max-h-[35dvh] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel lg:max-h-none"
       style={{ height: timelineHeight }}
     >
       <div
@@ -212,18 +214,18 @@ export function TimelinePanel() {
         aria-label="Redimensionar altura del timeline"
         title="Redimensionar timeline"
         onPointerDown={startResize}
-        className="absolute inset-x-0 top-0 z-20 flex h-2 cursor-ns-resize items-center justify-center hover:bg-accent/20"
+        className="absolute inset-x-0 top-0 z-20 hidden h-2 cursor-ns-resize items-center justify-center hover:bg-accent/20 lg:flex"
       >
         <span className="pointer-events-none h-0.5 w-10 rounded-full bg-border" aria-hidden />
       </div>
-      <div className="mb-[var(--layout-gap)] mt-1 flex h-9 shrink-0 items-center gap-1.5 rounded-t-[var(--panel-radius)] bg-panel-elevated px-2">
+      <div className="mb-[var(--layout-gap)] mt-1 flex h-11 shrink-0 items-center gap-1 overflow-x-auto rounded-t-[var(--panel-radius)] bg-panel-elevated px-2 lg:h-9 lg:gap-1.5 lg:overflow-visible">
         <button
           type="button"
           title="Deshacer"
           disabled={past.length === 0}
           aria-disabled={past.length === 0}
           onClick={() => undo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30 lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
         >
           <IconUndo2 className="h-4 w-4" />
         </button>
@@ -233,17 +235,17 @@ export function TimelinePanel() {
           disabled={future.length === 0}
           aria-disabled={future.length === 0}
           onClick={() => redo()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground disabled:opacity-30 lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
         >
           <IconRedo2 className="h-4 w-4" />
         </button>
-        <span className="mx-1 h-4 w-px bg-border" />
+        <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
         <button
           type="button"
           title="Seleccionar (V)"
           aria-pressed={activeTool === "select"}
           onClick={() => setActiveTool("select")}
-          className={`rounded p-1.5 hover:bg-panel-elevated ${
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-panel-elevated lg:h-auto lg:w-auto lg:rounded lg:p-1.5 ${
             activeTool === "select"
               ? "bg-accent-soft text-accent"
               : "text-muted hover:text-foreground"
@@ -253,23 +255,10 @@ export function TimelinePanel() {
         </button>
         <button
           type="button"
-          title="Multi-selección (A): clic=toggle · Ctrl=hasta el final · Shift=misma pista"
-          aria-pressed={activeTool === "multi"}
-          onClick={() => setActiveTool("multi")}
-          className={`rounded p-1.5 hover:bg-panel-elevated ${
-            activeTool === "multi"
-              ? "bg-accent-soft text-accent"
-              : "text-muted hover:text-foreground"
-          }`}
-        >
-          <IconSquareDashedMousePointer className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
           title="Razor (B)"
           aria-pressed={activeTool === "razor"}
           onClick={() => setActiveTool("razor")}
-          className={`rounded p-1.5 hover:bg-panel-elevated ${
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md hover:bg-panel-elevated lg:h-auto lg:w-auto lg:rounded lg:p-1.5 ${
             activeTool === "razor"
               ? "bg-accent-soft text-accent"
               : "text-muted hover:text-foreground"
@@ -279,22 +268,9 @@ export function TimelinePanel() {
         </button>
         <button
           type="button"
-          title="Imán / pegar a bordes"
-          aria-pressed={snapEnabled}
-          onClick={() => toggleSnap()}
-          className={`rounded p-1.5 hover:bg-panel-elevated ${
-            snapEnabled
-              ? "bg-accent-soft text-accent"
-              : "text-muted hover:text-foreground"
-          }`}
-        >
-          <IconMagnet className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
           title="Dividir clip(s) seleccionados en el playhead (S)"
           onClick={() => splitAtPlayhead()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
         >
           <IconSplit className="h-4 w-4" />
         </button>
@@ -302,34 +278,90 @@ export function TimelinePanel() {
           type="button"
           title="Eliminar (Delete)"
           onClick={() => deleteContextual()}
-          className="rounded p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:h-auto lg:w-auto lg:rounded lg:p-1.5"
         >
           <IconTrash2 className="h-4 w-4" />
         </button>
-        <button
-          type="button"
-          title={
-            markerAtPlayhead
-              ? "Borrar marcador (M)"
-              : "Crear marcador (M)"
-          }
-          aria-label={
-            markerAtPlayhead ? "Borrar marcador" : "Crear marcador"
-          }
-          onClick={() => {
-            if (markerAtPlayhead) removeMarkerAtPlayhead();
-            else addMarkerAtPlayhead();
-          }}
-          className={`rounded p-1.5 hover:bg-panel-elevated ${
-            markerAtPlayhead
-              ? "bg-danger/15 text-danger hover:text-danger"
-              : "text-muted hover:text-foreground"
-          }`}
-        >
-          <IconBookmark className="h-4 w-4" />
-        </button>
-        <div className="ml-auto flex items-center gap-2 pr-1">
-          <span className="text-base text-muted">Duración</span>
+        <div className="relative shrink-0 lg:contents">
+          <button
+            type="button"
+            title="Más herramientas"
+            aria-label="Más herramientas del timeline"
+            aria-expanded={toolsMenuOpen}
+            onClick={() => setToolsMenuOpen((v) => !v)}
+            className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:hidden"
+          >
+            <IconEllipsis className="h-4 w-4" />
+          </button>
+          <div
+            className={
+              toolsMenuOpen
+                ? "absolute left-0 top-full z-30 mt-1 flex flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-1.5 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
+                : "hidden items-center gap-1.5 lg:flex"
+            }
+          >
+            <button
+              type="button"
+              title="Multi-selección (A): clic=toggle · Ctrl=hasta el final · Shift=misma pista"
+              aria-pressed={activeTool === "multi"}
+              onClick={() => {
+                setActiveTool("multi");
+                setToolsMenuOpen(false);
+              }}
+              className={`flex h-10 items-center gap-2 rounded-md px-2 hover:bg-panel-elevated lg:h-auto lg:w-auto lg:gap-0 lg:rounded lg:p-1.5 ${
+                activeTool === "multi"
+                  ? "bg-accent-soft text-accent"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <IconSquareDashedMousePointer className="h-4 w-4" />
+              <span className="text-xs lg:hidden">Multi</span>
+            </button>
+            <button
+              type="button"
+              title="Imán / pegar a bordes"
+              aria-pressed={snapEnabled}
+              onClick={() => {
+                toggleSnap();
+                setToolsMenuOpen(false);
+              }}
+              className={`flex h-10 items-center gap-2 rounded-md px-2 hover:bg-panel-elevated lg:h-auto lg:w-auto lg:gap-0 lg:rounded lg:p-1.5 ${
+                snapEnabled
+                  ? "bg-accent-soft text-accent"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <IconMagnet className="h-4 w-4" />
+              <span className="text-xs lg:hidden">Imán</span>
+            </button>
+            <button
+              type="button"
+              title={
+                markerAtPlayhead
+                  ? "Borrar marcador (M)"
+                  : "Crear marcador (M)"
+              }
+              aria-label={
+                markerAtPlayhead ? "Borrar marcador" : "Crear marcador"
+              }
+              onClick={() => {
+                if (markerAtPlayhead) removeMarkerAtPlayhead();
+                else addMarkerAtPlayhead();
+                setToolsMenuOpen(false);
+              }}
+              className={`flex h-10 items-center gap-2 rounded-md px-2 hover:bg-panel-elevated lg:h-auto lg:w-auto lg:gap-0 lg:rounded lg:p-1.5 ${
+                markerAtPlayhead
+                  ? "bg-danger/15 text-danger hover:text-danger"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <IconBookmark className="h-4 w-4" />
+              <span className="text-xs lg:hidden">Marcador</span>
+            </button>
+          </div>
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2 pr-1">
+          <span className="hidden text-base text-muted sm:inline">Duración</span>
           <EditableNumber
             value={compositionDur}
             min={MIN_TIMELINE_DURATION_SEC}

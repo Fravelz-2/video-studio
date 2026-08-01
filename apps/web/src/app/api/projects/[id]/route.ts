@@ -1,6 +1,7 @@
 import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { deletePosterFile, ensureProjectPoster } from "@/lib/posters/project-poster";
 import {
   parseStoredBindings,
   parseVariableValues,
@@ -126,6 +127,10 @@ export async function PATCH(req: Request, { params }: Params) {
     },
   });
 
+  if (!existing.posterPath) {
+    void ensureProjectPoster(id);
+  }
+
   const out = safeJsonParse(updated.timelineJson);
   if (!out.ok) {
     return jsonError("corrupt timeline after save", 500);
@@ -147,6 +152,7 @@ export async function DELETE(req: Request, { params }: Params) {
     return jsonError("not found", 404);
   }
 
+  await deletePosterFile(existing.posterPath);
   await prisma.project.delete({ where: { id } });
   return NextResponse.json({ ok: true, id });
 }

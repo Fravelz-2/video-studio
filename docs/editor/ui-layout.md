@@ -41,8 +41,9 @@ Legacy linear upload+preset page is replaced by this shell.
 
 ## Responsive
 
-- Edit UI targets desktop (≥1280px). Show a clear “desktop recommended” state on small screens.
-- Automate home must work on laptop and tablet.
+- **Desktop (`lg` / ≥1024px):** CapCut-style chrome — module rail, catalog, preview, inspector, timeline, status bar.
+- **Compact (`<lg`):** Mobile layout — preview + collapsible timeline, bottom module bar, catalog/inspector as full-screen sheets. Header menus via overflow (`⋯`). Touch targets ≥44px on primary controls.
+- Photo (`/photo`): tabbed Origen / Lienzo / Ajustes under `lg`; three-column grid on `lg+`.
 
 ## Accessibility
 

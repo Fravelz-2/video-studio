@@ -8,11 +8,13 @@ import {
   type TemplateBinding,
 } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
+import { ensureProjectPoster, ensureTemplatePoster } from "@/lib/posters/project-poster";
 
 export async function createTemplateFromProject(opts: {
   projectId: string;
   name?: string;
   bindings?: TemplateBinding[];
+  posterAtSec?: number;
 }) {
   const row = await prisma.project.findUnique({
     where: { id: opts.projectId },
@@ -42,6 +44,18 @@ export async function createTemplateFromProject(opts: {
   const variables = variablesForBindings(bindings);
   const name = opts.name?.trim() || `${row.name} (plantilla)`;
 
+  if (
+    typeof opts.posterAtSec === "number" &&
+    Number.isFinite(opts.posterAtSec)
+  ) {
+    await ensureProjectPoster(opts.projectId, {
+      atSec: opts.posterAtSec,
+      force: true,
+    });
+  } else if (!row.posterPath) {
+    await ensureProjectPoster(opts.projectId);
+  }
+
   const template = await prisma.template.create({
     data: {
       id: createId(),
@@ -54,5 +68,15 @@ export async function createTemplateFromProject(opts: {
     },
   });
 
-  return { ok: true as const, template };
+  await ensureTemplatePoster(template.id, {
+    force: true,
+    fromProjectId: opts.projectId,
+    atSec: opts.posterAtSec,
+  });
+
+  const fresh = await prisma.template.findUniqueOrThrow({
+    where: { id: template.id },
+  });
+
+  return { ok: true as const, template: fresh };
 }

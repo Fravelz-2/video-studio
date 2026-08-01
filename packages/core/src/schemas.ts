@@ -183,6 +183,8 @@ export const createTemplateBodySchema = z.object({
   projectId: z.string().min(1),
   name: z.string().min(1).max(200).optional(),
   bindings: z.array(templateBindingSchema).max(200).optional(),
+  /** Cover frame time (seconds) — YouTube Shorts–style poster. */
+  posterAtSec: z.number().finite().min(0).max(86_400).optional(),
 });
 
 export const fromTemplateBodySchema = z.object({

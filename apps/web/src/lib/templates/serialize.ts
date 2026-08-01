@@ -14,6 +14,8 @@ export type TemplateRow = {
   variablesJson: string;
   bindingsJson: string;
   assetIdsJson: string;
+  posterPath?: string | null;
+  posterAtSec?: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -50,12 +52,15 @@ export function parseStoredBindings(raw: string): TemplateBinding[] {
 }
 
 export function templateListItem(row: TemplateRow) {
+  const bust = row.posterAtSec ?? row.updatedAt.getTime();
   return {
     id: row.id,
     name: row.name,
     origin: row.origin,
     variables: parseTemplateVariables(row.variablesJson),
     updatedAt: row.updatedAt,
+    posterAtSec: row.posterAtSec ?? null,
+    posterUrl: `/api/templates/${row.id}/poster?v=${encodeURIComponent(String(bust))}`,
   };
 }
 

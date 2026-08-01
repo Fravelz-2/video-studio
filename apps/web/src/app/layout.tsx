@@ -9,9 +9,12 @@ const geistSans = Geist({
   subsets: ["latin"],
 });
 
+// Mono is used in secondary UI (timecodes, IDs); skip preload to avoid
+// Firefox "preloaded but not used" warnings on first paint.
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 function siteMetadataBase(): URL {

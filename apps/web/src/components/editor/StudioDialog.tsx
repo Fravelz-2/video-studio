@@ -9,6 +9,8 @@ type Props = {
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  /** Extra-wide panel for media grids (e.g. projects with posters). */
+  xl?: boolean;
   /** Optional id of descriptive text inside the dialog (aria-describedby). */
   descriptionId?: string;
 };
@@ -22,6 +24,7 @@ export function StudioDialog({
   onClose,
   children,
   wide,
+  xl,
   descriptionId,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -92,7 +95,7 @@ export function StudioDialog({
         aria-describedby={descriptionId}
         tabIndex={-1}
         className={`max-h-[85vh] w-full cursor-default overflow-y-auto rounded-[var(--panel-radius)] border border-border bg-panel shadow-2xl outline-none ${
-          wide ? "max-w-lg" : "max-w-md"
+          xl ? "max-w-3xl" : wide ? "max-w-lg" : "max-w-md"
         }`}
         onClick={(e) => e.stopPropagation()}
       >

@@ -33,6 +33,10 @@ model Project {
   transcriptId       String?
   sourceTemplateId   String?
   variableValuesJson String   @default("{}")
+  /** Storage-relative path to cover.jpg (frame from primary video). */
+  posterPath         String?
+  /** Media time (seconds) used for the poster frame. */
+  posterAtSec        Float?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   assets             ProjectAsset[]
@@ -48,6 +52,8 @@ model Template {
   variablesJson String   @default("[]")
   bindingsJson  String   @default("[]")
   assetIdsJson  String   @default("[]")
+  posterPath    String?
+  posterAtSec   Float?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }

@@ -19,6 +19,8 @@ type ProjectListItem = {
   updatedAt: string;
   width: number;
   height: number;
+  posterUrl?: string | null;
+  posterAtSec?: number | null;
 };
 
 type ProjectDetail = {
@@ -40,6 +42,8 @@ type TemplateListItem = {
   name: string;
   origin: string;
   updatedAt: string;
+  posterUrl?: string | null;
+  posterAtSec?: number | null;
 };
 
 type CopyPreview = {
@@ -48,6 +52,54 @@ type CopyPreview = {
 };
 
 type Tab = "proyectos" | "plantillas";
+
+function PosterThumb({
+  src,
+  alt,
+  aspect,
+}: {
+  src?: string | null;
+  alt: string;
+  aspect: "portrait" | "landscape" | "square";
+}) {
+  const [failed, setFailed] = useState(false);
+  const ratio =
+    aspect === "portrait"
+      ? "aspect-[9/16]"
+      : aspect === "square"
+        ? "aspect-square"
+        : "aspect-video";
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden bg-gradient-to-br from-panel-elevated to-black ${ratio}`}
+    >
+      {src && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt={alt}
+          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center">
+          <span className="text-[10px] uppercase tracking-wider text-muted">
+            Sin preview
+          </span>
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-80" />
+    </div>
+  );
+}
+
+function aspectFromSize(width: number, height: number): "portrait" | "landscape" | "square" {
+  if (height > width * 1.1) return "portrait";
+  if (width > height * 1.1) return "landscape";
+  return "square";
+}
 
 export function ProjectsModal() {
   const router = useRouter();
@@ -267,7 +319,7 @@ export function ProjectsModal() {
               : "Proyectos"
         }
         onClose={closeProjectsModal}
-        wide
+        xl
       >
         {error ? (
           <p className="mb-3 text-base text-danger">{error}</p>
@@ -326,53 +378,66 @@ export function ProjectsModal() {
               <p className="text-base text-muted">Cargando…</p>
             ) : (
               <>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-mono text-base text-muted">{detail.id}</p>
-                    <p className="mt-1 text-base text-muted">
-                      {detail.width}×{detail.height} · {detail.fps} fps
-                    </p>
+                <div className="flex flex-wrap items-start gap-4">
+                  <div className="w-28 shrink-0 overflow-hidden rounded-md border border-border">
+                    <PosterThumb
+                      src={`/api/projects/${detail.id}/poster`}
+                      alt=""
+                      aspect={aspectFromSize(detail.width, detail.height)}
+                    />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Link
-                      href={editorPathWithModule(
-                        detail.id,
-                        detail.jobs.some((j) => j.status === "completed")
-                          ? "texto"
-                          : "ia",
-                      )}
-                      onClick={closeProjectsModal}
-                      className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
-                    >
-                      Abrir en editor
-                    </Link>
-                    {confirmId === detail.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={deletingId === detail.id}
-                          onClick={() => void deleteProject(detail.id)}
-                          className="rounded bg-danger px-2 py-1 text-base font-medium text-white disabled:opacity-50"
-                        >
-                          {deletingId === detail.id ? "…" : "Sí"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmId(null)}
-                          className="rounded border border-border px-2 py-1 text-base text-muted"
-                        >
-                          No
-                        </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="font-mono text-base text-muted">
+                          {detail.id}
+                        </p>
+                        <p className="mt-1 text-base text-muted">
+                          {detail.width}×{detail.height} · {detail.fps} fps
+                        </p>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmId(detail.id)}
-                        className="rounded-md border border-border px-3 py-1.5 text-xs text-danger"
-                      >
-                        Eliminar
-                      </button>
-                    )}
+                      <div className="flex flex-wrap gap-2">
+                        <Link
+                          href={editorPathWithModule(
+                            detail.id,
+                            detail.jobs.some((j) => j.status === "completed")
+                              ? "texto"
+                              : "ia",
+                          )}
+                          onClick={closeProjectsModal}
+                          className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+                        >
+                          Abrir en editor
+                        </Link>
+                        {confirmId === detail.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={deletingId === detail.id}
+                              onClick={() => void deleteProject(detail.id)}
+                              className="rounded bg-danger px-2 py-1 text-base font-medium text-white disabled:opacity-50"
+                            >
+                              {deletingId === detail.id ? "…" : "Sí"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmId(null)}
+                              className="rounded border border-border px-2 py-1 text-base text-muted"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmId(detail.id)}
+                            className="rounded-md border border-border px-3 py-1.5 text-xs text-danger"
+                          >
+                            Eliminar
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <section>
@@ -452,16 +517,10 @@ export function ProjectsModal() {
             ) : templates.length === 0 ? (
               <p className="text-base text-muted">Aún no hay plantillas.</p>
             ) : (
-              <ul className="max-h-[50vh] space-y-1.5 overflow-y-auto">
+              <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
                 {templates.map((t) => (
-                  <li key={t.id}>
-                    <div className="flex items-stretch gap-1.5 rounded-md border border-border hover:border-accent hover:bg-panel-elevated">
-                      <div className="flex min-w-0 flex-1 flex-col items-start px-3 py-2.5 text-left">
-                        <span className="text-xs font-medium">{t.name}</span>
-                        <span className="mt-0.5 text-base text-muted">
-                          {t.origin === "system" ? "Sistema" : "Mía"}
-                        </span>
-                      </div>
+                  <li key={t.id} className="group relative">
+                    <div className="overflow-hidden rounded-lg border border-border bg-panel-elevated transition-colors hover:border-accent">
                       <button
                         type="button"
                         onClick={() => {
@@ -469,41 +528,66 @@ export function ProjectsModal() {
                           setPickerOpen(true);
                           closeProjectsModal();
                         }}
-                        className="shrink-0 self-center rounded-md bg-accent px-2 py-1 text-base font-medium text-white hover:bg-accent-hover"
+                        className="block w-full text-left"
                       >
-                        Usar
+                        <PosterThumb
+                          src={t.posterUrl}
+                          alt=""
+                          aspect="portrait"
+                        />
+                        <div className="space-y-0.5 px-2.5 py-2">
+                          <p className="truncate text-xs font-medium">
+                            {t.name}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {t.origin === "system" ? "Sistema" : "Mía"}
+                          </p>
+                        </div>
                       </button>
-                      {t.origin === "user" ? (
-                        confirmId === t.id ? (
-                          <div className="flex shrink-0 flex-col justify-center gap-1 py-1.5 pr-2">
+                      <div className="flex items-center justify-between gap-1 border-t border-border px-2 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickerTemplateId(t.id);
+                            setPickerOpen(true);
+                            closeProjectsModal();
+                          }}
+                          className="rounded bg-accent px-2 py-1 text-[11px] font-medium text-white hover:bg-accent-hover"
+                        >
+                          Usar
+                        </button>
+                        {t.origin === "user" ? (
+                          confirmId === t.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingId === t.id}
+                                onClick={() => void deleteTemplate(t.id)}
+                                className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                              >
+                                {deletingId === t.id ? "…" : "Sí"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmId(null)}
+                                className="rounded border border-border px-2 py-1 text-[11px] text-muted"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
                             <button
                               type="button"
-                              disabled={deletingId === t.id}
-                              onClick={() => void deleteTemplate(t.id)}
-                              className="rounded bg-danger px-2 py-1 text-base font-medium text-white disabled:opacity-50"
+                              title={`Eliminar ${t.name}`}
+                              aria-label={`Eliminar ${t.name}`}
+                              onClick={() => setConfirmId(t.id)}
+                              className="rounded p-1.5 text-muted hover:text-danger"
                             >
-                              {deletingId === t.id ? "…" : "Sí"}
+                              <IconTrash2 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmId(null)}
-                              className="rounded border border-border px-2 py-1 text-base text-muted"
-                            >
-                              No
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            title={`Eliminar ${t.name}`}
-                            aria-label={`Eliminar ${t.name}`}
-                            onClick={() => setConfirmId(t.id)}
-                            className="shrink-0 self-center px-3 py-2 text-muted hover:text-danger"
-                          >
-                            <IconTrash2 className="h-4 w-4" />
-                          </button>
-                        )
-                      ) : null}
+                          )
+                        ) : null}
+                      </div>
                     </div>
                   </li>
                 ))}
@@ -526,55 +610,66 @@ export function ProjectsModal() {
             ) : list.length === 0 ? (
               <p className="text-base text-muted">Aún no hay proyectos.</p>
             ) : (
-              <ul className="max-h-[50vh] space-y-1.5 overflow-y-auto">
+              <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
                 {list.map((p) => (
-                  <li key={p.id}>
-                    <div className="flex items-stretch gap-1.5 rounded-md border border-border hover:border-accent hover:bg-panel-elevated">
+                  <li key={p.id} className="group relative">
+                    <div className="overflow-hidden rounded-lg border border-border bg-panel-elevated transition-colors hover:border-accent">
                       <button
                         type="button"
                         onClick={() => {
                           setConfirmId(null);
                           setProjectsModalDetailId(p.id);
                         }}
-                        className="flex min-w-0 flex-1 flex-col items-start px-3 py-2.5 text-left"
+                        className="block w-full text-left"
                       >
-                        <span className="text-xs font-medium">{p.name}</span>
-                        <span className="mt-0.5 font-mono text-base text-muted">
-                          {p.width}×{p.height} · {p.id}
-                        </span>
-                      </button>
-                      {confirmId === p.id ? (
-                        <div className="flex shrink-0 flex-col justify-center gap-1 py-1.5 pr-2">
-                          <button
-                            type="button"
-                            disabled={deletingId === p.id}
-                            onClick={() => void deleteProject(p.id)}
-                            className="rounded bg-danger px-2 py-1 text-base font-medium text-white disabled:opacity-50"
-                          >
-                            {deletingId === p.id ? "…" : "Sí"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmId(null)}
-                            className="rounded border border-border px-2 py-1 text-base text-muted"
-                          >
-                            No
-                          </button>
+                        <PosterThumb
+                          src={p.posterUrl}
+                          alt=""
+                          aspect={aspectFromSize(p.width, p.height)}
+                        />
+                        <div className="space-y-0.5 px-2.5 py-2">
+                          <p className="line-clamp-2 text-xs font-medium leading-snug">
+                            {p.name}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {p.width}×{p.height}
+                          </p>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          title={`Eliminar ${p.name}`}
-                          aria-label={`Eliminar ${p.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmId(p.id);
-                          }}
-                          className="shrink-0 self-center px-3 py-2 text-muted hover:text-danger"
-                        >
-                          <IconTrash2 className="h-4 w-4" />
-                        </button>
-                      )}
+                      </button>
+                      <div className="flex justify-end border-t border-border px-1 py-1">
+                        {confirmId === p.id ? (
+                          <div className="flex items-center gap-1 px-1 py-0.5">
+                            <button
+                              type="button"
+                              disabled={deletingId === p.id}
+                              onClick={() => void deleteProject(p.id)}
+                              className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                            >
+                              {deletingId === p.id ? "…" : "Sí"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmId(null)}
+                              className="rounded border border-border px-2 py-1 text-[11px] text-muted"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            title={`Eliminar ${p.name}`}
+                            aria-label={`Eliminar ${p.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmId(p.id);
+                            }}
+                            className="rounded p-1.5 text-muted hover:text-danger"
+                          >
+                            <IconTrash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </li>
                 ))}

@@ -1,0 +1,54 @@
+import { NextResponse } from "next/server";
+import { jsonError, requireSafeId } from "@/lib/api-response";
+import { prisma } from "@video-studio/db";
+import { resolvePosterSourceForProject } from "@/lib/posters/project-poster";
+import { absoluteFromStorage } from "@video-studio/db";
+import { probeFile } from "@video-studio/media";
+
+export const runtime = "nodejs";
+
+type Params = { params: Promise<{ id: string }> };
+
+/** Media + timing for the Shorts-style cover frame picker. */
+export async function GET(_req: Request, { params }: Params) {
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
+  const row = await prisma.project.findUnique({
+    where: { id },
+    select: { posterAtSec: true },
+  });
+  if (!row) return jsonError("not found", 404);
+
+  const resolved = await resolvePosterSourceForProject(id);
+  if (!resolved) {
+    return jsonError("no media for poster", 404);
+  }
+
+  let durationSec = resolved.source.durationSec;
+  if (
+    (durationSec == null || !Number.isFinite(durationSec)) &&
+    resolved.source.kind === "video"
+  ) {
+    try {
+      const probe = await probeFile(
+        absoluteFromStorage(resolved.source.storagePath),
+      );
+      durationSec = probe.durationSec;
+    } catch {
+      durationSec = null;
+    }
+  }
+
+  const posterAtSec = row.posterAtSec ?? resolved.source.suggestedAtSec;
+
+  return NextResponse.json({
+    assetId: resolved.source.assetId,
+    kind: resolved.source.kind,
+    durationSec,
+    posterAtSec,
+    mediaUrl: `/api/media/${resolved.source.assetId}`,
+  });
+}

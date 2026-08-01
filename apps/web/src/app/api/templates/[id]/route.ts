@@ -1,6 +1,7 @@
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { deletePosterFile } from "@/lib/posters/project-poster";
 import { templateDetail } from "@/lib/templates/serialize";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 
@@ -40,6 +41,7 @@ export async function DELETE(req: Request, { params }: Params) {
     return jsonError("system template", 403);
   }
 
+  await deletePosterFile(template.posterPath);
   await prisma.template.delete({ where: { id: idCheck.id } });
   return NextResponse.json({ ok: true });
 }

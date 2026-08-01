@@ -1,6 +1,7 @@
 import { createProject } from "@/lib/projects/create-project";
 import { jsonError } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { projectPosterUrl } from "@/lib/posters/project-poster";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -17,21 +18,18 @@ export async function GET() {
     take: 50,
   });
   return NextResponse.json({
-    projects: projects.map(
-      (p: {
-        id: string;
-        name: string;
-        updatedAt: Date;
-        width: number;
-        height: number;
-      }) => ({
-        id: p.id,
-        name: p.name,
-        updatedAt: p.updatedAt,
-        width: p.width,
-        height: p.height,
-      }),
-    ),
+    projects: projects.map((p) => ({
+      id: p.id,
+      name: p.name,
+      updatedAt: p.updatedAt,
+      width: p.width,
+      height: p.height,
+      posterAtSec: p.posterAtSec,
+      posterUrl: projectPosterUrl(
+        p.id,
+        p.posterAtSec ?? p.updatedAt.getTime(),
+      ),
+    })),
   });
 }
 
