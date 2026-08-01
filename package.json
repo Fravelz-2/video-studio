@@ -15,7 +15,7 @@
     "test": "pnpm --filter @video-studio/core test && pnpm --filter @video-studio/media test && pnpm --filter @video-studio/db test && pnpm --filter @video-studio/web test",
     "ci:check": "pnpm db:generate && pnpm typecheck && pnpm test && pnpm lint && pnpm build",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
+    "db:push": "node ./scripts/db-push-app.mjs",
     "db:push:app": "node ./scripts/db-push-app.mjs",
     "db:vercel-template": "DATABASE_URL=\"file:../packages/db/sqlite-template.db\" prisma db push --skip-generate && node ./scripts/embed-sqlite-template.mjs",
     "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4",
