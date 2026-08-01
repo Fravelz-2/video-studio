@@ -34,6 +34,8 @@ const FOOTER_MODULES: typeof MODULES = [
   { id: "ajustes", label: "Ajustes", Icon: IconSettings },
 ];
 
+const BOTTOM_MODULES = [...MODULES, ...FOOTER_MODULES];
+
 function ModuleButton({
   id,
   label,
@@ -103,13 +105,12 @@ export function ModuleNav({ variant = "rail" }: Props) {
   }
 
   if (variant === "bottom") {
-    const all = [...MODULES, ...FOOTER_MODULES];
     return (
       <nav
         className="flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-panel px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
         aria-label="Módulos"
       >
-        {all.map((m) => (
+        {BOTTOM_MODULES.map((m) => (
           <ModuleButton
             key={m.id}
             {...m}

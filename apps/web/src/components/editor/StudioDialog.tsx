@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useEffectEvent, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 type Props = {
@@ -31,6 +31,7 @@ export function StudioDialog({
   const bodyRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const onCloseEvent = useEffectEvent(onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -50,7 +51,7 @@ export function StudioDialog({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseEvent();
         return;
       }
       if (e.key !== "Tab" || !panel) return;
@@ -77,7 +78,7 @@ export function StudioDialog({
       document.removeEventListener("keydown", onKeyDown, true);
       lastFocusRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

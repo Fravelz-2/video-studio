@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api-fetch";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
@@ -366,19 +366,21 @@ export function RecordingPanel({ projectId }: Props) {
     if (screenReady) ensureComposeLoop();
   }, [screenReady, ensureComposeLoop, pipLayout, customPip, cameraVisible, cameraEnabled]);
 
+  const onVisibilityChange = useEffectEvent(() => {
+    if (document.hidden) {
+      cancelAnimationFrame(previewLoopRef.current);
+      previewLoopRef.current = 0;
+    } else {
+      ensureComposeLoop();
+    }
+  });
+
   useEffect(() => {
     if (!screenReady) return;
-    const onVis = () => {
-      if (document.hidden) {
-        cancelAnimationFrame(previewLoopRef.current);
-        previewLoopRef.current = 0;
-      } else {
-        ensureComposeLoop();
-      }
-    };
+    const onVis = () => onVisibilityChange();
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [screenReady, ensureComposeLoop]);
+  }, [screenReady]);
 
   async function enableCamera() {
     setCameraBusy(true);

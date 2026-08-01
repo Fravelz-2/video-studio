@@ -348,10 +348,9 @@ export function PreviewPlayer() {
   useEffect(() => {
     if (!timelineMode) return;
     const v = videoRef.current;
-    if (!v || !previewSrc || !primary || !primaryAsset) return;
-
-    const assetId = primaryAsset.id;
-    const clipId = primary.clip.id;
+    const clipId = primary?.clip.id;
+    const assetId = primaryAsset?.id;
+    if (!v || !previewSrc || !clipId || !assetId) return;
 
     const onMeta = () => {
       const mediaDur = v.duration;
@@ -437,12 +436,14 @@ export function PreviewPlayer() {
   useEffect(() => {
     if (!timelineMode) return;
     const v = videoRef.current;
-    if (!v || !primary || !previewSrc) return;
+    const clipId = primary?.clip.id;
+    const mediaTime = primary?.mediaTime;
+    if (!v || clipId == null || mediaTime == null || !previewSrc) return;
     if (videoDrivenRef.current && playing && !scrubbing.current) return;
 
-    const clipChanged = primaryClipIdRef.current !== primary.clip.id;
-    primaryClipIdRef.current = primary.clip.id;
-    const target = Math.max(0, primary.mediaTime);
+    const clipChanged = primaryClipIdRef.current !== clipId;
+    primaryClipIdRef.current = clipId;
+    const target = Math.max(0, mediaTime);
     const drift = Math.abs(v.currentTime - target);
     if (!clipChanged && drift < 0.12) return;
 
@@ -470,16 +471,15 @@ export function PreviewPlayer() {
    * - Gaps / no video: RAF advances playhead until the next clip or end.
    */
   useEffect(() => {
+    const videoEl = videoRef.current;
     if (!timelineMode) {
       videoDrivenRef.current = false;
-      const v = videoRef.current;
-      if (v && !v.paused) v.pause();
+      if (videoEl && !videoEl.paused) videoEl.pause();
       return;
     }
     if (!playing) {
       videoDrivenRef.current = false;
-      const v = videoRef.current;
-      if (v && !v.paused) v.pause();
+      if (videoEl && !videoEl.paused) videoEl.pause();
       return;
     }
 
@@ -734,7 +734,7 @@ export function PreviewPlayer() {
       videoDrivenRef.current = false;
       cancelAnimationFrame(raf);
       clearPendingSeekReady();
-      const v = videoRef.current;
+      const v = videoEl;
       if (v) {
         v.ontimeupdate = null;
         v.onended = null;

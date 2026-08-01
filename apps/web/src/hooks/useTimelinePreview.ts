@@ -119,7 +119,7 @@ async function loadPreview(assetId: string, projectId: string): Promise<void> {
     let attempt = 0;
 
     try {
-      // First GET may generate inline (poster + waveform) when projectId is set.
+      // GET is status-only; POST generates filmstrip/waveform.
       let data = await fetchPreview(assetId, projectId);
       attempt = 1;
 

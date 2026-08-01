@@ -63,6 +63,8 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [posterPickerOpen, setPosterPickerOpen] = useState(false);
   const [mobileMenusOpen, setMobileMenusOpen] = useState(false);
+
+  // Reset draft when opening the project menu (React "adjust state during render").
   if (menu !== nameMenu) {
     setNameMenu(menu);
     if (menu === "proyecto") setNameDraft(project?.name ?? "");
@@ -73,7 +75,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
     setMobileMenusOpen(false);
   }
 
-  function run(fn: () => void) {
+  function runAndClose(fn: () => void) {
     fn();
     close();
   }
@@ -116,10 +118,12 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
           aria-expanded={mobileMenusOpen}
           aria-haspopup="menu"
           onClick={() => {
-            setMobileMenusOpen((open) => {
-              if (open) setMenu(null);
-              return !open;
-            });
+            if (mobileMenusOpen) {
+              setMenu(null);
+              setMobileMenusOpen(false);
+            } else {
+              setMobileMenusOpen(true);
+            }
           }}
           className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground lg:hidden"
         >
@@ -199,7 +203,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Guardar ahora"
                   hint="Ctrl+S"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       requestSave();
                     })
                   }
@@ -214,38 +218,35 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Desde plantilla…"
                   hint="Variables"
-                  onClick={() =>
-                    run(() => {
-                      setPickerOpen(true);
-                    })
-                  }
+                  onClick={() => {
+                    setPickerOpen(true);
+                    close();
+                  }}
                 />
                 {project ? (
                   <DropdownItem
                     label="Guardar como plantilla…"
-                    onClick={() =>
-                      run(() => {
-                        setSaveTemplateOpen(true);
-                      })
-                    }
+                    onClick={() => {
+                      setSaveTemplateOpen(true);
+                      close();
+                    }}
                   />
                 ) : null}
                 {project ? (
                   <DropdownItem
                     label="Elegir portada…"
                     hint="Frame del video"
-                    onClick={() =>
-                      run(() => {
-                        setPosterPickerOpen(true);
-                      })
-                    }
+                    onClick={() => {
+                      setPosterPickerOpen(true);
+                      close();
+                    }}
                   />
                 ) : null}
                 <DropdownItem
                   label="Proyectos…"
                   hint="Lista y ficha"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openProjectsModal();
                     })
                   }
@@ -272,7 +273,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Deshacer"
                   hint="Ctrl+Z"
                   onClick={() => {
-                    if (past.length) run(undo);
+                    if (past.length) runAndClose(undo);
                     else close();
                   }}
                 />
@@ -280,7 +281,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Rehacer"
                   hint="Ctrl+Shift+Z"
                   onClick={() => {
-                    if (future.length) run(redo);
+                    if (future.length) runAndClose(redo);
                     else close();
                   }}
                 />
@@ -288,25 +289,25 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Cortar en playhead"
                   hint="S"
-                  onClick={() => run(splitAtPlayhead)}
+                  onClick={() => runAndClose(splitAtPlayhead)}
                 />
                 <DropdownItem
                   label="Eliminar y compactar pista"
                   hint="Delete · empaqueta clips en la pista"
                   danger
-                  onClick={() => run(deleteContextual)}
+                  onClick={() => runAndClose(deleteContextual)}
                 />
                 <DropdownItem
                   label="Limpiar selección"
                   hint="Esc"
-                  onClick={() => run(clearSelection)}
+                  onClick={() => runAndClose(clearSelection)}
                 />
                 <DropdownSeparator />
                 <DropdownItem
                   label="Editar foto"
                   hint="/photo"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       window.location.assign("/photo");
                     })
                   }
@@ -372,18 +373,18 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label={
                     catalogOpen ? "Ocultar catálogo" : "Mostrar catálogo"
                   }
-                  onClick={() => run(toggleCatalog)}
+                  onClick={() => runAndClose(toggleCatalog)}
                 />
                 <DropdownItem
                   label={
                     inspectorOpen ? "Ocultar inspector" : "Mostrar inspector"
                   }
-                  onClick={() => run(toggleInspector)}
+                  onClick={() => runAndClose(toggleInspector)}
                 />
                 <DropdownItem
                   label="Abrir Biblioteca"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openModule("medios");
                     })
                   }
@@ -391,7 +392,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Abrir IA"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openModule("ia");
                     })
                   }
@@ -399,7 +400,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Abrir Subs"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openModule("texto");
                     })
                   }
@@ -407,7 +408,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Abrir Mockups"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openModule("mockups");
                     })
                   }
@@ -437,7 +438,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Exportar MP4…"
                   hint="Ctrl+E"
-                  onClick={() => run(onExport)}
+                  onClick={() => runAndClose(onExport)}
                 />
                 <DropdownItem
                   label="Abrir fotograma en Photo"
@@ -489,7 +490,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                 <DropdownItem
                   label="Ajustes"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       openModule("ajustes");
                     })
                   }
@@ -508,7 +509,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Atajos de teclado"
                   hint="? · Shift+/ · Ctrl+/"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       toggleShortcutsHelp();
                     })
                   }
@@ -517,7 +518,7 @@ export function HeaderMenus({ menu, setMenu, onExport }: Props) {
                   label="Documentación"
                   hint="/docs"
                   onClick={() =>
-                    run(() => {
+                    runAndClose(() => {
                       window.open("/docs", "_blank", "noopener,noreferrer");
                     })
                   }

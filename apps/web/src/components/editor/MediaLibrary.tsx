@@ -529,14 +529,17 @@ export function MediaLibrary({ projectId }: Props) {
 
   useEffect(() => {
     if (tab !== "recursos") return;
+    let cancelled = false;
     const controller = new AbortController();
     void (async () => {
       setLibraryLoading(true);
       setLibraryError(null);
       try {
-        const res = await apiFetch("/api/library", { signal: controller.signal });
+        const res = await apiFetch("/api/library", {
+          signal: controller.signal,
+        });
         const data = (await res.json()) as LibraryResponse;
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         if (!res.ok) {
           setLibraryError(data.error ?? "No se pudo cargar la biblioteca");
           setLibrary(null);
@@ -544,13 +547,14 @@ export function MediaLibrary({ projectId }: Props) {
         }
         setLibrary(data);
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (cancelled) return;
         setLibraryError(err instanceof Error ? err.message : String(err));
       } finally {
         setLibraryLoading(false);
       }
     })();
     return () => {
+      cancelled = true;
       controller.abort();
     };
   }, [tab, libraryReloadKey]);

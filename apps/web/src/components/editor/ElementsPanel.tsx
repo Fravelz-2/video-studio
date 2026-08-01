@@ -22,6 +22,11 @@ type Mode = "elements" | "text" | "layers";
 
 type Props = { mode?: Mode };
 
+function timedDefaults() {
+  const start = Math.max(0, useProjectStore.getState().playhead);
+  return { start, duration: 10 };
+}
+
 function CatalogTile({
   payload,
   title,
@@ -73,11 +78,6 @@ export function ElementsPanel({ mode = "elements" }: Props) {
     setShowLayers(false);
     if (next === "text") openModule("texto");
     else if (next === "elements") openModule("elementos");
-  }
-
-  function timedDefaults() {
-    const start = Math.max(0, useProjectStore.getState().playhead);
-    return { start, duration: 10 };
   }
 
   function addImage(path: string, category: string) {

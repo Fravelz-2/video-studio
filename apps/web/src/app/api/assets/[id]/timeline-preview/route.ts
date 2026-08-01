@@ -176,10 +176,10 @@ async function parseProjectId(req: Request): Promise<string | null> {
 }
 
 /**
- * Status check; when projectId is present and artifacts are incomplete,
- * generates poster/waveform inline (so the editor works without a separate POST).
+ * Status check only (safe GET). Generation happens via POST so prefetch/CSRF
+ * cannot trigger ffmpeg side effects.
  */
-export async function GET(req: Request, { params }: Params) {
+export async function GET(_req: Request, { params }: Params) {
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
   if (!idCheck.ok) return idCheck.response;
@@ -190,44 +190,7 @@ export async function GET(req: Request, { params }: Params) {
     return jsonError("not found", 404);
   }
 
-  let bits = await previewStatus(id, asset.kind);
-  const projectIdRaw = new URL(req.url).searchParams.get("projectId")?.trim();
-
-  if (!bits.complete && projectIdRaw) {
-    const projectIdCheck = requireSafeId(projectIdRaw, "project id");
-    if (projectIdCheck.ok) {
-      const project = await prisma.project.findUnique({
-        where: { id: projectIdCheck.id },
-      });
-      if (project) {
-        if (inflight.has(id)) {
-          return NextResponse.json(
-            {
-              status: "pending",
-              kind: asset.kind,
-              waveformUrl: null,
-              filmstripUrl: null,
-            },
-            { status: 202 },
-          );
-        }
-        try {
-          await ensureGenerating(asset);
-          bits = await previewStatus(id, asset.kind);
-        } catch {
-          return NextResponse.json(
-            {
-              status: "error",
-              kind: asset.kind,
-              waveformUrl: null,
-              filmstripUrl: null,
-            },
-            { status: 500 },
-          );
-        }
-      }
-    }
-  }
+  const bits = await previewStatus(id, asset.kind);
 
   if (bits.usable) {
     return NextResponse.json(

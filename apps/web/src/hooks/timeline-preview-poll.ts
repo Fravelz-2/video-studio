@@ -18,7 +18,11 @@ export function decideTimelinePreviewPoll(input: {
 }): TimelinePreviewPollDecision {
   if (input.status === "ready") return { type: "ready" };
   if (input.attempt >= input.maxAttempts) return { type: "give_up" };
-  if (input.status === "missing" && !input.enqueueStarted) {
+  // Generate via POST when artifacts are missing (or first pending without enqueue).
+  if (
+    !input.enqueueStarted &&
+    (input.status === "missing" || input.status === "pending")
+  ) {
     return { type: "enqueue" };
   }
   return { type: "pending" };

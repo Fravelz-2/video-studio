@@ -26,6 +26,16 @@ describe("decideTimelinePreviewPoll", () => {
     assert.equal(d.type, "enqueue");
   });
 
+  it("asks to enqueue once when pending and not yet enqueued", () => {
+    const d = decideTimelinePreviewPoll({
+      status: "pending",
+      enqueueStarted: false,
+      attempt: 1,
+      maxAttempts: TIMELINE_PREVIEW_MAX_POLLS,
+    });
+    assert.equal(d.type, "enqueue");
+  });
+
   it("keeps pending while under the attempt budget", () => {
     const d = decideTimelinePreviewPoll({
       status: "pending",
