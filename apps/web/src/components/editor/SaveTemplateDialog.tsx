@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { TemplateBinding } from "@video-studio/core";
 import { PosterFramePicker } from "@/components/editor/PosterFramePicker";
 import { StudioDialog } from "@/components/editor/StudioDialog";
@@ -30,8 +30,10 @@ export function SaveTemplateDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [session, setSession] = useState({ open, projectName });
 
-  useEffect(() => {
+  if (open !== session.open || (open && projectName !== session.projectName)) {
+    setSession({ open, projectName });
     if (open) {
       setName(projectName ? `${projectName} (plantilla)` : "Nueva plantilla");
       setPosterAtSec(null);
@@ -39,7 +41,7 @@ export function SaveTemplateDialog({
       setError(null);
       setDone(false);
     }
-  }, [open, projectName]);
+  }
 
   async function submit() {
     if (!name.trim()) return;

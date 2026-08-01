@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { PosterFramePicker } from "@/components/editor/PosterFramePicker";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { apiFetch } from "@/lib/api-fetch";
@@ -16,15 +16,17 @@ export function PosterPickerDialog({ open, onClose, projectId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [session, setSession] = useState({ open, projectId });
 
-  useEffect(() => {
+  if (open !== session.open || (open && projectId !== session.projectId)) {
+    setSession({ open, projectId });
     if (open) {
       setAtSec(null);
       setBusy(false);
       setError(null);
       setDone(false);
     }
-  }, [open, projectId]);
+  }
 
   async function save() {
     if (atSec == null) return;

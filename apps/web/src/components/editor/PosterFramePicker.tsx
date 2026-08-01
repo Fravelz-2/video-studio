@@ -40,11 +40,17 @@ export function PosterFramePicker({
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [duration, setDuration] = useState(3);
+  const [activeProjectId, setActiveProjectId] = useState(projectId);
+
+  if (activeProjectId !== projectId) {
+    setActiveProjectId(projectId);
+    setReady(false);
+    setError(null);
+    setSource(null);
+  }
 
   useEffect(() => {
     let cancelled = false;
-    setReady(false);
-    setError(null);
     void (async () => {
       try {
         const res = await apiFetch(`/api/projects/${projectId}/poster-source`);

@@ -162,7 +162,7 @@ function ensureGenerating(asset: {
 
 async function parseProjectId(req: Request): Promise<string | null> {
   const url = new URL(req.url);
-  let projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
+  const projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
   if (projectIdRaw) return projectIdRaw;
 
   const contentType = req.headers.get("content-type") || "";

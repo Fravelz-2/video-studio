@@ -12,13 +12,13 @@ export function VariablesPanel() {
   const applyVariablesRemote = useProjectStore((s) => s.applyVariablesRemote);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [variables, setVariables] = useState<TemplateVariable[]>([]);
+  const [fetched, setFetched] = useState<{
+    id: string;
+    variables: TemplateVariable[];
+  } | null>(null);
 
   useEffect(() => {
-    if (!sourceTemplateId) {
-      setVariables([]);
-      return;
-    }
+    if (!sourceTemplateId) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -27,7 +27,12 @@ export function VariablesPanel() {
         const data = (await res.json()) as {
           template: { variables: TemplateVariable[] };
         };
-        if (!cancelled) setVariables(data.template.variables);
+        if (!cancelled) {
+          setFetched({
+            id: sourceTemplateId,
+            variables: data.template.variables,
+          });
+        }
       } catch {
         /* ignore */
       }
@@ -38,6 +43,9 @@ export function VariablesPanel() {
   }, [sourceTemplateId]);
 
   if (!sourceTemplateId) return null;
+
+  const variables =
+    fetched?.id === sourceTemplateId ? fetched.variables : [];
 
   async function apply() {
     setBusy(true);

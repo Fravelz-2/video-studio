@@ -71,11 +71,17 @@ export function StudioShell({ projectId, onExport }: Props) {
         });
       }
     }
-    apply(mq.matches);
-    setLayoutReady(true);
+    // Defer so layout sync is not a cascading setState inside the effect body.
+    const raf = requestAnimationFrame(() => {
+      apply(mq.matches);
+      setLayoutReady(true);
+    });
     const onChange = (e: MediaQueryListEvent) => apply(e.matches);
     mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+    return () => {
+      cancelAnimationFrame(raf);
+      mq.removeEventListener("change", onChange);
+    };
   }, [setTimelineHeight]);
 
   function modulePanel() {
