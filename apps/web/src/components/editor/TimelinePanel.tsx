@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   IconBookmark,
   IconEllipsis,
@@ -29,6 +29,7 @@ import {
 import { TimelineTrackLane } from "@/components/editor/TimelineTrackLane";
 import { TimelineWorkArea } from "@/components/editor/TimelineWorkArea";
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { useThrottledPlayhead } from "@/hooks/useThrottledPlayhead";
 import {
   getMarkerAtPlayhead,
   getStudio,
@@ -55,7 +56,7 @@ function formatRuler(sec: number): string {
 
 export function TimelinePanel() {
   const project = useProjectStore((s) => s.project);
-  const playhead = useProjectStore((s) => s.playhead);
+  const playhead = useThrottledPlayhead(20);
   const setPlayhead = useProjectStore((s) => s.setPlayhead);
   const timelineZoom = useProjectStore((s) => s.timelineZoom);
   const setTimelineZoom = useProjectStore((s) => s.setTimelineZoom);
@@ -82,11 +83,17 @@ export function TimelinePanel() {
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineBodyRef = useRef<HTMLDivElement>(null);
+  const playheadNeedleRef = useRef<HTMLDivElement>(null);
+  const timelineZoomRef = useRef(timelineZoom);
   const scrubbingRef = useRef(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [razorHoverSecRaw, setRazorHoverSec] = useState<number | null>(null);
   const razorHoverSec = activeTool === "razor" ? razorHoverSecRaw : null;
+
+  useLayoutEffect(() => {
+    timelineZoomRef.current = timelineZoom;
+  }, [timelineZoom]);
 
   useEffect(() => {
     try {
@@ -97,6 +104,27 @@ export function TimelinePanel() {
       /* ignore */
     }
   }, [setSnapEnabled]);
+
+  // Move the needle via DOM so full-rate playhead doesn't re-render the timeline tree.
+  useEffect(() => {
+    const apply = (t: number) => {
+      const el = playheadNeedleRef.current;
+      if (!el) return;
+      el.style.left = `${t * timelineZoomRef.current}px`;
+      el.setAttribute("aria-valuenow", String(t));
+      el.setAttribute("aria-valuetext", `${Math.floor(t)}s`);
+    };
+    apply(useProjectStore.getState().playhead);
+    return useProjectStore.subscribe((state, prev) => {
+      if (state.playhead !== prev.playhead) apply(state.playhead);
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = playheadNeedleRef.current;
+    if (!el) return;
+    el.style.left = `${useProjectStore.getState().playhead * timelineZoom}px`;
+  }, [timelineZoom]);
 
   function startResize(e: React.PointerEvent) {
     e.preventDefault();
@@ -591,6 +619,7 @@ export function TimelinePanel() {
             </div>
 
             <div
+              ref={playheadNeedleRef}
               role="slider"
               tabIndex={0}
               aria-label="Playhead"
@@ -601,13 +630,14 @@ export function TimelinePanel() {
               title="Arrastra el playhead"
               onKeyDown={(e) => {
                 const fps = project.fps || 30;
+                const t = useProjectStore.getState().playhead;
                 if (e.key === "ArrowLeft") {
                   e.preventDefault();
-                  setPlayhead(frameSnap(Math.max(0, playhead - 1 / fps), fps));
+                  setPlayhead(frameSnap(Math.max(0, t - 1 / fps), fps));
                 } else if (e.key === "ArrowRight") {
                   e.preventDefault();
                   setPlayhead(
-                    frameSnap(Math.min(duration, playhead + 1 / fps), fps),
+                    frameSnap(Math.min(duration, t + 1 / fps), fps),
                   );
                 }
               }}

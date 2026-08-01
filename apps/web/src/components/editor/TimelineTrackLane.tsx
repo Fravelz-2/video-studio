@@ -44,7 +44,6 @@ export function TimelineTrackLane({
   const clearSelection = useProjectStore((s) => s.clearSelection);
   const setDropCaret = useProjectStore((s) => s.setDropCaret);
   const snapEnabled = useProjectStore((s) => s.snapEnabled);
-  const playhead = useProjectStore((s) => s.playhead);
   const addCanvasElement = useProjectStore((s) => s.addCanvasElement);
 
   const { isOver, isValid } = useTrackDropTarget(
@@ -87,7 +86,7 @@ export function TimelineTrackLane({
         let desired = frameSnap(Math.max(0, startSec), project.fps);
         if (snapEnabled) {
           const targets = collectSnapTargets(project, {
-            playhead,
+            playhead: useProjectStore.getState().playhead,
             trackId: track.id,
           });
           desired = snapTime(desired, targets, threshold).time;

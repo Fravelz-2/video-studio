@@ -593,37 +593,45 @@ export function PreviewPlayer() {
       videoDrivenRef.current = false;
       cancelAnimationFrame(raf);
       let last = performance.now();
+      let lastEmit = 0;
+      let localPlayhead = useProjectStore.getState().playhead;
+      const projectFps = useProjectStore.getState().project?.fps ?? 30;
+      const minEmitMs = 1000 / Math.max(12, Math.min(30, projectFps));
       const tick = (now: number) => {
         if (cancelled) return;
         const store = useProjectStore.getState();
         if (!store.playing) return;
 
-        const f = resolvePlaybackAt(store.project, store.playhead);
-      const layer = f.mediaPrimary ?? f.primary;
+        const f = resolvePlaybackAt(store.project, localPlayhead);
+        const layer = f.mediaPrimary ?? f.primary;
         const asset = layer
           ? store.assets.find((a) => a.id === layer.clip.assetId)
           : null;
         if (layer && asset?.kind === "video") {
+          store.setPlayhead(localPlayhead);
           void startVideoDriven();
           return;
         }
 
         const dt = ((now - last) / 1000) * store.playbackRate;
         last = now;
-        const next = store.playhead + dt;
+        localPlayhead += dt;
         const dur = compositionDuration(store.project);
-        const nextClip = nextVideoClipStart(store.project, store.playhead + 1e-4);
+        const nextClip = nextVideoClipStart(store.project, localPlayhead - dt + 1e-4);
 
-        if (nextClip != null && next >= nextClip) {
+        if (nextClip != null && localPlayhead >= nextClip) {
           store.setPlayhead(nextClip);
           void startVideoDriven();
           return;
         }
-        if (next >= dur) {
+        if (localPlayhead >= dur) {
           stopAtEnd(dur);
           return;
         }
-        store.setPlayhead(next);
+        if (now - lastEmit >= minEmitMs) {
+          lastEmit = now;
+          store.setPlayhead(localPlayhead);
+        }
         raf = requestAnimationFrame(tick);
       };
       raf = requestAnimationFrame(tick);

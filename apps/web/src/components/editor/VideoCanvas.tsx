@@ -417,7 +417,7 @@ export function VideoCanvas({
               key={previewSrc}
               src={previewSrc}
               playsInline
-              preload="auto"
+              preload="metadata"
               className={`h-full w-full object-contain ${hideHtmlVideo ? "opacity-0" : ""}`}
               style={{
                 filter: filterCss,

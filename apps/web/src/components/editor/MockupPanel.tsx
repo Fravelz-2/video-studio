@@ -29,13 +29,24 @@ const MOCKUP_2D_LABELS: Record<string, string> = {
   vscode: "VS Code",
 };
 
+/** Request a frame when pose/model props change (frameloop=demand). */
+function DemandRedraw({ token }: { token: string }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    invalidate();
+  }, [invalidate, token]);
+  return null;
+}
+
 function Fit({ object }: { object: THREE.Object3D }) {
   const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
     if (camera instanceof THREE.PerspectiveCamera) {
       fitPerspectiveCameraToObject(camera, object, { padding: 1.5 });
+      invalidate();
     }
-  }, [camera, object]);
+  }, [camera, object, invalidate]);
   return null;
 }
 
@@ -306,7 +317,15 @@ export function MockupPanel() {
               Transformar 3D
             </p>
             <div className="h-40 overflow-hidden rounded border border-border bg-[#111]">
-              <Canvas camera={{ position: [0, 0, 2.5], fov: 35 }}>
+              <Canvas
+                frameloop="demand"
+                dpr={[1, 1.25]}
+                camera={{ position: [0, 0, 2.5], fov: 35 }}
+                gl={{ antialias: true, powerPreference: "low-power" }}
+              >
+                <DemandRedraw
+                  token={`${thumbUrl}:${pose.x}:${pose.y}:${pose.z}:${pose.rotX}:${pose.rotY}:${pose.rotZ}:${pose.scale}`}
+                />
                 <ambientLight intensity={0.7} />
                 <directionalLight position={[2, 2, 2]} intensity={1} />
                 <Suspense fallback={null}>

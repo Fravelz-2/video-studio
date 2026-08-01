@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import type { AnimProperty, EasingId } from "@video-studio/core";
 import { findTrack, interpolateNumber } from "@video-studio/core";
+import { useThrottledPlayhead } from "@/hooks/useThrottledPlayhead";
 import { getSelectedClip, useProjectStore } from "@/stores/project-store";
 
 const EASINGS: EasingId[] = [
@@ -31,7 +32,7 @@ export function GraphEditorPanel() {
   const setProperty = useProjectStore((s) => s.setSelectedAnimProperty);
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const playhead = useProjectStore((s) => s.playhead);
+  const playhead = useThrottledPlayhead(12);
   const setEasing = useProjectStore((s) => s.setSelectedClipKeyframeEasing);
   const deleteKf = useProjectStore((s) => s.deleteSelectedClipKeyframe);
   const moveKf = useProjectStore((s) => s.moveSelectedClipKeyframe);

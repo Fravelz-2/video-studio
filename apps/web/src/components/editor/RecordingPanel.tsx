@@ -266,10 +266,25 @@ export function RecordingPanel({ projectId }: Props) {
     }
   }, []);
 
+  const recordingRef = useRef(false);
+
+  useLayoutEffect(() => {
+    recordingRef.current = recording;
+  }, [recording]);
+
   const ensureComposeLoop = useCallback(() => {
     cancelAnimationFrame(previewLoopRef.current);
+    let frame = 0;
     const tick = () => {
-      paintFrame();
+      if (document.hidden) {
+        previewLoopRef.current = 0;
+        return;
+      }
+      frame += 1;
+      // Full rate while encoding; half rate for live preview only.
+      if (recordingRef.current || frame % 2 === 0) {
+        paintFrame();
+      }
       previewLoopRef.current = requestAnimationFrame(tick);
     };
     previewLoopRef.current = requestAnimationFrame(tick);
@@ -350,6 +365,20 @@ export function RecordingPanel({ projectId }: Props) {
   useEffect(() => {
     if (screenReady) ensureComposeLoop();
   }, [screenReady, ensureComposeLoop, pipLayout, customPip, cameraVisible, cameraEnabled]);
+
+  useEffect(() => {
+    if (!screenReady) return;
+    const onVis = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(previewLoopRef.current);
+        previewLoopRef.current = 0;
+      } else {
+        ensureComposeLoop();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [screenReady, ensureComposeLoop]);
 
   async function enableCamera() {
     setCameraBusy(true);

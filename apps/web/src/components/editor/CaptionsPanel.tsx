@@ -141,7 +141,6 @@ function TextCatalogTile({
 export function CaptionsPanel() {
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
-  const playhead = useProjectStore((s) => s.playhead);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
   const selectClip = useProjectStore((s) => s.selectClip);
   const updateSelectedClipLabel = useProjectStore(
@@ -197,7 +196,7 @@ export function CaptionsPanel() {
       zIndex: studio.canvasElements.length + 1,
       visible: true,
       locked: false,
-      start: Math.max(0, playhead),
+      start: Math.max(0, useProjectStore.getState().playhead),
       duration: 10,
     };
     addCanvasElement(el);
@@ -205,7 +204,7 @@ export function CaptionsPanel() {
 
   function addEmptyCue() {
     if (!project) return;
-    const start = Math.max(0, playhead);
+    const start = Math.max(0, useProjectStore.getState().playhead);
     const duration = 2;
     const clip: Clip = {
       id: createId(),

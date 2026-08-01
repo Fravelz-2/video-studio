@@ -1,6 +1,7 @@
 "use client";
 
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { useThrottledPlayhead } from "@/hooks/useThrottledPlayhead";
 import {
   getSelectedClip,
   getStudio,
@@ -11,7 +12,7 @@ import { resolveClipVisualAt } from "@video-studio/core";
 export function AudioPanel() {
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const playhead = useProjectStore((s) => s.playhead);
+  const playhead = useThrottledPlayhead(8);
   const setAudioMix = useProjectStore((s) => s.setAudioMix);
   const setTrackFlags = useProjectStore((s) => s.setTrackFlags);
   const trimSelectedClip = useProjectStore((s) => s.trimSelectedClip);

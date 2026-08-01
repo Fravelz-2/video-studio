@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import {
   Component,
+  memo,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -31,10 +32,12 @@ const HDRI_URL = "/openvid/hdri/lebombo_1k.hdr";
 
 function FitCamera({ target }: { target: THREE.Object3D | null }) {
   const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
   useLayoutEffect(() => {
     if (!target || !(camera instanceof THREE.PerspectiveCamera)) return;
     fitPerspectiveCameraToObject(camera, target, { padding: 1.45 });
-  }, [camera, target]);
+    invalidate();
+  }, [camera, target, invalidate]);
   return null;
 }
 
@@ -57,6 +60,7 @@ function DeviceScene({
   const [model, setModel] = useState<THREE.Object3D | null>(null);
   const textureRef = useRef<THREE.VideoTexture | null>(null);
   const scene = useThree((s) => s.scene);
+  const invalidate = useThree((s) => s.invalidate);
   const disposedExtras = useRef<THREE.Object3D[]>([]);
 
   // Keep latest callbacks without re-triggering GLTF load (unstable deps
@@ -107,6 +111,7 @@ function DeviceScene({
 
         setModel(root);
         onReadyEvent();
+        invalidate();
       } catch (err) {
         if (cancelled) return;
         onErrorEvent(
@@ -129,7 +134,7 @@ function DeviceScene({
       disposedExtras.current = [];
       draco.dispose();
     };
-  }, [deviceId, layout, modelUrl, videoRef]);
+  }, [deviceId, layout, modelUrl, videoRef, invalidate]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +148,7 @@ function DeviceScene({
         }
         tex.mapping = THREE.EquirectangularReflectionMapping;
         scene.environment = tex;
+        invalidate();
       },
       undefined,
       () => {
@@ -156,10 +162,46 @@ function DeviceScene({
         scene.environment = null;
       }
     };
-  }, [scene]);
+  }, [scene, invalidate]);
 
+  useEffect(() => {
+    invalidate();
+  }, [
+    invalidate,
+    pose.rotX,
+    pose.rotY,
+    pose.rotZ,
+    pose.scale,
+    pose.x,
+    pose.y,
+    pose.z,
+  ]);
+
+  // Refresh texture on seek/scrub while paused (demand loop won't run otherwise).
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const bump = () => {
+      if (textureRef.current) textureRef.current.needsUpdate = true;
+      invalidate();
+    };
+    v.addEventListener("seeked", bump);
+    v.addEventListener("loadeddata", bump);
+    return () => {
+      v.removeEventListener("seeked", bump);
+      v.removeEventListener("loadeddata", bump);
+    };
+  }, [videoRef, invalidate, model]);
+
+  // Demand loop: only keep rendering while the source video is playing.
   useFrame(() => {
-    if (textureRef.current) textureRef.current.needsUpdate = true;
+    const tex = textureRef.current;
+    if (!tex) return;
+    tex.needsUpdate = true;
+    const v = videoRef.current;
+    if (v && !v.paused && !v.ended) {
+      invalidate();
+    }
   });
 
   const poseGroup = useMemo(
@@ -221,7 +263,7 @@ type Props = {
   onStatus?: (status: Mockup3dStatus, message?: string) => void;
 };
 
-export function Mockup3DPreview({
+export const Mockup3DPreview = memo(function Mockup3DPreview({
   deviceId,
   modelUrl,
   videoRef,
@@ -238,8 +280,14 @@ export function Mockup3DPreview({
   return (
     <div className="absolute inset-0 z-[1]">
       <Canvas
+        frameloop="demand"
+        dpr={[1, 1.5]}
         camera={{ position: [0, 0.1, 2.6], fov: 35 }}
-        gl={{ alpha: true, antialias: true, preserveDrawingBuffer: true }}
+        gl={{
+          alpha: true,
+          antialias: true,
+          powerPreference: "high-performance",
+        }}
         style={{ background: "transparent" }}
         onCreated={({ gl }) => {
           gl.setClearColor(0x000000, 0);
@@ -273,4 +321,4 @@ export function Mockup3DPreview({
       </Canvas>
     </div>
   );
-}
+});

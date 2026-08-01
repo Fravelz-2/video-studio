@@ -52,7 +52,6 @@ function CatalogTile({
 
 export function ElementsPanel({ mode = "elements" }: Props) {
   const project = useProjectStore((s) => s.project);
-  const playhead = useProjectStore((s) => s.playhead);
   const addCanvasElement = useProjectStore((s) => s.addCanvasElement);
   const updateCanvasElement = useProjectStore((s) => s.updateCanvasElement);
   const deleteCanvasElement = useProjectStore((s) => s.deleteCanvasElement);
@@ -77,7 +76,7 @@ export function ElementsPanel({ mode = "elements" }: Props) {
   }
 
   function timedDefaults() {
-    const start = Math.max(0, playhead);
+    const start = Math.max(0, useProjectStore.getState().playhead);
     return { start, duration: 10 };
   }
 

@@ -7,6 +7,7 @@ import {
   trackHasKeyframes,
 } from "@video-studio/core";
 import { IconDiamond } from "@/components/icons";
+import { useThrottledPlayhead } from "@/hooks/useThrottledPlayhead";
 import { getSelectedClip, getStudio, useProjectStore } from "@/stores/project-store";
 
 type Scope = "clip" | "look" | "canvas";
@@ -22,7 +23,7 @@ export function KeyframeToggle({
 }) {
   const project = useProjectStore((s) => s.project);
   const selectedClipId = useProjectStore((s) => s.selectedClipId);
-  const playhead = useProjectStore((s) => s.playhead);
+  const playhead = useThrottledPlayhead(8);
   const toggleClip = useProjectStore((s) => s.toggleClipKeyframeAtPlayhead);
   const toggleLook = useProjectStore((s) => s.toggleLookKeyframeAtPlayhead);
   const toggleCanvas = useProjectStore((s) => s.toggleCanvasKeyframeAtPlayhead);

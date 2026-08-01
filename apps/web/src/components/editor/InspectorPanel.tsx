@@ -5,6 +5,7 @@ import { IconChevronRight, IconX } from "@/components/icons";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import { EffectStackPanel } from "@/components/editor/EffectStackPanel";
 import { KeyframeToggle } from "@/components/editor/KeyframeToggle";
+import { useThrottledPlayhead } from "@/hooks/useThrottledPlayhead";
 import {
   getSelectedClip,
   getStudio,
@@ -182,7 +183,7 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
   const inspectorWidth = useProjectStore((s) => s.inspectorWidth);
   const setInspectorWidth = useProjectStore((s) => s.setInspectorWidth);
-  const playhead = useProjectStore((s) => s.playhead);
+  const playhead = useThrottledPlayhead(10);
   const applyAnimationPreset = useProjectStore((s) => s.applyAnimationPreset);
   const slipSelectedClip = useProjectStore((s) => s.slipSelectedClip);
   const slideSelectedClip = useProjectStore((s) => s.slideSelectedClip);
