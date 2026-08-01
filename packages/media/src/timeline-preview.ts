@@ -6,6 +6,18 @@ export function filmstripTileWidth(): number {
   return 80;
 }
 
+/** Taller tiles so timeline media lanes (≈76px) stay sharp when stretched. */
+export function filmstripTileHeight(): number {
+  return 72;
+}
+
+/** Scale+pad filter shared by filmstrip tiles and single-frame posters. */
+export function timelinePosterScaleFilter(): string {
+  const tileW = filmstripTileWidth();
+  const tileH = filmstripTileHeight();
+  return `scale=${tileW}:${tileH}:force_original_aspect_ratio=decrease,pad=${tileW}:${tileH}:(ow-iw)/2:(oh-ih)/2`;
+}
+
 /** Target fps for filmstrip sampling (~1 frame / 2s, denser for short clips). */
 export function filmstripFps(durationSec: number): number {
   const d = Math.max(0.1, durationSec);
@@ -37,6 +49,51 @@ export async function generateTimelineWaveform(
 }
 
 /**
+ * Single scaled frame for timeline clips (poster / lightweight filmstrip).
+ * Writes the same path shape as filmstrip.jpg so the editor UI stays unchanged.
+ */
+export async function generateTimelinePoster(
+  input: string,
+  output: string,
+  opts?: { atSec?: number; isImage?: boolean },
+): Promise<void> {
+  await mkdir(path.dirname(output), { recursive: true });
+  const vf = timelinePosterScaleFilter();
+
+  if (opts?.isImage) {
+    await runCommand(getFfmpegPath(), [
+      "-y",
+      "-i",
+      input,
+      "-vf",
+      vf,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "4",
+      output,
+    ]);
+    return;
+  }
+
+  const atSec = opts?.atSec ?? 1;
+  await runCommand(getFfmpegPath(), [
+    "-y",
+    "-ss",
+    String(Math.max(0, atSec)),
+    "-i",
+    input,
+    "-vf",
+    vf,
+    "-frames:v",
+    "1",
+    "-q:v",
+    "4",
+    output,
+  ]);
+}
+
+/**
  * Render a horizontal filmstrip JPG (tiled frames) for video/image clips.
  */
 export async function generateTimelineFilmstrip(
@@ -45,9 +102,7 @@ export async function generateTimelineFilmstrip(
   opts?: { durationSec?: number | null; isImage?: boolean },
 ): Promise<void> {
   await mkdir(path.dirname(output), { recursive: true });
-  const tileW = filmstripTileWidth();
-  /** Taller tiles so timeline media lanes (≈76px) stay sharp when stretched. */
-  const tileH = 72;
+  const vfBase = timelinePosterScaleFilter();
 
   if (opts?.isImage) {
     await runCommand(getFfmpegPath(), [
@@ -55,7 +110,7 @@ export async function generateTimelineFilmstrip(
       "-i",
       input,
       "-vf",
-      `scale=${tileW}:${tileH}:force_original_aspect_ratio=decrease,pad=${tileW}:${tileH}:(ow-iw)/2:(oh-ih)/2`,
+      vfBase,
       "-frames:v",
       "1",
       "-q:v",
@@ -74,7 +129,7 @@ export async function generateTimelineFilmstrip(
     "-i",
     input,
     "-vf",
-    `fps=${fps},scale=${tileW}:${tileH}:force_original_aspect_ratio=decrease,pad=${tileW}:${tileH}:(ow-iw)/2:(oh-ih)/2,tile=${tiles}x1`,
+    `fps=${fps},${vfBase},tile=${tiles}x1`,
     "-frames:v",
     "1",
     "-q:v",

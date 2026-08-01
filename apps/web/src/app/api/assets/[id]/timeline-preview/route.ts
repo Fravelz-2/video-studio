@@ -1,10 +1,12 @@
-import { createId } from "@video-studio/core";
 import {
   absoluteFromStorage,
-  appendJobLog,
   prisma,
   timelinePreviewRelPaths,
 } from "@video-studio/db";
+import {
+  generateTimelinePoster,
+  generateTimelineWaveform,
+} from "@video-studio/media";
 import { access } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
@@ -13,6 +15,9 @@ import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
+
+/** In-process lock so parallel clip mounts share one ffmpeg run per asset. */
+const inflight = new Map<string, Promise<void>>();
 
 async function fileReady(rel: string): Promise<boolean> {
   try {
@@ -23,20 +28,23 @@ async function fileReady(rel: string): Promise<boolean> {
   }
 }
 
-async function previewStatus(id: string, assetKind: string) {
+type PreviewBits = {
+  waveformReady: boolean;
+  filmstripReady: boolean;
+  /** Enough to paint the primary track for this kind. */
+  usable: boolean;
+  /** Video needs poster + wave (audio lane reuses the same asset). */
+  complete: boolean;
+};
+
+async function previewStatus(id: string, assetKind: string): Promise<PreviewBits> {
   const rel = timelinePreviewRelPaths(id);
   const needWave = assetKind === "audio" || assetKind === "video";
   const needStrip = assetKind === "video" || assetKind === "image";
 
-  const waveformReady = needWave ? await fileReady(rel.waveform) : false;
-  const filmstripReady = needStrip ? await fileReady(rel.filmstrip) : false;
+  const waveformReady = needWave ? await fileReady(rel.waveform) : true;
+  const filmstripReady = needStrip ? await fileReady(rel.filmstrip) : true;
 
-  const ready =
-    (needWave ? waveformReady : true) &&
-    (needStrip ? filmstripReady : true) &&
-    (needWave || needStrip);
-
-  // Audio only needs waveform; video needs filmstrip (waveform optional).
   const usable =
     assetKind === "audio"
       ? waveformReady
@@ -46,11 +54,132 @@ async function previewStatus(id: string, assetKind: string) {
           ? filmstripReady
           : false;
 
-  return { waveformReady, filmstripReady, ready, usable };
+  const complete =
+    assetKind === "audio"
+      ? waveformReady
+      : assetKind === "image"
+        ? filmstripReady
+        : assetKind === "video"
+          ? filmstripReady && waveformReady
+          : false;
+
+  return {
+    waveformReady: needWave ? waveformReady : false,
+    filmstripReady: needStrip ? filmstripReady : false,
+    usable,
+    complete,
+  };
 }
 
-/** Read-only status check — never enqueues work. */
-export async function GET(_req: Request, { params }: Params) {
+function readyJson(
+  id: string,
+  kind: string,
+  waveformReady: boolean,
+  filmstripReady: boolean,
+) {
+  return {
+    status: "ready" as const,
+    kind,
+    waveformUrl: waveformReady
+      ? `/api/assets/${id}/timeline/waveform.png`
+      : null,
+    filmstripUrl: filmstripReady
+      ? `/api/assets/${id}/timeline/filmstrip.jpg`
+      : null,
+  };
+}
+
+async function generateInline(asset: {
+  id: string;
+  kind: string;
+  storagePath: string;
+  probeJson: string;
+}): Promise<void> {
+  const source = absoluteFromStorage(asset.storagePath);
+  const rel = timelinePreviewRelPaths(asset.id);
+  const waveformAbs = absoluteFromStorage(rel.waveform);
+  const filmstripAbs = absoluteFromStorage(rel.filmstrip);
+  const bits = await previewStatus(asset.id, asset.kind);
+
+  let probeDuration: number | null = null;
+  try {
+    const probe = JSON.parse(asset.probeJson || "{}") as {
+      durationSec?: number | null;
+    };
+    probeDuration = probe.durationSec ?? null;
+  } catch {
+    /* ignore */
+  }
+
+  const atSec =
+    probeDuration != null && Number.isFinite(probeDuration) && probeDuration > 0
+      ? Math.min(1, Math.max(0, probeDuration * 0.1))
+      : 1;
+
+  if (asset.kind === "audio") {
+    if (!bits.waveformReady) {
+      await generateTimelineWaveform(source, waveformAbs);
+    }
+    return;
+  }
+
+  if (asset.kind === "image") {
+    if (!bits.filmstripReady) {
+      await generateTimelinePoster(source, filmstripAbs, { isImage: true });
+    }
+    return;
+  }
+
+  if (asset.kind === "video") {
+    if (!bits.filmstripReady) {
+      await generateTimelinePoster(source, filmstripAbs, { atSec });
+    }
+    // Waveform for audio tracks that share this video asset.
+    if (!bits.waveformReady) {
+      try {
+        await generateTimelineWaveform(source, waveformAbs);
+      } catch {
+        /* video without audio stream */
+      }
+    }
+  }
+}
+
+function ensureGenerating(asset: {
+  id: string;
+  kind: string;
+  storagePath: string;
+  probeJson: string;
+}): Promise<void> {
+  const existing = inflight.get(asset.id);
+  if (existing) return existing;
+  const work = generateInline(asset).finally(() => {
+    inflight.delete(asset.id);
+  });
+  inflight.set(asset.id, work);
+  return work;
+}
+
+async function parseProjectId(req: Request): Promise<string | null> {
+  const url = new URL(req.url);
+  let projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
+  if (projectIdRaw) return projectIdRaw;
+
+  const contentType = req.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) return null;
+  try {
+    const body = (await req.json()) as { projectId?: string };
+    return body.projectId?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Status check; when projectId is present and artifacts are incomplete,
+ * generates poster/waveform inline (so the editor works without a separate POST).
+ */
+export async function GET(req: Request, { params }: Params) {
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
   if (!idCheck.ok) return idCheck.response;
@@ -61,59 +190,61 @@ export async function GET(_req: Request, { params }: Params) {
     return jsonError("not found", 404);
   }
 
-  const { waveformReady, filmstripReady, usable } = await previewStatus(
-    id,
-    asset.kind,
-  );
+  let bits = await previewStatus(id, asset.kind);
+  const projectIdRaw = new URL(req.url).searchParams.get("projectId")?.trim();
 
-  if (usable) {
-    return NextResponse.json({
-      status: "ready",
-      kind: asset.kind,
-      waveformUrl: waveformReady
-        ? `/api/assets/${id}/timeline/waveform.png`
-        : null,
-      filmstripUrl: filmstripReady
-        ? `/api/assets/${id}/timeline/filmstrip.jpg`
-        : null,
-    });
-  }
-
-  const url = new URL(_req.url);
-  const projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
-  if (projectIdRaw) {
+  if (!bits.complete && projectIdRaw) {
     const projectIdCheck = requireSafeId(projectIdRaw, "project id");
     if (projectIdCheck.ok) {
-      const recent = await prisma.job.findMany({
-        where: {
-          projectId: projectIdCheck.id,
-          type: "preview",
-          status: { in: ["queued", "running"] },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 20,
+      const project = await prisma.project.findUnique({
+        where: { id: projectIdCheck.id },
       });
-      const existing = recent.find((j) => {
-        try {
-          const p = JSON.parse(j.payloadJson) as { assetId?: string };
-          return p.assetId === id;
-        } catch {
-          return false;
+      if (project) {
+        if (inflight.has(id)) {
+          return NextResponse.json(
+            {
+              status: "pending",
+              kind: asset.kind,
+              waveformUrl: null,
+              filmstripUrl: null,
+            },
+            { status: 202 },
+          );
         }
-      });
-      if (existing) {
-        return NextResponse.json(
-          {
-            status: "pending",
-            kind: asset.kind,
-            jobId: existing.id,
-            waveformUrl: null,
-            filmstripUrl: null,
-          },
-          { status: 202 },
-        );
+        try {
+          await ensureGenerating(asset);
+          bits = await previewStatus(id, asset.kind);
+        } catch {
+          return NextResponse.json(
+            {
+              status: "error",
+              kind: asset.kind,
+              waveformUrl: null,
+              filmstripUrl: null,
+            },
+            { status: 500 },
+          );
+        }
       }
     }
+  }
+
+  if (bits.usable) {
+    return NextResponse.json(
+      readyJson(id, asset.kind, bits.waveformReady, bits.filmstripReady),
+    );
+  }
+
+  if (inflight.has(id)) {
+    return NextResponse.json(
+      {
+        status: "pending",
+        kind: asset.kind,
+        waveformUrl: null,
+        filmstripUrl: null,
+      },
+      { status: 202 },
+    );
   }
 
   return NextResponse.json({
@@ -124,7 +255,7 @@ export async function GET(_req: Request, { params }: Params) {
   });
 }
 
-/** Enqueue timeline preview generation (side-effecting). */
+/** Generate timeline poster / waveform inline (side-effecting). */
 export async function POST(req: Request, { params }: Params) {
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
@@ -136,27 +267,13 @@ export async function POST(req: Request, { params }: Params) {
     return jsonError("not found", 404);
   }
 
-  let projectIdRaw: string | null = null;
-  const contentType = req.headers.get("content-type") || "";
-  if (contentType.includes("application/json")) {
-    try {
-      const body = (await req.json()) as { projectId?: string };
-      projectIdRaw = body.projectId?.trim() || null;
-    } catch {
-      projectIdRaw = null;
-    }
-  }
-  if (!projectIdRaw) {
-    const url = new URL(req.url);
-    projectIdRaw = url.searchParams.get("projectId")?.trim() || null;
-  }
-
+  const projectIdRaw = await parseProjectId(req);
   if (!projectIdRaw) {
     return NextResponse.json(
       {
         status: "missing",
         kind: asset.kind,
-        error: "projectId required to enqueue preview generation",
+        error: "projectId required to generate preview",
       },
       { status: 400 },
     );
@@ -171,101 +288,47 @@ export async function POST(req: Request, { params }: Params) {
     return jsonError("project not found", 404);
   }
 
-  const { waveformReady, filmstripReady, ready, usable } = await previewStatus(
-    id,
-    asset.kind,
-  );
-
-  if (usable) {
-    return NextResponse.json({
-      status: "ready",
-      kind: asset.kind,
-      waveformUrl: waveformReady
-        ? `/api/assets/${id}/timeline/waveform.png`
-        : null,
-      filmstripUrl: filmstripReady
-        ? `/api/assets/${id}/timeline/filmstrip.jpg`
-        : null,
-    });
-  }
-
-  // Dedup queued/running preview jobs for this asset.
-  const recent = await prisma.job.findMany({
-    where: {
-      projectId,
-      type: "preview",
-      status: { in: ["queued", "running"] },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-  });
-  const existing = recent.find((j) => {
-    try {
-      const p = JSON.parse(j.payloadJson) as { assetId?: string };
-      return p.assetId === id;
-    } catch {
-      return false;
-    }
-  });
-
-  if (existing) {
+  const before = await previewStatus(id, asset.kind);
+  if (before.complete) {
     return NextResponse.json(
-      {
-        status: "pending",
-        kind: asset.kind,
-        jobId: existing.id,
-        waveformUrl: null,
-        filmstripUrl: null,
-      },
-      { status: 202 },
+      readyJson(id, asset.kind, before.waveformReady, before.filmstripReady),
     );
   }
 
   const limited = enforceMutationRateLimit(req, "timeline-preview");
   if (limited) return limited;
 
-  const jobId = createId();
-  await prisma.job.create({
-    data: {
-      id: jobId,
-      projectId,
-      type: "preview",
-      status: "queued",
-      progress: 0,
-      payloadJson: JSON.stringify({
-        assetId: id,
-        steps: [{ key: "timeline-preview" }],
-      }),
-      steps: {
-        create: [
-          {
-            id: createId(),
-            key: "timeline-preview",
-            status: "queued",
-            progress: 0,
-            sortOrder: 0,
-          },
-        ],
+  try {
+    await ensureGenerating(asset);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "preview failed";
+    return NextResponse.json(
+      {
+        status: "error",
+        kind: asset.kind,
+        error: message,
+        waveformUrl: null,
+        filmstripUrl: null,
       },
-    },
-  });
-  await appendJobLog("job.queued", {
-    jobId,
-    type: "preview",
-    assetId: id,
-  });
+      { status: 500 },
+    );
+  }
+
+  const after = await previewStatus(id, asset.kind);
+  if (!after.usable) {
+    return NextResponse.json(
+      {
+        status: "error",
+        kind: asset.kind,
+        error: "preview artifacts missing after generation",
+        waveformUrl: null,
+        filmstripUrl: null,
+      },
+      { status: 500 },
+    );
+  }
 
   return NextResponse.json(
-    {
-      status: "pending",
-      kind: asset.kind,
-      jobId,
-      waveformUrl: null,
-      filmstripUrl: null,
-      hint: ready
-        ? undefined
-        : "Run `pnpm worker` to generate timeline previews",
-    },
-    { status: 202 },
+    readyJson(id, asset.kind, after.waveformReady, after.filmstripReady),
   );
 }

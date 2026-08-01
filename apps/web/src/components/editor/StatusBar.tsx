@@ -39,7 +39,7 @@ export function StatusBar() {
     }
 
     void check();
-    const t = window.setInterval(() => void check(), 8_000);
+    const t = window.setInterval(() => void check(), 30_000);
     return () => {
       cancelled = true;
       window.clearInterval(t);

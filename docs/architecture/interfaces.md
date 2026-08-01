@@ -230,7 +230,8 @@ Auth: `Authorization: Bearer ${STUDIO_API_TOKEN}` (or `?token=`). Agent-facing d
 | POST | `/api/projects/from-prompt` | `{ prompt, name? }` → draft project |
 | GET | `/api/assets` | list (≤50) |
 | POST | `/api/assets` | multipart `file` (+ optional `projectId`) → `Asset` (+ project) |
-| GET | `/api/assets/:id/timeline-preview` | preview status / enqueue |
+| GET | `/api/assets/:id/timeline-preview` | preview status |
+| POST | `/api/assets/:id/timeline-preview` | generate poster / waveform inline |
 | GET | `/api/assets/:id/timeline/:file` | waveform / filmstrip |
 | GET | `/api/media/:assetId` | stream source file |
 | GET | `/api/jobs` | list (≤30) + steps |

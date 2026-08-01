@@ -44,5 +44,6 @@ Hasta 50 assets recientes.
 
 ## Preview de timeline
 
-- `GET /api/assets/:id/timeline-preview?projectId=...` — estado; puede encolar job `preview` (202).
+- `GET /api/assets/:id/timeline-preview?projectId=...` — estado (`ready` / `missing` / `pending`).
+- `POST /api/assets/:id/timeline-preview` — genera poster (1 frame) y/o waveform inline (ffmpeg).
 - `GET /api/assets/:id/timeline/waveform.png` | `filmstrip.jpg` — ficheros generados.

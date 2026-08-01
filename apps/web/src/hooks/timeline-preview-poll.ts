@@ -1,6 +1,6 @@
 /** Polling policy for timeline filmstrip/waveform generation. */
 export const TIMELINE_PREVIEW_POLL_MS = 2500;
-/** ~60s of waiting before giving up (worker may be down). */
+/** ~60s budget if generation is still pending (rare with inline POST). */
 export const TIMELINE_PREVIEW_MAX_POLLS = 24;
 
 export type TimelinePreviewPollDecision =

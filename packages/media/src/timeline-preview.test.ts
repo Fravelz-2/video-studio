@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { filmstripFps, filmstripTileWidth } from "./timeline-preview";
+import {
+  filmstripFps,
+  filmstripTileHeight,
+  filmstripTileWidth,
+  timelinePosterScaleFilter,
+} from "./timeline-preview";
 
 describe("filmstripFps", () => {
   it("aims ~1 tile per 2s capped", () => {
@@ -13,5 +18,15 @@ describe("filmstripFps", () => {
 describe("filmstripTileWidth", () => {
   it("keeps tiles readable on the timeline", () => {
     assert.equal(filmstripTileWidth(), 80);
+  });
+});
+
+describe("timeline poster", () => {
+  it("uses the same tile size as filmstrip strips", () => {
+    assert.equal(filmstripTileHeight(), 72);
+    assert.match(
+      timelinePosterScaleFilter(),
+      new RegExp(`scale=${filmstripTileWidth()}:${filmstripTileHeight()}`),
+    );
   });
 });

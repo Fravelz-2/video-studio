@@ -60,7 +60,7 @@ export async function GET(_req: Request, { params }: Params) {
     headers: {
       "Content-Type": contentType,
       "Content-Length": String(st.size),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, max-age=60, must-revalidate",
     },
   });
 }

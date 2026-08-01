@@ -22,6 +22,7 @@
     "@types/three": "^0.185.1",
     "@video-studio/core": "workspace:*",
     "@video-studio/db": "workspace:^",
+    "@video-studio/media": "workspace:*",
     "hotkeys-js": "^4.0.4",
     "mediabunny": "^1.51.0",
     "nanoid": "^6.0.0",

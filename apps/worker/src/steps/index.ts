@@ -25,7 +25,7 @@ import {
   wordsToCues,
   writeDrawtextFile,
   writeSrtFile,
-  generateTimelineFilmstrip,
+  generateTimelinePoster,
   generateTimelineWaveform,
   getFfmpegPath,
   getPythonBin,
@@ -375,15 +375,20 @@ const timelinePreview: StepHandler = async (ctx) => {
     });
   } else if (kind === "video") {
     await ctx.updateProgress(30);
-    await generateTimelineFilmstrip(ctx.sourcePath, filmstripAbs, {
-      durationSec: probeDuration,
+    await generateTimelinePoster(ctx.sourcePath, filmstripAbs, {
+      atSec:
+        probeDuration != null &&
+        Number.isFinite(probeDuration) &&
+        probeDuration > 0
+          ? Math.min(1, Math.max(0, probeDuration * 0.1))
+          : 1,
     });
     artifacts.push({
       kind: "image",
       path: relativeToStorage(filmstripAbs),
       label: "timeline-filmstrip",
     });
-    // Optional waveform under the filmstrip when audio exists — best-effort.
+    // Waveform for audio tracks that share this video asset.
     try {
       await ctx.updateProgress(70);
       await generateTimelineWaveform(ctx.sourcePath, waveformAbs);
@@ -397,7 +402,7 @@ const timelinePreview: StepHandler = async (ctx) => {
     }
   } else if (kind === "image") {
     await ctx.updateProgress(40);
-    await generateTimelineFilmstrip(ctx.sourcePath, filmstripAbs, {
+    await generateTimelinePoster(ctx.sourcePath, filmstripAbs, {
       isImage: true,
     });
     artifacts.push({

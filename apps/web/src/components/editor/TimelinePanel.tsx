@@ -355,114 +355,137 @@ export function TimelinePanel() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
-        <div className="w-36 shrink-0">
-          <div className="mb-0.5 flex h-4 items-center px-2 text-[10px] text-muted">
-            In/Out
-          </div>
-          <div className="mb-[var(--layout-gap)] h-6 bg-panel-elevated" />
-          {hasElements
-            ? elementLanes.map((el, i) => (
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-auto"
+      >
+        <div className="flex min-w-full">
+          {/* Gutter scrolls vertically with lanes; sticky on horizontal pan. */}
+          <div className="sticky left-0 z-30 w-36 shrink-0 self-start border-r border-border bg-panel">
+            <div className="mb-0.5 flex h-4 items-center px-2 text-[10px] text-muted">
+              In/Out
+            </div>
+            <div className="mb-[var(--layout-gap)] h-6 bg-panel-elevated" />
+            {hasElements
+              ? elementLanes.map((el, i) => (
+                  <div
+                    key={el.id}
+                    className="mb-px flex items-center gap-1 bg-panel px-2"
+                    style={{ height: ELEMENT_ROW_H }}
+                    title={elementLabel(el)}
+                  >
+                    <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                    <span className="truncate text-base text-muted">
+                      E{i + 1} · {elementLabel(el)}
+                    </span>
+                  </div>
+                ))
+              : null}
+            {project.tracks.map((track) => {
+              const TypeIcon =
+                track.type === "audio"
+                  ? IconMusic
+                  : track.type === "overlay"
+                    ? IconLayers2
+                    : IconFilm;
+              return (
                 <div
-                  key={el.id}
+                  key={track.id}
                   className="mb-px flex items-center gap-1 bg-panel px-2"
-                  style={{ height: ELEMENT_ROW_H }}
-                  title={elementLabel(el)}
+                  style={{ height: TRACK_ROW_H }}
                 >
-                  <IconLayers2 className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+                  <TypeIcon
+                    className="h-3.5 w-3.5 shrink-0 text-muted"
+                    aria-hidden
+                  />
+                  <button
+                    type="button"
+                    title={track.hidden ? "Mostrar" : "Ocultar"}
+                    onClick={() =>
+                      setTrackFlags(track.id, { hidden: !track.hidden })
+                    }
+                    className="rounded p-0.5 text-muted hover:text-foreground"
+                  >
+                    {track.hidden ? (
+                      <IconEyeOff className="h-3.5 w-3.5" />
+                    ) : (
+                      <IconEye className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    title={track.locked ? "Desbloquear" : "Bloquear"}
+                    onClick={() =>
+                      setTrackFlags(track.id, { locked: !track.locked })
+                    }
+                    className="rounded p-0.5 text-muted hover:text-foreground"
+                  >
+                    {track.locked ? (
+                      <IconLock className="h-3.5 w-3.5" />
+                    ) : (
+                      <IconLockOpen className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                   <span className="truncate text-base text-muted">
-                    E{i + 1} · {elementLabel(el)}
+                    {track.name}
                   </span>
                 </div>
-              ))
-            : null}
-          {project.tracks.map((track) => (
-            <div
-              key={track.id}
-              className="mb-px flex items-center gap-1 bg-panel px-2"
-              style={{ height: TRACK_ROW_H }}
-            >
+              );
+            })}
+            <div className="relative mt-1 px-1 pb-2">
               <button
                 type="button"
-                title={track.hidden ? "Mostrar" : "Ocultar"}
-                onClick={() =>
-                  setTrackFlags(track.id, { hidden: !track.hidden })
-                }
-                className="rounded p-0.5 text-muted hover:text-foreground"
+                title="Agregar pista"
+                aria-expanded={addMenuOpen}
+                onClick={() => setAddMenuOpen((v) => !v)}
+                className="flex w-full items-center justify-center gap-1 rounded border border-dashed border-border py-1.5 text-base text-muted hover:border-accent hover:text-accent"
               >
-                {track.hidden ? (
-                  <IconEyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <IconEye className="h-3.5 w-3.5" />
-                )}
+                <IconPlus className="h-3.5 w-3.5" />
+                Pista
               </button>
-              <button
-                type="button"
-                title={track.locked ? "Desbloquear" : "Bloquear"}
-                onClick={() =>
-                  setTrackFlags(track.id, { locked: !track.locked })
-                }
-                className="rounded p-0.5 text-muted hover:text-foreground"
-              >
-                {track.locked ? (
-                  <IconLock className="h-3.5 w-3.5" />
-                ) : (
-                  <IconLockOpen className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <span className="truncate text-base text-muted">{track.name}</span>
+              {addMenuOpen ? (
+                <div className="absolute left-0 top-full z-20 mt-1 w-full overflow-hidden rounded-md border border-border bg-panel-elevated shadow-lg">
+                  {(
+                    [
+                      {
+                        type: "video" as const,
+                        label: "Video",
+                        Icon: IconFilm,
+                      },
+                      {
+                        type: "overlay" as const,
+                        label: "Overlay",
+                        Icon: IconLayers2,
+                      },
+                      {
+                        type: "audio" as const,
+                        label: "Audio",
+                        Icon: IconMusic,
+                      },
+                    ] as const
+                  ).map(({ type, label, Icon }) => (
+                    <button
+                      key={type}
+                      type="button"
+                      className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-base text-muted hover:bg-panel hover:text-foreground"
+                      onClick={() => {
+                        addTrack(type);
+                        setAddMenuOpen(false);
+                      }}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
-          ))}
-          <div className="relative mt-1 px-1">
-            <button
-              type="button"
-              title="Agregar pista"
-              aria-expanded={addMenuOpen}
-              onClick={() => setAddMenuOpen((v) => !v)}
-              className="flex w-full items-center justify-center gap-1 rounded border border-dashed border-border py-1.5 text-base text-muted hover:border-accent hover:text-accent"
-            >
-              <IconPlus className="h-3.5 w-3.5" />
-              Pista
-            </button>
-            {addMenuOpen ? (
-              <div className="absolute left-0 top-full z-20 mt-1 w-full overflow-hidden rounded-md border border-border bg-panel-elevated shadow-lg">
-                {(
-                  [
-                    { type: "video" as const, label: "Video", Icon: IconFilm },
-                    {
-                      type: "overlay" as const,
-                      label: "Overlay",
-                      Icon: IconLayers2,
-                    },
-                    { type: "audio" as const, label: "Audio", Icon: IconMusic },
-                  ] as const
-                ).map(({ type, label, Icon }) => (
-                  <button
-                    key={type}
-                    type="button"
-                    className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-base text-muted hover:bg-panel hover:text-foreground"
-                    onClick={() => {
-                      addTrack(type);
-                      setAddMenuOpen(false);
-                    }}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
-        </div>
 
-        <div
-          ref={scrollRef}
-          className="min-w-0 flex-1 overflow-auto"
-        >
           <div
             ref={timelineBodyRef}
-            className={`relative ${activeTool === "razor" ? "cursor-col-resize" : ""}`}
-            style={{ width: widthPx, minWidth: "100%" }}
+            className={`relative min-w-0 flex-1 ${activeTool === "razor" ? "cursor-col-resize" : ""}`}
+            style={{ width: widthPx, minWidth: widthPx }}
             onPointerMove={(e) => {
               if (activeTool !== "razor") return;
               const fps = project.fps || 30;

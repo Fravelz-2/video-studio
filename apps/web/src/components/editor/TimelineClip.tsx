@@ -85,12 +85,9 @@ export function TimelineClip({
     !showFilmstrip && asset?.kind === "image"
       ? mediaApiUrl(asset.id)
       : null;
-  const showWaveform = Boolean(preview.waveformUrl) && (
-    track.type === "audio" ||
-    asset?.kind === "audio" ||
-    // Soft waveform under filmstrip on A/V clips
-    (showFilmstrip && asset?.kind === "video")
-  );
+  const showWaveform =
+    Boolean(preview.waveformUrl) &&
+    (track.type === "audio" || asset?.kind === "audio");
   const hasVisualPreview =
     showFilmstrip || showWaveform || Boolean(imageFallbackUrl);
 
@@ -323,8 +320,8 @@ export function TimelineClip({
           style={{
             backgroundImage: `url(${preview.filmstripUrl})`,
             backgroundRepeat: "repeat-x",
-            backgroundSize: `${previewFullWidthPx}px 100%`,
-            backgroundPosition: `${-previewOffsetPx}px 0`,
+            backgroundSize: "auto 100%",
+            backgroundPosition: "left center",
           }}
         />
       ) : imageFallbackUrl ? (
@@ -342,9 +339,7 @@ export function TimelineClip({
       {showWaveform ? (
         <span
           aria-hidden
-          className={`pointer-events-none absolute inset-x-0 opacity-95 ${
-            showFilmstrip ? "bottom-0 top-1/2" : "inset-0"
-          }`}
+          className="pointer-events-none absolute inset-0 opacity-95"
           style={{
             backgroundImage: `url(${preview.waveformUrl})`,
             backgroundRepeat: "no-repeat",
