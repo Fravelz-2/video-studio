@@ -505,38 +505,32 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                 updateCanvasElement(selectedEl.id, { rotation: v })
               }
             />
-            <div className="grid grid-cols-2 gap-2">
-              <div className="text-base text-muted">
-                <span className="mb-1 flex items-center justify-between">
-                  <span>Ancho</span>
-                  <EditableNumber
-                    value={Math.round(selectedEl.width)}
-                    display={`${Math.round(selectedEl.width)}%`}
-                    min={1}
-                    max={200}
-                    step={1}
-                    onChange={(n) =>
-                      updateCanvasElement(selectedEl.id, { width: n })
-                    }
-                  />
-                </span>
-              </div>
-              <div className="text-base text-muted">
-                <span className="mb-1 flex items-center justify-between">
-                  <span>Alto</span>
-                  <EditableNumber
-                    value={Math.round(selectedEl.height)}
-                    display={`${Math.round(selectedEl.height)}%`}
-                    min={1}
-                    max={200}
-                    step={1}
-                    onChange={(n) =>
-                      updateCanvasElement(selectedEl.id, { height: n })
-                    }
-                  />
-                </span>
-              </div>
-            </div>
+            <SliderRow
+              label="Ancho"
+              keyframeProperty="width"
+              keyframeScope="canvas"
+              value={selectedEl.width}
+              min={1}
+              max={200}
+              step={1}
+              display={`${Math.round(selectedEl.width)}%`}
+              onChange={(v) =>
+                updateCanvasElement(selectedEl.id, { width: v })
+              }
+            />
+            <SliderRow
+              label="Alto"
+              keyframeProperty="height"
+              keyframeScope="canvas"
+              value={selectedEl.height}
+              min={1}
+              max={200}
+              step={1}
+              display={`${Math.round(selectedEl.height)}%`}
+              onChange={(v) =>
+                updateCanvasElement(selectedEl.id, { height: v })
+              }
+            />
             {selectedEl.type === "text" ? (
               <>
                 <label className="block text-base text-muted">

@@ -19,6 +19,7 @@ import {
   useCatalogElementDraggable,
   type StudioCatalogElementDragData,
 } from "@/lib/drag-and-drop";
+import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import {
   getSelectedClip,
   getStudio,
@@ -465,6 +466,19 @@ export function CaptionsPanel() {
                             start: Math.max(0, start),
                           });
                       }}
+                      onKeyDown={(e) => {
+                        const next = handleNumberArrowKey(e, {
+                          value: selectedCaption.start,
+                          step: 0.05,
+                          min: 0,
+                        });
+                        if (next == null) return;
+                        useProjectStore
+                          .getState()
+                          .trimClipById(selectedCaption.id, {
+                            start: next,
+                          });
+                      }}
                     />
                   </label>
                   <label>
@@ -481,6 +495,17 @@ export function CaptionsPanel() {
                         if (d === undefined || !Number.isFinite(d) || d < 0.1) return;
                         trimSelectedClip({
                           out: selectedCaption.in + d,
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        const next = handleNumberArrowKey(e, {
+                          value: selectedCaption.duration,
+                          step: 0.05,
+                          min: 0.1,
+                        });
+                        if (next == null) return;
+                        trimSelectedClip({
+                          out: selectedCaption.in + next,
                         });
                       }}
                     />

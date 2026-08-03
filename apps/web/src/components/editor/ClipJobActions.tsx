@@ -2,6 +2,7 @@
 
 import { MIN_HIGHLIGHT_DURATION_SEC } from "@video-studio/core";
 import { useCallback, useEffect, useState } from "react";
+import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import { apiFetch } from "@/lib/api-fetch";
 import { exportApiUrl } from "@/lib/media-url";
 
@@ -205,6 +206,23 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
                           return next;
                         });
                       }}
+                      onKeyDown={(e) => {
+                        const nextVal = handleNumberArrowKey(e, {
+                          value: h.start,
+                          step: 0.1,
+                          min: 0,
+                        });
+                        if (nextVal == null) return;
+                        setEdited((prev) => {
+                          const base = prev ?? highlights.map((x) => ({ ...x }));
+                          const next = [...base];
+                          next[i] = {
+                            ...next[i],
+                            start: nextVal,
+                          };
+                          return next;
+                        });
+                      }}
                       className="mt-0.5 w-full rounded border border-border bg-panel px-2 py-1 font-mono text-base"
                     />
                   </label>
@@ -226,6 +244,23 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
                           next[i] = {
                             ...next[i],
                             end: v,
+                          };
+                          return next;
+                        });
+                      }}
+                      onKeyDown={(e) => {
+                        const nextVal = handleNumberArrowKey(e, {
+                          value: h.end,
+                          step: 0.1,
+                          min: 0,
+                        });
+                        if (nextVal == null) return;
+                        setEdited((prev) => {
+                          const base = prev ?? highlights.map((x) => ({ ...x }));
+                          const next = [...base];
+                          next[i] = {
+                            ...next[i],
+                            end: nextVal,
                           };
                           return next;
                         });

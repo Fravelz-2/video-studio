@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import { apiFetch } from "@/lib/api-fetch";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import type { EditorAsset } from "@/stores/project-store";
@@ -695,6 +696,7 @@ export function RecordingPanel({ projectId }: Props) {
                       type="number"
                       min={0}
                       max={100}
+                      step={1}
                       disabled={busy}
                       value={customPip[key]}
                       onChange={(e) =>
@@ -703,6 +705,16 @@ export function RecordingPanel({ projectId }: Props) {
                           [key]: Number(e.target.value),
                         }))
                       }
+                      onKeyDown={(e) => {
+                        const next = handleNumberArrowKey(e, {
+                          value: customPip[key],
+                          step: 1,
+                          min: 0,
+                          max: 100,
+                        });
+                        if (next == null) return;
+                        setCustomPip((prev) => ({ ...prev, [key]: next }));
+                      }}
                       className="mt-0.5 w-full rounded border border-border bg-panel px-1.5 py-1 text-xs text-foreground outline-none focus:border-accent"
                     />
                   </label>
@@ -807,6 +819,7 @@ export function RecordingPanel({ projectId }: Props) {
               type="number"
               min={0}
               max={120}
+              step={1}
               disabled={busy}
               value={customCountdown}
               onChange={(e) => {
@@ -815,6 +828,16 @@ export function RecordingPanel({ projectId }: Props) {
                 const n = Number(raw);
                 if (!Number.isFinite(n)) return;
                 setCustomCountdown(n);
+              }}
+              onKeyDown={(e) => {
+                const next = handleNumberArrowKey(e, {
+                  value: customCountdown,
+                  step: 1,
+                  min: 0,
+                  max: 120,
+                });
+                if (next == null) return;
+                setCustomCountdown(next);
               }}
               className="w-20 rounded-md border border-border bg-panel-elevated px-2 py-1 text-xs text-foreground outline-none focus:border-accent disabled:opacity-50"
             />

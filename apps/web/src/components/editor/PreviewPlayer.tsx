@@ -14,6 +14,7 @@ import {
   IconSkipForward,
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
+import { PlaybackSpeedControl } from "@/components/editor/PlaybackSpeedControl";
 import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
 import { mediaApiUrl } from "@/lib/media-url";
@@ -792,9 +793,6 @@ export function PreviewPlayer() {
       <div className="flex items-center gap-3 px-3 py-1.5">
         <h2 className="text-xs font-medium text-muted">Reproductor</h2>
         <PlayerSourceSwitcher />
-        {timelineMode && playbackRate !== 1 ? (
-          <span className="text-base text-accent">{playbackRate}x</span>
-        ) : null}
       </div>
 
       {!timelineMode && mediaPreview ? (
@@ -982,6 +980,7 @@ export function PreviewPlayer() {
             </button>
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-1 sm:gap-2">
+            <PlaybackSpeedControl />
             <button
               type="button"
               title="Abrir fotograma en Photo"

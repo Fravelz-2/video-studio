@@ -8,6 +8,7 @@ import {
   outputSizeForPreset,
   type PhotoPresetId,
 } from "@video-studio/core";
+import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import { downloadBlob } from "@/lib/openvid/draw-frame";
 import { consumePhotoHandoff } from "@/lib/photo-handoff";
 import { resolvePhotoCrop } from "@/lib/photo-render";
@@ -360,6 +361,7 @@ export function PhotoShell() {
                   <input
                     type="number"
                     min={1}
+                    step={1}
                     value={customWidth}
                     onChange={(e) => {
                       const raw = e.target.value;
@@ -367,6 +369,15 @@ export function PhotoShell() {
                       const w = Number(raw);
                       if (!Number.isFinite(w)) return;
                       setCustomSize(w, customHeight);
+                    }}
+                    onKeyDown={(e) => {
+                      const next = handleNumberArrowKey(e, {
+                        value: customWidth,
+                        step: 1,
+                        min: 1,
+                      });
+                      if (next == null) return;
+                      setCustomSize(next, customHeight);
                     }}
                     className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
                   />
@@ -376,6 +387,7 @@ export function PhotoShell() {
                   <input
                     type="number"
                     min={1}
+                    step={1}
                     value={customHeight}
                     onChange={(e) => {
                       const raw = e.target.value;
@@ -383,6 +395,15 @@ export function PhotoShell() {
                       const h = Number(raw);
                       if (!Number.isFinite(h)) return;
                       setCustomSize(customWidth, h);
+                    }}
+                    onKeyDown={(e) => {
+                      const next = handleNumberArrowKey(e, {
+                        value: customHeight,
+                        step: 1,
+                        min: 1,
+                      });
+                      if (next == null) return;
+                      setCustomSize(customWidth, next);
                     }}
                     className="rounded border border-border bg-background px-2 py-1 text-xs text-foreground"
                   />

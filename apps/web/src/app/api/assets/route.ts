@@ -85,7 +85,20 @@ export async function POST(req: Request) {
   const limited = enforceMutationRateLimit(req, "assets");
   if (limited) return limited;
 
-  const form = await req.formData();
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    // Usually truncated by experimental.proxyClientMaxBodySize when proxy.ts
+    // buffers /api/* — see next.config.ts. Surface 413 instead of a 500.
+    return NextResponse.json(
+      {
+        error: "failed to parse upload body (file may exceed proxy body limit)",
+        maxBytes: maxUploadBytes(),
+      },
+      { status: 413 },
+    );
+  }
   const file = form.get("file");
   if (!(file instanceof File)) {
     return jsonError("file required", 400);

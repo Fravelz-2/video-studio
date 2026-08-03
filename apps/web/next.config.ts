@@ -70,6 +70,13 @@ const nextConfig: NextConfig = {
   // if using `dev:turbo`, keep the disk cache off to limit growth.
   experimental: {
     turbopackFileSystemCacheForDev: false,
+    // proxy.ts matches /api/* and buffers the request body (default 10MB).
+    // Truncation breaks multipart FormData parsing on large media uploads.
+    // Keep in sync with MAX_UPLOAD_BYTES (default 500 MiB).
+    proxyClientMaxBodySize:
+      Number(process.env.MAX_UPLOAD_BYTES) > 0
+        ? Number(process.env.MAX_UPLOAD_BYTES)
+        : 524_288_000,
   },
   // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
   // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.

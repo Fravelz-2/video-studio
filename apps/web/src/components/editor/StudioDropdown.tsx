@@ -14,6 +14,8 @@ type DropdownProps = {
   onClose: () => void;
   children: ReactNode;
   align?: "left" | "right";
+  /** Open below (default) or above the trigger — useful on bottom toolbars */
+  side?: "bottom" | "top";
   className?: string;
   /** DOM id of this menu panel (for aria-controls on the trigger) */
   id?: string;
@@ -26,6 +28,7 @@ export function StudioDropdown({
   onClose,
   children,
   align = "left",
+  side = "bottom",
   className = "",
   id: idProp,
   triggerId,
@@ -122,9 +125,9 @@ export function StudioDropdown({
       id={menuId}
       role="menu"
       aria-labelledby={triggerId}
-      className={`absolute top-full z-50 mt-1 min-w-[220px] rounded-[var(--panel-radius)] border border-border bg-panel py-1 shadow-xl ${
-        align === "right" ? "right-0" : "left-0"
-      } ${className}`}
+      className={`absolute z-50 min-w-[220px] rounded-[var(--panel-radius)] border border-border bg-panel py-1 shadow-xl ${
+        side === "top" ? "bottom-full mb-1" : "top-full mt-1"
+      } ${align === "right" ? "right-0" : "left-0"} ${className}`}
     >
       {children}
     </div>
@@ -136,16 +139,19 @@ export function DropdownItem({
   hint,
   onClick,
   danger,
+  active,
 }: {
   label: string;
   hint?: string;
   onClick: () => void;
   danger?: boolean;
+  active?: boolean;
 }) {
   return (
     <button
       type="button"
       role="menuitem"
+      aria-checked={active || undefined}
       onClick={onClick}
       onKeyDown={(e: ReactKeyboardEvent) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -154,7 +160,11 @@ export function DropdownItem({
         }
       }}
       className={`flex w-full flex-col items-start px-3 py-2 text-left outline-none hover:bg-panel-elevated focus-visible:bg-panel-elevated ${
-        danger ? "text-danger" : "text-foreground"
+        danger
+          ? "text-danger"
+          : active
+            ? "bg-accent-soft text-accent"
+            : "text-foreground"
       }`}
     >
       <span className="text-xs font-medium">{label}</span>

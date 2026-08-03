@@ -29,6 +29,16 @@ storage/models/**
 !storage/models/.gitkeep
 storage/*.db
 storage/*.db-journal
+storage/posters/**
+!storage/posters/.gitkeep
+storage/music/**
+!storage/music/.gitkeep
+
+# Prisma CLI mistake path (app uses repo-root storage/dev.db)
+prisma/storage/
+
+# Local Python venv (Whisper / opencv sidecars)
+.venv/
 
 # Generated Prisma client
 packages/db/src/generated

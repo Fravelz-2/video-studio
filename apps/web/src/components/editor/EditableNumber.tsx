@@ -1,6 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import {
+  clamp,
+  formatNudgeDraft,
+  handleNumberArrowKey,
+  parseNumericDraft,
+  snap,
+} from "@/components/editor/nudgeNumber";
 
 type Props = {
   value: number;
@@ -25,21 +32,6 @@ function formatDefault(value: number, step: number, suffix: string): string {
   return `${n}${suffix}`;
 }
 
-function clamp(n: number, min?: number, max?: number): number {
-  let v = n;
-  if (min != null) v = Math.max(min, v);
-  if (max != null) v = Math.min(max, v);
-  return v;
-}
-
-function snap(n: number, step?: number): number {
-  if (step == null || step <= 0) return n;
-  const rounded = Math.round(n / step) * step;
-  const decimals =
-    step < 1 ? Math.min(6, Math.ceil(-Math.log10(step)) + 1) : 0;
-  return decimals > 0 ? Number(rounded.toFixed(decimals)) : rounded;
-}
-
 /**
  * Click-to-edit numeric readout used next to sliders (CapCut-style).
  */
@@ -60,6 +52,7 @@ export function EditableNumber({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const nudgingRef = useRef(false);
 
   const shown = display ?? formatDefault(value, step, suffix);
 
@@ -69,22 +62,33 @@ export function EditableNumber({
     }
   }, [editing]);
 
+  function endNudgeGesture() {
+    if (!nudgingRef.current) return;
+    nudgingRef.current = false;
+    onGestureEnd?.();
+  }
+
+  function applyNudge(next: number) {
+    if (!nudgingRef.current) {
+      nudgingRef.current = true;
+      onGestureStart?.();
+    }
+    onChange(next);
+  }
+
   function startEdit(e: React.MouseEvent | React.KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     if (disabled) return;
-    setDraft(
-      step < 1 && step > 0
-        ? String(Number(value.toFixed(Math.ceil(-Math.log10(step)))))
-        : String(Math.round(value)),
-    );
+    endNudgeGesture();
+    setDraft(formatNudgeDraft(value, step));
     setEditing(true);
   }
 
   function commit() {
-    const raw = draft.trim().replace(",", ".").replace(/%$/, "").replace(/°$/, "");
-    const n = Number(raw);
-    if (!Number.isFinite(n)) {
+    endNudgeGesture();
+    const n = parseNumericDraft(draft);
+    if (n == null) {
       setEditing(false);
       return;
     }
@@ -95,7 +99,14 @@ export function EditableNumber({
   }
 
   function cancel() {
+    endNudgeGesture();
     setEditing(false);
+  }
+
+  function onArrowKeyUp(e: React.KeyboardEvent) {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      endNudgeGesture();
+    }
   }
 
   if (editing) {
@@ -107,18 +118,40 @@ export function EditableNumber({
         value={draft}
         aria-label={title}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => commit()}
+        onBlur={() => {
+          if (nudgingRef.current) {
+            endNudgeGesture();
+            setEditing(false);
+            return;
+          }
+          commit();
+        }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Enter") {
             e.preventDefault();
             commit();
-          } else if (e.key === "Escape") {
+            return;
+          }
+          if (e.key === "Escape") {
             e.preventDefault();
             cancel();
+            return;
           }
+          const parsed = parseNumericDraft(draft);
+          const base = parsed ?? value;
+          const next = handleNumberArrowKey(e, {
+            value: base,
+            step,
+            min,
+            max,
+          });
+          if (next == null) return;
+          applyNudge(next);
+          setDraft(formatNudgeDraft(next, step));
         }}
+        onKeyUp={onArrowKeyUp}
         className={`w-14 rounded border border-accent bg-panel-elevated px-1 py-0 text-right font-mono text-foreground outline-none ${className}`}
       />
     );
@@ -131,9 +164,17 @@ export function EditableNumber({
       title={title}
       aria-label={`${title}: ${shown}`}
       onClick={startEdit}
+      onBlur={endNudgeGesture}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") startEdit(e);
+        if (e.key === "Enter" || e.key === " ") {
+          startEdit(e);
+          return;
+        }
+        const next = handleNumberArrowKey(e, { value, step, min, max });
+        if (next == null) return;
+        applyNudge(next);
       }}
+      onKeyUp={onArrowKeyUp}
       className={`rounded px-0.5 font-mono text-foreground hover:bg-accent/20 disabled:opacity-50 ${className}`}
     >
       {shown}

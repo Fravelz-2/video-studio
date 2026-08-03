@@ -4,6 +4,7 @@ import { PRESETS } from "@video-studio/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
 import { exportApiUrl } from "@/lib/media-url";
@@ -682,6 +683,25 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                                 return next;
                               });
                             }}
+                            onKeyDown={(e) => {
+                              const nextVal = handleNumberArrowKey(e, {
+                                value: h.start,
+                                step: 0.1,
+                                min: 0,
+                              });
+                              if (nextVal == null) return;
+                              setEditedHighlights((prev) => {
+                                const base =
+                                  prev ??
+                                  highlights.map((x) => ({ ...x }));
+                                const next = [...base];
+                                next[i] = {
+                                  ...next[i],
+                                  start: nextVal,
+                                };
+                                return next;
+                              });
+                            }}
                             className="mt-0.5 w-full rounded border border-border bg-panel px-2 py-1 font-mono text-base"
                           />
                         </label>
@@ -705,6 +725,25 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                                 next[i] = {
                                   ...next[i],
                                   end: v,
+                                };
+                                return next;
+                              });
+                            }}
+                            onKeyDown={(e) => {
+                              const nextVal = handleNumberArrowKey(e, {
+                                value: h.end,
+                                step: 0.1,
+                                min: 0,
+                              });
+                              if (nextVal == null) return;
+                              setEditedHighlights((prev) => {
+                                const base =
+                                  prev ??
+                                  highlights.map((x) => ({ ...x }));
+                                const next = [...base];
+                                next[i] = {
+                                  ...next[i],
+                                  end: nextVal,
                                 };
                                 return next;
                               });

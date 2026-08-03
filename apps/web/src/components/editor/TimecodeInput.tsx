@@ -11,6 +11,31 @@ type Props = {
   className?: string;
 };
 
+function clampTimecode(t: number, maxSeconds?: number): number {
+  let next = Math.max(0, t);
+  if (maxSeconds != null && Number.isFinite(maxSeconds)) {
+    next = Math.min(next, Math.max(0, maxSeconds));
+  }
+  return next;
+}
+
+function snapToFrame(t: number, fps: number): number {
+  const f = Math.max(1, Math.round(fps) || 30);
+  return Math.round(t * f) / f;
+}
+
+function nudgeTimecode(
+  current: number,
+  key: "ArrowUp" | "ArrowDown",
+  fps: number,
+  shift: boolean,
+  maxSeconds?: number,
+): number {
+  const f = Math.max(1, Math.round(fps) || 30);
+  const frames = (shift ? 10 : 1) * (key === "ArrowUp" ? 1 : -1);
+  return snapToFrame(clampTimecode(current + frames / f, maxSeconds), f);
+}
+
 export function TimecodeInput({
   seconds,
   fps,
@@ -38,13 +63,8 @@ export function TimecodeInput({
       setEditing(false);
       return;
     }
-    let t = parsed;
-    if (maxSeconds != null && Number.isFinite(maxSeconds)) {
-      t = Math.min(t, Math.max(0, maxSeconds));
-    }
-    const f = Math.max(1, Math.round(fps) || 30);
-    t = Math.round(t * f) / f;
-    onSeek(Math.max(0, t));
+    const t = snapToFrame(clampTimecode(parsed, maxSeconds), fps);
+    onSeek(t);
     setInvalid(false);
     setEditing(false);
   }
@@ -53,6 +73,25 @@ export function TimecodeInput({
     setDraft(display);
     setInvalid(false);
     setEditing(false);
+  }
+
+  function applyArrowNudge(
+    e: React.KeyboardEvent,
+    currentSeconds: number,
+  ): number | null {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return null;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = nudgeTimecode(
+      currentSeconds,
+      e.key,
+      fps,
+      e.shiftKey,
+      maxSeconds,
+    );
+    onSeek(next);
+    setInvalid(false);
+    return next;
   }
 
   if (!editing) {
@@ -65,6 +104,16 @@ export function TimecodeInput({
           setDraft(display);
           setInvalid(false);
           setEditing(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setDraft(display);
+            setInvalid(false);
+            setEditing(true);
+            return;
+          }
+          applyArrowNudge(e, seconds);
         }}
         className={`rounded px-1 py-0.5 font-mono text-base text-muted hover:bg-panel hover:text-foreground ${className}`}
       >
@@ -82,7 +131,7 @@ export function TimecodeInput({
       autoComplete="off"
       aria-label="Editar timecode HH:MM:SS:FF"
       aria-invalid={invalid}
-      title="HH:MM:SS:FF — Enter confirma, Esc cancela"
+      title="HH:MM:SS:FF — Enter confirma, Esc cancela, ↑/↓ ±1 frame"
       value={draft}
       onChange={(e) => {
         setDraft(e.target.value);
@@ -94,9 +143,18 @@ export function TimecodeInput({
         if (e.key === "Enter") {
           e.preventDefault();
           commit(draft);
-        } else if (e.key === "Escape") {
+          return;
+        }
+        if (e.key === "Escape") {
           e.preventDefault();
           cancel();
+          return;
+        }
+        const parsed = parseTimecode(draft, fps);
+        const base = parsed ?? seconds;
+        const next = applyArrowNudge(e, base);
+        if (next != null) {
+          setDraft(formatTimecode(next, fps));
         }
       }}
       className={`w-[8.5rem] rounded border px-1 py-0.5 font-mono text-base outline-none ${
