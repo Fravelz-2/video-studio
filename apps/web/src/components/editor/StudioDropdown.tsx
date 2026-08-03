@@ -160,8 +160,8 @@ export function DropdownItem({
   return (
     <button
       type="button"
-      role="menuitem"
-      aria-checked={active || undefined}
+      role={active != null ? "menuitemradio" : "menuitem"}
+      aria-checked={active != null ? active : undefined}
       onClick={onClick}
       onKeyDown={(e: ReactKeyboardEvent) => {
         if (e.key === "Enter" || e.key === " ") {

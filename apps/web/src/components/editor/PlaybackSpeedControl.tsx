@@ -41,20 +41,19 @@ export function PlaybackSpeedControl() {
   const menuId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
+  function setMenuOpen(next: boolean) {
+    setOpen(next);
+    if (!next) setCustomMode(false);
+  }
+
   useEffect(() => {
-    if (!open) {
-      setCustomMode(false);
-      return;
-    }
-    if (customMode) {
-      const t = window.setTimeout(() => inputRef.current?.focus(), 0);
-      return () => window.clearTimeout(t);
-    }
+    if (!open || !customMode) return;
+    const t = window.setTimeout(() => inputRef.current?.focus(), 0);
+    return () => window.clearTimeout(t);
   }, [open, customMode]);
 
   function close() {
-    setOpen(false);
-    setCustomMode(false);
+    setMenuOpen(false);
   }
 
   function applyPreset(rate: number) {
@@ -82,7 +81,7 @@ export function PlaybackSpeedControl() {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setMenuOpen(!open)}
         className={`rounded border border-transparent px-1.5 py-0.5 font-mono text-base hover:border-border ${
           playbackRate !== 1
             ? "text-accent hover:text-accent"
