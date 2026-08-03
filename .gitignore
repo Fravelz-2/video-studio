@@ -29,6 +29,10 @@ storage/models/**
 !storage/models/.gitkeep
 storage/*.db
 storage/*.db-journal
+storage/*.db-wal
+storage/*.db-shm
+storage/backups/**
+!storage/backups/.gitkeep
 storage/posters/**
 !storage/posters/.gitkeep
 storage/music/**

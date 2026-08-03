@@ -13,7 +13,16 @@ Runtime media root (`STORAGE_ROOT`). Binaries are gitignored; folders kept via `
 | `music/` | Optional bed tracks (`.mp3` / `.wav` / `.m4a` / `.aac`) for `bed-music` |
 | `logs/` | `jobs.jsonl` and worker logs |
 | `models/` | Local Whisper weights |
-| `dev.db` | SQLite (Prisma) |
+| `backups/` | Rotating copies from `pnpm db:backup` (keep last 5) |
+| `dev.db` | SQLite (Prisma) — canonical local DB |
+
+## Persistence (local)
+
+- Canonical DB: repo-root `storage/dev.db` (never rely on `prisma/storage/dev.db`).
+- Schema sync: `pnpm db:push:app`
+- Backup: `pnpm db:backup` → `storage/backups/dev-*.db`
+- Health: `pnpm doctor:env` (also runs on worker/web startup)
+- Vercel preview uses ephemeral `/tmp` and is not durable.
 
 ## Automate tips
 

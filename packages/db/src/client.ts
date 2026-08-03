@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "dotenv";
-import { REPO_ROOT } from "./paths";
+import { REPO_ROOT, resolveDatabaseFilePath } from "./paths";
 import { SQLITE_TEMPLATE_BASE64 } from "./sqlite-template";
 
 loadEnv({ path: path.join(REPO_ROOT, ".env"), quiet: true });
@@ -58,16 +58,8 @@ function resolveDatabaseUrl(): string {
     return `file:${VERCEL_DB_PATH}`;
   }
 
-  const raw = process.env.DATABASE_URL?.trim();
-  if (!raw) {
-    return `file:${path.join(REPO_ROOT, "storage", "dev.db")}`;
-  }
-  if (raw.startsWith("file:")) {
-    const filePath = raw.slice("file:".length);
-    if (path.isAbsolute(filePath)) return raw;
-    return `file:${path.resolve(REPO_ROOT, filePath)}`;
-  }
-  return raw;
+  const dbFile = resolveDatabaseFilePath(process.env.DATABASE_URL);
+  return `file:${dbFile}`;
 }
 
 process.env.DATABASE_URL = resolveDatabaseUrl();

@@ -14,8 +14,8 @@ type DropdownProps = {
   onClose: () => void;
   children: ReactNode;
   align?: "left" | "right";
-  /** Open below (default) or above the trigger — useful on bottom toolbars */
-  side?: "bottom" | "top";
+  /** Open below (default), above, or to the right of the trigger */
+  side?: "bottom" | "top" | "right";
   className?: string;
   /** DOM id of this menu panel (for aria-controls on the trigger) */
   id?: string;
@@ -126,8 +126,18 @@ export function StudioDropdown({
       role="menu"
       aria-labelledby={triggerId}
       className={`absolute z-50 min-w-[220px] rounded-[var(--panel-radius)] border border-border bg-panel py-1 shadow-xl ${
-        side === "top" ? "bottom-full mb-1" : "top-full mt-1"
-      } ${align === "right" ? "right-0" : "left-0"} ${className}`}
+        side === "right"
+          ? "left-full top-0 ml-1"
+          : side === "top"
+            ? "bottom-full mb-1"
+            : "top-full mt-1"
+      } ${
+        side === "right"
+          ? ""
+          : align === "right"
+            ? "right-0"
+            : "left-0"
+      } ${className}`}
     >
       {children}
     </div>

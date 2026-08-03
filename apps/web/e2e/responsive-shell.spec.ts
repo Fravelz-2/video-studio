@@ -7,7 +7,7 @@ async function dismissNextOverlay(page: import("@playwright/test").Page) {
 }
 
 test.describe("responsive editor shell", () => {
-  test("móvil 390: barra inferior, menú overflow, sin banner desktop", async ({
+  test("móvil 390: navegación inferior, menú, sin banner desktop", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -18,6 +18,7 @@ test.describe("responsive editor shell", () => {
     await expect(page.getByLabel("Abrir menú principal")).toBeVisible();
     await expect(page.getByText("Escritorio recomendado")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible();
+    await expect(page.getByLabel("Ocultar timeline")).toBeVisible();
 
     await modules.getByRole("button", { name: "Medios" }).click({ force: true });
     await expect(page.getByRole("dialog", { name: "Medios" })).toBeVisible();
@@ -46,9 +47,10 @@ test.describe("responsive editor shell", () => {
     await page.goto("/");
     await dismissNextOverlay(page);
     await expect(page.getByLabel("Módulos")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel("Abrir menú principal")).toBeHidden();
+    await expect(page.getByLabel("Abrir menú principal")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible();
     await expect(
-      page.getByRole("menubar", { name: "Menú principal" }),
+      page.getByRole("contentinfo", { name: "Estado del estudio" }),
     ).toBeVisible();
     await expect(
       page.getByRole("complementary", { name: "Catálogo" }),

@@ -193,42 +193,38 @@ async function checkFixture(): Promise<void> {
 }
 
 async function checkDatabase(): Promise<void> {
-  const raw = process.env.DATABASE_URL?.trim();
-  let dbFile = path.join(ROOT, "storage", "dev.db");
-  if (raw?.startsWith("file:")) {
-    const filePath = raw.slice("file:".length);
-    dbFile = path.isAbsolute(filePath)
-      ? filePath
-      : path.resolve(ROOT, filePath);
-  }
-  const prismaRelative = path.join(ROOT, "prisma", "storage", "dev.db");
+  // Relative import: scripts/ is outside package node_modules resolution.
+  const { assertLocalPersistenceHealthy, formatLocalHealthReport, prisma } =
+    await import("../packages/db/src/index.ts");
   try {
-    const { stat } = await import("node:fs/promises");
-    const st = await stat(dbFile);
-    if (st.size < 1024) {
-      report(
-        "warn",
-        `SQLite at ${dbFile} is empty/tiny (${st.size} B) — run \`pnpm db:push\` with DATABASE_URL=file:${dbFile} (Prisma CLI does not rewrite relative paths like the app)`,
-      );
-      return;
+    const reportHealth = await assertLocalPersistenceHealthy({
+      requireDb: true,
+      client: prisma,
+      checkIntegrity: true,
+      integrityLimit: 30,
+    });
+    if (reportHealth.ok && reportHealth.issues.length === 0) {
+      report("ok", `SQLite ready (${reportHealth.dbPath})`);
+    } else {
+      for (const issue of reportHealth.issues) {
+        report(issue.level === "fail" ? "fail" : "warn", issue.message);
+      }
+      if (
+        reportHealth.ok &&
+        reportHealth.issues.every((i) => i.level !== "fail")
+      ) {
+        report("ok", `SQLite reachable (${reportHealth.dbPath})`);
+      }
     }
-    report("ok", `SQLite ready (${dbFile}, ${st.size} B)`);
-  } catch {
+    if (!reportHealth.ok) {
+      console.log("\n" + formatLocalHealthReport(reportHealth));
+      console.log("hint: pnpm db:push:app  |  pnpm db:backup\n");
+    }
+  } catch (err) {
     report(
-      "warn",
-      `SQLite missing at ${dbFile} — smokes need \`DATABASE_URL=file:${dbFile} pnpm db:push\``,
+      "fail",
+      `persistence check failed: ${err instanceof Error ? err.message : String(err)}`,
     );
-  }
-  try {
-    await access(prismaRelative);
-    if (prismaRelative !== dbFile) {
-      report(
-        "warn",
-        `also found ${prismaRelative} — Prisma CLI often writes here; app/smokes use ${dbFile}`,
-      );
-    }
-  } catch {
-    /* ok */
   }
 }
 

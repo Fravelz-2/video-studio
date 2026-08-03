@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,12 +15,66 @@ export class UnsafeStoragePathError extends Error {
   }
 }
 
+/** Standard subdirs under STORAGE_ROOT (created by ensureStorageLayout). */
+export const STORAGE_SUBDIRS = [
+  "uploads",
+  "exports",
+  "thumbs",
+  "tmp",
+  "posters",
+  "music",
+  "models",
+  "logs",
+  "backups",
+  "fixtures",
+] as const;
+
 export function getStorageRoot(): string {
   if (process.env.VERCEL) {
     return "/tmp/video-studio-storage";
   }
   const raw = process.env.STORAGE_ROOT ?? "./storage";
   return path.isAbsolute(raw) ? raw : path.resolve(REPO_ROOT, raw);
+}
+
+/** Canonical local SQLite path (repo-root storage/dev.db). */
+export function defaultDbFilePath(): string {
+  return path.join(REPO_ROOT, "storage", "dev.db");
+}
+
+/**
+ * Path Prisma CLI often creates when DATABASE_URL is relative and cwd is prisma/.
+ * App must not use this; doctor warns if it exists alongside the canonical file.
+ */
+export function stalePrismaCliDbPath(): string {
+  return path.join(REPO_ROOT, "prisma", "storage", "dev.db");
+}
+
+/**
+ * Resolve DATABASE_URL file:… to an absolute filesystem path.
+ * Relative paths are always against REPO_ROOT (not process.cwd()).
+ */
+export function resolveDatabaseFilePath(rawUrl?: string): string {
+  if (process.env.VERCEL) {
+    return "/tmp/video-studio.db";
+  }
+  const raw = (rawUrl ?? process.env.DATABASE_URL)?.trim();
+  if (!raw || !raw.startsWith("file:")) {
+    return defaultDbFilePath();
+  }
+  const filePath = raw.slice("file:".length).split("?")[0] ?? "";
+  if (!filePath) return defaultDbFilePath();
+  if (path.isAbsolute(filePath)) return filePath;
+  return path.resolve(REPO_ROOT, filePath);
+}
+
+/** Ensure storage root + standard subdirs exist (local and Vercel /tmp). */
+export function ensureStorageLayout(): void {
+  const root = getStorageRoot();
+  mkdirSync(root, { recursive: true });
+  for (const sub of STORAGE_SUBDIRS) {
+    mkdirSync(path.join(root, sub), { recursive: true });
+  }
 }
 
 /** Reject path segments that could escape storage (ids, job/asset keys). */

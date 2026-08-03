@@ -9,6 +9,7 @@ pnpm install
 cp .env.example .env
 pnpm db:generate
 pnpm db:push
+pnpm db:backup   # optional snapshot → storage/backups/
 pnpm dev      # http://localhost:3000 — CapCut-style studio
 pnpm worker   # second terminal — FFmpeg/AI jobs
 pnpm doctor
@@ -16,6 +17,8 @@ pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + bu
 ```
 
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
+
+Local data lives in `storage/` (`dev.db` + media). Cloud Vercel preview is ephemeral.
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
 (faster-whisper + opencv for face-aware vertical crop).

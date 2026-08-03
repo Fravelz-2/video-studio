@@ -14,10 +14,18 @@ import { SettingsPanel } from "@/components/editor/SettingsPanel";
 import { ModuleNav } from "@/components/editor/ModuleNav";
 import { PreviewPlayer } from "@/components/editor/PreviewPlayer";
 import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
-import { StatusBar } from "@/components/editor/StatusBar";
+import {
+  CompactSaveStatus,
+  StatusBar,
+} from "@/components/editor/StatusBar";
 import { TimelinePanel } from "@/components/editor/TimelinePanel";
-import { TopBar } from "@/components/editor/TopBar";
-import { IconChevronLeft, IconChevronRight, IconX } from "@/components/icons";
+import {
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconChevronUp,
+  IconX,
+} from "@/components/icons";
 import { useEditorHotkeys } from "@/hooks/useEditorHotkeys";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -47,6 +55,9 @@ export function StudioShell({ projectId, onExport }: Props) {
   const inspectorOpen = useProjectStore((s) => s.inspectorOpen);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
   const timelineCollapsed = useProjectStore((s) => s.timelineCollapsed);
+  const toggleTimelineCollapsed = useProjectStore(
+    (s) => s.toggleTimelineCollapsed,
+  );
   const setTimelineHeight = useProjectStore((s) => s.setTimelineHeight);
   const [compact, setCompact] = useState(false);
   const [layoutReady, setLayoutReady] = useState(false);
@@ -133,7 +144,6 @@ export function StudioShell({ projectId, onExport }: Props) {
   if (!layoutReady) {
     return (
       <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
-        <TopBar onExport={onExport} />
         <div className="min-h-0 flex-1" aria-busy="true" />
         <ShortcutsHelpDialog />
       </div>
@@ -148,16 +158,15 @@ export function StudioShell({ projectId, onExport }: Props) {
       >
         Saltar al contenido principal
       </a>
-      <TopBar onExport={onExport} />
 
       <div
         id="studio-main"
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden pt-[var(--layout-gap)]"
         tabIndex={-1}
       >
         {!compact ? (
           <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
-            <ModuleNav variant="rail" />
+            <ModuleNav variant="rail" onExport={onExport} />
             {catalogOpen ? (
               <aside
                 className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-4 py-3"
@@ -231,11 +240,32 @@ export function StudioShell({ projectId, onExport }: Props) {
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-0">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
+              <CompactSaveStatus />
+              <button
+                type="button"
+                title={
+                  timelineCollapsed ? "Mostrar timeline" : "Ocultar timeline"
+                }
+                aria-label={
+                  timelineCollapsed ? "Mostrar timeline" : "Ocultar timeline"
+                }
+                aria-pressed={timelineCollapsed}
+                onClick={() => toggleTimelineCollapsed()}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-elevated hover:text-foreground"
+              >
+                {timelineCollapsed ? (
+                  <IconChevronUp className="h-5 w-5" />
+                ) : (
+                  <IconChevronDown className="h-5 w-5" />
+                )}
+              </button>
+            </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
               <PreviewPlayer />
               {!timelineCollapsed ? <TimelinePanel /> : null}
             </div>
-            <ModuleNav variant="bottom" />
+            <ModuleNav variant="bottom" onExport={onExport} />
           </div>
         )}
       </div>

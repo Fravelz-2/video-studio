@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+import Link from "next/link";
 import {
   IconBot,
   IconClapperboard,
@@ -9,9 +11,14 @@ import {
   IconSlidersHorizontal,
   IconSmartphone,
   IconType,
+  IconUpload,
+  IconUser,
 } from "@/components/icons";
+import { StudioMenus } from "@/components/editor/StudioMenus";
+import { UserProfileModal } from "@/components/editor/UserProfileModal";
 import type { EditorModuleId } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
+import { useUserStore } from "@/stores/user-store";
 
 const MODULES: Array<{
   id: EditorModuleId;
@@ -33,8 +40,6 @@ const MODULES: Array<{
 const FOOTER_MODULES: typeof MODULES = [
   { id: "ajustes", label: "Ajustes", Icon: IconSettings },
 ];
-
-const BOTTOM_MODULES = [...MODULES, ...FOOTER_MODULES];
 
 function ModuleButton({
   id,
@@ -87,14 +92,83 @@ function ModuleButton({
   );
 }
 
+function ExportButton({
+  onExport,
+  compact,
+}: {
+  onExport: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title="Exportar"
+      aria-label="Exportar"
+      onClick={() => onExport()}
+      className={`flex shrink-0 flex-col items-center gap-1 rounded-md bg-accent text-xs font-medium text-white transition-colors hover:bg-accent-hover ${
+        compact
+          ? "min-h-11 min-w-[4.25rem] px-2 py-1.5"
+          : "min-w-0 px-1.5 py-2.5"
+      }`}
+    >
+      <IconUpload className="h-5 w-5 shrink-0" aria-hidden />
+      <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
+        Exportar
+      </span>
+    </button>
+  );
+}
+
+function ProfileButton({ compact }: { compact?: boolean }) {
+  const avatarDataUrl = useUserStore((s) => s.avatarDataUrl);
+  const displayName = useUserStore((s) => s.displayName);
+  const openProfileModal = useUserStore((s) => s.openProfileModal);
+
+  return (
+    <button
+      type="button"
+      title={displayName.trim() || "Perfil local"}
+      aria-label={displayName.trim() || "Perfil de usuario local"}
+      onClick={() => openProfileModal()}
+      className={`flex shrink-0 flex-col items-center gap-1 rounded-md text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground ${
+        compact
+          ? "min-h-11 min-w-[4.25rem] px-2 py-1.5"
+          : "min-w-0 px-1.5 py-2.5"
+      }`}
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-accent-soft text-accent">
+        {avatarDataUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={avatarDataUrl}
+            alt=""
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <IconUser className="h-3.5 w-3.5" />
+        )}
+      </span>
+      <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
+        Perfil
+      </span>
+    </button>
+  );
+}
+
 type Props = {
   variant?: "rail" | "bottom";
+  onExport: () => void;
 };
 
-export function ModuleNav({ variant = "rail" }: Props) {
+export function ModuleNav({ variant = "rail", onExport }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const setActiveModule = useProjectStore((s) => s.setActiveModule);
   const openModule = useProjectStore((s) => s.openModule);
+  const hydrateUser = useUserStore((s) => s.hydrate);
+
+  useEffect(() => {
+    hydrateUser();
+  }, [hydrateUser]);
 
   function onSelect(id: EditorModuleId) {
     if (variant === "bottom") {
@@ -106,38 +180,62 @@ export function ModuleNav({ variant = "rail" }: Props) {
 
   if (variant === "bottom") {
     return (
-      <nav
-        className="flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-panel px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
-        aria-label="Módulos"
-      >
-        {BOTTOM_MODULES.map((m) => (
-          <ModuleButton
-            key={m.id}
-            {...m}
-            compact
-            active={activeModule === m.id}
-            onSelect={onSelect}
-          />
-        ))}
-      </nav>
+      <>
+        <nav
+          className="flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-panel px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+          aria-label="Módulos"
+        >
+          <StudioMenus onExport={onExport} variant="bottom" />
+          {MODULES.map((m) => (
+            <ModuleButton
+              key={m.id}
+              {...m}
+              compact
+              active={activeModule === m.id}
+              onSelect={onSelect}
+            />
+          ))}
+          <ExportButton onExport={onExport} compact />
+          {FOOTER_MODULES.map((m) => (
+            <ModuleButton
+              key={m.id}
+              {...m}
+              compact
+              active={activeModule === m.id}
+              onSelect={onSelect}
+            />
+          ))}
+          <ProfileButton compact />
+        </nav>
+        <UserProfileModal />
+      </>
     );
   }
 
   return (
-    <nav
-      className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-y-auto rounded-[var(--panel-radius)] bg-panel px-1.5 py-4"
-      aria-label="Módulos"
-    >
-      {MODULES.map((m) => (
-        <ModuleButton
-          key={m.id}
-          {...m}
-          active={activeModule === m.id}
-          onSelect={onSelect}
-        />
-      ))}
-      <div className="mt-auto flex flex-col gap-1 pt-2">
-        {FOOTER_MODULES.map((m) => (
+    <>
+      <nav
+        className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-y-auto rounded-[var(--panel-radius)] bg-panel px-1.5 py-4"
+        aria-label="Módulos"
+      >
+        <Link
+          href="/"
+          title="Video Studio — inicio"
+          className="mb-1 flex flex-col items-center gap-1 rounded-md px-1.5 py-2 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
+        >
+          {/* Decorative mark; link text provides the accessible name */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/logo.svg"
+            alt=""
+            width={22}
+            height={22}
+            className="h-[22px] w-[22px] rounded-[5px]"
+            draggable={false}
+          />
+          <span className="text-center leading-tight">Studio</span>
+        </Link>
+        {MODULES.map((m) => (
           <ModuleButton
             key={m.id}
             {...m}
@@ -145,7 +243,21 @@ export function ModuleNav({ variant = "rail" }: Props) {
             onSelect={onSelect}
           />
         ))}
-      </div>
-    </nav>
+        <div className="mt-auto flex flex-col gap-1 pt-2">
+          <StudioMenus onExport={onExport} variant="rail" />
+          <ExportButton onExport={onExport} />
+          {FOOTER_MODULES.map((m) => (
+            <ModuleButton
+              key={m.id}
+              {...m}
+              active={activeModule === m.id}
+              onSelect={onSelect}
+            />
+          ))}
+          <ProfileButton />
+        </div>
+      </nav>
+      <UserProfileModal />
+    </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useProjectStore } from "@/stores/project-store";
@@ -10,10 +11,41 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function saveStatusLabel(
+  saveStatus: ReturnType<typeof useProjectStore.getState>["saveStatus"],
+): string {
+  switch (saveStatus) {
+    case "saving":
+      return "Guardando…";
+    case "saved":
+      return "Guardado";
+    case "dirty":
+      return "Sin guardar";
+    case "error":
+      return "Error al guardar";
+    default:
+      return "Listo";
+  }
+}
+
+function saveStatusClass(
+  saveStatus: ReturnType<typeof useProjectStore.getState>["saveStatus"],
+): string {
+  switch (saveStatus) {
+    case "error":
+      return "text-danger";
+    case "saving":
+      return "text-accent";
+    default:
+      return "text-muted";
+  }
+}
+
 export function StatusBar() {
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
   const notice = useProjectStore((s) => s.editorNotice);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
 
@@ -50,13 +82,21 @@ export function StatusBar() {
   const clipCount =
     project?.tracks.reduce((sum, t) => sum + t.clips.length, 0) ?? 0;
   const activeReviewJobId = project?.id ? reviewJobId : null;
+  const statusLabel = saveStatusLabel(saveStatus);
+  const statusClass = saveStatusClass(saveStatus);
 
   return (
     <footer
       className="mt-[var(--layout-gap)] flex h-7 shrink-0 items-center justify-between gap-4 bg-transparent px-3 text-base text-muted"
       aria-label="Estado del estudio"
     >
-      <span>Video Studio 1.0.0</span>
+      <Link
+        href="/"
+        className="shrink-0 hover:text-accent hover:underline"
+        title="Ir al inicio"
+      >
+        Video Studio 1.0.0
+      </Link>
       <span
         className="truncate text-center"
         role="status"
@@ -75,8 +115,10 @@ export function StatusBar() {
           <span className="text-accent">{notice}</span>
         ) : project ? (
           <>
-            {project.name || "Proyecto sin título"} | {project.width} x{" "}
-            {project.height} | {project.fps}fps
+            {project.name || "Proyecto sin título"} ·{" "}
+            <span className={statusClass}>{statusLabel}</span>
+            {" · "}
+            {project.width}×{project.height} · {project.fps}fps
             {clipCount > 0
               ? ` · ${clipCount} clip${clipCount === 1 ? "" : "s"}`
               : ""}
@@ -91,5 +133,27 @@ export function StatusBar() {
           : `${assets.length} asset${assets.length === 1 ? "" : "s"} · ${formatBytes(bytes)}`}
       </span>
     </footer>
+  );
+}
+
+/** Compact save-status chip for mobile shell (no StatusBar). */
+export function CompactSaveStatus() {
+  const project = useProjectStore((s) => s.project);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
+  const statusLabel = saveStatusLabel(saveStatus);
+  const statusClass = saveStatusClass(saveStatus);
+
+  return (
+    <div
+      className="flex min-w-0 items-center gap-2 truncate text-xs"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <span className="truncate font-medium text-foreground">
+        {project?.name ?? "Proyecto sin título"}
+      </span>
+      <span className={`shrink-0 ${statusClass}`}>{statusLabel}</span>
+    </div>
   );
 }

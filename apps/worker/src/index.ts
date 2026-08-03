@@ -1,3 +1,9 @@
+import {
+  assertLocalPersistenceHealthy,
+  configureSqlitePragmas,
+  formatLocalHealthReport,
+  prisma,
+} from "@video-studio/db";
 import { claimNextJob, reclaimCrashedJobs, runJob } from "./runner";
 import { assertFfmpegAvailable } from "@video-studio/media";
 import { PRESETS } from "@video-studio/core";
@@ -24,6 +30,23 @@ async function tick(): Promise<void> {
 async function main(): Promise<void> {
   console.log("[worker] Video Studio worker starting…");
   console.log(`[worker] ${PRESETS.length} presets available`);
+
+  await configureSqlitePragmas(prisma);
+  const health = await assertLocalPersistenceHealthy({
+    requireDb: true,
+    client: prisma,
+  });
+  if (!health.ok) {
+    console.error("[worker] persistence unhealthy:\n" + formatLocalHealthReport(health));
+    console.error("[worker] Fix with: pnpm db:push:app  (backup: pnpm db:backup)");
+    process.exit(1);
+  }
+  if (health.issues.length > 0) {
+    console.warn("[worker] persistence warnings:\n" + formatLocalHealthReport(health));
+  } else {
+    console.log(`[worker] persistence ok — ${health.dbPath}`);
+  }
+
   try {
     await assertFfmpegAvailable();
     console.log("[worker] FFmpeg/ffprobe OK");

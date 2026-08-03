@@ -17,6 +17,7 @@
     "db:generate": "prisma generate",
     "db:push": "node ./scripts/db-push-app.mjs",
     "db:push:app": "node ./scripts/db-push-app.mjs",
+    "db:backup": "node ./scripts/db-backup.mjs",
     "db:vercel-template": "DATABASE_URL=\"file:../packages/db/sqlite-template.db\" prisma db push --skip-generate && node ./scripts/embed-sqlite-template.mjs",
     "fixture": "ffmpeg -y -f lavfi -i sine=frequency=440:duration=2 -f lavfi -i color=c=black:s=1280x720:d=5 -shortest -c:v libx264 -c:a aac storage/fixtures/sample.mp4",
     "smoke:talking-head": "pnpm --filter @video-studio/media exec tsx ../../scripts/smoke-talking-head.ts",
