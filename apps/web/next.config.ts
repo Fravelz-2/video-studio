@@ -65,6 +65,12 @@ const nextConfig: NextConfig = {
       "./apps/web/packages/db/src/generated/**/*",
     ],
   },
+  // Turbopack 16.2.x can runaway on CPU/RAM with a bloated FS cache
+  // (https://github.com/vercel/next.js/issues/94915). Prefer `pnpm dev` (webpack);
+  // if using `dev:turbo`, keep the disk cache off to limit growth.
+  experimental: {
+    turbopackFileSystemCacheForDev: false,
+  },
   // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
   // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.
   env: {
