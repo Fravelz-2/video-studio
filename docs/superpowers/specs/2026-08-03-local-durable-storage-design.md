@@ -21,7 +21,7 @@ Make **local** the durable source of truth without introducing Postgres/Turso or
 ## Approach
 
 1. **Canonical DB path** — resolve SQLite to `REPO_ROOT/storage/dev.db` (or absolute `DATABASE_URL`); warn if stale `prisma/storage/dev.db` exists.
-2. **Startup health** — web + worker call a shared check: storage layout, DB readable, basic Prisma query; fail with actionable messages (`pnpm db:push:app`).
+2. **Startup health** — worker calls a shared check: storage layout, DB readable, basic Prisma query; fail with actionable messages (`pnpm db:push:app`). Web skips instrumentation (Edge/webpack cannot load Node `dotenv`/`path` from `@video-studio/db`).
 3. **SQLite hardening** — enable `WAL` + `busy_timeout` after connect (local only).
 4. **Local backups** — `pnpm db:backup` copies `dev.db` into `storage/backups/` with rotation (keep 5).
 5. **Integrity report** — `doctor:env` (and health) report assets whose `storagePath` files are missing; do not auto-delete.
