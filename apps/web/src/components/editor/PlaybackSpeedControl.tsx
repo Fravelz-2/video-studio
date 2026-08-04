@@ -6,20 +6,12 @@ import {
   DropdownSeparator,
   StudioDropdown,
 } from "@/components/editor/StudioDropdown";
+import { formatPlaybackRateLabel } from "@/components/editor/playback-rate-label";
 import { useProjectStore } from "@/stores/project-store";
 
 const SPEED_PRESETS = [0.5, 1, 1.5, 2] as const;
 const RATE_MIN = 0.25;
 const RATE_MAX = 2;
-
-export function formatPlaybackRateLabel(rate: number): string {
-  const rounded = Math.round(rate * 100) / 100;
-  const text =
-    Number.isInteger(rounded) || Math.abs(rounded - Math.round(rounded)) < 0.001
-      ? String(Math.round(rounded))
-      : String(rounded);
-  return `${text}x`;
-}
 
 function ratesMatch(a: number, b: number): boolean {
   return Math.abs(a - b) < 0.01;

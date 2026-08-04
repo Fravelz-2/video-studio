@@ -1,9 +1,9 @@
 /**
- * Browser fetch wrapper that attaches STUDIO_API_TOKEN for same-origin /api/* calls.
+ * Browser fetch wrapper that attaches the studio publishable key for same-origin /api/* calls.
  */
 
 function studioBearer(): string | undefined {
-  const token = process.env.NEXT_PUBLIC_STUDIO_API_TOKEN?.trim();
+  const token = process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY?.trim();
   return token || undefined;
 }
 

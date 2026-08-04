@@ -81,7 +81,10 @@ const nextConfig: NextConfig = {
   // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
   // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.
   env: {
-    NEXT_PUBLIC_STUDIO_API_TOKEN: process.env.NEXT_PUBLIC_STUDIO_API_TOKEN ?? "",
+    NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY:
+      process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY ??
+      process.env.NEXT_PUBLIC_STUDIO_API_TOKEN ??
+      "",
   },
   async headers() {
     return [

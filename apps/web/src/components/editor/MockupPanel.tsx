@@ -1,11 +1,9 @@
 "use client";
 
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
+import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import * as THREE from "three";
-import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import {
   DEFAULT_MOCKUP_POSE,
@@ -51,42 +49,23 @@ function Fit({ object }: { object: THREE.Object3D }) {
 }
 
 function DeviceThumbnail({ url }: { url: string }) {
-  const [scene, setScene] = useState<THREE.Object3D | null>(null);
+  const gltf = useGLTF(withStudioMediaToken(url), DRACO_PATH);
+  const scene = gltf.scene;
 
-  useEffect(() => {
-    let cancelled = false;
-    const draco = new DRACOLoader();
-    draco.setDecoderPath(DRACO_PATH);
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(draco);
-    loader
-      .loadAsync(withStudioMediaToken(url))
-      .then((gltf) => {
-        if (cancelled) return;
-        setScene(gltf.scene.clone(true));
-      })
-      .catch(() => {
-        if (!cancelled) setScene(null);
-      });
-    return () => {
-      cancelled = true;
-      draco.dispose();
-    };
-  }, [url]);
-
-  if (!scene) {
-    return (
-      <mesh>
-        <boxGeometry args={[0.6, 1.2, 0.08]} />
-        <meshStandardMaterial color="#444" />
-      </mesh>
-    );
-  }
   return (
     <group>
       <primitive object={scene} />
       <Fit object={scene} />
     </group>
+  );
+}
+
+function DeviceThumbnailFallback() {
+  return (
+    <mesh>
+      <boxGeometry args={[0.6, 1.2, 0.08]} />
+      <meshStandardMaterial color="#444" />
+    </mesh>
   );
 }
 
@@ -106,7 +85,7 @@ function PoseSlider({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="block text-base text-muted">
+    <div className="text-base text-muted">
       <span className="mb-0.5 flex justify-between">
         <span>{label}</span>
         <EditableNumber
@@ -328,7 +307,7 @@ export function MockupPanel() {
                 />
                 <ambientLight intensity={0.7} />
                 <directionalLight position={[2, 2, 2]} intensity={1} />
-                <Suspense fallback={null}>
+                <Suspense fallback={<DeviceThumbnailFallback />}>
                   <group
                     position={[pose.x * 0.01, pose.y * 0.01, pose.z * 0.01]}
                     rotation={[

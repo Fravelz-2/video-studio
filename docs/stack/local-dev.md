@@ -17,7 +17,7 @@
 cd /path/to/WEB-Video-Studio
 pnpm install
 cp .env.example .env
-# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_API_TOKEN to the same secret
+# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY to the same secret
 pnpm db:generate
 pnpm db:push:app      # writes to repo-root storage/dev.db (same as app/smokes)
 pnpm dev              # Next on 127.0.0.1:3000

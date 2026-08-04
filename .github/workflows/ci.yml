@@ -19,7 +19,7 @@ jobs:
       STORAGE_ROOT: "./storage"
       REACT_DOCTOR_TELEMETRY: "0"
       STUDIO_API_TOKEN: "ci-test-token"
-      NEXT_PUBLIC_STUDIO_API_TOKEN: "ci-test-token"
+      NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY: "ci-test-token"
     steps:
       - uses: actions/checkout@v4
 

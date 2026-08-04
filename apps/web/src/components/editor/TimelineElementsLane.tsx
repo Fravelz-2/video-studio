@@ -181,7 +181,7 @@ function ElementLaneRow({ el, widthPx, timelineZoom, compDur }: LaneProps) {
             aria-hidden
           />
         ) : null}
-        <span className="pointer-events-none relative z-[1] w-full truncate bg-gradient-to-t from-black/70 to-transparent px-2 pb-1.5 pt-6 text-[11px] font-medium drop-shadow">
+        <span className="pointer-events-none relative z-[1] w-full truncate bg-linear-to-t from-black/70 to-transparent px-2 pb-1.5 pt-6 text-[11px] font-medium drop-shadow">
           {elementLabel(el)}
         </span>
         {selected && activeTool !== "razor" ? (

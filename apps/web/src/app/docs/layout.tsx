@@ -26,7 +26,7 @@ export default function DocsLayout({
 }) {
   return (
     <div
-      className="min-h-screen bg-background text-foreground"
+      className="min-h-dvh bg-background text-foreground"
       style={{ fontSize: 16 }}
     >
       <header className="border-b border-border bg-panel px-4 py-3 sm:px-6">

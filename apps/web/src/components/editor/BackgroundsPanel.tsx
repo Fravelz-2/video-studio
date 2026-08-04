@@ -190,7 +190,7 @@ export function BackgroundsPanel() {
             ["shadow", "Shadow", 0, 40],
           ] as const
         ).map(([key, label, min, max]) => (
-          <div key={key} className="block text-base text-muted">
+          <div key={key} className="text-base text-muted">
             <span className="mb-1 flex justify-between">
               <span>{label}</span>
               <EditableNumber

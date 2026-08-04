@@ -90,7 +90,7 @@ function PosterThumb({
           </span>
         </div>
       )}
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-80" />
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/55 via-transparent to-transparent opacity-80" />
     </div>
   );
 }
@@ -256,10 +256,11 @@ export function ProjectsModal() {
     }
   }
 
-  const selectableTemplateIds = templates
-    .filter((t) => t.origin === "user")
-    .map((t) => t.id);
+  const selectableTemplateIds = templates.flatMap((t) =>
+    t.origin === "user" ? [t.id] : [],
+  );
   const selectedCount = selectedIds.length;
+  const selectedSet = new Set(selectedIds);
 
   function clearSelection() {
     setSelectedIds([]);
@@ -357,7 +358,7 @@ export function ProjectsModal() {
           const entries = await Promise.all(
             completed.map(async (j) => {
               try {
-                const copyRes = await fetch(exportApiUrl(j.id, "copy.json"));
+                const copyRes = await apiFetch(exportApiUrl(j.id, "copy.json"));
                 if (!copyRes.ok) return null;
                 const copy = (await copyRes.json()) as {
                   title?: unknown;
@@ -856,7 +857,7 @@ export function ProjectsModal() {
               <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
                 {templates.map((t) => {
                   const selectable = t.origin === "user";
-                  const selected = selectedIds.includes(t.id);
+                  const selected = selectedSet.has(t.id);
                   return (
                     <li key={t.id} className="group relative">
                       <div
@@ -982,7 +983,7 @@ export function ProjectsModal() {
             ) : (
               <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
                 {list.map((p) => {
-                  const selected = selectedIds.includes(p.id);
+                  const selected = selectedSet.has(p.id);
                   return (
                     <li key={p.id} className="group relative">
                       <div

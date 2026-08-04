@@ -12,7 +12,7 @@
 | Jobs | Node **worker** polling `Job` rows | ADR 0002 — no Redis in v1 |
 | Media | **FFmpeg / ffprobe** CLI via `@video-studio/media` | Industry default filters |
 | ASR | **faster-whisper** sidecar (`WHISPER_MODE=local` \| `off`) | Local-first; cloud OpenAI path not wired yet |
-| Auth (API) | **Bearer `STUDIO_API_TOKEN`** | Middleware on `/api/*`; UI uses `NEXT_PUBLIC_STUDIO_API_TOKEN` |
+| Auth (API) | **Bearer `STUDIO_API_TOKEN`** | Middleware on `/api/*`; UI uses `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` |
 | Quality | **react-doctor**, ESLint, `tsc`, `node:test` | Catch React footguns + unit tests |
 | Package manager | **pnpm** workspaces | Strict monorepo linking |
 
@@ -49,7 +49,7 @@ WHISPER_MODE="local"          # local | off
 OPENAI_API_KEY=""             # reserved; not used yet
 REACT_DOCTOR_TELEMETRY=0
 STUDIO_API_TOKEN="…"          # required for /api/*
-NEXT_PUBLIC_STUDIO_API_TOKEN="…"  # same value for browser apiFetch
+NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY="…"  # same value for browser apiFetch
 ```
 
 ## UI

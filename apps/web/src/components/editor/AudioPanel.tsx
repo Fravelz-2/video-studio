@@ -51,7 +51,7 @@ export function AudioPanel() {
             className="accent-accent"
           />
         </label>
-        <div className="block text-base text-muted">
+        <div className="text-base text-muted">
           <span className="mb-1 flex justify-between">
             <span>Master</span>
             <EditableNumber
@@ -82,7 +82,7 @@ export function AudioPanel() {
             <p className="text-base font-medium uppercase text-muted">
               Ganancia del clip
             </p>
-            <div className="block text-base text-muted">
+            <div className="text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>Ganancia</span>
                 <EditableNumber
@@ -124,7 +124,7 @@ export function AudioPanel() {
             <p className="text-base font-medium uppercase text-muted">
               Recorte In / Out
             </p>
-            <div className="block text-base text-muted">
+            <div className="text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>In (s)</span>
                 <EditableNumber
@@ -149,7 +149,7 @@ export function AudioPanel() {
                 className="studio-slider w-full"
               />
             </div>
-            <div className="block text-base text-muted">
+            <div className="text-base text-muted">
               <span className="mb-1 flex justify-between">
                 <span>Out (s)</span>
                 <EditableNumber

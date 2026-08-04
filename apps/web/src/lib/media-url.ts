@@ -4,7 +4,7 @@
  */
 
 function studioToken(): string | undefined {
-  const token = process.env.NEXT_PUBLIC_STUDIO_API_TOKEN?.trim();
+  const token = process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY?.trim();
   return token || undefined;
 }
 

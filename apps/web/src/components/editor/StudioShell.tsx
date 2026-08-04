@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AutomatePanel } from "@/components/editor/AutomatePanel";
 import { AudioPanel } from "@/components/editor/AudioPanel";
 import { BackgroundsPanel } from "@/components/editor/BackgroundsPanel";
@@ -46,6 +46,41 @@ const MODULE_LABELS: Record<string, string> = {
   ajustes: "Ajustes",
 };
 
+function MobileSheetDialog({
+  open,
+  label,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  label: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label={label}
+      className="fixed inset-0 z-40 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col bg-background p-0 text-foreground open:flex [&::backdrop]:bg-transparent"
+      onClose={onClose}
+    >
+      {children}
+    </dialog>
+  );
+}
+
 export function StudioShell({ projectId, onExport }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const catalogOpen = useProjectStore((s) => s.catalogOpen);
@@ -55,6 +90,7 @@ export function StudioShell({ projectId, onExport }: Props) {
   const toggleCatalog = useProjectStore((s) => s.toggleCatalog);
   const inspectorOpen = useProjectStore((s) => s.inspectorOpen);
   const toggleInspector = useProjectStore((s) => s.toggleInspector);
+  const setInspectorOpen = useProjectStore((s) => s.setInspectorOpen);
   const timelineCollapsed = useProjectStore((s) => s.timelineCollapsed);
   const toggleTimelineCollapsed = useProjectStore(
     (s) => s.toggleTimelineCollapsed,
@@ -276,12 +312,11 @@ export function StudioShell({ projectId, onExport }: Props) {
 
       {!compact ? <StatusBar /> : null}
 
-      {compact && catalogOpen ? (
-        <div
-          className="fixed inset-0 z-40 flex flex-col bg-background"
-          role="dialog"
-          aria-modal="true"
-          aria-label={catalogTitle}
+      {compact ? (
+        <MobileSheetDialog
+          open={catalogOpen}
+          label={catalogTitle}
+          onClose={() => setCatalogOpen(false)}
         >
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-3">
             <h2 className="text-sm font-medium">{catalogTitle}</h2>
@@ -299,18 +334,17 @@ export function StudioShell({ projectId, onExport }: Props) {
             <div className="min-h-0 flex-1 overflow-hidden">{modulePanel()}</div>
             <ThumbnailAsideBlock key={projectId} projectId={projectId} />
           </div>
-        </div>
+        </MobileSheetDialog>
       ) : null}
 
-      {compact && inspectorOpen ? (
-        <div
-          className="fixed inset-0 z-40 flex flex-col bg-background"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Inspector"
+      {compact ? (
+        <MobileSheetDialog
+          open={inspectorOpen}
+          label="Inspector"
+          onClose={() => setInspectorOpen(false)}
         >
           <InspectorPanel variant="sheet" />
-        </div>
+        </MobileSheetDialog>
       ) : null}
 
       <ShortcutsHelpDialog />

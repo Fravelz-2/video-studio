@@ -11,7 +11,7 @@ Todas las rutas `/api/*` exigen el mismo secreto de estudio (usuario único, loc
 | Env | Dónde |
 | --- | --- |
 | `STUDIO_API_TOKEN` | Servidor Next (obligatorio para `/api/*`) |
-| `NEXT_PUBLIC_STUDIO_API_TOKEN` | Cliente UI (mismo valor) |
+| `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` | Cliente UI (mismo valor) |
 
 Si falta `STUDIO_API_TOKEN`, la API responde **503**.
 

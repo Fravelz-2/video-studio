@@ -80,7 +80,7 @@ Worker/FFmpeg **must** run locally (`pnpm worker`). Vercel only hosts the Next.j
 
 ## Security (local-first)
 
-Trust boundary is the **host**. APIs (`/api/*`) require `Authorization: Bearer ${STUDIO_API_TOKEN}` (set the same value in `NEXT_PUBLIC_STUDIO_API_TOKEN` for the UI).
+Trust boundary is the **host**. APIs (`/api/*`) require `Authorization: Bearer ${STUDIO_API_TOKEN}` (set the same value in `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` for the UI).
 
 - Dev/start bind to `127.0.0.1` by default (`next dev -H 127.0.0.1`).
 - **Do not** expose the Next.js server or SQLite/`storage/` to the public Internet without a reverse proxy and a strong token.
