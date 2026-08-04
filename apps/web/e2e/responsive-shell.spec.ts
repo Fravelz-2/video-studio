@@ -58,5 +58,41 @@ test.describe("responsive editor shell", () => {
     await expect(
       page.getByRole("complementary", { name: "Inspector" }),
     ).toBeVisible();
+
+    await page.getByLabel("Abrir menú principal").click();
+    const menubar = page.getByRole("menubar", { name: "Menú principal" });
+    await expect(menubar).toBeVisible();
+    // Portaled to body — must not inflate the rail or create internal scroll.
+    await expect
+      .poll(async () =>
+        menubar.evaluate((el) => el.parentElement?.tagName ?? ""),
+      )
+      .toBe("BODY");
+    const nav = page.getByLabel("Módulos");
+    const sizes = await nav.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(sizes.scrollWidth).toBeLessThanOrEqual(sizes.clientWidth + 1);
+    await page.getByRole("menuitem", { name: "Proyecto" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.getByText("Guardar nombre")).toBeVisible();
+  });
+
+  test("móvil 390: menú inferior abre flyout hacia arriba", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await dismissNextOverlay(page);
+    await expect(page.getByLabel("Abrir menú principal")).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.getByLabel("Abrir menú principal").click();
+    await expect(
+      page.getByRole("menubar", { name: "Menú principal" }),
+    ).toBeVisible();
+    await page.getByRole("menuitem", { name: "Ver" }).click();
+    await expect(page.getByText("Pantalla completa (app)")).toBeVisible();
   });
 });

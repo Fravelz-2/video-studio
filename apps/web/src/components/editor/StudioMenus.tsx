@@ -1,6 +1,14 @@
 "use client";
 
-import { useId, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   DropdownItem,
@@ -57,6 +65,8 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
   const draftBindings = useProjectStore((s) => s.draftTemplateBindings);
 
   const baseId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const flyoutRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<StudioMenuId>(null);
   const [nameDraft, setNameDraft] = useState(project?.name ?? "");
   const [nameMenu, setNameMenu] = useState(menu);
@@ -75,6 +85,81 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
     setMenu(null);
     setMenusOpen(false);
   }
+
+  function closeSubmenu() {
+    setMenu(null);
+  }
+
+  const closeEvent = useEffectEvent(close);
+
+  function positionFlyout() {
+    const trigger = rootRef.current;
+    const flyout = flyoutRef.current;
+    if (!trigger || !flyout) return;
+    const t = trigger.getBoundingClientRect();
+    const f = flyout.getBoundingClientRect();
+    const gap = 4;
+    let left: number;
+    let top: number;
+    if (variant === "rail") {
+      left = t.right + gap;
+      top = t.bottom - f.height;
+    } else {
+      left = t.left;
+      top = t.top - f.height - gap;
+    }
+    left = Math.min(Math.max(8, left), window.innerWidth - f.width - 8);
+    top = Math.min(Math.max(8, top), window.innerHeight - f.height - 8);
+    flyout.style.left = `${left}px`;
+    flyout.style.top = `${top}px`;
+  }
+
+  const positionFlyoutEvent = useEffectEvent(positionFlyout);
+
+  useLayoutEffect(() => {
+    if (!menusOpen) return;
+    positionFlyoutEvent();
+  }, [menusOpen, variant]);
+
+  useEffect(() => {
+    if (!menusOpen) return;
+
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (menu) {
+        setMenu(null);
+        return;
+      }
+      closeEvent();
+    }
+
+    function onPointer(e: MouseEvent) {
+      if (!(e.target instanceof Node)) return;
+      const root = rootRef.current;
+      const flyout = flyoutRef.current;
+      if (root?.contains(e.target) || flyout?.contains(e.target)) return;
+      closeEvent();
+    }
+
+    function onReposition() {
+      positionFlyoutEvent();
+    }
+
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
+    const t = window.setTimeout(() => {
+      window.addEventListener("mousedown", onPointer);
+    }, 0);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
+      window.removeEventListener("mousedown", onPointer);
+    };
+  }, [menusOpen, menu]);
 
   function runAndClose(fn: () => void) {
     fn();
@@ -110,40 +195,17 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
   }
 
   const flyoutClass =
-    variant === "rail"
-      ? "absolute bottom-0 left-full z-50 ml-1 flex min-w-[10rem] flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl"
-      : "absolute bottom-full left-0 z-50 mb-1 flex min-w-[10rem] flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl";
+    "fixed z-[80] flex min-w-[10rem] flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl";
 
-  return (
-    <>
-      <div className="relative shrink-0">
-        <button
-          type="button"
-          title="Menú"
-          aria-label="Abrir menú principal"
-          aria-expanded={menusOpen}
-          aria-haspopup="menu"
-          onClick={() => {
-            if (menusOpen) {
-              setMenu(null);
-              setMenusOpen(false);
-            } else {
-              setMenusOpen(true);
-            }
-          }}
-          className={
-            variant === "rail"
-              ? "flex w-full flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground"
-              : "flex shrink-0 flex-col items-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground min-h-11 min-w-[4.25rem]"
-          }
-        >
-          <IconMenu className="h-5 w-5 shrink-0" aria-hidden />
-          <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
-            Menú
-          </span>
-        </button>
-        {menusOpen ? (
-          <div className={flyoutClass} role="menubar" aria-label="Menú principal">
+  const flyout =
+    menusOpen && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={flyoutRef}
+            className={flyoutClass}
+            role="menubar"
+            aria-label="Menú principal"
+          >
             {MENUS.map(({ id, label }) => (
               <div key={id} className="relative">
                 <button
@@ -183,7 +245,7 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 {id === "proyecto" ? (
                   <StudioDropdown
                     open={menu === "proyecto"}
-                    onClose={close}
+                    onClose={closeSubmenu}
                     id={menuPanelId("proyecto")}
                     triggerId={triggerId("proyecto")}
                     side={variant === "rail" ? "right" : "top"}
@@ -272,7 +334,7 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 {id === "editar" ? (
                   <StudioDropdown
                     open={menu === "editar"}
-                    onClose={close}
+                    onClose={closeSubmenu}
                     id={menuPanelId("editar")}
                     triggerId={triggerId("editar")}
                     side={variant === "rail" ? "right" : "top"}
@@ -373,7 +435,7 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 {id === "ver" ? (
                   <StudioDropdown
                     open={menu === "ver"}
-                    onClose={close}
+                    onClose={closeSubmenu}
                     id={menuPanelId("ver")}
                     triggerId={triggerId("ver")}
                     side={variant === "rail" ? "right" : "top"}
@@ -440,7 +502,7 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 {id === "exportar" ? (
                   <StudioDropdown
                     open={menu === "exportar"}
-                    onClose={close}
+                    onClose={closeSubmenu}
                     id={menuPanelId("exportar")}
                     triggerId={triggerId("exportar")}
                     side={variant === "rail" ? "right" : "top"}
@@ -511,7 +573,7 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 {id === "ayuda" ? (
                   <StudioDropdown
                     open={menu === "ayuda"}
-                    onClose={close}
+                    onClose={closeSubmenu}
                     id={menuPanelId("ayuda")}
                     triggerId={triggerId("ayuda")}
                     side={variant === "rail" ? "right" : "top"}
@@ -547,9 +609,41 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
                 ) : null}
               </div>
             ))}
-          </div>
-        ) : null}
+          </div>,
+          document.body,
+        )
+      : null;
+
+  return (
+    <>
+      <div className="relative shrink-0" ref={rootRef}>
+        <button
+          type="button"
+          title="Menú"
+          aria-label="Abrir menú principal"
+          aria-expanded={menusOpen}
+          aria-haspopup="menu"
+          onClick={() => {
+            if (menusOpen) {
+              setMenu(null);
+              setMenusOpen(false);
+            } else {
+              setMenusOpen(true);
+            }
+          }}
+          className={
+            variant === "rail"
+              ? "flex w-full flex-col items-center gap-1 rounded-md px-1.5 py-2.5 text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground"
+              : "flex shrink-0 flex-col items-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground min-h-11 min-w-[4.25rem]"
+          }
+        >
+          <IconMenu className="h-5 w-5 shrink-0" aria-hidden />
+          <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
+            Menú
+          </span>
+        </button>
       </div>
+      {flyout}
 
       <ProjectsModal />
       <TemplatePickerDialog
