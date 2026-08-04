@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { PosterFramePicker } from "@/components/editor/PosterFramePicker";
 import { IconChevronDown, IconChevronUp, IconImage } from "@/components/icons";
 import { apiFetch } from "@/lib/api-fetch";
@@ -18,8 +18,8 @@ function posterSrcUrl(projectId: string, bust: number) {
 export function ThumbnailAsideBlock({ projectId }: Props) {
   const playhead = useProjectStore((s) => s.playhead);
   const project = useProjectStore((s) => s.project);
-  const [bust, setBust] = useState(() => Date.now());
-  const [hasPoster, setHasPoster] = useState(false);
+  const [bust, setBust] = useState(0);
+  const [hasPoster, setHasPoster] = useState(true);
   const [imgFailed, setImgFailed] = useState(false);
   const [busy, setBusy] = useState<"playhead" | "source" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -34,17 +34,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
         ? "landscape"
         : "square";
 
-  const refreshPoster = useCallback(() => {
-    setImgFailed(false);
-    setHasPoster(true);
-    setBust(Date.now());
-  }, []);
-
-  useEffect(() => {
-    refreshPoster();
-  }, [refreshPoster, projectId]);
-
-  async function usePlayheadFrame() {
+  async function capturePlayheadFrame() {
     setBusy("playhead");
     setError(null);
     try {
@@ -64,7 +54,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
       }
       setHasPoster(true);
       setImgFailed(false);
-      setBust(Date.now());
+      setBust((n) => n + 1);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "No se pudo capturar el frame",
@@ -74,7 +64,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
     }
   }
 
-  async function useSourceFrame() {
+  async function applySourceFrame() {
     if (atSec == null) return;
     setBusy("source");
     setError(null);
@@ -92,7 +82,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
       }
       setHasPoster(true);
       setImgFailed(false);
-      setBust(Date.now());
+      setBust((n) => n + 1);
       setSourceOpen(false);
     } catch (e) {
       setError(
@@ -177,7 +167,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
               type="button"
               disabled={busy != null}
               aria-busy={busy === "playhead"}
-              onClick={() => void usePlayheadFrame()}
+              onClick={() => void capturePlayheadFrame()}
               className="rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               {busy === "playhead"
@@ -207,7 +197,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
                 type="button"
                 disabled={busy != null || atSec == null}
                 aria-busy={busy === "source"}
-                onClick={() => void useSourceFrame()}
+                onClick={() => void applySourceFrame()}
                 className="w-full rounded-md bg-accent px-2.5 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {busy === "source" ? "Guardando…" : "Usar este frame"}
