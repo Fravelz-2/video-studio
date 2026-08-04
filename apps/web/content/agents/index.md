@@ -11,7 +11,7 @@ Guías para que un agente (o un humano) opere **Video Studio** por HTTP: subir m
 1. Studio + worker locales: `pnpm dev` y `pnpm worker` (ver README del monorepo).
 2. Configura `STUDIO_API_TOKEN` (y el mismo valor en `NEXT_PUBLIC_STUDIO_API_TOKEN` para la UI).
 3. Lee [Auth](/docs/auth).
-4. Ejecuta el playbook [Talking Head → Short](/docs/playbook/talking-head-short).
+4. Ejecuta el playbook [Talking Head → Short](/docs/playbook/talking-head-short) o [Maestros](/docs/playbook/maestros).
 5. Usa la [referencia API](/docs/api) cuando necesites otros endpoints.
 
 ## Índice
@@ -20,6 +20,8 @@ Guías para que un agente (o un humano) opere **Video Studio** por HTTP: subir m
 | --- | --- |
 | [Auth](/docs/auth) | Bearer / `?token=`, 401, 503 |
 | [Playbook: Talking Head → Short](/docs/playbook/talking-head-short) | Flujo feliz API-first |
+| [Playbook: Maestros (1 clip)](/docs/playbook/maestros) | Clip → plantilla canal |
+| [Playbook: Maestros batch](/docs/playbook/maestros-batch) | Carpeta MP4 → varios proyectos |
 | [API overview](/docs/api) | Tabla de endpoints |
 | [Projects](/docs/api/projects) | CRUD + from-prompt |
 | [Assets](/docs/api/assets) | Upload multipart |

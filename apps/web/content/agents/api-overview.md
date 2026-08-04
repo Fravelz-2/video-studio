@@ -45,3 +45,12 @@ Detalle por recurso: [projects](/docs/api/projects), [assets](/docs/api/assets),
 ## Worker
 
 Los jobs no avanzan sin el proceso worker. Arranque: `pnpm worker` en el monorepo.
+
+## Playbooks
+
+| Playbook | Uso |
+| --- | --- |
+| [Talking head](/docs/playbook/talking-head-short) | Face-cam → Short pack |
+| [Maestros 1 clip](/docs/playbook/maestros) | Clip fútbol → plantilla canal |
+| [Maestros batch](/docs/playbook/maestros-batch) | Carpeta MP4 → varios proyectos (2–4 clips) |
+

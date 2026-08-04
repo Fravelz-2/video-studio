@@ -2,7 +2,9 @@
 export const DOCS_NAV: Array<{ href: string; label: string }> = [
   { href: "/docs", label: "Overview" },
   { href: "/docs/auth", label: "Auth" },
-  { href: "/docs/playbook/talking-head-short", label: "Playbook" },
+  { href: "/docs/playbook/talking-head-short", label: "Talking Head" },
+  { href: "/docs/playbook/maestros", label: "Maestros" },
+  { href: "/docs/playbook/maestros-batch", label: "Maestros batch" },
   { href: "/docs/api", label: "API" },
   { href: "/docs/api/projects", label: "Projects" },
   { href: "/docs/api/assets", label: "Assets" },

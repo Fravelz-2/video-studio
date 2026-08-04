@@ -18,6 +18,16 @@ export const DOCS_SEO: Record<
     description:
       "Flujo API-first: subir talking-head, lanzar preset y descargar el export.",
   },
+  "/docs/playbook/maestros": {
+    title: "Playbook — Maestros del Fútbol (1 clip)",
+    description:
+      "Clip de fútbol → proyecto con plantilla Maestros vía from-template.",
+  },
+  "/docs/playbook/maestros-batch": {
+    title: "Playbook — Maestros batch (2–4 clips)",
+    description:
+      "Carpeta de MP4 → varios proyectos Maestros con el script batch.",
+  },
   "/docs/api": {
     title: "API overview",
     description:

@@ -1,0 +1,17 @@
+# Optional compose sketch for always-on n8n.
+# Prefer host systemd/pnpm for studio+worker (see docs/ops/n8n-maestros-stack.md).
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - N8N_HOST=127.0.0.1
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

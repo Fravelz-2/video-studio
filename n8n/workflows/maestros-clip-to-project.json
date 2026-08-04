@@ -1,0 +1,138 @@
+{
+  "id": "wf_maestros_clip_to_project",
+  "name": "Maestros \u2014 clip \u2192 proyecto",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "base",
+              "name": "BASE",
+              "value": "http://127.0.0.1:3000",
+              "type": "string"
+            },
+            {
+              "id": "video",
+              "name": "VIDEO",
+              "value": "/home/fravelz/Videos/otros/instagram/futbol/cristiano-ronaldo.mp4",
+              "type": "string"
+            },
+            {
+              "id": "texto",
+              "name": "TEXTO",
+              "value": "Cristiano Ronaldo",
+              "type": "string"
+            },
+            {
+              "id": "repo",
+              "name": "REPO",
+              "value": "/home/fravelz/Documentos/web/active/WEB-Video-Studio",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-inputs",
+      "name": "Set inputs",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "command": "={{ 'BASE=' + $json.BASE + ' ' + $json.REPO + '/scripts/n8n-maestros-smoke.sh ' + JSON.stringify($json.VIDEO) + ' ' + JSON.stringify($json.TEXTO) }}",
+        "options": {}
+      },
+      "id": "run-smoke",
+      "name": "Run smoke (upload + from-template)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        460,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json.stdout || $input.first().json;\nconst text = typeof out === 'string' ? out : JSON.stringify(out);\nconst m = text.match(/projectId=([a-zA-Z0-9]+)/);\nconst e = text.match(/edit=(http\\S+)/);\nif (!m) throw new Error('No projectId in smoke output: ' + text);\nreturn [{ json: { projectId: m[1], editUrl: e ? e[1] : null, raw: text } }];"
+      },
+      "id": "parse-result",
+      "name": "Parse result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Set inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set inputs": {
+      "main": [
+        [
+          {
+            "node": "Run smoke (upload + from-template)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run smoke (upload + from-template)": {
+      "main": [
+        [
+          {
+            "node": "Parse result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "description": "MVP Maestros via scripts/n8n-maestros-smoke.sh"
+  },
+  "pinData": {},
+  "versionId": "1",
+  "tags": [
+    {
+      "name": "maestros"
+    },
+    {
+      "name": "video-studio"
+    }
+  ]
+}
