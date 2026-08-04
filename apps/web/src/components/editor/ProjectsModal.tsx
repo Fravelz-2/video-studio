@@ -7,7 +7,7 @@ import { CreateProjectButton } from "@/components/CreateProjectButton";
 import { ClipJobActions } from "@/components/editor/ClipJobActions";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
-import { IconTrash2 } from "@/components/icons";
+import { IconCopy, IconTrash2 } from "@/components/icons";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
 import { exportApiUrl } from "@/lib/media-url";
@@ -101,6 +101,124 @@ function aspectFromSize(width: number, height: number): "portrait" | "landscape"
   return "square";
 }
 
+function SelectionCheckbox({
+  checked,
+  label,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label
+      className="absolute left-1.5 top-1.5 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border bg-panel/90 shadow-sm backdrop-blur-sm"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <span className="sr-only">{label}</span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-3.5 w-3.5 accent-accent"
+      />
+    </label>
+  );
+}
+
+function BulkActionBar({
+  count,
+  busy,
+  confirmDelete,
+  noun,
+  onSelectAll,
+  onClear,
+  onDuplicate,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete,
+}: {
+  count: number;
+  busy: boolean;
+  confirmDelete: boolean;
+  noun: string;
+  onSelectAll: () => void;
+  onClear: () => void;
+  onDuplicate: () => void;
+  onRequestDelete: () => void;
+  onConfirmDelete: () => void;
+  onCancelDelete: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-panel-elevated px-2.5 py-2">
+      <span className="text-xs font-medium">
+        {count} seleccionado{count === 1 ? "" : "s"}
+      </span>
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onSelectAll}
+          className="rounded border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground disabled:opacity-50"
+        >
+          Todo
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClear}
+          className="rounded border border-border px-2 py-1 text-[11px] text-muted hover:text-foreground disabled:opacity-50"
+        >
+          Ninguno
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onDuplicate}
+          className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] hover:border-accent disabled:opacity-50"
+        >
+          <IconCopy className="h-3.5 w-3.5" />
+          Duplicar
+        </button>
+        {confirmDelete ? (
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-muted">
+              ¿Eliminar {count} {noun}?
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onConfirmDelete}
+              className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+            >
+              {busy ? "…" : "Sí"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancelDelete}
+              className="rounded border border-border px-2 py-1 text-[11px] text-muted disabled:opacity-50"
+            >
+              No
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRequestDelete}
+            className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-[11px] text-danger hover:border-danger disabled:opacity-50"
+          >
+            <IconTrash2 className="h-3.5 w-3.5" />
+            Eliminar
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function ProjectsModal() {
   const router = useRouter();
   const open = useProjectStore((s) => s.projectsModalOpen);
@@ -121,6 +239,9 @@ export function ProjectsModal() {
   const [error, setError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTemplateId, setPickerTemplateId] = useState<string | null>(null);
   const [jobsRefresh, setJobsRefresh] = useState(0);
@@ -128,7 +249,29 @@ export function ProjectsModal() {
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (open) setTab("proyectos");
+    if (open) {
+      setTab("proyectos");
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+    }
+  }
+
+  const selectableTemplateIds = templates
+    .filter((t) => t.origin === "user")
+    .map((t) => t.id);
+  const selectedCount = selectedIds.length;
+
+  function clearSelection() {
+    setSelectedIds([]);
+    setConfirmBulkDelete(false);
+  }
+
+  function toggleSelected(id: string, next: boolean) {
+    setConfirmBulkDelete(false);
+    setSelectedIds((prev) => {
+      if (next) return prev.includes(id) ? prev : [...prev, id];
+      return prev.filter((x) => x !== id);
+    });
   }
 
   useEffect(() => {
@@ -263,6 +406,7 @@ export function ProjectsModal() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const remaining = list.filter((p) => p.id !== id);
       setList(remaining);
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
       setConfirmId(null);
       if (detailId === id) {
         setDetail(null);
@@ -292,11 +436,185 @@ export function ProjectsModal() {
       const res = await apiFetch(`/api/templates/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setTemplates((prev) => prev.filter((t) => t.id !== id));
+      setSelectedIds((prev) => prev.filter((x) => x !== id));
       setConfirmId(null);
     } catch {
       setError("No se pudo eliminar la plantilla.");
     } finally {
       setDeletingId(null);
+    }
+  }
+
+  async function bulkDuplicateProjects() {
+    if (!selectedIds.length) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const results = await Promise.allSettled(
+        selectedIds.map(async (id) => {
+          const res = await apiFetch(`/api/projects/${id}/duplicate`, {
+            method: "POST",
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = (await res.json()) as { project: ProjectListItem };
+          return data.project;
+        }),
+      );
+      const created = results
+        .filter(
+          (r): r is PromiseFulfilledResult<ProjectListItem> =>
+            r.status === "fulfilled",
+        )
+        .map((r) => r.value);
+      if (created.length) {
+        setList((prev) => [...created, ...prev]);
+      }
+      const failed = results.length - created.length;
+      if (failed) {
+        setError(
+          created.length
+            ? `Se duplicaron ${created.length}, pero fallaron ${failed}.`
+            : "No se pudieron duplicar los proyectos.",
+        );
+      }
+      clearSelection();
+    } catch {
+      setError("No se pudieron duplicar los proyectos.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function bulkDuplicateTemplates() {
+    if (!selectedIds.length) return;
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const results = await Promise.allSettled(
+        selectedIds.map(async (id) => {
+          const res = await apiFetch(`/api/templates/${id}/duplicate`, {
+            method: "POST",
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = (await res.json()) as { template: TemplateListItem };
+          return data.template;
+        }),
+      );
+      const created = results
+        .filter(
+          (r): r is PromiseFulfilledResult<TemplateListItem> =>
+            r.status === "fulfilled",
+        )
+        .map((r) => r.value);
+      if (created.length) {
+        setTemplates((prev) => [...created, ...prev]);
+      }
+      const failed = results.length - created.length;
+      if (failed) {
+        setError(
+          created.length
+            ? `Se duplicaron ${created.length}, pero fallaron ${failed}.`
+            : "No se pudieron duplicar las plantillas.",
+        );
+      }
+      clearSelection();
+    } catch {
+      setError("No se pudieron duplicar las plantillas.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function bulkDeleteProjects() {
+    if (!selectedIds.length) return;
+    setBulkBusy(true);
+    setError(null);
+    const ids = [...selectedIds];
+    try {
+      const results = await Promise.allSettled(
+        ids.map(async (id) => {
+          const res = await apiFetch(`/api/projects/${id}`, {
+            method: "DELETE",
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return id;
+        }),
+      );
+      const deleted = new Set(
+        results
+          .filter(
+            (r): r is PromiseFulfilledResult<string> => r.status === "fulfilled",
+          )
+          .map((r) => r.value),
+      );
+      const remaining = list.filter((p) => !deleted.has(p.id));
+      setList(remaining);
+      if (detailId && deleted.has(detailId)) {
+        setDetail(null);
+        setDetailReadyFor(null);
+        setProjectsModalDetailId(null);
+      }
+      clearSelection();
+      const failed = ids.length - deleted.size;
+      if (failed) {
+        setError(
+          deleted.size
+            ? `Se eliminaron ${deleted.size}, pero fallaron ${failed}.`
+            : "No se pudieron eliminar los proyectos.",
+        );
+      }
+      if (currentProjectId && deleted.has(currentProjectId)) {
+        closeProjectsModal();
+        if (remaining[0]) {
+          router.push(`/edit/${remaining[0].id}`);
+        } else {
+          router.push("/");
+          router.refresh();
+        }
+      }
+    } catch {
+      setError("No se pudieron eliminar los proyectos.");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function bulkDeleteTemplates() {
+    if (!selectedIds.length) return;
+    setBulkBusy(true);
+    setError(null);
+    const ids = [...selectedIds];
+    try {
+      const results = await Promise.allSettled(
+        ids.map(async (id) => {
+          const res = await apiFetch(`/api/templates/${id}`, {
+            method: "DELETE",
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return id;
+        }),
+      );
+      const deleted = new Set(
+        results
+          .filter(
+            (r): r is PromiseFulfilledResult<string> => r.status === "fulfilled",
+          )
+          .map((r) => r.value),
+      );
+      setTemplates((prev) => prev.filter((t) => !deleted.has(t.id)));
+      clearSelection();
+      const failed = ids.length - deleted.size;
+      if (failed) {
+        setError(
+          deleted.size
+            ? `Se eliminaron ${deleted.size}, pero fallaron ${failed}.`
+            : "No se pudieron eliminar las plantillas.",
+        );
+      }
+    } catch {
+      setError("No se pudieron eliminar las plantillas.");
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -346,6 +664,7 @@ export function ProjectsModal() {
                 onClick={() => {
                   setTab(id);
                   setConfirmId(null);
+                  clearSelection();
                   setProjectsModalDetailId(null);
                 }}
                 className={`flex-1 rounded px-2 py-1.5 text-xs transition-colors ${
@@ -510,41 +829,50 @@ export function ProjectsModal() {
         ) : tab === "plantillas" ? (
           <div className="space-y-3">
             <p className="text-base text-muted">
-              Usa una plantilla o elimina las tuyas.
+              Usa una plantilla o selecciona varias para duplicar o eliminar.
             </p>
+            {selectedCount > 0 ? (
+              <BulkActionBar
+                count={selectedCount}
+                busy={bulkBusy}
+                confirmDelete={confirmBulkDelete}
+                noun={selectedCount === 1 ? "plantilla" : "plantillas"}
+                onSelectAll={() => {
+                  setConfirmBulkDelete(false);
+                  setSelectedIds(selectableTemplateIds);
+                }}
+                onClear={clearSelection}
+                onDuplicate={() => void bulkDuplicateTemplates()}
+                onRequestDelete={() => setConfirmBulkDelete(true)}
+                onConfirmDelete={() => void bulkDeleteTemplates()}
+                onCancelDelete={() => setConfirmBulkDelete(false)}
+              />
+            ) : null}
             {!templatesReady ? (
               <p className="text-base text-muted">Cargando…</p>
             ) : templates.length === 0 ? (
               <p className="text-base text-muted">Aún no hay plantillas.</p>
             ) : (
               <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
-                {templates.map((t) => (
-                  <li key={t.id} className="group relative">
-                    <div className="overflow-hidden rounded-lg border border-border bg-panel-elevated transition-colors hover:border-accent">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPickerTemplateId(t.id);
-                          setPickerOpen(true);
-                          closeProjectsModal();
-                        }}
-                        className="block w-full text-left"
+                {templates.map((t) => {
+                  const selectable = t.origin === "user";
+                  const selected = selectedIds.includes(t.id);
+                  return (
+                    <li key={t.id} className="group relative">
+                      <div
+                        className={`overflow-hidden rounded-lg border bg-panel-elevated transition-colors ${
+                          selected
+                            ? "border-accent ring-1 ring-accent/40"
+                            : "border-border hover:border-accent"
+                        }`}
                       >
-                        <PosterThumb
-                          src={t.posterUrl}
-                          alt=""
-                          aspect="portrait"
-                        />
-                        <div className="space-y-0.5 px-2.5 py-2">
-                          <p className="truncate text-xs font-medium">
-                            {t.name}
-                          </p>
-                          <p className="text-[11px] text-muted">
-                            {t.origin === "system" ? "Sistema" : "Mía"}
-                          </p>
-                        </div>
-                      </button>
-                      <div className="flex items-center justify-between gap-1 border-t border-border px-2 py-1.5">
+                        {selectable ? (
+                          <SelectionCheckbox
+                            checked={selected}
+                            label={`Seleccionar ${t.name}`}
+                            onChange={(next) => toggleSelected(t.id, next)}
+                          />
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => {
@@ -552,20 +880,155 @@ export function ProjectsModal() {
                             setPickerOpen(true);
                             closeProjectsModal();
                           }}
-                          className="rounded bg-accent px-2 py-1 text-[11px] font-medium text-white hover:bg-accent-hover"
+                          className="block w-full text-left"
                         >
-                          Usar
+                          <PosterThumb
+                            src={t.posterUrl}
+                            alt=""
+                            aspect="portrait"
+                          />
+                          <div className="space-y-0.5 px-2.5 py-2">
+                            <p className="truncate text-xs font-medium">
+                              {t.name}
+                            </p>
+                            <p className="text-[11px] text-muted">
+                              {t.origin === "system" ? "Sistema" : "Mía"}
+                            </p>
+                          </div>
                         </button>
-                        {t.origin === "user" ? (
-                          confirmId === t.id ? (
-                            <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-between gap-1 border-t border-border px-2 py-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPickerTemplateId(t.id);
+                              setPickerOpen(true);
+                              closeProjectsModal();
+                            }}
+                            className="rounded bg-accent px-2 py-1 text-[11px] font-medium text-white hover:bg-accent-hover"
+                          >
+                            Usar
+                          </button>
+                          {selectable ? (
+                            confirmId === t.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={deletingId === t.id}
+                                  onClick={() => void deleteTemplate(t.id)}
+                                  className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
+                                >
+                                  {deletingId === t.id ? "…" : "Sí"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmId(null)}
+                                  className="rounded border border-border px-2 py-1 text-[11px] text-muted"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                disabled={deletingId === t.id}
-                                onClick={() => void deleteTemplate(t.id)}
+                                title={`Eliminar ${t.name}`}
+                                aria-label={`Eliminar ${t.name}`}
+                                onClick={() => setConfirmId(t.id)}
+                                className="rounded p-1.5 text-muted hover:text-danger"
+                              >
+                                <IconTrash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )
+                          ) : null}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-base text-muted">
+                Elige un proyecto o selecciona varios para actuar en lote.
+              </p>
+              <CreateProjectButton
+                label="Nuevo"
+                className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              />
+            </div>
+            {selectedCount > 0 ? (
+              <BulkActionBar
+                count={selectedCount}
+                busy={bulkBusy}
+                confirmDelete={confirmBulkDelete}
+                noun={selectedCount === 1 ? "proyecto" : "proyectos"}
+                onSelectAll={() => {
+                  setConfirmBulkDelete(false);
+                  setSelectedIds(list.map((p) => p.id));
+                }}
+                onClear={clearSelection}
+                onDuplicate={() => void bulkDuplicateProjects()}
+                onRequestDelete={() => setConfirmBulkDelete(true)}
+                onConfirmDelete={() => void bulkDeleteProjects()}
+                onCancelDelete={() => setConfirmBulkDelete(false)}
+              />
+            ) : null}
+            {!listReady ? (
+              <p className="text-base text-muted">Cargando…</p>
+            ) : list.length === 0 ? (
+              <p className="text-base text-muted">Aún no hay proyectos.</p>
+            ) : (
+              <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
+                {list.map((p) => {
+                  const selected = selectedIds.includes(p.id);
+                  return (
+                    <li key={p.id} className="group relative">
+                      <div
+                        className={`overflow-hidden rounded-lg border bg-panel-elevated transition-colors ${
+                          selected
+                            ? "border-accent ring-1 ring-accent/40"
+                            : "border-border hover:border-accent"
+                        }`}
+                      >
+                        <SelectionCheckbox
+                          checked={selected}
+                          label={`Seleccionar ${p.name}`}
+                          onChange={(next) => toggleSelected(p.id, next)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmId(null);
+                            setProjectsModalDetailId(p.id);
+                          }}
+                          className="block w-full text-left"
+                        >
+                          <PosterThumb
+                            src={p.posterUrl}
+                            alt=""
+                            aspect={aspectFromSize(p.width, p.height)}
+                          />
+                          <div className="space-y-0.5 px-2.5 py-2">
+                            <p className="line-clamp-2 text-xs font-medium leading-snug">
+                              {p.name}
+                            </p>
+                            <p className="text-[11px] text-muted">
+                              {p.width}×{p.height}
+                            </p>
+                          </div>
+                        </button>
+                        <div className="flex justify-end border-t border-border px-1 py-1">
+                          {confirmId === p.id ? (
+                            <div className="flex items-center gap-1 px-1 py-0.5">
+                              <button
+                                type="button"
+                                disabled={deletingId === p.id}
+                                onClick={() => void deleteProject(p.id)}
                                 className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
                               >
-                                {deletingId === t.id ? "…" : "Sí"}
+                                {deletingId === p.id ? "…" : "Sí"}
                               </button>
                               <button
                                 type="button"
@@ -578,101 +1041,22 @@ export function ProjectsModal() {
                           ) : (
                             <button
                               type="button"
-                              title={`Eliminar ${t.name}`}
-                              aria-label={`Eliminar ${t.name}`}
-                              onClick={() => setConfirmId(t.id)}
+                              title={`Eliminar ${p.name}`}
+                              aria-label={`Eliminar ${p.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmId(p.id);
+                              }}
                               className="rounded p-1.5 text-muted hover:text-danger"
                             >
                               <IconTrash2 className="h-3.5 w-3.5" />
                             </button>
-                          )
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-base text-muted">
-                Elige un proyecto o crea uno nuevo.
-              </p>
-              <CreateProjectButton
-                label="Nuevo"
-                className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-              />
-            </div>
-            {!listReady ? (
-              <p className="text-base text-muted">Cargando…</p>
-            ) : list.length === 0 ? (
-              <p className="text-base text-muted">Aún no hay proyectos.</p>
-            ) : (
-              <ul className="grid max-h-[55vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
-                {list.map((p) => (
-                  <li key={p.id} className="group relative">
-                    <div className="overflow-hidden rounded-lg border border-border bg-panel-elevated transition-colors hover:border-accent">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmId(null);
-                          setProjectsModalDetailId(p.id);
-                        }}
-                        className="block w-full text-left"
-                      >
-                        <PosterThumb
-                          src={p.posterUrl}
-                          alt=""
-                          aspect={aspectFromSize(p.width, p.height)}
-                        />
-                        <div className="space-y-0.5 px-2.5 py-2">
-                          <p className="line-clamp-2 text-xs font-medium leading-snug">
-                            {p.name}
-                          </p>
-                          <p className="text-[11px] text-muted">
-                            {p.width}×{p.height}
-                          </p>
+                          )}
                         </div>
-                      </button>
-                      <div className="flex justify-end border-t border-border px-1 py-1">
-                        {confirmId === p.id ? (
-                          <div className="flex items-center gap-1 px-1 py-0.5">
-                            <button
-                              type="button"
-                              disabled={deletingId === p.id}
-                              onClick={() => void deleteProject(p.id)}
-                              className="rounded bg-danger px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50"
-                            >
-                              {deletingId === p.id ? "…" : "Sí"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmId(null)}
-                              className="rounded border border-border px-2 py-1 text-[11px] text-muted"
-                            >
-                              No
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            title={`Eliminar ${p.name}`}
-                            aria-label={`Eliminar ${p.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmId(p.id);
-                            }}
-                            className="rounded p-1.5 text-muted hover:text-danger"
-                          >
-                            <IconTrash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
                       </div>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

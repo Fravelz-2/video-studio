@@ -14,6 +14,7 @@ import { SettingsPanel } from "@/components/editor/SettingsPanel";
 import { ModuleNav } from "@/components/editor/ModuleNav";
 import { PreviewPlayer } from "@/components/editor/PreviewPlayer";
 import { ShortcutsHelpDialog } from "@/components/editor/ShortcutsHelpDialog";
+import { ThumbnailAsideBlock } from "@/components/editor/ThumbnailAsideBlock";
 import {
   CompactSaveStatus,
   StatusBar,
@@ -199,9 +200,12 @@ export function StudioShell({ projectId, onExport }: Props) {
                 </button>
                 <div
                   id="catalog-panel"
-                  className="min-h-0 flex-1 overflow-hidden"
+                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
-                  {modulePanel()}
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {modulePanel()}
+                  </div>
+                  <ThumbnailAsideBlock projectId={projectId} />
                 </div>
               </aside>
             ) : (
@@ -291,8 +295,9 @@ export function StudioShell({ projectId, onExport }: Props) {
               <IconX className="h-5 w-5" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-hidden px-3 py-2">
-            {modulePanel()}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2">
+            <div className="min-h-0 flex-1 overflow-hidden">{modulePanel()}</div>
+            <ThumbnailAsideBlock projectId={projectId} />
           </div>
         </div>
       ) : null}

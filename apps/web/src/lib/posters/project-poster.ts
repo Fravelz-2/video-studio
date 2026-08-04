@@ -10,7 +10,7 @@ import {
   templatePosterRelPath,
 } from "@video-studio/db";
 import { extractThumbnail, probeFile } from "@video-studio/media";
-import { access, copyFile, mkdir, unlink } from "node:fs/promises";
+import { access, copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export type PosterSource = {
@@ -327,6 +327,42 @@ export async function ensureTemplatePoster(
   });
 
   return { ok: true, posterPath, posterAtSec: atSec };
+}
+
+/** Persist a client-composed JPEG (e.g. playhead still) as the project cover. */
+export async function writeProjectPosterJpeg(
+  projectId: string,
+  jpeg: Buffer,
+  atSec: number,
+): Promise<{
+  ok: true;
+  posterPath: string;
+  posterAtSec: number;
+} | { ok: false; error: string; status: number }> {
+  const row = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!row) return { ok: false, error: "not found", status: 404 };
+  if (jpeg.length < 100) {
+    return { ok: false, error: "empty image", status: 400 };
+  }
+  // JPEG SOI marker
+  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
+    return { ok: false, error: "expected jpeg", status: 415 };
+  }
+
+  const rel = projectPosterRelPath(projectId);
+  const outAbs = absoluteFromStorage(rel);
+  await mkdir(path.dirname(outAbs), { recursive: true });
+  await writeFile(outAbs, jpeg);
+
+  const posterPath = relativeToStorage(outAbs);
+  const posterAtSec =
+    typeof atSec === "number" && Number.isFinite(atSec) ? Math.max(0, atSec) : 0;
+  await prisma.project.update({
+    where: { id: projectId },
+    data: { posterPath, posterAtSec },
+  });
+
+  return { ok: true, posterPath, posterAtSec };
 }
 
 export async function deletePosterFile(relPath: string | null | undefined) {

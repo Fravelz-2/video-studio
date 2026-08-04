@@ -9,11 +9,14 @@ import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import {
   ensureProjectPoster,
   resolvePosterSourceForProject,
+  writeProjectPosterJpeg,
 } from "@/lib/posters/project-poster";
 
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
+
+const MAX_POSTER_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 const bodySchema = z.object({
   atSec: z.number().finite().min(0).max(86_400).optional(),
@@ -95,5 +98,50 @@ export async function POST(req: Request, { params }: Params) {
     posterAtSec: ensured.posterAtSec,
     assetId: source.source.assetId,
     durationSec: source.source.durationSec,
+  });
+}
+
+/** Upload a composed JPEG still as the project cover (multipart `file` + optional `atSec`). */
+export async function PUT(req: Request, { params }: Params) {
+  const limited = enforceMutationRateLimit(req, "projects-poster-upload");
+  if (limited) return limited;
+
+  const { id: rawId } = await params;
+  const idCheck = requireSafeId(rawId, "project id");
+  if (!idCheck.ok) return idCheck.response;
+  const id = idCheck.id;
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return jsonError("failed to parse upload body", 413);
+  }
+
+  const file = form.get("file");
+  if (!(file instanceof File)) {
+    return jsonError("file required", 400);
+  }
+  if (file.size > MAX_POSTER_UPLOAD_BYTES) {
+    return jsonError("file too large", 413);
+  }
+
+  const atSecRaw = form.get("atSec");
+  const atSecParsed =
+    typeof atSecRaw === "string" && atSecRaw.length > 0
+      ? Number(atSecRaw)
+      : 0;
+  const atSec =
+    Number.isFinite(atSecParsed) && atSecParsed >= 0 ? atSecParsed : 0;
+
+  const buf = Buffer.from(await file.arrayBuffer());
+  const written = await writeProjectPosterJpeg(id, buf, atSec);
+  if (!written.ok) {
+    return jsonError(written.error, written.status);
+  }
+
+  return NextResponse.json({
+    posterUrl: `/api/projects/${id}/poster?v=${written.posterAtSec}`,
+    posterAtSec: written.posterAtSec,
   });
 }

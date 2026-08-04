@@ -17,6 +17,8 @@ type Props = {
   value: number | null;
   onChange: (atSec: number) => void;
   className?: string;
+  /** Hide the "Portada" heading (e.g. when embedded in Miniatura aside). */
+  hideLabel?: boolean;
 };
 
 function formatSec(sec: number): string {
@@ -34,6 +36,7 @@ export function PosterFramePicker({
   value,
   onChange,
   className = "",
+  hideLabel = false,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [source, setSource] = useState<PosterSource | null>(null);
@@ -105,9 +108,11 @@ export function PosterFramePicker({
 
   return (
     <div className={`space-y-2 ${className}`}>
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
-        Portada
-      </p>
+      {!hideLabel ? (
+        <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+          Portada
+        </p>
+      ) : null}
       <div className="relative mx-auto aspect-[9/16] max-h-56 w-full max-w-[140px] overflow-hidden rounded-md border border-border bg-black">
         {isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
