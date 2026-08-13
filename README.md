@@ -59,7 +59,7 @@ pnpm doctor:env
 
 ## OpenVid assets (noncommercial)
 
-Editor media under `apps/web/public/openvid/` (wallpapers, stickers, mockup models, FFmpeg WASM, HDRI) is ported from [OpenVid](https://openvid.dev) and licensed **PolyForm Noncommercial 1.0.0**. See [`docs/licenses/openvid-polyform-noncommercial.md`](docs/licenses/openvid-polyform-noncommercial.md). Commercial use requires replacing those assets.
+Editor media under `apps/web/public/openvid/` (wallpapers, stickers, mockup models, FFmpeg WASM, HDRI) is ported from [OpenVid](https://openvid.dev) and licensed **PolyForm Noncommercial 1.0.0**. See [`docs/licenses/openvid-polyform-noncommercial.md`](docs/licenses/openvid-polyform-noncommercial.md). Personal / non-sale use only; inviting someone to Pro is not a commercial sublicense. Commercial redistribution requires replacing those assets.
 
 Smoke test silence pipeline:
 
@@ -79,7 +79,7 @@ Production UI: [https://video-studio-nu.vercel.app](https://video-studio-nu.verc
 
 Worker/FFmpeg: Railway (`apps/worker/Dockerfile`) or `pnpm worker` locally. Vercel is UI/API only; prod uploads go direct to R2 (`POST /api/assets/sign`).
 
-Accounts: Google (Supabase) → Gratis. Promote with `pnpm user:set-plan --email … --plan pro`.
+Accounts: Google (Supabase) → Gratis. **Pro is not for sale** — invite specific people and cap cloud cost with `pnpm user:set-plan --email … --plan pro`.
 
 ## Security
 
@@ -106,7 +106,7 @@ P0–P1 scaffold done. **MVP Automate (P2–P4)** and timeline editor (P5–P7) 
 - **P2–P4:** upload → silence / captions / vertical / thumbnail pack (Talking Head → Short).
 - **P5–P7:** NLE timeline, auto-zoom / bed music / noise reduce, highlights + clip-batch + copywriting.
 - **P8 (partial):** basic look color (brightness/contrast/saturation) and overlays/mockups — **not** generative B-roll AI.
-- **P9 (in progress):** Postgres + Google accounts + Gratis/Pro + R2 user media + Railway worker. Redis/proxies still later.
+- **P9 (partial):** Postgres + Google accounts + Gratis/Pro (invite + cost caps, not Stripe) + R2 user media + Railway worker. Redis/proxies still later.
 
 Home `/` is Automate-first (dropzone + presets); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
 

@@ -6,7 +6,7 @@ Accepted
 
 ## Context
 
-v1 was local-first: SQLite, `STUDIO_API_TOKEN`, disk under `storage/`, Vercel `/tmp` demo. P9 SaaS needs durable multi-user cloud with Gratis/Pro (Pro flipped in DB, no Stripe).
+v1 was local-first: SQLite, `STUDIO_API_TOKEN`, disk under `storage/`, Vercel `/tmp` demo. Durable multi-user cloud needs Postgres + Google accounts + Gratis/Pro. **Pro is not a paid product** — the programmer invites specific people and caps usage so DB/R2/worker do not start billing unexpectedly (no Stripe).
 
 ## Decision
 
@@ -23,3 +23,5 @@ v1 was local-first: SQLite, `STUDIO_API_TOKEN`, disk under `storage/`, Vercel `/
 - Local `file:./storage/dev.db` no longer works; need Postgres + `pnpm db:push`.
 - Upload in prod is direct-to-R2 (Vercel body limit).
 - n8n keeps Bearer token against the system user (`plan=pro`).
+- Job queue stays **Prisma poll** (this ADR does not introduce Redis). Worker concurrency is `WORKER_SLOTS` (default 3) further limited by `concurrentRenders` per owner plan.
+- ADR [0002](0002-sqlite-job-queue.md) is superseded for the SQLite/single-job parts; the Job/JobStep table shape remains.

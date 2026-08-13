@@ -1,26 +1,35 @@
-# Product focus (post-audit 2026-07-26)
+# Product focus (post-audit 2026-08-13)
 
-Freeze surface; harden Automate. Derived from the functionality audit.
+Harden Automate A/C; keep editor polish honest (Studio vs worker). Derived from the 2026-08-13 audit.
+
+## Plans (Gratis / Pro)
+
+**Not a commercial sale.** `User.plan` is flipped by the programmer (`pnpm user:set-plan`) to:
+
+1. Give extra quality / quotas to specific people.
+2. Cap storage, concurrent renders, and source duration so Postgres / R2 / Railway do not start billing unexpectedly.
+
+No Stripe. Default new Google accounts = Gratis. Machine token (`STUDIO_API_TOKEN`) = system user, Pro.
 
 ## Invest (in order)
 
 1. **A — Talking Head → Short** — reliability, ASR readiness, pack quality, TTFPS in `storage/logs/jobs.jsonl`, clear step errors + retry.
 2. **C — Long / Podcast → clips** — review gate, scoring, clip packs; validate with `pnpm smoke:long-clips` and real uploads.
-3. **Editor last-mile** — open Automate result into Subs/IA (`?module=`), edit cues, re-export. New editor work only if it improves the pack path.
-4. **Ops** — `pnpm doctor:env`, smoke scripts, worker on PATH.
+3. **Editor last-mile** — open Automate result into Subs/IA (`?module=`), edit cues, re-export. Clip FX / masks / transitions stay **preview + Studio export only**.
+4. **Ops** — `pnpm doctor:env`, smoke scripts, worker on PATH, cancel/kill FFmpeg.
 
 ## Freeze (do not productize now)
 
 | Area | Rule |
 | --- | --- |
-| **B — Prompt → video** | Keep hidden from Automate UI and `/api/presets`. Synthetic TTS/visuals only. Revisit after A/C stay green. |
-| **Mockups 3D / OpenVid chrome** | Available but satellite; no feature expansion. Noncommercial license friction. |
-| **NLE toward Premiere** | No new trim/LUT/B-roll-gen scope unless Automate handoff needs it. **Exception (2026-08-13):** clip effect stack, wipe/slide/zoom transitions, and geometric masks shipped for editor visual polish (preview + Studio export only; worker FFmpeg unchanged). |
-| **P9 SaaS** | Proxies, Redis, multi-user auth — out of v1. |
+| **B — Prompt → video** | Hidden from Automate UI, `/api/presets`, and `POST /api/jobs` unless `ENABLE_PROMPT_TO_VIDEO=1`. Synthetic TTS/visuals only. |
+| **Mockups 3D / OpenVid chrome** | Available, satellite; no feature expansion. PolyForm Noncommercial — personal/non-sale use; NOTICE required. Do not treat Pro as a commercial sublicense. |
+| **NLE toward Premiere** | No new trim/LUT/B-roll-gen unless Automate handoff needs it. **In (2026-08-13):** clip effect stack, wipe/slide/zoom transitions, geometric masks — preview + Studio export only; worker FFmpeg unchanged. |
+| **P9 scale** | Auth + Postgres + R2 + Gratis/Pro **are in**. Still later: Redis/BullMQ, proxies, RLS, Stripe. |
 
 ## Golden rule
 
-> New editor chrome ships only if it improves Automate pack quality or “Abrir en editor”.
+> New editor chrome ships only if it improves Automate pack quality, “Abrir en editor”, or Studio-export polish — and the UI must say when worker export will not apply it.
 
 ## Shared recursos library
 

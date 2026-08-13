@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+**Superseded by [0004](0004-cloud-postgres-auth-r2.md).** Job / JobStep polling remains; the database is Postgres, not SQLite. Concurrency is `WORKER_SLOTS` capped per owner plan, not a single global running job. Redis/BullMQ is still later.
 
 ## Context
 

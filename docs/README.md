@@ -8,7 +8,7 @@ Internal product and engineering docs for **Video Studio**: a hybrid web video e
 2. Skim [roadmap/phases.md](roadmap/phases.md) — what ships when.
 3. Read [architecture/overview.md](architecture/overview.md) + [architecture/interfaces.md](architecture/interfaces.md) before writing code.
 4. Use [editor/tools-catalog.md](editor/tools-catalog.md) and [automation/presets.md](automation/presets.md) as the source of truth for features.
-5. Check [adr/](adr/) when a decision feels contested — ADRs win over tribal knowledge.
+5. Check [adr/](adr/) when a decision feels contested — ADRs win over tribal knowledge. ADR [0002](adr/0002-sqlite-job-queue.md) is superseded by [0004](adr/0004-cloud-postgres-auth-r2.md) for the database engine.
 
 ## Index
 

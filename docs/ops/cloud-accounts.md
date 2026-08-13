@@ -2,6 +2,8 @@
 
 Durable cloud mode: Supabase Postgres + Google Auth + R2 user media + Railway worker.
 
+**Pro is not for sale.** It is an invite flag (`pnpm user:set-plan`) so specific people get higher quotas, and so storage/render caps contain Postgres, R2, and Railway cost. No Stripe. New Google accounts default to Gratis.
+
 ## Local Postgres
 
 ```bash
@@ -35,14 +37,14 @@ SUPABASE_SERVICE_ROLE_KEY="…"   # server-only, optional for admin scripts
 
 Prisma uses `DATABASE_URL`. Prefer session/transaction pooler for the app; `db push` / migrations can use `DIRECT_URL` if you set it in the schema later.
 
-## Promote to Pro
+## Promote to Pro (invite / cost control)
 
 ```bash
 pnpm user:set-plan --email user@gmail.com --plan pro
 pnpm user:set-plan --email user@gmail.com --plan free
 ```
 
-Plan is read from Postgres on every API request (no JWT claim). Takes effect immediately.
+Plan is read from Postgres on every API request (no JWT claim). Takes effect immediately. Use Pro only for people you intend to give extra headroom; keep everyone else on Gratis if cloud bills start to matter.
 
 ## R2 user media
 
