@@ -56,10 +56,11 @@ async function main(): Promise<void> {
     await assertFfmpegAvailable();
     console.log("[worker] FFmpeg/ffprobe OK");
   } catch (err) {
-    console.warn(
+    console.error(
       "[worker] FFmpeg missing:",
       err instanceof Error ? err.message : err,
     );
+    process.exit(1);
   }
   try {
     const n = await reclaimCrashedJobs();

@@ -4,6 +4,7 @@ import {
   assertOwnerCanUpload,
   headUserObject,
   prisma,
+  resolveCanonicalUpload,
 } from "@video-studio/db";
 import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
@@ -42,11 +43,16 @@ export async function POST(req: Request) {
   const body = parsed.data;
   const idCheck = requireSafeId(body.assetId, "asset id");
   if (!idCheck.ok) return idCheck.response;
-  if (!body.storageKey.startsWith(`${auth.principal.userId}/`)) {
+  const canonical = resolveCanonicalUpload({
+    userId: auth.principal.userId,
+    assetId: idCheck.id,
+    filename: body.filename,
+  });
+  if (body.storageKey !== canonical.storageKey) {
     return jsonError("storage key mismatch", 403);
   }
 
-  const head = await headUserObject(body.storageKey);
+  const head = await headUserObject(canonical.storageKey);
   if (!head.exists || !head.bytes) {
     return jsonError("upload not found in R2", 400);
   }
@@ -79,8 +85,8 @@ export async function POST(req: Request) {
       ownerId: auth.principal.userId,
       kind: body.kind,
       originalName: body.filename,
-      storagePath: body.storagePath,
-      storageKey: body.storageKey,
+      storagePath: canonical.storagePath,
+      storageKey: canonical.storageKey,
       mimeType: body.mimeType,
       bytes: BigInt(head.bytes),
       probeJson: JSON.stringify(emptyProbe()),
@@ -91,8 +97,8 @@ export async function POST(req: Request) {
     id: idCheck.id,
     kind: body.kind,
     originalName: body.filename,
-    storagePath: body.storagePath,
-    storageKey: body.storageKey,
+    storagePath: canonical.storagePath,
+    storageKey: canonical.storageKey,
     mimeType: body.mimeType,
     bytes: head.bytes,
     probe: emptyProbe(),

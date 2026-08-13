@@ -19,7 +19,13 @@ import {
   relativeToStorage,
   tmpDir,
 } from "@video-studio/db";
+import {
+  CommandAbortedError,
+  commandAbortContext,
+  defaultCommandTimeoutMs,
+} from "@video-studio/media";
 import { hydrateAssetFromR2, uploadJobArtifactsToR2 } from "./media-io";
+import { isJobStale } from "./job-stale";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { stepHandlers } from "./steps/index";
@@ -31,6 +37,14 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+async function jobIsCancelled(jobId: string): Promise<boolean> {
+  const row = await prisma.job.findUnique({
+    where: { id: jobId },
+    select: { status: true },
+  });
+  return row?.status === "cancelled";
 }
 
 /** Max age for a `running` job before it is failed as stale (default 2h). */
@@ -46,9 +60,13 @@ function staleRunningMs(): number {
 export async function reclaimCrashedJobs(): Promise<number> {
   const stuck = await prisma.job.findMany({
     where: { status: "running" },
-    select: { id: true },
+    select: { id: true, startedAt: true },
   });
+  const staleMs = staleRunningMs();
+  const now = Date.now();
+  let reclaimed = 0;
   for (const job of stuck) {
+    if (!isJobStale(job.startedAt, now, staleMs)) continue;
     await prisma.jobStep.updateMany({
       where: { jobId: job.id, status: "running" },
       data: { status: "queued", progress: 0 },
@@ -64,18 +82,21 @@ export async function reclaimCrashedJobs(): Promise<number> {
     });
     await appendJobLog("job.reclaimed", {
       jobId: job.id,
-      reason: "worker-startup",
+      reason: "worker-startup-stale",
     });
+    reclaimed += 1;
   }
-  return stuck.length;
+  return reclaimed;
 }
 
 export async function claimNextJob(): Promise<string | null> {
   const stale = await prisma.job.findMany({ where: { status: "running" } });
+  const staleMs = staleRunningMs();
+  const now = Date.now();
   for (const running of stale) {
-    const started =
-      running.startedAt?.getTime() ?? running.createdAt.getTime();
-    if (Date.now() - started < staleRunningMs()) continue;
+    if (!isJobStale(running.startedAt ?? running.createdAt, now, staleMs)) {
+      continue;
+    }
     await prisma.jobStep.updateMany({
       where: { jobId: running.id, status: "running" },
       data: {
@@ -190,6 +211,18 @@ export async function runJob(jobId: string): Promise<void> {
     }
   }
 
+  const abortCtl = new AbortController();
+  await commandAbortContext.run(
+    {
+      signal: abortCtl.signal,
+      timeoutMs: defaultCommandTimeoutMs(),
+      shouldAbort: async () => {
+        const cancelled = await jobIsCancelled(jobId);
+        if (cancelled && !abortCtl.signal.aborted) abortCtl.abort();
+        return cancelled;
+      },
+    },
+    async () => {
   try {
   await hydrateAssetFromR2(asset);
   const sourcePath = absoluteFromStorage(asset.storagePath);
@@ -222,6 +255,15 @@ export async function runJob(jobId: string): Promise<void> {
     for (let i = 0; i < jobRow.steps.length; i++) {
       const stepRow = jobRow.steps[i];
       const key = stepRow.key as PipelineStepKey;
+
+      if (await jobIsCancelled(jobId)) {
+        if (!abortCtl.signal.aborted) abortCtl.abort();
+        await prisma.jobStep.updateMany({
+          where: { jobId, status: { in: ["queued", "running"] } },
+          data: { status: "cancelled" },
+        });
+        return;
+      }
 
       if (stepRow.status === "completed") {
         const stepResult = parseJson<{ workingPath?: string }>(
@@ -400,11 +442,19 @@ export async function runJob(jobId: string): Promise<void> {
       );
     }
 
+    if (await jobIsCancelled(jobId)) {
+      await prisma.jobStep.updateMany({
+        where: { jobId, status: { in: ["queued", "running"] } },
+        data: { status: "cancelled" },
+      });
+      return;
+    }
+
     const finishedAt = new Date();
     const startedMs = jobRow.startedAt?.getTime() ?? finishedAt.getTime();
     const ttfpsSec = Math.max(0, (finishedAt.getTime() - startedMs) / 1000);
-    await prisma.job.update({
-      where: { id: jobId },
+    const completed = await prisma.job.updateMany({
+      where: { id: jobId, status: "running" },
       data: {
         status: "completed",
         progress: 100,
@@ -415,6 +465,13 @@ export async function runJob(jobId: string): Promise<void> {
         }),
       },
     });
+    if (completed.count === 0) {
+      await appendJobLog("job.cancelled", {
+        jobId,
+        reason: "skipped-complete",
+      });
+      return;
+    }
     await appendJobLog("job.completed", {
       jobId,
       presetId: payload.presetId ?? null,
@@ -422,6 +479,30 @@ export async function runJob(jobId: string): Promise<void> {
       steps: jobRow.steps.length,
     });
   } catch (err) {
+    if (
+      err instanceof CommandAbortedError &&
+      (err.reason === "cancelled" || err.reason === "signal")
+    ) {
+      await prisma.jobStep.updateMany({
+        where: { jobId, status: { in: ["queued", "running"] } },
+        data: { status: "cancelled" },
+      });
+      if (!(await jobIsCancelled(jobId))) {
+        await prisma.job.updateMany({
+          where: { id: jobId, status: { notIn: ["cancelled", "completed"] } },
+          data: {
+            status: "cancelled",
+            finishedAt: new Date(),
+            error: "cancelled",
+          },
+        });
+      }
+      await appendJobLog("job.cancelled", {
+        jobId,
+        reason: err.reason,
+      });
+      return;
+    }
     const raw = err instanceof Error ? err.message : String(err);
     const runningStep = await prisma.jobStep.findFirst({
       where: { jobId, status: "running" },
@@ -436,6 +517,8 @@ export async function runJob(jobId: string): Promise<void> {
     }
     await failJob(jobId, message, stepKey);
   }
+    },
+  );
 }
 
 async function failJob(
@@ -443,10 +526,11 @@ async function failJob(
   error: string,
   stepKey?: string | null,
 ): Promise<void> {
-  await prisma.job.update({
-    where: { id: jobId },
+  const updated = await prisma.job.updateMany({
+    where: { id: jobId, status: { notIn: ["cancelled", "completed"] } },
     data: { status: "failed", error, finishedAt: new Date() },
   });
+  if (updated.count === 0) return;
   await appendJobLog("job.failed", {
     jobId,
     error,

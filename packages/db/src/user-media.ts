@@ -16,6 +16,20 @@ export function userUploadKey(
   return `${userId}/uploads/${assetId}/source${e}`;
 }
 
+/** Server-side upload paths. Never trust client `storagePath` / `storageKey`. */
+export function resolveCanonicalUpload(opts: {
+  userId: string;
+  assetId: string;
+  filename: string;
+}): { ext: string; storageKey: string; storagePath: string } {
+  const ext = path.extname(opts.filename).toLowerCase() || ".bin";
+  return {
+    ext,
+    storageKey: userUploadKey(opts.userId, opts.assetId, ext),
+    storagePath: `uploads/${opts.assetId}/source${ext}`,
+  };
+}
+
 export function userExportKey(
   userId: string,
   jobId: string,

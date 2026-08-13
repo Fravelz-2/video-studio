@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { userExportKey, userUploadKey } from "./user-media";
+import { resolveCanonicalUpload, userExportKey, userUploadKey } from "./user-media";
 
 describe("user media keys", () => {
   it("builds upload key per user/asset", () => {
@@ -26,5 +26,19 @@ describe("user media keys", () => {
 
   it("rejects traversal in export name", () => {
     assert.throws(() => userExportKey("u", "job_abc123", "../secret"), /unsafe/);
+  });
+
+  it("ignores client storagePath traversal when resolving upload", () => {
+    const resolved = resolveCanonicalUpload({
+      userId: "user-1",
+      assetId: "asset_abc123",
+      filename: "clip.mp4",
+    });
+    assert.equal(resolved.storagePath, "uploads/asset_abc123/source.mp4");
+    assert.equal(
+      resolved.storageKey,
+      "user-1/uploads/asset_abc123/source.mp4",
+    );
+    assert.doesNotMatch(resolved.storagePath, /\.\./);
   });
 });

@@ -1,5 +1,7 @@
 # PolyForm Noncommercial License 1.0.0
 
+Asset copy + Required Notice: [`apps/web/public/openvid/NOTICE`](../../apps/web/public/openvid/NOTICE) and [`LICENSE.txt`](../../apps/web/public/openvid/LICENSE.txt). Personal / non-sale use only.
+
 <https://polyformproject.org/licenses/noncommercial/1.0.0>
 
 ## Acceptance

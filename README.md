@@ -59,7 +59,7 @@ pnpm doctor:env
 
 ## OpenVid assets (noncommercial)
 
-Editor media under `apps/web/public/openvid/` (wallpapers, stickers, mockup models, FFmpeg WASM, HDRI) is ported from [OpenVid](https://openvid.dev) and licensed **PolyForm Noncommercial 1.0.0**. See [`docs/licenses/openvid-polyform-noncommercial.md`](docs/licenses/openvid-polyform-noncommercial.md). Personal / non-sale use only; inviting someone to Pro is not a commercial sublicense. Commercial redistribution requires replacing those assets.
+Editor media under `apps/web/public/openvid/` (wallpapers, stickers, mockup models, FFmpeg WASM, HDRI) is ported from [OpenVid](https://openvid.dev) and licensed **PolyForm Noncommercial 1.0.0**. See [`apps/web/public/openvid/NOTICE`](apps/web/public/openvid/NOTICE) and [`docs/licenses/openvid-polyform-noncommercial.md`](docs/licenses/openvid-polyform-noncommercial.md). Personal / non-sale use only; inviting someone to Pro is not a commercial sublicense. Commercial redistribution requires replacing those assets.
 
 Smoke test silence pipeline:
 
