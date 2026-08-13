@@ -68,4 +68,4 @@ Build `apps/worker/Dockerfile` (context: monorepo root). Attach ~100 GiB volume 
 
 ## Vercel
 
-Set all web env vars (Postgres, Supabase, R2, `MEDIA_BACKEND=r2`, `STUDIO_API_TOKEN` for n8n, `NEXT_PUBLIC_SITE_URL`). Do **not** set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` in production (cookies only).
+Set all web env vars (Postgres, Supabase, R2, `MEDIA_BACKEND=r2`, `STUDIO_API_TOKEN` for n8n, `NEXT_PUBLIC_SITE_URL`). Do **not** set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` in production (cookies only). Timeline filmstrips and FFmpeg posters return **501** (`VERCEL`); generate them locally or via the worker.

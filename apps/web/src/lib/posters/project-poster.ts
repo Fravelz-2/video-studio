@@ -10,6 +10,10 @@ import {
   templatePosterRelPath,
 } from "@video-studio/db";
 import { extractThumbnail, probeFile } from "@video-studio/media";
+import {
+  isVercelRuntime,
+  NATIVE_FFMPEG_UNAVAILABLE,
+} from "@/lib/native-ffmpeg";
 import { access, copyFile, mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -107,6 +111,9 @@ async function writeCoverJpg(
   kind: string,
   atSec: number,
 ): Promise<void> {
+  if (isVercelRuntime()) {
+    throw new Error(NATIVE_FFMPEG_UNAVAILABLE);
+  }
   await mkdir(path.dirname(outAbs), { recursive: true });
   if (kind === "image") {
     await extractThumbnail(sourceAbs, outAbs, 0);
@@ -183,7 +190,8 @@ export async function ensureProjectPoster(
   let suggested = resolved.source.suggestedAtSec;
   if (
     (!Number.isFinite(suggested) || suggested <= 0) &&
-    resolved.source.kind === "video"
+    resolved.source.kind === "video" &&
+    !isVercelRuntime()
   ) {
     try {
       const probe = await probeFile(
@@ -208,10 +216,11 @@ export async function ensureProjectPoster(
       atSec,
     );
   } catch (e) {
+    const message = e instanceof Error ? e.message : "poster extract failed";
     return {
       ok: false,
-      error: e instanceof Error ? e.message : "poster extract failed",
-      status: 500,
+      error: message,
+      status: message === NATIVE_FFMPEG_UNAVAILABLE ? 501 : 500,
     };
   }
 
@@ -291,7 +300,11 @@ export async function ensureTemplatePoster(
   }
 
   let suggested = source.suggestedAtSec;
-  if ((!Number.isFinite(suggested) || suggested <= 0) && source.kind === "video") {
+  if (
+    (!Number.isFinite(suggested) || suggested <= 0) &&
+    source.kind === "video" &&
+    !isVercelRuntime()
+  ) {
     try {
       const probe = await probeFile(absoluteFromStorage(source.storagePath));
       suggested = defaultPosterAtSec(probe.durationSec);
@@ -313,10 +326,11 @@ export async function ensureTemplatePoster(
       atSec,
     );
   } catch (e) {
+    const message = e instanceof Error ? e.message : "poster extract failed";
     return {
       ok: false,
-      error: e instanceof Error ? e.message : "poster extract failed",
-      status: 500,
+      error: message,
+      status: message === NATIVE_FFMPEG_UNAVAILABLE ? 501 : 500,
     };
   }
 

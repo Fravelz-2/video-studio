@@ -12,6 +12,10 @@ import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { requirePrincipal } from "@/lib/principal";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import {
+  isVercelRuntime,
+  NATIVE_FFMPEG_UNAVAILABLE,
+} from "@/lib/native-ffmpeg";
 
 export const runtime = "nodejs";
 
@@ -271,6 +275,19 @@ export async function POST(req: Request, { params }: Params) {
 
   const limited = enforceMutationRateLimit(req, "timeline-preview", auth.principal.userId);
   if (limited) return limited;
+
+  if (isVercelRuntime()) {
+    return NextResponse.json(
+      {
+        status: "error",
+        kind: asset.kind,
+        error: NATIVE_FFMPEG_UNAVAILABLE,
+        waveformUrl: null,
+        filmstripUrl: null,
+      },
+      { status: 501 },
+    );
+  }
 
   try {
     await ensureGenerating(asset);

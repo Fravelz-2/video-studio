@@ -18,6 +18,7 @@
 - Browser memory: prefer streaming from disk via API over loading whole files into RAM.
 - Codec support depends on the browser (H.264 + AAC is the supported baseline).
 - Effects that need pixel pipelines (heavy color, AI B-roll) show placeholders until export.
+- On Vercel, `/api/assets/:id/timeline-preview` and FFmpeg poster extract return **501**; native FFmpeg lives on the worker / local Next.
 
 ## Export (worker)
 

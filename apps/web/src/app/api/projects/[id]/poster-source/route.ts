@@ -5,6 +5,7 @@ import { prisma } from "@video-studio/db";
 import { resolvePosterSourceForProject } from "@/lib/posters/project-poster";
 import { absoluteFromStorage } from "@video-studio/db";
 import { probeFile } from "@video-studio/media";
+import { isVercelRuntime } from "@/lib/native-ffmpeg";
 
 export const runtime = "nodejs";
 
@@ -33,7 +34,8 @@ export async function GET(req: Request, { params }: Params) {
   let durationSec = resolved.source.durationSec;
   if (
     (durationSec == null || !Number.isFinite(durationSec)) &&
-    resolved.source.kind === "video"
+    resolved.source.kind === "video" &&
+    !isVercelRuntime()
   ) {
     try {
       const probe = await probeFile(
