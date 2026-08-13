@@ -27,7 +27,6 @@ import {
   collectSnapTargets,
   compositionDuration,
   createId,
-  DEFAULT_CLIP_MASK,
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
   MIN_TIMELINE_DURATION_SEC,
@@ -59,11 +58,6 @@ import {
   upsertClipKeyframe,
   upsertKeyframeOnTrack,
   upsertStudioKeyframe,
-  addCatalogEffect,
-  toggleEffectEnabled,
-  removeEffectFromStack,
-  reorderEffectStack,
-  updateEffectParams,
   slipClip,
   slideClip,
   rollEdit,
@@ -71,19 +65,19 @@ import {
   closeGapsOnTrack,
 } from "@video-studio/core";
 import { create } from "zustand";
+import { mapClip } from "./project-clip-map";
+import { createClipFxSlice } from "./slices/clip-fx-slice";
+import {
+  createTransportSlice,
+  type MediaPreviewSource,
+} from "./slices/transport-slice";
+
+export type { MediaPreviewSource };
 
 export type EditorAsset = Pick<
   Asset,
   "id" | "kind" | "originalName" | "mimeType" | "bytes" | "probe"
 > & { createdAt?: string };
-
-/** Single-file preview shown when the player is in `media` mode. */
-export type MediaPreviewSource = {
-  id: string;
-  label: string;
-  mediaKind: "video" | "audio" | "image";
-  src: string;
-};
 
 export type EditorModuleId =
   | "medios"
@@ -488,21 +482,6 @@ function clipSelectionPatch(
   };
 }
 
-function mapClip(
-  project: Project,
-  clipId: string,
-  map: (clip: Clip) => Clip,
-): Project {
-  return {
-    ...project,
-    tracks: project.tracks.map((t) => ({
-      ...t,
-      clips: t.clips.map((c) => (c.id === clipId ? map(c) : c)),
-    })),
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 /** Drop in-progress drag baseline without reverting project (for discrete edits). */
 function clearGestureBaseline(
   get: () => EditorState,
@@ -571,17 +550,13 @@ function splitCanvasElementAt(
   };
 }
 
-export const useProjectStore = create<EditorState>((set, get) => ({
+export const useProjectStore = create<EditorState>()((set, get, store) => ({
+  ...createTransportSlice(set, get, store),
+  ...createClipFxSlice(set, get, store),
   project: null,
   assets: [],
   selectedClipId: null,
   selectedClipIds: [],
-  playhead: 0,
-  playing: false,
-  playbackRate: 1,
-  mediaDuration: DEFAULT_TIMELINE_DURATION_SEC,
-  playerSource: "timeline",
-  mediaPreview: null,
   past: [],
   future: [],
   timelineZoom: 40,
@@ -728,45 +703,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     set(clipSelectionPatch(project, ids));
   },
   isClipSelected: (id) => get().selectedClipIds.includes(id),
-  setPlayhead: (t) => set({ playhead: Math.max(0, t) }),
-  setPlaying: (playing) => set({ playing }),
-  togglePlay: () => set((s) => ({ playing: !s.playing })),
-  setPlaybackRate: (rate) =>
-    set({ playbackRate: Math.min(2, Math.max(0.25, rate)) }),
-  bumpPlaybackRate: (direction) => {
-    const steps = [0.5, 1, 1.5, 2];
-    const { playbackRate, playing } = get();
-    if (direction === 1) {
-      const next = steps.find((s) => s > playbackRate + 0.01) ?? 2;
-      set({ playbackRate: next, playing: true });
-      return;
-    }
-    const idx = [...steps].reverse().findIndex((s) => s < playbackRate - 0.01);
-    if (idx === -1) {
-      const { playhead } = get();
-      set({ playhead: Math.max(0, playhead - 1), playing: false, playbackRate: 1 });
-      return;
-    }
-    const next = [...steps].reverse()[idx] ?? 1;
-    set({ playbackRate: next, playing: playing || next > 0 });
-  },
-  seekRelative: (deltaSec) => {
-    const { playhead, project } = get();
-    const dur = compositionDuration(project);
-    set({
-      playhead: Math.min(dur, Math.max(0, playhead + deltaSec)),
-    });
-  },
-  seekToStart: () => set({ playhead: 0, playing: false }),
-  seekToEnd: () => {
-    const { project } = get();
-    set({ playhead: Math.max(0, compositionDuration(project)), playing: false });
-  },
-  setMediaDuration: (sec) =>
-    set({
-      mediaDuration:
-        Number.isFinite(sec) && sec > 0 ? sec : DEFAULT_TIMELINE_DURATION_SEC,
-    }),
   setTimelineDurationSec: (sec) => {
     const { project, commit, playhead } = get();
     if (!project) return;
@@ -778,21 +714,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     const dur = compositionDuration(next);
     if (playhead > dur) set({ playhead: dur });
   },
-  setPlayerSource: (source) => {
-    set({ playerSource: source, playing: false });
-  },
-  openMediaPreview: (source) =>
-    set({
-      mediaPreview: source,
-      playerSource: "media",
-      playing: false,
-    }),
-  clearMediaPreview: () =>
-    set({
-      mediaPreview: null,
-      playerSource: "timeline",
-      playing: false,
-    }),
   setTimelineZoom: (z) => set({ timelineZoom: Math.min(200, Math.max(8, z)) }),
   nudgeTimelineZoom: (delta) => {
     const { timelineZoom } = get();
@@ -1501,169 +1422,6 @@ export const useProjectStore = create<EditorState>((set, get) => ({
     }
     if (gestureBaseline) applyEphemeral(next);
     else commit(next);
-  },
-  updateSelectedClipFilter: (id) => {
-    const {
-      project,
-      selectedClipIds,
-      selectedClipId,
-      commit,
-      applyEphemeral,
-      gestureBaseline,
-    } = get();
-    const ids =
-      selectedClipIds.length > 0
-        ? selectedClipIds
-        : selectedClipId
-          ? [selectedClipId]
-          : [];
-    if (!project || !ids.length) return;
-    let next = project;
-    for (const clipId of ids) {
-      next = mapClip(next, clipId, (clip) => ({
-        ...clip,
-        effects:
-          id === "none"
-            ? setClipEffect(clip.effects, "filter", null)
-            : setClipEffect(clip.effects, "filter", { type: "filter", id }),
-      }));
-    }
-    if (gestureBaseline) applyEphemeral(next);
-    else commit(next);
-  },
-  updateSelectedClipTransitionOut: (transition) => {
-    const {
-      project,
-      selectedClipIds,
-      selectedClipId,
-      commit,
-      applyEphemeral,
-      gestureBaseline,
-    } = get();
-    const ids =
-      selectedClipIds.length > 0
-        ? selectedClipIds
-        : selectedClipId
-          ? [selectedClipId]
-          : [];
-    if (!project || !ids.length) return;
-    let next = project;
-    for (const clipId of ids) {
-      next = mapClip(next, clipId, (clip) => {
-        if (!transition) {
-          const { transitionOut: _, ...rest } = clip;
-          void _;
-          return rest as Clip;
-        }
-        const durationSec = Math.min(
-          Math.max(0.05, transition.durationSec),
-          Math.max(0.05, clip.duration / 2),
-        );
-        return {
-          ...clip,
-          transitionOut: {
-            type: transition.type,
-            durationSec,
-            direction: transition.direction,
-          },
-        };
-      });
-    }
-    if (gestureBaseline) applyEphemeral(next);
-    else commit(next);
-  },
-  updateSelectedClipMask: (next) => {
-    const {
-      project,
-      selectedClipIds,
-      selectedClipId,
-      commit,
-      applyEphemeral,
-      gestureBaseline,
-    } = get();
-    const ids =
-      selectedClipIds.length > 0
-        ? selectedClipIds
-        : selectedClipId
-          ? [selectedClipId]
-          : [];
-    if (!project || !ids.length) return;
-    let updated = project;
-    for (const clipId of ids) {
-      updated = mapClip(updated, clipId, (clip) => {
-        if (!next) {
-          const { mask: _drop, ...rest } = clip;
-          void _drop;
-          return rest as Clip;
-        }
-        const base = clip.mask ?? { ...DEFAULT_CLIP_MASK };
-        return {
-          ...clip,
-          mask: {
-            ...base,
-            ...next,
-            x: Math.min(1, Math.max(0, next.x ?? base.x)),
-            y: Math.min(1, Math.max(0, next.y ?? base.y)),
-            w: Math.min(1, Math.max(0.02, next.w ?? base.w)),
-            h: Math.min(1, Math.max(0.02, next.h ?? base.h)),
-            feather: Math.min(1, Math.max(0, next.feather ?? base.feather)),
-          },
-        };
-      });
-    }
-    if (gestureBaseline) applyEphemeral(updated);
-    else commit(updated);
-  },
-  addEffectFromCatalog: (catalogId) => {
-    const { project, selectedClipId, commit } = get();
-    if (!project || !selectedClipId) return;
-    commit(
-      mapClip(project, selectedClipId, (clip) => ({
-        ...clip,
-        effects: addCatalogEffect(clip.effects, catalogId),
-      })),
-    );
-  },
-  toggleSelectedEffect: (stackId) => {
-    const { project, selectedClipId, commit } = get();
-    if (!project || !selectedClipId) return;
-    commit(
-      mapClip(project, selectedClipId, (clip) => ({
-        ...clip,
-        effects: toggleEffectEnabled(clip.effects, stackId),
-      })),
-    );
-  },
-  removeSelectedEffect: (stackId) => {
-    const { project, selectedClipId, commit } = get();
-    if (!project || !selectedClipId) return;
-    commit(
-      mapClip(project, selectedClipId, (clip) => ({
-        ...clip,
-        effects: removeEffectFromStack(clip.effects, stackId),
-      })),
-    );
-  },
-  updateSelectedEffectParams: (stackId, params) => {
-    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
-      get();
-    if (!project || !selectedClipId) return;
-    const next = mapClip(project, selectedClipId, (clip) => ({
-      ...clip,
-      effects: updateEffectParams(clip.effects, stackId, params),
-    }));
-    if (gestureBaseline) applyEphemeral(next);
-    else commit(next);
-  },
-  reorderSelectedEffects: (fromIndex, toIndex) => {
-    const { project, selectedClipId, commit } = get();
-    if (!project || !selectedClipId) return;
-    commit(
-      mapClip(project, selectedClipId, (clip) => ({
-        ...clip,
-        effects: reorderEffectStack(clip.effects, fromIndex, toIndex),
-      })),
-    );
   },
   slipSelectedClip: (deltaSec) => {
     const { project, selectedClipId, commit } = get();

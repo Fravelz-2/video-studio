@@ -176,6 +176,7 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
   const updateSelectedClipFilter = useProjectStore(
     (s) => s.updateSelectedClipFilter,
   );
+  const addEffectFromCatalog = useProjectStore((s) => s.addEffectFromCatalog);
   const updateSelectedClipMask = useProjectStore(
     (s) => s.updateSelectedClipMask,
   );
@@ -1349,18 +1350,28 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
               <div>
                 <p className="mb-2 text-xs font-medium">Atajo CSS (un filtro)</p>
                 <p className="mb-2 text-[11px] text-muted">
-                  El stack NLE de arriba es la fuente de verdad.
+                  Añade al stack NLE de arriba (Ninguno quita el filtro CSS).
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {CLIP_FILTER_PRESETS.map((p) => {
                     const active = clipFilterId(clip) === p.id;
+                    const catalogId =
+                      p.id === "contrastBoost"
+                        ? "filter-contrast"
+                        : p.id === "none"
+                          ? null
+                          : `filter-${p.id}`;
                     return (
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() =>
-                          updateSelectedClipFilter(p.id as ClipFilterId)
-                        }
+                        onClick={() => {
+                          if (!catalogId) {
+                            updateSelectedClipFilter("none");
+                            return;
+                          }
+                          addEffectFromCatalog(catalogId);
+                        }}
                         className={`rounded border px-2 py-1.5 text-xs ${
                           active
                             ? "border-accent bg-accent-soft text-accent"
