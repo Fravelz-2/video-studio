@@ -2,18 +2,21 @@ import { safeJsonParse } from "@video-studio/core";
 import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "job id");
   if (!idCheck.ok) return idCheck.response;
 
-  const job = await prisma.job.findUnique({
-    where: { id: idCheck.id },
+  const job = await prisma.job.findFirst({
+    where: { id: idCheck.id, ownerId: auth.principal.userId },
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {

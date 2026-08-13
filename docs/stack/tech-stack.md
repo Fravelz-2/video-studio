@@ -8,11 +8,11 @@
 | Styling | **Tailwind CSS** + hand-rolled studio primitives | Dense CapCut-style UI without a full design-system install |
 | Client state | **Zustand** | Timeline/project store with undo |
 | Server/async state | **`fetch` + `setInterval` polling** | Job/status polling (TanStack Query not installed) |
-| DB | **SQLite + Prisma** | Zero-ops local persistence |
-| Jobs | Node **worker** polling `Job` rows | ADR 0002 — no Redis in v1 |
-| Media | **FFmpeg / ffprobe** CLI via `@video-studio/media` | Industry default filters |
+| DB | **Postgres + Prisma** (Supabase / Docker) | Durable multi-user; see ADR 0004 |
+| Jobs | Node **worker** polling `Job` rows | ADR 0002 — Redis still later; Railway for cloud FFmpeg |
+| Media | **FFmpeg / ffprobe** + R2 user media (`MEDIA_BACKEND`) | Library R2 separate from user bucket |
 | ASR | **faster-whisper** sidecar (`WHISPER_MODE=local` \| `off`) | Local-first; cloud OpenAI path not wired yet |
-| Auth (API) | **Bearer `STUDIO_API_TOKEN`** | Middleware on `/api/*`; UI uses `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` |
+| Auth (API) | **Supabase Google + machine Bearer** | `/api/*` proxy; Pro via `pnpm user:set-plan` |
 | Quality | **react-doctor**, ESLint, `tsc`, `node:test` | Catch React footguns + unit tests |
 | Package manager | **pnpm** workspaces | Strict monorepo linking |
 
@@ -39,17 +39,17 @@
 ## Environment variables
 
 ```bash
-DATABASE_URL="file:./storage/dev.db"
+DATABASE_URL="postgresql://studio:studio@127.0.0.1:5432/video_studio"
 STORAGE_ROOT="./storage"
+MEDIA_BACKEND="local"         # local | r2
 MAX_UPLOAD_BYTES="524288000"
 NEXT_PUBLIC_SITE_URL="http://localhost:3000"
 FFMPEG_PATH="ffmpeg"
 FFPROBE_PATH="ffprobe"
 WHISPER_MODE="local"          # local | off
-OPENAI_API_KEY=""             # reserved; not used yet
-REACT_DOCTOR_TELEMETRY=0
-STUDIO_API_TOKEN="…"          # required for /api/*
-NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY="…"  # same value for browser apiFetch
+STUDIO_API_TOKEN="…"          # n8n / local machine token
+NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY="…"  # local only; omit on Vercel
+# NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY — Google auth
 ```
 
 ## UI

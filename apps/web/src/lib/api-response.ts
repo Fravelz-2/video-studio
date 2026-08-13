@@ -1,4 +1,5 @@
 import { assertSafeId, UnsafeStoragePathError } from "@video-studio/db";
+import type { PlanLimitDenial } from "@video-studio/core";
 import { NextResponse } from "next/server";
 
 /** Canonical JSON error shape for /api/* routes. */
@@ -13,6 +14,19 @@ export function jsonError(
     status,
     headers: init?.headers,
   });
+}
+
+export function planLimitResponse(denial: PlanLimitDenial): NextResponse {
+  return NextResponse.json(
+    {
+      error: denial.message,
+      code: denial.code,
+      plan: denial.plan,
+      limit: denial.limit,
+      current: denial.current,
+    },
+    { status: 403 },
+  );
 }
 
 /** Validate route/body ids used as storage path segments. */
@@ -36,7 +50,6 @@ export function publicErrorMessage(
   fallback = "internal error",
 ): string {
   if (err instanceof UnsafeStoragePathError) {
-    // Prefer generic copy — underlying messages can include absolute paths.
     if (
       /escapes (storage|resources)|unsafe (id|path|library path|relative path)/i.test(
         err.message,
@@ -49,7 +62,6 @@ export function publicErrorMessage(
   }
   if (!(err instanceof Error)) return fallback;
   const msg = err.message;
-  // Avoid leaking absolute paths or stack fragments.
   if (/[/\\]|\.ts\b|\.js\b|ENOENT|EACCES|EPERM/i.test(msg)) return fallback;
   if (msg.length > 200) return fallback;
   return msg || fallback;

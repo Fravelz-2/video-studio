@@ -1,13 +1,17 @@
 import { createId, emptyProbe, safeJsonParse } from "@video-studio/core";
 import type { Project } from "@video-studio/core";
 import {
+  assertOwnerCanAddProject,
+  assertOwnerCanUpload,
   prisma,
   relativeToStorage,
+  serializeAssetBytes,
   uploadsDir,
 } from "@video-studio/db";
 import { reconcileUploadMeta } from "@/lib/media-magic";
-import { jsonError, requireSafeId } from "@/lib/api-response";
+import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
@@ -82,6 +86,8 @@ function resolveUploadMeta(file: File): {
 }
 
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "assets");
   if (limited) return limited;
 
@@ -103,6 +109,13 @@ export async function POST(req: Request) {
   if (!(file instanceof File)) {
     return jsonError("file required", 400);
   }
+
+  const uploadQuota = await assertOwnerCanUpload(
+    auth.principal.userId,
+    auth.principal.plan,
+    file.size,
+  );
+  if (!uploadQuota.ok) return planLimitResponse(uploadQuota);
 
   const limit = maxUploadBytes();
   if (file.size > limit) {
@@ -130,8 +143,8 @@ export async function POST(req: Request) {
     if (!idCheck.ok) return idCheck.response;
     linkToProject = idCheck.id;
 
-    const project = await prisma.project.findUnique({
-      where: { id: linkToProject },
+    const project = await prisma.project.findFirst({
+      where: { id: linkToProject, ownerId: auth.principal.userId },
     });
     if (!project) {
       return jsonError("project not found", 404);
@@ -166,11 +179,12 @@ export async function POST(req: Request) {
   await prisma.asset.create({
     data: {
       id,
+      ownerId: auth.principal.userId,
       kind: meta.kind,
       originalName: file.name,
       storagePath,
       mimeType: meta.mimeType,
-      bytes: buf.length,
+      bytes: BigInt(buf.length),
       probeJson: JSON.stringify(emptyProbe()),
     },
   });
@@ -200,6 +214,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ asset: assetPayload, projectId: linkToProject });
   }
 
+  const projectQuota = await assertOwnerCanAddProject(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!projectQuota.ok) return planLimitResponse(projectQuota);
+
   const projectId = createId();
   const now = new Date().toISOString();
   const timeline: Project = {
@@ -218,6 +238,7 @@ export async function POST(req: Request) {
   await prisma.project.create({
     data: {
       id: projectId,
+      ownerId: auth.principal.userId,
       name: timeline.name,
       timelineJson: JSON.stringify(timeline),
     },
@@ -230,10 +251,18 @@ export async function POST(req: Request) {
   });
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const assets = await prisma.asset.findMany({
+    where: { ownerId: auth.principal.userId },
     orderBy: { createdAt: "desc" },
     take: 50,
   });
-  return NextResponse.json({ assets });
+  return NextResponse.json({
+    assets: assets.map((a) => ({
+      ...a,
+      bytes: serializeAssetBytes(a.bytes),
+    })),
+  });
 }

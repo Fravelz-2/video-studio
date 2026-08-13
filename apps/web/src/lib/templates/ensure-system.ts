@@ -4,7 +4,7 @@ import {
   type Project,
   type TemplateBinding,
 } from "@video-studio/core";
-import { prisma } from "@video-studio/db";
+import { ensureSystemUser, prisma, SYSTEM_USER_ID } from "@video-studio/db";
 
 const SYSTEM_PROMO_ID = "tpl_system_promo_url";
 
@@ -75,6 +75,7 @@ function buildPromoSnapshot(): {
 
 /** Idempotent seed for built-in templates. */
 export async function ensureSystemTemplates(): Promise<void> {
+  await ensureSystemUser();
   const existing = await prisma.template.findUnique({
     where: { id: SYSTEM_PROMO_ID },
   });
@@ -84,6 +85,7 @@ export async function ensureSystemTemplates(): Promise<void> {
   await prisma.template.create({
     data: {
       id: SYSTEM_PROMO_ID,
+      ownerId: SYSTEM_USER_ID,
       name: "Promo URL",
       origin: "system",
       snapshotJson: JSON.stringify(project),

@@ -9,6 +9,7 @@ import { prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import {
   parseStoredBindings,
   parseVariableValues,
@@ -19,6 +20,8 @@ export const runtime = "nodejs";
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "projects-apply-variables");
   if (limited) return limited;
 
@@ -41,7 +44,9 @@ export async function POST(req: Request, { params }: Params) {
     });
   }
 
-  const existing = await prisma.project.findUnique({ where: { id } });
+  const existing = await prisma.project.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!existing) {
     return jsonError("not found", 404);
   }
@@ -60,8 +65,8 @@ export async function POST(req: Request, { params }: Params) {
   if (values.logo) {
     const logoCheck = requireSafeId(values.logo, "logo asset id");
     if (!logoCheck.ok) return logoCheck.response;
-    const asset = await prisma.asset.findUnique({
-      where: { id: logoCheck.id },
+    const asset = await prisma.asset.findFirst({
+      where: { id: logoCheck.id, ownerId: auth.principal.userId },
     });
     if (!asset) {
       return jsonError("logo asset not found", 400);
@@ -73,8 +78,8 @@ export async function POST(req: Request, { params }: Params) {
   if (values.video) {
     const videoCheck = requireSafeId(values.video, "video asset id");
     if (!videoCheck.ok) return videoCheck.response;
-    const asset = await prisma.asset.findUnique({
-      where: { id: videoCheck.id },
+    const asset = await prisma.asset.findFirst({
+      where: { id: videoCheck.id, ownerId: auth.principal.userId },
     });
     if (!asset) {
       return jsonError("video asset not found", 400);

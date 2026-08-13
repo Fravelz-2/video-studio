@@ -8,6 +8,7 @@ import { createId } from "@video-studio/core";
 import type { Project } from "@video-studio/core";
 import {
   REPO_ROOT,
+  SYSTEM_USER_ID,
   prisma,
   relativeToStorage,
   uploadsDir,
@@ -71,11 +72,12 @@ async function main() {
   await prisma.asset.create({
     data: {
       id: assetId,
+      ownerId: SYSTEM_USER_ID,
       kind: "video",
       originalName: "sample.mp4",
       storagePath: relativeToStorage(dest),
       mimeType: "video/mp4",
-      bytes: 1,
+      bytes: BigInt(1),
       probeJson: "{}",
     },
   });
@@ -125,6 +127,7 @@ async function main() {
   await prisma.project.create({
     data: {
       id: projectId,
+      ownerId: SYSTEM_USER_ID,
       name: "smoke-long-clips",
       timelineJson: JSON.stringify(timeline),
       width: 1280,
@@ -162,6 +165,7 @@ async function main() {
   await prisma.job.create({
     data: {
       id: jobId,
+      ownerId: SYSTEM_USER_ID,
       projectId,
       type: "pipeline",
       status: "running",

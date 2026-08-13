@@ -4,6 +4,8 @@ import { useId, useRef, useState } from "react";
 import { IconUser } from "@/components/icons";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { useUserStore } from "@/stores/user-store";
+import { useAccount } from "@/components/AuthGate";
+import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 
 export function UserProfileModal() {
   const open = useUserStore((s) => s.profileModalOpen);
@@ -13,6 +15,7 @@ export function UserProfileModal() {
   const setDisplayName = useUserStore((s) => s.setDisplayName);
   const setAvatarFromFile = useUserStore((s) => s.setAvatarFromFile);
   const clearAvatar = useUserStore((s) => s.clearAvatar);
+  const account = useAccount();
 
   const fileInputId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -125,9 +128,53 @@ export function UserProfileModal() {
           />
         </label>
 
-        <p className="border-t border-border pt-3 text-base text-muted">
-          Todos los datos son almacenados en local.
-        </p>
+        {account ? (
+          <div className="space-y-2 border-t border-border pt-3 text-sm">
+            <p>
+              Plan:{" "}
+              <strong>
+                {account.user.plan === "pro" ? "Pro" : "Gratis"}
+              </strong>
+              {account.user.email ? (
+                <span className="text-muted"> · {account.user.email}</span>
+              ) : null}
+            </p>
+            <p className="text-muted">
+              Almacenamiento:{" "}
+              {(Number(account.usage.storageBytes) / 1024 ** 3).toFixed(2)} GB
+              {" / "}
+              {(Number(account.limits.storageBytes) / 1024 ** 3).toFixed(0)} GB
+              {" · "}
+              Proyectos: {account.usage.projects}
+              {account.limits.maxProjects != null
+                ? ` / ${account.limits.maxProjects}`
+                : " (ilimitados)"}
+            </p>
+            {account.user.plan === "free" ? (
+              <p className="text-muted">
+                Para Pro, el admin activa el plan en la base de datos.
+              </p>
+            ) : null}
+            {account.user.kind === "user" ? (
+              <button
+                type="button"
+                className="text-xs text-muted hover:text-danger"
+                onClick={() => {
+                  const sb = createSupabaseBrowserClient();
+                  void sb?.auth.signOut().then(() => {
+                    window.location.href = "/login";
+                  });
+                }}
+              >
+                Cerrar sesión
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="border-t border-border pt-3 text-base text-muted">
+            Perfil local (token de estudio).
+          </p>
+        )}
       </div>
     </StudioDialog>
   );

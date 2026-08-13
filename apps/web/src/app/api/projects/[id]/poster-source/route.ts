@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 import { prisma } from "@video-studio/db";
 import { resolvePosterSourceForProject } from "@/lib/posters/project-poster";
 import { absoluteFromStorage } from "@video-studio/db";
@@ -10,14 +11,16 @@ export const runtime = "nodejs";
 type Params = { params: Promise<{ id: string }> };
 
 /** Media + timing for the Shorts-style cover frame picker. */
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "project id");
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const row = await prisma.project.findUnique({
-    where: { id },
+  const row = await prisma.project.findFirst({
+    where: { id, ownerId: auth.principal.userId },
     select: { posterAtSec: true },
   });
   if (!row) return jsonError("not found", 404);

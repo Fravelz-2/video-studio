@@ -10,6 +10,7 @@ import {
 import { access } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 
 export const runtime = "nodejs";
@@ -179,13 +180,17 @@ async function parseProjectId(req: Request): Promise<string | null> {
  * Status check only (safe GET). Generation happens via POST so prefetch/CSRF
  * cannot trigger ffmpeg side effects.
  */
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const asset = await prisma.asset.findUnique({ where: { id } });
+  const asset = await prisma.asset.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!asset) {
     return jsonError("not found", 404);
   }
@@ -220,12 +225,16 @@ export async function GET(_req: Request, { params }: Params) {
 
 /** Generate timeline poster / waveform inline (side-effecting). */
 export async function POST(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const asset = await prisma.asset.findUnique({ where: { id } });
+  const asset = await prisma.asset.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!asset) {
     return jsonError("not found", 404);
   }
@@ -246,7 +255,9 @@ export async function POST(req: Request, { params }: Params) {
   if (!projectIdCheck.ok) return projectIdCheck.response;
   const projectId = projectIdCheck.id;
 
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, ownerId: auth.principal.userId },
+  });
   if (!project) {
     return jsonError("project not found", 404);
   }

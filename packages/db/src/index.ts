@@ -2,4 +2,8 @@ export * from "./client";
 export * from "./paths";
 export * from "./local-persistence";
 export * from "./log";
+export * from "./r2-client";
+export * from "./user-media";
+export * from "./users";
+export * from "./quota";
 export * from "./library";

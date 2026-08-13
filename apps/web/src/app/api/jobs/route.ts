@@ -1,17 +1,23 @@
 import {
+  assertDurationWithinPlan,
   createJobBodySchema,
   getPreset,
   createId,
+  getPlanLimits,
+  safeJsonParse,
   type JobPayload,
 } from "@video-studio/core";
 import { appendJobLog, prisma } from "@video-studio/db";
-import { jsonError, requireSafeId } from "@/lib/api-response";
+import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "jobs");
   if (limited) return limited;
 
@@ -37,11 +43,31 @@ export async function POST(req: Request) {
     if (!assetIdCheck.ok) return assetIdCheck.response;
   }
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectIdCheck.id },
+  const project = await prisma.project.findFirst({
+    where: { id: projectIdCheck.id, ownerId: auth.principal.userId },
   });
   if (!project) {
     return jsonError("project not found", 404);
+  }
+
+  const assetId = body.assetId ?? null;
+  if (assetId) {
+    const owned = await prisma.asset.findFirst({
+      where: { id: assetId, ownerId: auth.principal.userId },
+    });
+    if (!owned) return jsonError("asset not found", 404);
+    const probe = safeJsonParse<{ durationSec?: number }>(owned.probeJson);
+    const duration =
+      probe.ok && typeof probe.value.durationSec === "number"
+        ? probe.value.durationSec
+        : null;
+    if (duration != null) {
+      const dur = assertDurationWithinPlan(
+        duration,
+        getPlanLimits(auth.principal.plan),
+      );
+      if (!dur.ok) return planLimitResponse(dur);
+    }
   }
 
   const preset = body.presetId ? getPreset(body.presetId) : undefined;
@@ -81,13 +107,14 @@ export async function POST(req: Request) {
     steps,
     exportProfile: body.exportProfile,
     prompt: body.prompt,
-    assetId: body.assetId,
+    assetId: assetId ?? undefined,
   };
 
   const jobId = createId();
   await prisma.job.create({
     data: {
       id: jobId,
+      ownerId: auth.principal.userId,
       projectId: projectIdCheck.id,
       type: body.type,
       status: "queued",
@@ -113,8 +140,11 @@ export async function POST(req: Request) {
   return NextResponse.json({ job });
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const jobs = await prisma.job.findMany({
+    where: { ownerId: auth.principal.userId },
     orderBy: { createdAt: "desc" },
     take: 30,
     include: { steps: { orderBy: { sortOrder: "asc" } } },

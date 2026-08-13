@@ -1,6 +1,5 @@
 /**
- * Push Prisma schema to the same SQLite file the app/smokes resolve
- * (repo-root storage/dev.db), avoiding prisma/storage/dev.db drift.
+ * Push Prisma schema to DATABASE_URL (Postgres).
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -11,13 +10,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 loadEnv({ path: path.join(ROOT, ".env"), quiet: true });
 
 const raw = process.env.DATABASE_URL?.trim();
-let dbFile = path.join(ROOT, "storage", "dev.db");
-if (raw?.startsWith("file:")) {
-  const filePath = raw.slice("file:".length);
-  dbFile = path.isAbsolute(filePath) ? filePath : path.resolve(ROOT, filePath);
-}
-const url = `file:${dbFile}`;
-console.log(`db:push:app → ${url}`);
+const url =
+  raw && /^postgres(ql)?:\/\//i.test(raw)
+    ? raw
+    : "postgresql://studio:studio@127.0.0.1:5432/video_studio";
+console.log(`db:push:app → ${url.replace(/:[^:@/]+@/, ":***@")}`);
 
 const result = spawnSync(
   "pnpm",

@@ -1,9 +1,11 @@
 /**
  * Shared sample.mp4 fixture for hermetic smoke scripts.
  */
-import { access, mkdir, stat } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { access } from "node:fs/promises";
+import { ensureSystemUser, prisma } from "@video-studio/db";
 
 export async function ensureSmokeFixture(repoRoot: string): Promise<string> {
   const fixture = path.join(repoRoot, "storage/fixtures/sample.mp4");
@@ -58,26 +60,17 @@ export async function ensureSmokeFixture(repoRoot: string): Promise<string> {
   return fixture;
 }
 
-/** Fail early when Prisma CLI wrote to prisma/storage but app uses storage/dev.db. */
-export async function ensureSmokeDatabase(repoRoot: string): Promise<void> {
-  const raw = process.env.DATABASE_URL?.trim();
-  let dbFile = path.join(repoRoot, "storage", "dev.db");
-  if (raw?.startsWith("file:")) {
-    const filePath = raw.slice("file:".length);
-    dbFile = path.isAbsolute(filePath)
-      ? filePath
-      : path.resolve(repoRoot, filePath);
-  }
+/** Fail early when Postgres is unreachable. */
+export async function ensureSmokeDatabase(_repoRoot?: string): Promise<void> {
   try {
-    const st = await stat(dbFile);
-    if (st.size >= 1024) return;
-  } catch {
-    /* missing */
+    await ensureSystemUser();
+    await prisma.$queryRawUnsafe("SELECT 1");
+  } catch (err) {
+    smokeFail(
+      "Postgres not ready",
+      `Run: docker compose -f docker-compose.postgres.yml up -d && pnpm db:push\n${err instanceof Error ? err.message : err}`,
+    );
   }
-  smokeFail(
-    `SQLite not ready at ${dbFile}`,
-    `Run: pnpm db:push:app\n(Or: DATABASE_URL="file:${dbFile}" pnpm db:push — Prisma CLI does not rewrite relative paths like the app)`,
-  );
 }
 
 export function smokeFail(message: string, detail?: unknown): never {

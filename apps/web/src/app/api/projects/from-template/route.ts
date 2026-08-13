@@ -1,14 +1,23 @@
 import { fromTemplateBodySchema } from "@video-studio/core";
 import { NextResponse } from "next/server";
-import { jsonError, requireSafeId } from "@/lib/api-response";
+import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { instantiateTemplate } from "@/lib/templates/instantiate";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
+import { assertOwnerCanAddProject } from "@video-studio/db";
 
 export const runtime = "nodejs";
 
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "projects-from-template");
   if (limited) return limited;
+  const quota = await assertOwnerCanAddProject(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!quota.ok) return planLimitResponse(quota);
 
   let json: unknown;
   try {
@@ -42,6 +51,7 @@ export async function POST(req: Request) {
   const result = await instantiateTemplate({
     ...parsed.data,
     templateId: templateIdCheck.id,
+    ownerId: auth.principal.userId,
   });
   if (!result.ok) {
     return jsonError(result.error, result.status);

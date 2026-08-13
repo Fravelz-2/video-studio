@@ -3,6 +3,10 @@ import { homedir } from "node:os";
 import { access, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { REPO_ROOT, UnsafeStoragePathError } from "./paths";
+import {
+  createLibraryR2Client as createR2Client,
+  isR2Configured,
+} from "./r2-client";
 
 export type LibraryKind = "video" | "audio" | "image";
 
@@ -166,27 +170,6 @@ export function getResourcesRoot(): string {
   return path.isAbsolute(raw) ? raw : path.resolve(REPO_ROOT, raw);
 }
 
-export function isR2Configured(): boolean {
-  const cfg = getR2Config();
-  return cfg != null;
-}
-
-export function getR2Config() {
-  const accountId = process.env.R2_ACCOUNT_ID?.trim() ?? "";
-  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() ?? "";
-  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() ?? "";
-  const bucket = process.env.R2_BUCKET?.trim() || "video-studio-recursos";
-  const endpoint =
-    process.env.R2_ENDPOINT?.trim() ||
-    (accountId
-      ? `https://${accountId}.r2.cloudflarestorage.com`
-      : "");
-  if (!accountId || !accessKeyId || !secretAccessKey || !endpoint) {
-    return null;
-  }
-  return { accountId, accessKeyId, secretAccessKey, bucket, endpoint };
-}
-
 /**
  * Normalize and resolve a relative library path under RESOURCES_ROOT.
  * Rejects absolute paths and `..` traversal.
@@ -280,37 +263,6 @@ export async function localLibraryReady(
   } catch {
     return false;
   }
-}
-
-type R2Handle = {
-  client: import("@aws-sdk/client-s3").S3Client;
-  bucket: string;
-  ListObjectsV2Command: typeof import("@aws-sdk/client-s3").ListObjectsV2Command;
-  GetObjectCommand: typeof import("@aws-sdk/client-s3").GetObjectCommand;
-  PutObjectCommand: typeof import("@aws-sdk/client-s3").PutObjectCommand;
-  DeleteObjectCommand: typeof import("@aws-sdk/client-s3").DeleteObjectCommand;
-};
-
-async function createR2Client(): Promise<R2Handle | null> {
-  const cfg = getR2Config();
-  if (!cfg) return null;
-  const s3 = await import("@aws-sdk/client-s3");
-  const client = new s3.S3Client({
-    region: "auto",
-    endpoint: cfg.endpoint,
-    credentials: {
-      accessKeyId: cfg.accessKeyId,
-      secretAccessKey: cfg.secretAccessKey,
-    },
-  });
-  return {
-    client,
-    bucket: cfg.bucket,
-    ListObjectsV2Command: s3.ListObjectsV2Command,
-    GetObjectCommand: s3.GetObjectCommand,
-    PutObjectCommand: s3.PutObjectCommand,
-    DeleteObjectCommand: s3.DeleteObjectCommand,
-  };
 }
 
 export async function scanR2Library(): Promise<LibraryItem[]> {

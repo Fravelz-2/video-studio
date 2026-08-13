@@ -6,6 +6,7 @@ import {
 import { appendJobLog, prisma } from "@video-studio/db";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -14,6 +15,8 @@ type Params = { params: Promise<{ id: string }> };
 
 /** Resume a job paused at awaiting_review with selected highlights. */
 export async function POST(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "jobs-resume");
   if (limited) return limited;
 
@@ -36,8 +39,8 @@ export async function POST(req: Request, { params }: Params) {
   }
   const body = parsed.data;
 
-  const job = await prisma.job.findUnique({
-    where: { id },
+  const job = await prisma.job.findFirst({
+    where: { id, ownerId: auth.principal.userId },
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {

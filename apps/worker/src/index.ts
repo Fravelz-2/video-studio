@@ -1,6 +1,7 @@
 import {
   assertLocalPersistenceHealthy,
   configureSqlitePragmas,
+  ensureSystemUser,
   formatLocalHealthReport,
   prisma,
 } from "@video-studio/db";
@@ -9,28 +10,32 @@ import { assertFfmpegAvailable } from "@video-studio/media";
 import { PRESETS } from "@video-studio/core";
 
 const POLL_MS = 1500;
-let busy = false;
+const MAX_SLOTS = Math.max(1, Number(process.env.WORKER_SLOTS) || 3);
+let inflight = 0;
 
 async function tick(): Promise<void> {
-  if (busy) return;
+  if (inflight >= MAX_SLOTS) return;
   const jobId = await claimNextJob();
   if (!jobId) return;
-  busy = true;
-  try {
-    console.log(`[worker] running job ${jobId}`);
-    await runJob(jobId);
-    console.log(`[worker] finished job ${jobId}`);
-  } catch (err) {
-    console.error("[worker] job error", err);
-  } finally {
-    busy = false;
-  }
+  inflight += 1;
+  void (async () => {
+    try {
+      console.log(`[worker] running job ${jobId} (${inflight}/${MAX_SLOTS})`);
+      await runJob(jobId);
+      console.log(`[worker] finished job ${jobId}`);
+    } catch (err) {
+      console.error("[worker] job error", err);
+    } finally {
+      inflight -= 1;
+    }
+  })();
 }
 
 async function main(): Promise<void> {
   console.log("[worker] Video Studio worker starting…");
-  console.log(`[worker] ${PRESETS.length} presets available`);
+  console.log(`[worker] ${PRESETS.length} presets available, slots=${MAX_SLOTS}`);
 
+  await ensureSystemUser();
   await configureSqlitePragmas(prisma);
   const health = await assertLocalPersistenceHealthy({
     requireDb: true,
@@ -38,7 +43,7 @@ async function main(): Promise<void> {
   });
   if (!health.ok) {
     console.error("[worker] persistence unhealthy:\n" + formatLocalHealthReport(health));
-    console.error("[worker] Fix with: pnpm db:push:app  (backup: pnpm db:backup)");
+    console.error("[worker] Fix: docker compose -f docker-compose.postgres.yml up -d && pnpm db:push");
     process.exit(1);
   }
   if (health.issues.length > 0) {

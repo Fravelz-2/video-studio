@@ -5,6 +5,7 @@ import {
   type Project,
 } from "@video-studio/core";
 import {
+  assertOwnerCanUpload,
   prisma,
   readLibraryFileBuffer,
   relativeToStorage,
@@ -14,8 +15,9 @@ import {
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { jsonError, publicErrorMessage, requireSafeId } from "@/lib/api-response";
+import { jsonError, planLimitResponse, publicErrorMessage, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 
 export const runtime = "nodejs";
 
@@ -27,6 +29,8 @@ const EXT_BY_KIND: Record<string, string> = {
 
 /** Copy a library item into project uploads as a normal Asset. */
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "library-import");
   if (limited) return limited;
 
@@ -47,7 +51,9 @@ export async function POST(req: Request) {
   if (!projectIdCheck.ok) return projectIdCheck.response;
   const projectId = projectIdCheck.id;
 
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, ownerId: auth.principal.userId },
+  });
   if (!project) {
     return jsonError("project not found", 404);
   }
@@ -69,6 +75,13 @@ export async function POST(req: Request) {
 
   const ext =
     path.extname(file.name).toLowerCase() || EXT_BY_KIND[file.kind] || ".bin";
+  const quota = await assertOwnerCanUpload(
+    auth.principal.userId,
+    auth.principal.plan,
+    file.buffer.length,
+  );
+  if (!quota.ok) return planLimitResponse(quota);
+
   const id = createId();
   const dir = uploadsDir(id);
   await mkdir(dir, { recursive: true });
@@ -79,11 +92,12 @@ export async function POST(req: Request) {
   await prisma.asset.create({
     data: {
       id,
+      ownerId: auth.principal.userId,
       kind: file.kind,
       originalName: file.name,
       storagePath,
       mimeType: file.mimeType,
-      bytes: file.buffer.length,
+      bytes: BigInt(file.buffer.length),
       probeJson: JSON.stringify(emptyProbe()),
     },
   });

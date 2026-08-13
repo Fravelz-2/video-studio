@@ -1,8 +1,9 @@
 /**
- * Copy canonical SQLite to storage/backups/ with rotation (keep last 5).
+ * Postgres: print pg_dump hint. Legacy SQLite copy if DATABASE_URL is still file:.
  *
  * Usage: pnpm db:backup
  */
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
@@ -20,20 +21,6 @@ loadEnv({ path: path.join(ROOT, ".env"), quiet: true });
 
 const KEEP = 5;
 
-function resolveDbFile() {
-  const raw = process.env.DATABASE_URL?.trim();
-  let dbFile = path.join(ROOT, "storage", "dev.db");
-  if (raw?.startsWith("file:")) {
-    const filePath = raw.slice("file:".length).split("?")[0] ?? "";
-    if (filePath) {
-      dbFile = path.isAbsolute(filePath)
-        ? filePath
-        : path.resolve(ROOT, filePath);
-    }
-  }
-  return dbFile;
-}
-
 function stamp() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, "0");
@@ -41,55 +28,26 @@ function stamp() {
 }
 
 function main() {
-  if (process.env.VERCEL) {
-    console.error("db:backup skipped on Vercel (ephemeral FS)");
-    process.exit(1);
-  }
-
-  const dbFile = resolveDbFile();
-  if (!existsSync(dbFile)) {
-    console.error(`SQLite missing: ${dbFile}\nRun: pnpm db:push:app`);
-    process.exit(1);
-  }
-  const size = statSync(dbFile).size;
-  if (size < 1024) {
-    console.error(`SQLite too small (${size} B): ${dbFile}\nRun: pnpm db:push:app`);
-    process.exit(1);
-  }
-
-  const backupDir = path.join(ROOT, "storage", "backups");
-  mkdirSync(backupDir, { recursive: true });
-  const dest = path.join(backupDir, `dev-${stamp()}.db`);
-  copyFileSync(dbFile, dest);
-  console.log(`db:backup → ${dest} (${size} B)`);
-
-  // Also copy WAL/SHM if present (consistent-ish snapshot while idle)
-  for (const suffix of ["-wal", "-shm"]) {
-    const side = `${dbFile}${suffix}`;
-    if (existsSync(side)) {
-      const sideDest = `${dest}${suffix}`;
-      copyFileSync(side, sideDest);
-      console.log(`  + ${path.basename(sideDest)}`);
+  const raw = process.env.DATABASE_URL?.trim() ?? "";
+  if (/^postgres(ql)?:\/\//i.test(raw)) {
+    const backupDir = path.join(ROOT, "storage", "backups");
+    mkdirSync(backupDir, { recursive: true });
+    const dest = path.join(backupDir, `pg-${stamp()}.sql`);
+    const result = spawnSync("pg_dump", [raw, "-f", dest], { stdio: "inherit" });
+    if (result.error || (result.status ?? 1) !== 0) {
+      console.error(
+        "db:backup: pg_dump failed or missing. Use:\n  pg_dump \"$DATABASE_URL\" -f storage/backups/manual.sql",
+      );
+      process.exit(result.status ?? 1);
     }
+    console.log(`db:backup → ${dest}`);
+    return;
   }
 
-  const files = readdirSync(backupDir)
-    .filter((f) => /^dev-\d{8}-\d{6}\.db$/.test(f))
-    .map((f) => ({
-      name: f,
-      mtime: statSync(path.join(backupDir, f)).mtimeMs,
-    }))
-    .sort((a, b) => b.mtime - a.mtime);
-
-  for (const old of files.slice(KEEP)) {
-    const full = path.join(backupDir, old.name);
-    unlinkSync(full);
-    for (const suffix of ["-wal", "-shm"]) {
-      const side = `${full}${suffix}`;
-      if (existsSync(side)) unlinkSync(side);
-    }
-    console.log(`rotated out ${old.name}`);
-  }
+  console.error(
+    "db:backup expects postgresql DATABASE_URL. See docs/ops/cloud-accounts.md",
+  );
+  process.exit(1);
 }
 
 main();

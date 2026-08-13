@@ -6,25 +6,47 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id
+  email       String   @unique
+  displayName String   @default("")
+  /// free | pro — flipped in DB (pnpm user:set-plan), not Stripe
+  plan        String   @default("free")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  projects    Project[]
+  assets      Asset[]
+  jobs        Job[]
+  templates   Template[]
 }
 
 model Asset {
   id           String   @id
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   kind         String
   originalName String
   storagePath  String
+  /// R2 object key when MEDIA_BACKEND=r2
+  storageKey   String?
   mimeType     String
-  bytes        Int
+  bytes        BigInt
   probeJson    String   @default("{}")
   checksum     String?
   createdAt    DateTime @default(now())
   projects     ProjectAsset[]
+
+  @@index([ownerId])
 }
 
 model Project {
   id                 String   @id
+  ownerId            String
+  owner              User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   name               String
   fps                Float    @default(30)
   width              Int      @default(1920)
@@ -42,10 +64,14 @@ model Project {
   assets             ProjectAsset[]
   jobs               Job[]
   transcripts        Transcript[]
+
+  @@index([ownerId])
 }
 
 model Template {
   id            String   @id
+  ownerId       String
+  owner         User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   name          String
   origin        String
   snapshotJson  String
@@ -56,6 +82,8 @@ model Template {
   posterAtSec   Float?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  @@index([ownerId])
 }
 
 model ProjectAsset {
@@ -68,19 +96,24 @@ model ProjectAsset {
 }
 
 model Job {
-  id         String    @id
-  projectId  String
-  type       String
-  status     String    @default("queued")
-  progress   Float     @default(0)
+  id          String    @id
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  projectId   String
+  type        String
+  status      String    @default("queued")
+  progress    Float     @default(0)
   payloadJson String
-  resultJson String?
-  error      String?
-  createdAt  DateTime  @default(now())
-  startedAt  DateTime?
-  finishedAt DateTime?
-  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  steps      JobStep[]
+  resultJson  String?
+  error       String?
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps       JobStep[]
+
+  @@index([ownerId, status])
+  @@index([status, createdAt])
 }
 
 model JobStep {

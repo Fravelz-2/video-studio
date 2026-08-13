@@ -12,12 +12,13 @@ import { ensureProjectPoster, ensureTemplatePoster } from "@/lib/posters/project
 
 export async function createTemplateFromProject(opts: {
   projectId: string;
+  ownerId: string;
   name?: string;
   bindings?: TemplateBinding[];
   posterAtSec?: number;
 }) {
   const row = await prisma.project.findUnique({
-    where: { id: opts.projectId },
+    where: { id: opts.projectId, ownerId: opts.ownerId },
     include: { assets: true },
   });
   if (!row) {
@@ -59,6 +60,7 @@ export async function createTemplateFromProject(opts: {
   const template = await prisma.template.create({
     data: {
       id: createId(),
+      ownerId: opts.ownerId,
       name,
       origin: "user",
       snapshotJson: JSON.stringify(project),

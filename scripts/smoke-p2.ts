@@ -6,6 +6,8 @@ import { createId, getPreset } from "@video-studio/core";
 import type { Project } from "@video-studio/core";
 import {
   REPO_ROOT,
+  SYSTEM_USER_ID,
+  ensureSystemUser,
   prisma,
   relativeToStorage,
   uploadsDir,
@@ -15,6 +17,7 @@ import path from "node:path";
 import { runJob } from "../apps/worker/src/runner";
 
 async function main() {
+  await ensureSystemUser();
   const fixture = path.join(REPO_ROOT, "storage/fixtures/sample.mp4");
   const assetId = createId();
   const projectId = createId();
@@ -26,11 +29,12 @@ async function main() {
   await prisma.asset.create({
     data: {
       id: assetId,
+      ownerId: SYSTEM_USER_ID,
       kind: "video",
       originalName: "sample.mp4",
       storagePath: relativeToStorage(dest),
       mimeType: "video/mp4",
-      bytes: 1,
+      bytes: BigInt(1),
       probeJson: "{}",
     },
   });
@@ -51,6 +55,7 @@ async function main() {
   await prisma.project.create({
     data: {
       id: projectId,
+      ownerId: SYSTEM_USER_ID,
       name: "smoke",
       timelineJson: JSON.stringify(timeline),
       width: 1280,
@@ -64,6 +69,7 @@ async function main() {
   await prisma.job.create({
     data: {
       id: jobId,
+      ownerId: SYSTEM_USER_ID,
       projectId,
       type: "pipeline",
       status: "running",

@@ -25,7 +25,13 @@ const scriptSrc = [
 
 // HMR (webpack/turbopack) uses WebSockets; some browsers are strict about
 // matching connect-src for ws/wss even for same-origin.
-const connectSrc = ["'self'", ...(isDev ? ["ws:", "wss:"] : [])].join(" ");
+const connectSrc = [
+  "'self'",
+  "https://*.supabase.co",
+  "wss://*.supabase.co",
+  "https://*.r2.cloudflarestorage.com",
+  ...(isDev ? ["ws:", "wss:"] : []),
+].join(" ");
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -42,8 +48,8 @@ const securityHeaders = [
       "default-src 'self'",
       `script-src ${scriptSrc}`,
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "media-src 'self' blob:",
+      "img-src 'self' data: blob: https://*.r2.cloudflarestorage.com https://*.googleusercontent.com",
+      "media-src 'self' blob: https://*.r2.cloudflarestorage.com",
       "font-src 'self' data:",
       `connect-src ${connectSrc}`,
       "worker-src 'self' blob:",

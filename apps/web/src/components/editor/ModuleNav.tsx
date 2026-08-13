@@ -19,6 +19,7 @@ import { UserProfileModal } from "@/components/editor/UserProfileModal";
 import type { EditorModuleId } from "@/stores/project-store";
 import { useProjectStore } from "@/stores/project-store";
 import { useUserStore } from "@/stores/user-store";
+import { useAccount } from "@/components/AuthGate";
 
 const MODULES: Array<{
   id: EditorModuleId;
@@ -123,12 +124,19 @@ function ProfileButton({ compact }: { compact?: boolean }) {
   const avatarDataUrl = useUserStore((s) => s.avatarDataUrl);
   const displayName = useUserStore((s) => s.displayName);
   const openProfileModal = useUserStore((s) => s.openProfileModal);
+  const account = useAccount();
+  const planLabel =
+    account?.user.plan === "pro"
+      ? "Pro"
+      : account
+        ? "Gratis"
+        : displayName.trim() || "Perfil";
 
   return (
     <button
       type="button"
-      title={displayName.trim() || "Perfil local"}
-      aria-label={displayName.trim() || "Perfil de usuario local"}
+      title={account?.user.email || displayName.trim() || "Perfil"}
+      aria-label={account?.user.email || displayName.trim() || "Perfil de usuario"}
       onClick={() => openProfileModal()}
       className={`flex shrink-0 flex-col items-center gap-1 rounded-md text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground ${
         compact
@@ -149,7 +157,7 @@ function ProfileButton({ compact }: { compact?: boolean }) {
         )}
       </span>
       <span className="w-full max-w-full text-center text-xs leading-tight break-words [overflow-wrap:anywhere]">
-        Perfil
+        {planLabel}
       </span>
     </button>
   );

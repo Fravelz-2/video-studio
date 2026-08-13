@@ -1,10 +1,18 @@
-import { exportsDir, thumbsDir } from "@video-studio/db";
+import {
+  exportsDir,
+  isR2UserMedia,
+  presignUserGet,
+  prisma,
+  thumbsDir,
+  userExportKey,
+} from "@video-studio/db";
 import { createReadStream } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 
 export const runtime = "nodejs";
 
@@ -19,7 +27,6 @@ const ALLOWED = new Set([
   "script.json",
 ]);
 
-/** Flat clip aliases from clip-batch (`clip-1` … `clip-100`). */
 const CLIP_FLAT = /^clip-([1-9]\d{0,2})\.(mp4|srt|jpg|json)$/;
 
 function isAllowedExportName(name: string): boolean {
@@ -30,16 +37,35 @@ function isAllowedExportName(name: string): boolean {
   return n >= 1 && n <= 100;
 }
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { jobId: rawJobId, file } = await params;
 
   const idCheck = requireSafeId(rawJobId, "job id");
   if (!idCheck.ok) return idCheck.response;
   const jobId = idCheck.id;
 
+  const job = await prisma.job.findFirst({
+    where: { id: jobId, ownerId: auth.principal.userId },
+  });
+  if (!job) return jsonError("not found", 404);
+
   const safe = path.basename(file);
   if (!isAllowedExportName(safe)) {
     return jsonError("forbidden", 403);
+  }
+
+  if (isR2UserMedia()) {
+    try {
+      const key = userExportKey(auth.principal.userId, jobId, safe);
+      const signed = await presignUserGet({ key, expiresSec: 3600 });
+      if (signed) {
+        return NextResponse.redirect(signed.url, 302);
+      }
+    } catch {
+      /* fall through to disk */
+    }
   }
 
   let exportsPath: string;

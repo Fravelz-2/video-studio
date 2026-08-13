@@ -1,11 +1,13 @@
 import { createId, emptyProbe, type Project } from "@video-studio/core";
 import {
+  assertOwnerCanAddProject,
   prisma,
   relativeToStorage,
   uploadsDir,
 } from "@video-studio/db";
-import { jsonError, publicErrorMessage } from "@/lib/api-response";
+import { jsonError, planLimitResponse, publicErrorMessage } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -38,8 +40,15 @@ function runFfmpeg(args: string[]): Promise<void> {
  * Create a project + silent placeholder asset for prompt-to-video jobs (no upload).
  */
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "prompt-projects");
   if (limited) return limited;
+  const quota = await assertOwnerCanAddProject(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!quota.ok) return planLimitResponse(quota);
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
@@ -101,11 +110,12 @@ export async function POST(req: Request) {
   await prisma.asset.create({
     data: {
       id: assetId,
+      ownerId: auth.principal.userId,
       kind: "video",
       originalName: "prompt-placeholder.mp4",
       storagePath: relativeToStorage(filePath),
       mimeType: "video/mp4",
-      bytes: 0,
+      bytes: BigInt(0),
       probeJson: JSON.stringify(emptyProbe()),
     },
   });
@@ -113,6 +123,7 @@ export async function POST(req: Request) {
   await prisma.project.create({
     data: {
       id: projectId,
+      ownerId: auth.principal.userId,
       name,
       fps: 30,
       width: 1080,

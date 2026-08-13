@@ -31,7 +31,11 @@ function buildPayload() {
   });
 }
 
-export function EditorClient({ projectId }: Props) {
+export function EditorClient(props: Props) {
+  return <EditorMain {...props} />;
+}
+
+function EditorMain({ projectId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [draftId] = useState(() => createId());

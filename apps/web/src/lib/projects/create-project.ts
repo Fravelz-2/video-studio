@@ -64,12 +64,16 @@ export function defaultTimeline(id: string, name: string): Project {
   };
 }
 
-export async function createProject(name = "Proyecto sin título") {
+export async function createProject(
+  name = "Proyecto sin título",
+  ownerId: string,
+) {
   const id = createId();
   const timeline = defaultTimeline(id, name);
   const project = await prisma.project.create({
     data: {
       id,
+      ownerId,
       name,
       fps: timeline.fps,
       width: timeline.width,

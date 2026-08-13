@@ -13,9 +13,12 @@ function copyName(name: string): string {
   return trimmed.startsWith("Copia de ") ? `${trimmed} (2)` : `Copia de ${trimmed}`;
 }
 
-export async function duplicateTemplate(templateId: string) {
-  const row = await prisma.template.findUnique({
-    where: { id: templateId },
+export async function duplicateTemplate(templateId: string, ownerId: string) {
+  const row = await prisma.template.findFirst({
+    where: {
+      id: templateId,
+      OR: [{ origin: "system" }, { ownerId }],
+    },
   });
   if (!row) {
     return { ok: false as const, error: "not found", status: 404 };
@@ -42,6 +45,7 @@ export async function duplicateTemplate(templateId: string) {
   const template = await prisma.template.create({
     data: {
       id: newId,
+      ownerId,
       name,
       origin: "user",
       snapshotJson: row.snapshotJson,

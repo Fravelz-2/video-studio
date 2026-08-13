@@ -5,7 +5,12 @@ import type {
   PipelineStepKey,
   Project,
 } from "@video-studio/core";
-import { formatPipelineStepError } from "@video-studio/core";
+import {
+  assertDurationWithinPlan,
+  formatPipelineStepError,
+  getPlanLimits,
+  safeJsonParse,
+} from "@video-studio/core";
 import {
   absoluteFromStorage,
   appendJobLog,
@@ -14,6 +19,7 @@ import {
   relativeToStorage,
   tmpDir,
 } from "@video-studio/db";
+import { hydrateAssetFromR2, uploadJobArtifactsToR2 } from "./media-io";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { stepHandlers } from "./steps/index";
@@ -65,12 +71,11 @@ export async function reclaimCrashedJobs(): Promise<number> {
 }
 
 export async function claimNextJob(): Promise<string | null> {
-  const running = await prisma.job.findFirst({ where: { status: "running" } });
-  if (running) {
+  const stale = await prisma.job.findMany({ where: { status: "running" } });
+  for (const running of stale) {
     const started =
       running.startedAt?.getTime() ?? running.createdAt.getTime();
-    if (Date.now() - started < staleRunningMs()) return null;
-    // Hung job (e.g. ffmpeg never exited) — fail it so the queue can proceed.
+    if (Date.now() - started < staleRunningMs()) continue;
     await prisma.jobStep.updateMany({
       where: { jobId: running.id, status: "running" },
       data: {
@@ -85,21 +90,37 @@ export async function claimNextJob(): Promise<string | null> {
     );
   }
 
-  const next = await prisma.job.findFirst({
+  const queued = await prisma.job.findMany({
     where: { status: "queued" },
     orderBy: { createdAt: "asc" },
+    take: 40,
   });
-  if (!next) return null;
 
-  // Atomic claim — lose the race cleanly if another worker grabbed it.
-  const claimed = await prisma.job.updateMany({
-    where: { id: next.id, status: "queued" },
-    data: { status: "running", startedAt: new Date(), progress: 0, error: null },
-  });
-  if (claimed.count === 0) return null;
+  for (const next of queued) {
+    const owner = await prisma.user.findUnique({
+      where: { id: next.ownerId },
+      select: { plan: true },
+    });
+    const limits = getPlanLimits(owner?.plan ?? "free");
+    const runningCount = await prisma.job.count({
+      where: { ownerId: next.ownerId, status: "running" },
+    });
+    if (runningCount >= limits.concurrentRenders) continue;
 
-  await appendJobLog("job.started", { jobId: next.id });
-  return next.id;
+    const claimed = await prisma.job.updateMany({
+      where: { id: next.id, status: "queued" },
+      data: {
+        status: "running",
+        startedAt: new Date(),
+        progress: 0,
+        error: null,
+      },
+    });
+    if (claimed.count === 0) continue;
+    await appendJobLog("job.started", { jobId: next.id });
+    return next.id;
+  }
+  return null;
 }
 
 export async function runJob(jobId: string): Promise<void> {
@@ -149,7 +170,28 @@ export async function runJob(jobId: string): Promise<void> {
     return;
   }
 
+  const probe = safeJsonParse<{ durationSec?: number | null }>(asset.probeJson);
+  const durationSec =
+    probe.ok && typeof probe.value.durationSec === "number"
+      ? probe.value.durationSec
+      : null;
+  if (durationSec != null) {
+    const owner = await prisma.user.findUnique({
+      where: { id: jobRow.ownerId },
+      select: { plan: true },
+    });
+    const dur = assertDurationWithinPlan(
+      durationSec,
+      getPlanLimits(owner?.plan ?? "free"),
+    );
+    if (!dur.ok) {
+      await failJob(jobId, dur.message);
+      return;
+    }
+  }
+
   try {
+  await hydrateAssetFromR2(asset);
   const sourcePath = absoluteFromStorage(asset.storagePath);
   const workDir = tmpDir(jobId);
   const outDir = exportsDir(jobId);
@@ -343,6 +385,19 @@ export async function runJob(jobId: string): Promise<void> {
         path: relativeToStorage(finalOut),
         label: "output",
       });
+    }
+
+    try {
+      await uploadJobArtifactsToR2({
+        ownerId: jobRow.ownerId,
+        jobId,
+        artifacts,
+      });
+    } catch (err) {
+      console.warn(
+        "[worker] R2 artifact upload failed",
+        err instanceof Error ? err.message : err,
+      );
     }
 
     const finishedAt = new Date();

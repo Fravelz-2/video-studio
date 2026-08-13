@@ -1,6 +1,7 @@
 import { appendJobLog, prisma } from "@video-studio/db";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -8,6 +9,8 @@ export const runtime = "nodejs";
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "jobs-cancel");
   if (limited) return limited;
 
@@ -16,7 +19,9 @@ export async function POST(req: Request, { params }: Params) {
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const job = await prisma.job.findUnique({ where: { id } });
+  const job = await prisma.job.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!job) {
     return jsonError("not found", 404);
   }

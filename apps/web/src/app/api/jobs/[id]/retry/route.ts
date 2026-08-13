@@ -5,6 +5,7 @@ import {
 import { appendJobLog, prisma } from "@video-studio/db";
 import { jsonError, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
+import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -32,6 +33,8 @@ function parseStepResult(raw: string | null | undefined): {
 
 /** Re-queue a failed/cancelled job: full pipeline or from a failed step. */
 export async function POST(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "jobs-retry");
   if (limited) return limited;
 
@@ -59,8 +62,8 @@ export async function POST(req: Request, { params }: Params) {
     if (!stepCheck.ok) return stepCheck.response;
   }
 
-  const job = await prisma.job.findUnique({
-    where: { id },
+  const job = await prisma.job.findFirst({
+    where: { id, ownerId: auth.principal.userId },
     include: { steps: { orderBy: { sortOrder: "asc" } } },
   });
   if (!job) {

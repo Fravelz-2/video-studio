@@ -1,0 +1,15 @@
+# Local Postgres for Video Studio (Prisma). See docs/ops/cloud-accounts.md.
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: studio
+      POSTGRES_DB: video_studio
+    volumes:
+      - studio_pg:/var/lib/postgresql/data
+
+volumes:
+  studio_pg:

@@ -15,6 +15,7 @@ import {
 
 export async function instantiateTemplate(opts: {
   templateId: string;
+  ownerId: string;
   name?: string;
   values?: TemplateVariableValues;
 }) {
@@ -95,6 +96,7 @@ export async function instantiateTemplate(opts: {
   const created = await prisma.project.create({
     data: {
       id: newId,
+      ownerId: opts.ownerId,
       name: applied.name,
       fps: applied.fps,
       width: applied.width,

@@ -1,13 +1,12 @@
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { PrismaClient } from "./generated/index.js";
+import { isPostgresUrl } from "./client";
 import {
   absoluteFromStorage,
   defaultDbFilePath,
   ensureStorageLayout,
   getStorageRoot,
-  resolveDatabaseFilePath,
-  stalePrismaCliDbPath,
 } from "./paths";
 
 export type LocalHealthLevel = "ok" | "warn" | "fail";
@@ -31,19 +30,11 @@ export type IntegrityIssue = {
   message: string;
 };
 
-function isVercel(): boolean {
-  return Boolean(process.env.VERCEL);
-}
-
-/** Enable WAL + busy timeout on local SQLite (no-op on Vercel). */
+/** No-op on Postgres (and Vercel). Kept for call-site compatibility. */
 export async function configureSqlitePragmas(
-  client: Pick<PrismaClient, "$queryRawUnsafe">,
+  _client: Pick<PrismaClient, "$queryRawUnsafe">,
 ): Promise<void> {
-  if (isVercel()) return;
-  // Prisma forbids $executeRawUnsafe when SQLite returns a row (PRAGMA does).
-  await client.$queryRawUnsafe("PRAGMA journal_mode=WAL");
-  await client.$queryRawUnsafe("PRAGMA busy_timeout=5000");
-  await client.$queryRawUnsafe("PRAGMA synchronous=NORMAL");
+  return;
 }
 
 type IntegrityClient = {
@@ -57,87 +48,40 @@ type IntegrityClient = {
 };
 
 export type AssertLocalPersistenceOptions = {
-  /** When true, missing/tiny DB is a hard fail. Default true locally. */
   requireDb?: boolean;
-  /** Prisma client for a live query / optional integrity sample. */
   client?: Pick<PrismaClient, "$queryRawUnsafe"> & Partial<IntegrityClient>;
-  /** Also sample Asset rows for missing files. Default false (doctor opts in). */
   checkIntegrity?: boolean;
   integrityLimit?: number;
 };
 
 /**
- * Ensure storage layout + readable SQLite. Never auto-deletes data.
- * On Vercel, returns a soft report (ephemeral FS is expected).
+ * Storage layout + live DB query. Postgres is required at runtime.
  */
 export async function assertLocalPersistenceHealthy(
   opts: AssertLocalPersistenceOptions = {},
 ): Promise<LocalHealthReport> {
   const issues: LocalHealthIssue[] = [];
-  const dbPath = resolveDatabaseFilePath();
+  const dbPath = process.env.DATABASE_URL?.trim() || "(unset)";
   const storageRoot = getStorageRoot();
   ensureStorageLayout();
 
-  if (isVercel()) {
-    return {
-      ok: true,
-      dbPath,
-      storageRoot,
-      issues: [
-        {
-          level: "warn",
-          code: "vercel-ephemeral",
-          message:
-            "Vercel uses ephemeral /tmp storage — projects are not durable across deploys",
-        },
-      ],
-    };
-  }
-
   const requireDb = opts.requireDb ?? true;
-  const stale = stalePrismaCliDbPath();
 
-  if (existsSync(stale) && path.resolve(stale) !== path.resolve(dbPath)) {
-    issues.push({
-      level: "warn",
-      code: "stale-prisma-cli-db",
-      message: `Found ${stale} — Prisma CLI may have written here; app uses ${dbPath}. Prefer \`pnpm db:push:app\`.`,
-    });
-  }
-
-  if (!existsSync(dbPath)) {
+  if (!isPostgresUrl(dbPath)) {
     issues.push({
       level: requireDb ? "fail" : "warn",
-      code: "db-missing",
-      message: `SQLite missing at ${dbPath}. Run: pnpm db:push:app`,
+      code: "db-not-postgres",
+      message:
+        "DATABASE_URL must be postgresql://… (docker compose -f docker-compose.postgres.yml up -d). See docs/ops/cloud-accounts.md",
     });
-  } else {
-    try {
-      const size = statSync(dbPath).size;
-      if (size < 1024) {
-        issues.push({
-          level: requireDb ? "fail" : "warn",
-          code: "db-too-small",
-          message: `SQLite at ${dbPath} is empty/tiny (${size} B). Run: pnpm db:push:app`,
-        });
-      }
-    } catch (err) {
-      issues.push({
-        level: "fail",
-        code: "db-unreadable",
-        message: `Cannot stat ${dbPath}: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  }
-
-  if (opts.client && existsSync(dbPath)) {
+  } else if (opts.client) {
     try {
       await opts.client.$queryRawUnsafe("SELECT 1");
     } catch (err) {
       issues.push({
-        level: "fail",
+        level: requireDb ? "fail" : "warn",
         code: "db-query-failed",
-        message: `SQLite query failed (${dbPath}): ${err instanceof Error ? err.message : String(err)}. Try pnpm db:push:app`,
+        message: `Postgres query failed: ${err instanceof Error ? err.message : String(err)}. Is postgres up? pnpm db:push`,
       });
     }
   }
@@ -162,7 +106,6 @@ export async function assertLocalPersistenceHealthy(
   return { ok, dbPath, storageRoot, issues };
 }
 
-/** Report Asset rows whose storagePath file is missing (does not delete). */
 export async function checkAssetFileIntegrity(
   client: IntegrityClient,
   opts: { limit?: number } = {},
@@ -203,7 +146,6 @@ export async function checkAssetFileIntegrity(
   return issues;
 }
 
-/** Format health report for console / doctor. */
 export function formatLocalHealthReport(report: LocalHealthReport): string {
   const lines = [
     `db: ${report.dbPath}`,
@@ -215,7 +157,7 @@ export function formatLocalHealthReport(report: LocalHealthReport): string {
     lines.push(`${mark} [${issue.code}] ${issue.message}`);
   }
   if (report.issues.length === 0) {
-    lines.push(`✓ canonical db ready (${defaultDbFilePath()})`);
+    lines.push(`✓ postgres ready (${defaultDbFilePath()} unused)`);
   }
   return lines.join("\n");
 }

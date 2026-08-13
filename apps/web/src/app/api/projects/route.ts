@@ -1,8 +1,9 @@
 import { createProject } from "@/lib/projects/create-project";
-import { jsonError } from "@/lib/api-response";
+import { jsonError, planLimitResponse } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { projectPosterUrl } from "@/lib/posters/project-poster";
-import { prisma } from "@video-studio/db";
+import { requirePrincipal } from "@/lib/principal";
+import { assertOwnerCanAddProject, prisma } from "@video-studio/db";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -12,8 +13,11 @@ const createBodySchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const projects = await prisma.project.findMany({
+    where: { ownerId: auth.principal.userId },
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
@@ -34,8 +38,16 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "projects");
   if (limited) return limited;
+
+  const quota = await assertOwnerCanAddProject(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!quota.ok) return planLimitResponse(quota);
 
   let name = "Proyecto sin título";
   try {
@@ -51,7 +63,7 @@ export async function POST(req: Request) {
     /* empty body ok */
   }
 
-  const project = await createProject(name);
+  const project = await createProject(name, auth.principal.userId);
 
   return NextResponse.json({ project });
 }

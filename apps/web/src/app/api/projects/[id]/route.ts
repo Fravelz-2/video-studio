@@ -1,26 +1,29 @@
 import { patchProjectBodySchema, safeJsonParse } from "@video-studio/core";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 import { deletePosterFile, ensureProjectPoster } from "@/lib/posters/project-poster";
 import {
   parseStoredBindings,
   parseVariableValues,
 } from "@/lib/templates/serialize";
-import { prisma } from "@video-studio/db";
+import { prisma, serializeAssetBytes } from "@video-studio/db";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId } = await params;
   const idCheck = requireSafeId(rawId, "project id");
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const project = await prisma.project.findUnique({
-    where: { id },
+  const project = await prisma.project.findFirst({
+    where: { id, ownerId: auth.principal.userId },
     include: {
       assets: { include: { asset: true } },
       jobs: {
@@ -49,7 +52,11 @@ export async function GET(_req: Request, { params }: Params) {
         { status: 400 },
       );
     }
-    assets.push({ ...a.asset, probe: probe.value });
+    assets.push({
+      ...a.asset,
+      bytes: serializeAssetBytes(a.asset.bytes),
+      probe: probe.value,
+    });
   }
 
   let transcript = null;
@@ -81,6 +88,8 @@ export async function GET(_req: Request, { params }: Params) {
 }
 
 export async function PATCH(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "projects-patch");
   if (limited) return limited;
 
@@ -102,7 +111,9 @@ export async function PATCH(req: Request, { params }: Params) {
     });
   }
   const body = parsed.data;
-  const existing = await prisma.project.findUnique({ where: { id } });
+  const existing = await prisma.project.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!existing) {
     return jsonError("not found", 404);
   }
@@ -139,6 +150,8 @@ export async function PATCH(req: Request, { params }: Params) {
 }
 
 export async function DELETE(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const limited = enforceMutationRateLimit(req, "projects-delete");
   if (limited) return limited;
 
@@ -147,7 +160,9 @@ export async function DELETE(req: Request, { params }: Params) {
   if (!idCheck.ok) return idCheck.response;
   const id = idCheck.id;
 
-  const existing = await prisma.project.findUnique({ where: { id } });
+  const existing = await prisma.project.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!existing) {
     return jsonError("not found", 404);
   }

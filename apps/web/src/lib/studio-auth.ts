@@ -1,11 +1,22 @@
 /**
- * Bearer auth for /api/* (local-first single-user studio).
+ * Machine token (n8n / local) + helpers. Session auth is in principal.ts.
  * Edge-safe constant-time compare (no node:crypto).
  */
 
 export function getExpectedStudioToken(): string | undefined {
   const token = process.env.STUDIO_API_TOKEN?.trim();
   return token || undefined;
+}
+
+export function supabaseAuthConfigured(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
+  );
+}
+
+export function authConfigured(): boolean {
+  return Boolean(getExpectedStudioToken() || supabaseAuthConfigured());
 }
 
 /** Constant-time string equality for equal-length secrets. */
@@ -37,26 +48,35 @@ export function extractQueryToken(req: Request): string | undefined {
   }
 }
 
+export function isMachineTokenRequest(req: Request): boolean {
+  const expected = getExpectedStudioToken();
+  if (!expected) return false;
+  const provided = extractBearerToken(req) ?? extractQueryToken(req);
+  return Boolean(provided && timingSafeEqualString(provided, expected));
+}
+
 export type StudioAuthResult =
   | { ok: true }
   | { ok: false; status: 401 | 503; error: string };
 
 /**
- * Validate Authorization: Bearer or ?token= against STUDIO_API_TOKEN.
- * Missing env → 503; missing/wrong secret → 401.
+ * Proxy/edge gate: machine token OR (caller already verified session).
+ * Missing all auth config → 503; bad/missing credentials → 401.
  */
 export function assertStudioAuth(req: Request): StudioAuthResult {
-  const expected = getExpectedStudioToken();
-  if (!expected) {
+  if (!authConfigured()) {
     return {
       ok: false,
       status: 503,
-      error: "STUDIO_API_TOKEN is not configured",
+      error: "Auth is not configured (STUDIO_API_TOKEN or Supabase)",
     };
   }
-  const provided = extractBearerToken(req) ?? extractQueryToken(req);
-  if (!provided || !timingSafeEqualString(provided, expected)) {
-    return { ok: false, status: 401, error: "Unauthorized" };
+  if (isMachineTokenRequest(req)) return { ok: true };
+  if (supabaseAuthConfigured()) {
+    // Session is checked asynchronously in proxy.ts via Supabase.
+    return { ok: true, deferSession: true } as StudioAuthResult & {
+      deferSession?: boolean;
+    };
   }
-  return { ok: true };
+  return { ok: false, status: 401, error: "Unauthorized" };
 }

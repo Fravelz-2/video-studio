@@ -1,5 +1,6 @@
 /**
- * Browser fetch wrapper that attaches the studio publishable key for same-origin /api/* calls.
+ * Browser fetch wrapper. Local/n8n: optional publishable Bearer.
+ * Cloud UI: cookies (Supabase session) — do not set NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY.
  */
 
 function studioBearer(): string | undefined {

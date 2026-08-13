@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { AppAuthShell } from "@/components/AppAuthShell";
 import { DemoEphemeralBanner } from "@/components/DemoEphemeralBanner";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { StudioContextMenuHost } from "@/components/editor/StudioContextMenuHost";
@@ -111,7 +112,9 @@ export default function RootLayout({
       </head>
       <body className="flex min-h-full flex-col">
         <DemoEphemeralBanner />
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <AppAuthShell>{children}</AppAuthShell>
+        </ThemeProvider>
         <StudioContextMenuHost />
       </body>
     </html>

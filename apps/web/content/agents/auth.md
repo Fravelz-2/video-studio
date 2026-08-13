@@ -4,46 +4,56 @@ title: Auth
 
 # Auth
 
-Todas las rutas `/api/*` exigen el mismo secreto de estudio (usuario único, local-first).
+Las rutas `/api/*` aceptan **sesión Supabase** (UI Google) o el **token de máquina** (n8n / local).
 
 ## Variables
 
 | Env | Dónde |
 | --- | --- |
-| `STUDIO_API_TOKEN` | Servidor Next (obligatorio para `/api/*`) |
-| `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` | Cliente UI (mismo valor) |
+| `STUDIO_API_TOKEN` | Servidor (n8n / local). Opcional si hay Supabase. |
+| `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` | Solo local/n8n (mismo valor que el token). **No** en Vercel prod. |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Google OAuth |
 
-Si falta `STUDIO_API_TOKEN`, la API responde **503**.
+Si no hay token ni Supabase, la API responde **503**.
 
 ## Cómo autenticarse
 
-**Preferido (mutaciones y JSON):**
+**UI (producción):** cookie de sesión tras `/login` (Google).
+
+**Máquina / n8n:**
 
 ```http
 Authorization: Bearer <STUDIO_API_TOKEN>
 ```
 
-**Alternativa** (media en `<img>` / `<video>` / descargas que no pueden enviar header):
+**Media** (`<img>` / `<video>`): cookies same-origin, o `?token=` con el token de máquina.
 
-```http
-GET /api/exports/{jobId}/output.mp4?token=<STUDIO_API_TOKEN>
+## Planes
+
+Cuentas Google nacen **Gratis**. El operador activa Pro:
+
+```bash
+pnpm user:set-plan --email you@gmail.com --plan pro
 ```
+
+Límites: ver [cloud-accounts](/docs) / `docs/ops/cloud-accounts.md`. Error de cuota: **403** `{ code: "plan_limit", plan, limit }`.
 
 ## Errores
 
 | Status | Cuerpo típico | Causa |
 | --- | --- | --- |
-| 503 | `{ "error": "STUDIO_API_TOKEN is not configured" }` | Env ausente |
-| 401 | `{ "error": "Unauthorized" }` | Token ausente o incorrecto |
-| 429 | `{ "error": "rate limit exceeded" }` | Demasiadas mutaciones; respeta `Retry-After` |
+| 503 | `{ "error": "Auth is not configured …" }` | Sin token ni Supabase |
+| 401 | `{ "error": "Unauthorized" }` | Sesión/token inválido |
+| 403 | `{ "code": "plan_limit", … }` | Tope Gratis/Pro |
+| 429 | `{ "error": "rate limit exceeded" }` | Mutaciones; `Retry-After` |
 
-## Ejemplo
+## Ejemplo (token máquina)
 
 ```bash
 export TOKEN="$STUDIO_API_TOKEN"
 export BASE="http://127.0.0.1:3000"
 
-curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/api/presets" | head
+curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/api/me" | jq .
 ```
 
-Las páginas `/docs` **no** requieren token (solo lectura de documentación).
+`/docs` no requiere auth.

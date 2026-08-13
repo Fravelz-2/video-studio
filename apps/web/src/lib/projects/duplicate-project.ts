@@ -13,9 +13,9 @@ function copyName(name: string): string {
   return trimmed.startsWith("Copia de ") ? `${trimmed} (2)` : `Copia de ${trimmed}`;
 }
 
-export async function duplicateProject(projectId: string) {
+export async function duplicateProject(projectId: string, ownerId: string) {
   const row = await prisma.project.findUnique({
-    where: { id: projectId },
+    where: { id: projectId, ownerId },
     include: { assets: true },
   });
   if (!row) {
@@ -57,6 +57,7 @@ export async function duplicateProject(projectId: string) {
   const project = await prisma.project.create({
     data: {
       id: newId,
+      ownerId,
       name,
       fps: row.fps,
       width: row.width,

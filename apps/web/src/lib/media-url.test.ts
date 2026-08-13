@@ -9,7 +9,7 @@ describe("exportApiUrl", () => {
     else process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY = prev;
   });
 
-  it("builds /api/exports path with studio token", async () => {
+  it("builds /api/exports path with studio token when publishable key is set", async () => {
     process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY = "test-token";
     const { exportApiUrl } = await import("./media-url");
     const url = exportApiUrl("job_abc", "output.mp4");

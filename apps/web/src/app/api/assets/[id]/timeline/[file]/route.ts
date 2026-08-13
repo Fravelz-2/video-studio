@@ -8,6 +8,7 @@ import { access, stat } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
 import { jsonError, requireSafeId } from "@/lib/api-response";
+import { requirePrincipal } from "@/lib/principal";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,9 @@ type Params = { params: Promise<{ id: string; file: string }> };
 
 const ALLOWED = new Set(["waveform.png", "filmstrip.jpg"]);
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const auth = await requirePrincipal(req);
+  if (!auth.ok) return auth.response;
   const { id: rawId, file } = await params;
   const idCheck = requireSafeId(rawId, "asset id");
   if (!idCheck.ok) return idCheck.response;
@@ -25,7 +28,9 @@ export async function GET(_req: Request, { params }: Params) {
     return jsonError("invalid file", 400);
   }
 
-  const asset = await prisma.asset.findUnique({ where: { id } });
+  const asset = await prisma.asset.findFirst({
+    where: { id, ownerId: auth.principal.userId },
+  });
   if (!asset) {
     return jsonError("not found", 404);
   }

@@ -7,9 +7,10 @@ Hybrid web video editor — **automation first**, progressive timeline. Private 
 ```bash
 pnpm install
 cp .env.example .env
+docker compose -f docker-compose.postgres.yml up -d
 pnpm db:generate
 pnpm db:push
-pnpm db:backup   # optional snapshot → storage/backups/
+pnpm db:backup   # pg_dump → storage/backups/
 pnpm dev      # http://localhost:3000 — CapCut-style studio
 pnpm worker   # second terminal — FFmpeg/AI jobs
 pnpm doctor
@@ -18,7 +19,7 @@ pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + bu
 
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 
-Local data lives in `storage/` (`dev.db` + media). Cloud Vercel preview is ephemeral.
+Local data: Postgres + `storage/` media (`MEDIA_BACKEND=local`). Cloud: Supabase + R2 + Railway worker — see [`docs/ops/cloud-accounts.md`](docs/ops/cloud-accounts.md).
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
 (faster-whisper + opencv for face-aware vertical crop).
@@ -76,16 +77,17 @@ Product north star: [`docs/`](docs/README.md).
 
 Production UI: [https://video-studio-nu.vercel.app](https://video-studio-nu.vercel.app)
 
-Worker/FFmpeg **must** run locally (`pnpm worker`). Vercel only hosts the Next.js UI/API shell (uploads on Vercel need remote storage in a later phase — use local for media jobs).
+Worker/FFmpeg: Railway (`apps/worker/Dockerfile`) or `pnpm worker` locally. Vercel is UI/API only; prod uploads go direct to R2 (`POST /api/assets/sign`).
 
-## Security (local-first)
+Accounts: Google (Supabase) → Gratis. Promote with `pnpm user:set-plan --email … --plan pro`.
 
-Trust boundary is the **host**. APIs (`/api/*`) require `Authorization: Bearer ${STUDIO_API_TOKEN}` (set the same value in `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` for the UI).
+## Security
+
+APIs (`/api/*`) require a **Supabase session** or `Authorization: Bearer ${STUDIO_API_TOKEN}` (n8n / local). Do not set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` in Vercel production.
 
 - Dev/start bind to `127.0.0.1` by default (`next dev -H 127.0.0.1`).
-- **Do not** expose the Next.js server or SQLite/`storage/` to the public Internet without a reverse proxy and a strong token.
-- Uploads are size-capped (`MAX_UPLOAD_BYTES`, default 500 MiB), MIME-allowlisted, and magic-byte checked; export/media paths reject `../` traversal.
-- Missing `STUDIO_API_TOKEN` → `/api/*` returns 503; wrong/missing Bearer → 401.
+- Uploads are size-capped and MIME/magic-byte checked; export/media paths reject `../`.
+- Missing all auth config → 503; bad session/token → 401; plan limits → 403 `plan_limit`.
 
 ## Packages
 
@@ -104,7 +106,7 @@ P0–P1 scaffold done. **MVP Automate (P2–P4)** and timeline editor (P5–P7) 
 - **P2–P4:** upload → silence / captions / vertical / thumbnail pack (Talking Head → Short).
 - **P5–P7:** NLE timeline, auto-zoom / bed music / noise reduce, highlights + clip-batch + copywriting.
 - **P8 (partial):** basic look color (brightness/contrast/saturation) and overlays/mockups — **not** generative B-roll AI.
-- **P9+:** proxies, Redis queue, auth/SaaS — not started (local-first v1).
+- **P9 (in progress):** Postgres + Google accounts + Gratis/Pro + R2 user media + Railway worker. Redis/proxies still later.
 
 Home `/` is Automate-first (dropzone + presets); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
 
