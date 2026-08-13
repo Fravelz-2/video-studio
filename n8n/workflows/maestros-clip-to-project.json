@@ -42,7 +42,7 @@
             {
               "id": "base",
               "name": "BASE",
-              "value": "http://127.0.0.1:3000",
+              "value": "={{ $env.STUDIO_BASE_URL || $env.BASE || 'http://127.0.0.1:3010' }}",
               "type": "string"
             },
             {
@@ -99,7 +99,7 @@
     },
     {
       "parameters": {
-        "content": "## Maestros — carpeta → proyectos\n- Diario **11:00** America/Bogota\n- Inbox: `~/Videos/canales/maestros-del-futbol/videos`\n- Requiere Video Studio en `:3000` (`pnpm dev`)\n- Template: `tpl_user_maestros_day4`",
+        "content": "## Maestros — carpeta → proyectos\n- Diario **11:00** America/Bogota\n- Inbox: `~/Videos/canales/maestros-del-futbol/videos`\n- BASE: `$env.STUDIO_BASE_URL` (default `:3010`)\n- Repo JSON is **inactive** (`active: false`); enable only in the n8n instance\n- Template: `tpl_user_maestros_day4`",
         "height": 220,
         "width": 420,
         "color": 4

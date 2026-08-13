@@ -253,7 +253,7 @@ Auth: `Authorization: Bearer ${STUDIO_API_TOKEN}` (or `?token=`). Agent-facing d
 
 | Method | Path | Body / result |
 | --- | --- | --- |
-| GET | `/api/presets` | `{ presets: Pipeline[] }` |
+| GET | `/api/presets` | `{ presets: Pipeline[] }` — agent-only; UI Automate no lo consume |
 | GET | `/api/projects` | list (≤50) |
 | POST | `/api/projects` | `{ name? }` → `{ project }` |
 | GET | `/api/projects/:id` | `Project` + assets + recent jobs |

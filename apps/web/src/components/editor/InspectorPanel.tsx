@@ -1347,7 +1347,10 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                 onChange={(v) => updateSelectedClipSpeed(v)}
               />
               <div>
-                <p className="mb-2 text-xs font-medium">Filtro rápido</p>
+                <p className="mb-2 text-xs font-medium">Atajo CSS (un filtro)</p>
+                <p className="mb-2 text-[11px] text-muted">
+                  El stack NLE de arriba es la fuente de verdad.
+                </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {CLIP_FILTER_PRESETS.map((p) => {
                     const active = clipFilterId(clip) === p.id;

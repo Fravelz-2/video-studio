@@ -37,7 +37,7 @@ export function getStorageRoot(): string {
   return path.isAbsolute(raw) ? raw : path.resolve(REPO_ROOT, raw);
 }
 
-/** Canonical local SQLite path (repo-root storage/dev.db). */
+/** @deprecated Legacy SQLite path (ADR 0004 → Postgres). Kept for doctor/tests; Prisma client does not use it. */
 export function defaultDbFilePath(): string {
   return path.join(REPO_ROOT, "storage", "dev.db");
 }
@@ -51,7 +51,8 @@ export function stalePrismaCliDbPath(): string {
 }
 
 /**
- * Resolve DATABASE_URL file:… to an absolute filesystem path.
+ * @deprecated Resolve DATABASE_URL file:… to an absolute filesystem path.
+ * Prisma runtime is Postgres-only; kept for doctor/tests.
  * Relative paths are always against REPO_ROOT (not process.cwd()).
  */
 export function resolveDatabaseFilePath(rawUrl?: string): string {

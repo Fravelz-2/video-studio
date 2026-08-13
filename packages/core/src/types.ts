@@ -172,6 +172,7 @@ export interface TranscriptWord {
 
 export interface Transcript {
   id: Id;
+  ownerId: Id;
   projectId: Id;
   language: string;
   words: TranscriptWord[];

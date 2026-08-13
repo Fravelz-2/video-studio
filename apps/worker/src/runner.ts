@@ -6,6 +6,7 @@ import type {
   Project,
 } from "@video-studio/core";
 import {
+  artifactsFromCompletedSteps,
   assertDurationWithinPlan,
   formatPipelineStepError,
   getPlanLimits,
@@ -244,11 +245,12 @@ export async function runJob(jobId: string): Promise<void> {
     }>;
     highlights?: unknown;
   }>(jobRow.resultJson, {});
+  const fromSteps = artifactsFromCompletedSteps(jobRow.steps);
   const artifacts: Array<{
     kind: "video" | "audio" | "srt" | "image" | "json";
     path: string;
     label: string;
-  }> = [...(priorResult.artifacts ?? [])];
+  }> = fromSteps.length ? [...fromSteps] : [...(priorResult.artifacts ?? [])];
 
   const weights = jobRow.steps.map(() => 1);
   const totalWeight = weights.reduce((a: number, b: number) => a + b, 0) || 1;
@@ -314,6 +316,7 @@ export async function runJob(jobId: string): Promise<void> {
 
       const result = await handler({
         jobId,
+        ownerId: jobRow.ownerId,
         key,
         options: stepOptions,
         project: currentProject,
@@ -354,6 +357,7 @@ export async function runJob(jobId: string): Promise<void> {
         ...(result.workingPath
           ? { workingPath: relativeToStorage(result.workingPath) }
           : {}),
+        ...(result.artifacts?.length ? { artifacts: result.artifacts } : {}),
       };
 
       await prisma.jobStep.update({

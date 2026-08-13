@@ -7,7 +7,7 @@ import {
   safeJsonParse,
   type JobPayload,
 } from "@video-studio/core";
-import { appendJobLog, prisma } from "@video-studio/db";
+import { appendJobLog, assertOwnerCanCreateJob, prisma } from "@video-studio/db";
 import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { requirePrincipal } from "@/lib/principal";
@@ -116,6 +116,12 @@ export async function POST(req: Request) {
     prompt: body.prompt,
     assetId: assetId ?? undefined,
   };
+
+  const queueQuota = await assertOwnerCanCreateJob(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!queueQuota.ok) return planLimitResponse(queueQuota);
 
   const jobId = createId();
   await prisma.job.create({

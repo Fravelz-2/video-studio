@@ -12,7 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --test src/ffmpeg-escape.test.ts src/ffmpeg.test.ts src/timeline-preview.test.ts src/auto-zoom.test.ts src/bed-music.test.ts src/reframe-face.test.ts"
+    "test": "node --import tsx --test src/ffmpeg-escape.test.ts src/ffmpeg.test.ts src/timeline-preview.test.ts src/auto-zoom.test.ts src/bed-music.test.ts src/reframe-face.test.ts src/silence.test.ts"
   },
   "dependencies": {
     "@video-studio/core": "workspace:*",

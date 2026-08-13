@@ -95,7 +95,7 @@ export function StatusBar() {
         className="shrink-0 hover:text-accent hover:underline"
         title="Ir al inicio"
       >
-        Video Studio 1.0.0
+        Video Studio 0.1.0
       </Link>
       <span
         className="truncate text-center"

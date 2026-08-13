@@ -173,6 +173,7 @@ const transcribe: StepHandler = async (ctx) => {
   await prisma.transcript.create({
     data: {
       id: transcriptId,
+      ownerId: ctx.ownerId,
       projectId: ctx.project.id,
       language,
       wordsJson: JSON.stringify(words),
@@ -429,7 +430,7 @@ const noiseReduceStep: StepHandler = async (ctx) => {
 const autoZoom: StepHandler = async (ctx) => {
   await ctx.updateProgress(30);
   const tr = await prisma.transcript.findFirst({
-    where: { projectId: ctx.project.id },
+    where: { projectId: ctx.project.id, ownerId: ctx.ownerId },
     orderBy: { createdAt: "desc" },
   });
   const words = parseTranscriptWords(tr?.wordsJson);
@@ -560,7 +561,7 @@ const bedMusic: StepHandler = async (ctx) => {
 const copywriting: StepHandler = async (ctx) => {
   await ctx.updateProgress(30);
   const tr = await prisma.transcript.findFirst({
-    where: { projectId: ctx.project.id },
+    where: { projectId: ctx.project.id, ownerId: ctx.ownerId },
     orderBy: { createdAt: "desc" },
   });
   const text = tr?.fullText ?? ctx.project.name;
@@ -584,7 +585,7 @@ const copywriting: StepHandler = async (ctx) => {
 const highlightDetect: StepHandler = async (ctx) => {
   await ctx.updateProgress(20);
   const tr = await prisma.transcript.findFirst({
-    where: { projectId: ctx.project.id },
+    where: { projectId: ctx.project.id, ownerId: ctx.ownerId },
     orderBy: { createdAt: "desc" },
   });
   const words = parseTranscriptWords(tr?.wordsJson);
@@ -644,7 +645,7 @@ const clipBatch: StepHandler = async (ctx) => {
   }> = [];
 
   const tr = await prisma.transcript.findFirst({
-    where: { projectId: ctx.project.id },
+    where: { projectId: ctx.project.id, ownerId: ctx.ownerId },
     orderBy: { createdAt: "desc" },
   });
   const words = parseTranscriptWords(tr?.wordsJson);
@@ -847,6 +848,7 @@ const ttsStep: StepHandler = async (ctx) => {
   await prisma.transcript.create({
     data: {
       id: transcriptId,
+      ownerId: ctx.ownerId,
       projectId: ctx.project.id,
       language: "es",
       wordsJson: JSON.stringify(

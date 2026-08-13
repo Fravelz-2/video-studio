@@ -1,9 +1,10 @@
 import {
+  artifactsFromCompletedSteps,
   retryJobBodySchema,
   type JobPayload,
 } from "@video-studio/core";
-import { appendJobLog, prisma } from "@video-studio/db";
-import { jsonError, requireSafeId } from "@/lib/api-response";
+import { appendJobLog, assertOwnerCanCreateJob, prisma } from "@video-studio/db";
+import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
@@ -72,6 +73,12 @@ export async function POST(req: Request, { params }: Params) {
   if (job.status !== "failed" && job.status !== "cancelled") {
     return jsonError("only failed/cancelled jobs can be retried", 400);
   }
+
+  const queueQuota = await assertOwnerCanCreateJob(
+    auth.principal.userId,
+    auth.principal.plan,
+  );
+  if (!queueQuota.ok) return planLimitResponse(queueQuota);
 
   const payload = parsePayload(job.payloadJson);
   let retryFromKey: string | null = null;
@@ -142,7 +149,19 @@ export async function POST(req: Request, { params }: Params) {
       ),
     );
 
-    // Keep prior resultJson (partial artifacts) until the job finishes again.
+    const kept = job.steps.filter(
+      (s) => s.sortOrder < fromOrder && s.status === "completed",
+    );
+    const artifacts = artifactsFromCompletedSteps(kept);
+    let priorResult: Record<string, unknown> = {};
+    try {
+      priorResult = job.resultJson
+        ? (JSON.parse(job.resultJson) as Record<string, unknown>)
+        : {};
+    } catch {
+      priorResult = {};
+    }
+
     await prisma.job.update({
       where: { id },
       data: {
@@ -151,6 +170,11 @@ export async function POST(req: Request, { params }: Params) {
         error: null,
         finishedAt: null,
         startedAt: null,
+        resultJson: JSON.stringify({
+          ...priorResult,
+          artifacts,
+          workingPath: payload.workingPath,
+        }),
         payloadJson: JSON.stringify(payload),
       },
     });

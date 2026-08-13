@@ -2,7 +2,7 @@
 
 Durable cloud mode: Supabase Postgres + Google Auth + R2 user media + Railway worker.
 
-**Pro is not for sale.** It is an invite flag (`pnpm user:set-plan`) so specific people get higher quotas, and so storage/render caps contain Postgres, R2, and Railway cost. No Stripe. New Google accounts default to Gratis.
+**Pro is not for sale.** It is an invite flag (`pnpm user:set-plan`) so specific people get higher quotas, and so storage/render caps contain Postgres, R2, and Railway cost. No Stripe. New Google accounts default to Gratis. Queue cap: Gratis 3 / Pro 20 jobs queued+running.
 
 ## Local Postgres
 

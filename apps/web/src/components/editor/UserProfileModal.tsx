@@ -149,6 +149,10 @@ export function UserProfileModal() {
               {account.limits.maxProjects != null
                 ? ` / ${account.limits.maxProjects}`
                 : " (ilimitados)"}
+              {" · "}
+              Cola: {account.usage.queuedOrRunningJobs ?? account.usage.runningJobs}
+              {" / "}
+              {account.limits.maxQueuedJobs}
             </p>
             {account.user.plan === "free" ? (
               <p className="text-muted">

@@ -104,6 +104,100 @@ describe("patchProjectBodySchema timeline size", () => {
     });
     assert.equal(r.success, true);
   });
+
+  it("accepts clip effect filter mask and transition", () => {
+    const r = patchProjectBodySchema.safeParse({
+      timeline: {
+        tracks: [
+          {
+            id: "t1",
+            type: "video",
+            clips: [
+              {
+                id: "c1",
+                assetId: "a1",
+                start: 0,
+                duration: 2,
+                in: 0,
+                out: 2,
+                effects: [{ type: "filter", id: "grayscale", amount: 1 }],
+                transitionOut: { type: "fade", durationSec: 0.4 },
+                mask: {
+                  kind: "rect",
+                  x: 0,
+                  y: 0,
+                  w: 1,
+                  h: 1,
+                  feather: 0,
+                  invert: false,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(r.success, true);
+  });
+
+  it("rejects unknown filter id and bad mask", () => {
+    assert.equal(
+      patchProjectBodySchema.safeParse({
+        timeline: {
+          tracks: [
+            {
+              id: "t1",
+              type: "video",
+              clips: [
+                {
+                  id: "c1",
+                  assetId: "a1",
+                  start: 0,
+                  duration: 1,
+                  in: 0,
+                  out: 1,
+                  effects: [{ type: "filter", id: "nuke" }],
+                },
+              ],
+            },
+          ],
+        },
+      }).success,
+      false,
+    );
+    assert.equal(
+      patchProjectBodySchema.safeParse({
+        timeline: {
+          tracks: [
+            {
+              id: "t1",
+              type: "video",
+              clips: [
+                {
+                  id: "c1",
+                  assetId: "a1",
+                  start: 0,
+                  duration: 1,
+                  in: 0,
+                  out: 1,
+                  mask: {
+                    kind: "star",
+                    x: 0,
+                    y: 0,
+                    w: 1,
+                    h: 1,
+                    feather: 0,
+                    invert: false,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }).success,
+      false,
+    );
+  });
 });
 
 describe("template schemas", () => {

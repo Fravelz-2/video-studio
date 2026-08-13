@@ -141,6 +141,7 @@ async function main() {
   await prisma.transcript.create({
     data: {
       id: transcriptId,
+      ownerId: SYSTEM_USER_ID,
       projectId,
       language: "es",
       wordsJson: JSON.stringify(words),

@@ -44,7 +44,7 @@ Default weights (talking-head-short):
 
 ## Concurrency
 
-- Process slots: `WORKER_SLOTS` (default 3). Per-owner cap from plan (`concurrentRenders`: Gratis 1, Pro 3).
+- Process slots: `WORKER_SLOTS` (default 3). Per-owner cap from plan (`concurrentRenders`: Gratis 1, Pro 3). Enqueue cap (`maxQueuedJobs`: Gratis 3, Pro 20 queued+running).
 - Queue is FIFO by `createdAt`.
 - Cancel sets `Job.status=cancelled`; runner aborts FFmpeg (`runCommand` signal/timeout) and must not write `completed`.
 

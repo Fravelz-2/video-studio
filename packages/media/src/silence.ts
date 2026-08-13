@@ -101,6 +101,55 @@ async function cleanupSilenceTemps(
   }
 }
 
+/** Reencode silence-cut parts so cuts off keyframes stay A/V synced. */
+export const SILENCE_ENCODE_ARGS = [
+  "-c:v",
+  "libx264",
+  "-preset",
+  "veryfast",
+  "-crf",
+  "23",
+  "-c:a",
+  "aac",
+  "-b:a",
+  "192k",
+  "-movflags",
+  "+faststart",
+] as const;
+
+export function silenceCutPartArgs(
+  input: string,
+  output: string,
+  start: number,
+  end: number,
+): string[] {
+  return [
+    "-y",
+    "-ss",
+    String(start),
+    "-to",
+    String(end),
+    "-i",
+    input,
+    ...SILENCE_ENCODE_ARGS,
+    output,
+  ];
+}
+
+export function silenceConcatArgs(listFile: string, output: string): string[] {
+  return [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listFile,
+    ...SILENCE_ENCODE_ARGS,
+    output,
+  ];
+}
+
 /** Cut and concat keep ranges into a single output file. */
 export async function renderSilenceCut(
   input: string,
@@ -113,18 +162,10 @@ export async function renderSilenceCut(
   try {
     for (let i = 0; i < keep.length; i++) {
       const part = `${output}.part${i}.mp4`;
-      await runCommand(getFfmpegPath(), [
-        "-y",
-        "-ss",
-        String(keep[i].start),
-        "-to",
-        String(keep[i].end),
-        "-i",
-        input,
-        "-c",
-        "copy",
-        part,
-      ]);
+      await runCommand(
+        getFfmpegPath(),
+        silenceCutPartArgs(input, part, keep[i].start, keep[i].end),
+      );
       parts.push(part);
     }
     if (parts.length === 1) {
@@ -132,8 +173,7 @@ export async function renderSilenceCut(
         "-y",
         "-i",
         parts[0],
-        "-c",
-        "copy",
+        ...SILENCE_ENCODE_ARGS,
         output,
       ]);
       return;
@@ -143,18 +183,7 @@ export async function renderSilenceCut(
       .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
       .join("\n");
     await writeFile(listFile, list, "utf8");
-    await runCommand(getFfmpegPath(), [
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      listFile,
-      "-c",
-      "copy",
-      output,
-    ]);
+    await runCommand(getFfmpegPath(), silenceConcatArgs(listFile, output));
   } finally {
     await cleanupSilenceTemps(parts, listFile);
   }

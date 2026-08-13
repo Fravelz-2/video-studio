@@ -13,6 +13,7 @@ export interface StepResult {
 
 export interface StepCtx {
   jobId: string;
+  ownerId: string;
   key: PipelineStepKey;
   options: Record<string, unknown>;
   project: Project;

@@ -111,6 +111,110 @@ export const retryJobBodySchema = z.object({
 
 const MAX_TIMELINE_JSON_BYTES = 5_000_000;
 
+const clipFilterIdSchema = z.enum([
+  "none",
+  "grayscale",
+  "sepia",
+  "blur",
+  "contrastBoost",
+  "brightness",
+  "saturate",
+  "hue",
+  "invert",
+  "vignette",
+  "glow",
+  "grain",
+  "sharpen",
+]);
+
+export const effectSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("speed"),
+    rate: boundedNumber(0.05, 16),
+    enabled: z.boolean().optional(),
+    stackId: z.string().max(64).optional(),
+  }),
+  z.object({
+    type: z.literal("opacity"),
+    value: boundedNumber(0, 1),
+    enabled: z.boolean().optional(),
+    stackId: z.string().max(64).optional(),
+  }),
+  z.object({
+    type: z.literal("gain"),
+    db: boundedNumber(-60, 24),
+    enabled: z.boolean().optional(),
+    stackId: z.string().max(64).optional(),
+  }),
+  z.object({
+    type: z.literal("filter"),
+    id: clipFilterIdSchema,
+    amount: boundedNumber(0, 64).optional(),
+    softness: boundedNumber(0, 1).optional(),
+    enabled: z.boolean().optional(),
+    stackId: z.string().max(64).optional(),
+  }),
+  z.object({
+    type: z.literal("zoom"),
+    keyframes: z
+      .array(
+        z.object({
+          t: boundedNumber(0, 86_400),
+          scale: boundedNumber(0.05, 16),
+          x: boundedNumber(-2, 2),
+          y: boundedNumber(-2, 2),
+        }),
+      )
+      .max(500),
+    enabled: z.boolean().optional(),
+    stackId: z.string().max(64).optional(),
+  }),
+]);
+
+export const clipTransitionSchema = z.object({
+  type: z.enum(["fade", "crossfade", "wipe", "slide", "zoom"]),
+  durationSec: boundedNumber(0, 30),
+  direction: z.enum(["left", "right", "up", "down", "in", "out"]).optional(),
+});
+
+export const clipMaskSchema = z.object({
+  kind: z.enum(["rect", "ellipse"]),
+  x: boundedNumber(0, 1),
+  y: boundedNumber(0, 1),
+  w: boundedNumber(0, 1),
+  h: boundedNumber(0, 1),
+  feather: boundedNumber(0, 1),
+  invert: z.boolean(),
+});
+
+const clipSchema = z
+  .object({
+    id: z.string().min(1),
+    assetId: z.string().min(1),
+    start: z.number().finite(),
+    duration: z.number().finite(),
+    in: z.number().finite(),
+    out: z.number().finite(),
+    effects: z.array(effectSchema).max(50).optional(),
+    transitionOut: clipTransitionSchema.optional(),
+    mask: clipMaskSchema.optional(),
+  })
+  .passthrough();
+
+const trackSchema = z
+  .object({
+    id: z.string().min(1),
+    type: z.string().min(1),
+    clips: z.array(clipSchema).max(2000).optional(),
+  })
+  .passthrough();
+
+const timelineShapeSchema = z
+  .object({
+    tracks: z.array(trackSchema).max(64).optional(),
+  })
+  .passthrough();
+
 export const patchProjectBodySchema = z.object({
   name: z.string().optional(),
   timeline: z
@@ -133,6 +237,16 @@ export const patchProjectBodySchema = z.object({
           code: "custom",
           message: `timeline exceeds ${MAX_TIMELINE_JSON_BYTES} bytes`,
         });
+        return;
+      }
+      if (val !== null && typeof val === "object") {
+        const shape = timelineShapeSchema.safeParse(val);
+        if (!shape.success) {
+          ctx.addIssue({
+            code: "custom",
+            message: "timeline clips/effects/mask/transition invalid",
+          });
+        }
       }
     }),
   width: z.number().optional(),

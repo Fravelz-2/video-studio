@@ -3,7 +3,7 @@
  * Process every video in an inbox folder → Maestros projects (1 clip each).
  *
  * Env:
- *   BASE   — Studio API base (default http://127.0.0.1:3000)
+ *   STUDIO_BASE_URL / BASE — Studio API base (default http://127.0.0.1:3010)
  *   INBOX  — Folder of videos (default /data/maestros/videos)
  *   TOKEN  — Bearer token (or read STUDIO_API_TOKEN from REPO/.env)
  *   REPO   — Video Studio repo root (default /data/video-studio)
@@ -21,10 +21,11 @@ const VIDEO_EXT = new Set([".mp4", ".mov", ".webm", ".mkv", ".m4v"]);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = process.env.REPO || path.resolve(__dirname, "..");
 const INBOX = process.env.INBOX || "/data/maestros/videos";
-const BASE = (process.env.BASE || "http://127.0.0.1:3000").replace(
-  /\/$/,
-  "",
-);
+const BASE = (
+  process.env.STUDIO_BASE_URL ||
+  process.env.BASE ||
+  "http://127.0.0.1:3010"
+).replace(/\/$/, "");
 
 function humanizeFilename(filename) {
   const base = path.basename(filename, path.extname(filename));

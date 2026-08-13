@@ -18,12 +18,14 @@ export type MePayload = {
     storageBytes: string;
     maxProjects: number | null;
     concurrentRenders: number;
+    maxQueuedJobs: number;
     maxSourceDurationSec: number | null;
     maxUploadBytes: number;
   };
   usage: {
     projects: number;
     runningJobs: number;
+    queuedOrRunningJobs?: number;
     storageBytes: string;
   };
 };

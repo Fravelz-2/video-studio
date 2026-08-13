@@ -6,6 +6,8 @@ export type PlanLimits = {
   /** null = unlimited */
   maxProjects: number | null;
   concurrentRenders: number;
+  /** Cap enqueue: queued + running. */
+  maxQueuedJobs: number;
   /** null = unlimited */
   maxSourceDurationSec: number | null;
   maxUploadBytes: number;
@@ -40,6 +42,7 @@ export function getPlanLimits(plan: string | null | undefined): PlanLimits {
       storageBytes: PRO_STORAGE_BYTES,
       maxProjects: null,
       concurrentRenders: 3,
+      maxQueuedJobs: 20,
       maxSourceDurationSec: 4 * 3600,
       maxUploadBytes: 2 * 1024 * 1024 * 1024,
     };
@@ -49,6 +52,7 @@ export function getPlanLimits(plan: string | null | undefined): PlanLimits {
     storageBytes: FREE_STORAGE_BYTES,
     maxProjects: 8,
     concurrentRenders: 1,
+    maxQueuedJobs: 3,
     maxSourceDurationSec: 20 * 60,
     maxUploadBytes: 500 * 1024 * 1024,
   };
@@ -112,6 +116,24 @@ export function assertDurationWithinPlan(
         ? `Pro: vídeo máximo ${maxMin} min.`
         : `Cuenta Gratis: vídeo máximo ${maxMin} min. Pide Pro al admin.`,
     current: durationSec,
+  };
+}
+
+export function assertQueuedJobsWithinPlan(
+  currentQueuedOrRunning: number,
+  limits: PlanLimits,
+): PlanLimitResult {
+  if (currentQueuedOrRunning < limits.maxQueuedJobs) return { ok: true };
+  return {
+    ok: false,
+    code: "plan_limit",
+    plan: limits.plan,
+    limit: "concurrency",
+    message:
+      limits.plan === "pro"
+        ? `Pro: máximo ${limits.maxQueuedJobs} jobs en cola o ejecutándose.`
+        : `Cuenta Gratis: máximo ${limits.maxQueuedJobs} jobs en cola o ejecutándose. Pide Pro al admin.`,
+    current: currentQueuedOrRunning,
   };
 }
 

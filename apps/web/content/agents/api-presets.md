@@ -6,6 +6,8 @@ title: API — Presets
 
 ## `GET /api/presets`
 
+Endpoint **solo para agentes / n8n / curl**. La UI Automate no lo llama: usa `PRESETS` de `@video-studio/core` en proceso.
+
 Devuelve los pipelines canónicos de `@video-studio/core`:
 
 ```json

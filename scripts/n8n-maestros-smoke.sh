@@ -11,7 +11,7 @@ else
   TOKEN="${STUDIO_API_TOKEN:?STUDIO_API_TOKEN required}"
 fi
 
-BASE="${BASE:-http://127.0.0.1:3000}"
+BASE="${STUDIO_BASE_URL:-${BASE:-http://127.0.0.1:3010}}"
 VIDEO="${1:?usage: $0 /path/to/clip.mp4 [texto]}"
 TEXTO="${2:-$(basename "$VIDEO" .mp4 | tr '-_' ' ')}"
 

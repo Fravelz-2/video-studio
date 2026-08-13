@@ -5,6 +5,7 @@ import {
   PRO_STORAGE_BYTES,
   assertDurationWithinPlan,
   assertProjectCountWithinPlan,
+  assertQueuedJobsWithinPlan,
   assertStorageFits,
   getPlanLimits,
   normalizePlan,
@@ -27,6 +28,7 @@ describe("getPlanLimits", () => {
     assert.equal(l.storageBytes, FREE_STORAGE_BYTES);
     assert.equal(l.maxProjects, 8);
     assert.equal(l.concurrentRenders, 1);
+    assert.equal(l.maxQueuedJobs, 3);
     assert.equal(l.maxSourceDurationSec, 20 * 60);
     assert.equal(l.maxUploadBytes, 500 * 1024 * 1024);
   });
@@ -37,6 +39,7 @@ describe("getPlanLimits", () => {
     assert.equal(l.storageBytes, PRO_STORAGE_BYTES);
     assert.equal(l.maxProjects, null);
     assert.equal(l.concurrentRenders, 3);
+    assert.equal(l.maxQueuedJobs, 20);
     assert.equal(l.maxSourceDurationSec, 4 * 3600);
     assert.equal(l.maxUploadBytes, 2 * 1024 * 1024 * 1024);
   });
@@ -71,6 +74,20 @@ describe("assertProjectCountWithinPlan", () => {
   it("allows pro unlimited", () => {
     const r = assertProjectCountWithinPlan(10_000, getPlanLimits("pro"));
     assert.equal(r.ok, true);
+  });
+});
+
+describe("assertQueuedJobsWithinPlan", () => {
+  it("blocks free at 3 queued+running", () => {
+    const r = assertQueuedJobsWithinPlan(3, getPlanLimits("free"));
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.limit, "concurrency");
+  });
+
+  it("allows pro up to 19 then blocks at 20", () => {
+    assert.equal(assertQueuedJobsWithinPlan(19, getPlanLimits("pro")).ok, true);
+    const r = assertQueuedJobsWithinPlan(20, getPlanLimits("pro"));
+    assert.equal(r.ok, false);
   });
 });
 

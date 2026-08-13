@@ -15,7 +15,7 @@ Si el studio del canal ya corre en `:3000`, usa `BASE=http://127.0.0.1:3000`. Pa
 ## Variables
 
 ```bash
-export BASE=http://127.0.0.1:3010   # o :3000
+export STUDIO_BASE_URL=http://127.0.0.1:3010   # o BASE=… / :3000
 export TOKEN="$STUDIO_API_TOKEN"    # mismo valor que NEXT_PUBLIC_STUDIO_API_TOKEN
 ```
 
@@ -60,7 +60,7 @@ pnpm exec tsx scripts/create-maestros-user-template.ts
 | Smoke shell | `./scripts/n8n-maestros-smoke.sh /ruta/clip.mp4 "Título"` |
 | Multi-clip | `apps/worker/scripts/batch-maestros-from-folder.ts` |
 
-Id en n8n: `wf_maestros_clip_to_project` (activo).
+Id en n8n: `wf_maestros_clip_to_project`. El JSON del repo está **inactivo** (`"active": false`); activarlo solo en la instancia n8n.
 
 ### Importar / actualizar en n8n
 
@@ -82,7 +82,7 @@ O UI: Workflows → Import from File → mismo JSON.
 
 ## Checklist canal
 
-- [ ] `BASE` + token en n8n
+- [ ] `STUDIO_BASE_URL` / `BASE` + token en n8n
 - [ ] Template `tpl_user_maestros_day4` responde 200
 - [ ] Worker vivo si exportas
 - [ ] Smoke OK
@@ -103,7 +103,7 @@ Workflow n8n **Maestros — carpeta videos → proyectos**:
 Requisitos a las 11:00:
 
 1. n8n arriba (`docker compose` en `~/n8n`, `restart: unless-stopped`)
-2. Video Studio en `:3000` (`pnpm dev`) — sin eso el job falla al llamar la API
+2. Video Studio en `STUDIO_BASE_URL` (default `:3010`, `pnpm dev`) — sin eso el job falla al llamar la API
 3. Videos en la inbox (si está vacía, la corrida termina OK sin crear proyectos)
 
 Script interno: `scripts/n8n-maestros-folder.mjs` (Node dentro del contenedor n8n).

@@ -1,5 +1,6 @@
 import {
   assertProjectCountWithinPlan,
+  assertQueuedJobsWithinPlan,
   assertStorageFits,
   assertUploadSizeWithinPlan,
   getPlanLimits,
@@ -18,6 +19,23 @@ export async function countOwnerProjects(ownerId: string): Promise<number> {
 
 export async function countOwnerRunningJobs(ownerId: string): Promise<number> {
   return prisma.job.count({ where: { ownerId, status: "running" } });
+}
+
+export async function countOwnerQueuedOrRunningJobs(
+  ownerId: string,
+): Promise<number> {
+  return prisma.job.count({
+    where: { ownerId, status: { in: ["queued", "running"] } },
+  });
+}
+
+export async function assertOwnerCanCreateJob(
+  ownerId: string,
+  plan: string,
+): Promise<PlanLimitResult> {
+  const limits = getPlanLimits(plan);
+  const n = await countOwnerQueuedOrRunningJobs(ownerId);
+  return assertQueuedJobsWithinPlan(n, limits);
 }
 
 export async function sumOwnerStorageBytes(ownerId: string): Promise<bigint> {

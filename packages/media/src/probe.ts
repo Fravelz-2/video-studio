@@ -56,7 +56,15 @@ export function buildSilenceCutArgs(input: string, output: string): string[] {
     "-af",
     "silenceremove=start_periods=1:start_silence=0.4:start_threshold=-35dB:detection=peak",
     "-c:v",
-    "copy",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "23",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
     output,
   ];
 }

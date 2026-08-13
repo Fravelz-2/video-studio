@@ -1,6 +1,7 @@
 import { getPlanLimits } from "@video-studio/core";
 import {
   countOwnerProjects,
+  countOwnerQueuedOrRunningJobs,
   countOwnerRunningJobs,
   sumOwnerStorageBytes,
 } from "@video-studio/db";
@@ -14,9 +15,10 @@ export async function GET(req: Request) {
   if (!auth.ok) return auth.response;
   const { principal } = auth;
   const limits = getPlanLimits(principal.plan);
-  const [projects, running, storageBytes] = await Promise.all([
+  const [projects, running, queuedOrRunning, storageBytes] = await Promise.all([
     countOwnerProjects(principal.userId),
     countOwnerRunningJobs(principal.userId),
+    countOwnerQueuedOrRunningJobs(principal.userId),
     sumOwnerStorageBytes(principal.userId),
   ]);
   return NextResponse.json({
@@ -31,12 +33,14 @@ export async function GET(req: Request) {
       storageBytes: limits.storageBytes.toString(),
       maxProjects: limits.maxProjects,
       concurrentRenders: limits.concurrentRenders,
+      maxQueuedJobs: limits.maxQueuedJobs,
       maxSourceDurationSec: limits.maxSourceDurationSec,
       maxUploadBytes: limits.maxUploadBytes,
     },
     usage: {
       projects,
       runningJobs: running,
+      queuedOrRunningJobs: queuedOrRunning,
       storageBytes: storageBytes.toString(),
     },
   });
