@@ -269,7 +269,7 @@ export async function POST(req: Request, { params }: Params) {
     );
   }
 
-  const limited = enforceMutationRateLimit(req, "timeline-preview");
+  const limited = enforceMutationRateLimit(req, "timeline-preview", auth.principal.userId);
   if (limited) return limited;
 
   try {

@@ -4,9 +4,11 @@ import {
   assertOwnerCanUpload,
   headUserObject,
   prisma,
+  readUserObjectPrefix,
   resolveCanonicalUpload,
 } from "@video-studio/db";
 import { jsonError, planLimitResponse, requireSafeId } from "@/lib/api-response";
+import { claimUploadMeta, reconcileUploadMeta } from "@/lib/media-magic";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
@@ -21,13 +23,14 @@ const bodySchema = z.object({
   filename: z.string().min(1).max(240),
   mimeType: z.string().min(1).max(120),
   kind: z.enum(["video", "audio", "image", "model"]),
+  bytes: z.number().int().positive().optional(),
   projectId: z.string().min(8).max(64).optional(),
 });
 
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "assets-complete");
+  const limited = enforceMutationRateLimit(req, "assets-complete", auth.principal.userId);
   if (limited) return limited;
 
   let json: unknown;
@@ -52,9 +55,26 @@ export async function POST(req: Request) {
     return jsonError("storage key mismatch", 403);
   }
 
+  const claimed = claimUploadMeta(body.filename, body.mimeType);
+  if (!claimed || claimed.kind !== body.kind) {
+    return jsonError("unsupported media type", 415);
+  }
+
   const head = await headUserObject(canonical.storageKey);
   if (!head.exists || !head.bytes) {
     return jsonError("upload not found in R2", 400);
+  }
+  if (body.bytes != null) {
+    const delta = Math.abs(head.bytes - body.bytes);
+    const slack = Math.max(65_536, Math.floor(body.bytes * 0.02));
+    if (delta > slack) {
+      return jsonError("upload size mismatch", 400);
+    }
+  }
+
+  const prefix = await readUserObjectPrefix(canonical.storageKey);
+  if (!prefix || !reconcileUploadMeta(claimed, prefix)) {
+    return jsonError("unsupported media type", 415);
   }
 
   const uploadQuota = await assertOwnerCanUpload(

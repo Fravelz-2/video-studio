@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "projects-from-template");
+  const limited = enforceMutationRateLimit(req, "projects-from-template", auth.principal.userId);
   if (limited) return limited;
   const quota = await assertOwnerCanAddProject(
     auth.principal.userId,

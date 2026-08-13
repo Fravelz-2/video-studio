@@ -48,11 +48,45 @@ export function extractQueryToken(req: Request): string | undefined {
   }
 }
 
+const QUERY_TOKEN_PATHS = [
+  /^\/api\/media(?:\/|$)/,
+  /^\/api\/exports(?:\/|$)/,
+  /^\/api\/library\/file(?:\/|$)/,
+];
+
+/** Query `?token=` is only valid on GET media/export/library file URLs. */
+export function isQueryTokenPath(method: string, pathname: string): boolean {
+  if (method.toUpperCase() !== "GET") return false;
+  return QUERY_TOKEN_PATHS.some((re) => re.test(pathname));
+}
+
+export function isQueryTokenAllowed(req: Request): boolean {
+  try {
+    return isQueryTokenPath(req.method, new URL(req.url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when Vercel production would inline the machine secret as a public key.
+ */
+export function publishableKeyLeaksSecret(): boolean {
+  if (process.env.VERCEL_ENV !== "production") return false;
+  const pub = process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY?.trim();
+  const secret = getExpectedStudioToken();
+  if (!pub || !secret) return false;
+  return timingSafeEqualString(pub, secret);
+}
+
 export function isMachineTokenRequest(req: Request): boolean {
   const expected = getExpectedStudioToken();
   if (!expected) return false;
-  const provided = extractBearerToken(req) ?? extractQueryToken(req);
-  return Boolean(provided && timingSafeEqualString(provided, expected));
+  const bearer = extractBearerToken(req);
+  if (bearer && timingSafeEqualString(bearer, expected)) return true;
+  if (!isQueryTokenAllowed(req)) return false;
+  const query = extractQueryToken(req);
+  return Boolean(query && timingSafeEqualString(query, expected));
 }
 
 export type StudioAuthResult =

@@ -40,9 +40,12 @@ function runFfmpeg(args: string[]): Promise<void> {
  * Create a project + silent placeholder asset for prompt-to-video jobs (no upload).
  */
 export async function POST(req: Request) {
+  if (process.env.ENABLE_PROMPT_TO_VIDEO !== "1") {
+    return jsonError("preset not found", 404);
+  }
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "prompt-projects");
+  const limited = enforceMutationRateLimit(req, "prompt-projects", auth.principal.userId);
   if (limited) return limited;
   const quota = await assertOwnerCanAddProject(
     auth.principal.userId,

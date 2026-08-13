@@ -7,7 +7,7 @@ import {
   type Project,
   type TemplateVariableValues,
 } from "@video-studio/core";
-import { prisma } from "@video-studio/db";
+import { prisma, SYSTEM_USER_ID } from "@video-studio/db";
 import {
   parseTemplateAssetIds,
   parseTemplateBindings,
@@ -19,8 +19,11 @@ export async function instantiateTemplate(opts: {
   name?: string;
   values?: TemplateVariableValues;
 }) {
-  const template = await prisma.template.findUnique({
-    where: { id: opts.templateId },
+  const template = await prisma.template.findFirst({
+    where: {
+      id: opts.templateId,
+      OR: [{ origin: "system" }, { ownerId: opts.ownerId }],
+    },
   });
   if (!template) {
     return { ok: false as const, error: "template not found", status: 404 };
@@ -37,7 +40,9 @@ export async function instantiateTemplate(opts: {
 
   const values = opts.values ?? {};
   if (values.logo) {
-    const asset = await prisma.asset.findUnique({ where: { id: values.logo } });
+    const asset = await prisma.asset.findFirst({
+      where: { id: values.logo, ownerId: opts.ownerId },
+    });
     if (!asset) {
       return { ok: false as const, error: "logo asset not found", status: 400 };
     }
@@ -50,8 +55,8 @@ export async function instantiateTemplate(opts: {
     }
   }
   if (values.video) {
-    const asset = await prisma.asset.findUnique({
-      where: { id: values.video },
+    const asset = await prisma.asset.findFirst({
+      where: { id: values.video, ownerId: opts.ownerId },
     });
     if (!asset) {
       return { ok: false as const, error: "video asset not found", status: 400 };
@@ -87,7 +92,13 @@ export async function instantiateTemplate(opts: {
     new Set([...templateAssetIds, ...applied.assetIds]),
   );
   const existingAssets = await prisma.asset.findMany({
-    where: { id: { in: assetIds } },
+    where: {
+      id: { in: assetIds },
+      OR: [
+        { ownerId: opts.ownerId },
+        ...(template.origin === "system" ? [{ ownerId: SYSTEM_USER_ID }] : []),
+      ],
+    },
     select: { id: true },
   });
   const validAssetIds = existingAssets.map((a) => a.id);

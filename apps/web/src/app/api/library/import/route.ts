@@ -31,7 +31,7 @@ const EXT_BY_KIND: Record<string, string> = {
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "library-import");
+  const limited = enforceMutationRateLimit(req, "library-import", auth.principal.userId);
   if (limited) return limited;
 
   let body: { projectId?: string; relPath?: string };

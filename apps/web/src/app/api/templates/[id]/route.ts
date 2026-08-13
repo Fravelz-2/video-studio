@@ -32,7 +32,7 @@ export async function GET(req: Request, { params }: Params) {
 export async function DELETE(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "templates-delete");
+  const limited = enforceMutationRateLimit(req, "templates-delete", auth.principal.userId);
   if (limited) return limited;
 
   const { id: rawId } = await params;

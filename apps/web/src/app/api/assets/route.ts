@@ -88,7 +88,7 @@ function resolveUploadMeta(file: File): {
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "assets");
+  const limited = enforceMutationRateLimit(req, "assets", auth.principal.userId);
   if (limited) return limited;
 
   let form: FormData;

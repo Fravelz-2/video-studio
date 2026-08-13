@@ -7,13 +7,15 @@ import {
   type RateLimitResult,
 } from "@/lib/rate-limit";
 
-/** Shared 429 helper for mutating /api routes. */
+/** Shared 429 helper for mutating /api routes. Prefer `userId` after requirePrincipal. */
 export function enforceMutationRateLimit(
   req: Request,
   bucket: string,
+  userId?: string,
   opts: { limit: number; windowMs: number } = DEFAULT_MUTATION_LIMIT,
 ): NextResponse | null {
-  const rl = rateLimit(`${bucket}:${clientKey(req)}`, opts);
+  const who = userId ? `user:${userId}` : clientKey(req);
+  const rl = rateLimit(`${bucket}:${who}`, opts);
   return rateLimitResponse(rl);
 }
 

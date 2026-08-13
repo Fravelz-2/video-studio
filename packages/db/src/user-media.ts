@@ -48,6 +48,7 @@ export function userExportKey(
 export async function presignUserPut(opts: {
   key: string;
   contentType: string;
+  contentLength?: number;
   expiresSec?: number;
 }): Promise<{ url: string; bucket: string; key: string } | null> {
   const r2 = await createUserMediaR2Client();
@@ -59,6 +60,9 @@ export async function presignUserPut(opts: {
       Bucket: r2.bucket,
       Key: opts.key,
       ContentType: opts.contentType,
+      ...(opts.contentLength != null
+        ? { ContentLength: opts.contentLength }
+        : {}),
     }),
     { expiresIn: opts.expiresSec ?? 3600 },
   );
@@ -99,6 +103,32 @@ export async function headUserObject(key: string): Promise<{
     };
   } catch {
     return { exists: false, bytes: null, contentType: null };
+  }
+}
+
+/** First bytes of an R2 object for magic-byte sniff (complete upload). */
+export async function readUserObjectPrefix(
+  key: string,
+  maxBytes = 65_536,
+): Promise<Buffer | null> {
+  const r2 = await createUserMediaR2Client();
+  if (!r2) return null;
+  try {
+    const res = await r2.client.send(
+      new GetObjectCommand({
+        Bucket: r2.bucket,
+        Key: key,
+        Range: `bytes=0-${Math.max(0, maxBytes - 1)}`,
+      }),
+    );
+    if (!res.Body) return null;
+    const chunks: Buffer[] = [];
+    for await (const chunk of res.Body as AsyncIterable<Uint8Array>) {
+      chunks.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  } catch {
+    return null;
   }
 }
 

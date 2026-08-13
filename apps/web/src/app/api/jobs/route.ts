@@ -18,7 +18,7 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "jobs");
+  const limited = enforceMutationRateLimit(req, "jobs", auth.principal.userId);
   if (limited) return limited;
 
   let json: unknown;
@@ -68,6 +68,13 @@ export async function POST(req: Request) {
       );
       if (!dur.ok) return planLimitResponse(dur);
     }
+  }
+
+  if (
+    body.presetId === "prompt-to-video" &&
+    process.env.ENABLE_PROMPT_TO_VIDEO !== "1"
+  ) {
+    return jsonError("preset not found", 404);
   }
 
   const preset = body.presetId ? getPreset(body.presetId) : undefined;

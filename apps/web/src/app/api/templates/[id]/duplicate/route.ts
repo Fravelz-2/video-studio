@@ -12,7 +12,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "templates-duplicate");
+  const limited = enforceMutationRateLimit(req, "templates-duplicate", auth.principal.userId);
   if (limited) return limited;
 
   const { id: rawId } = await params;

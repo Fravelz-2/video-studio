@@ -67,7 +67,7 @@ export async function GET(req: Request, { params }: Params) {
 export async function POST(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "templates-poster");
+  const limited = enforceMutationRateLimit(req, "templates-poster", auth.principal.userId);
   if (limited) return limited;
 
   const { id: rawId } = await params;

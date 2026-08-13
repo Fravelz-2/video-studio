@@ -40,7 +40,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "projects");
+  const limited = enforceMutationRateLimit(req, "projects", auth.principal.userId);
   if (limited) return limited;
 
   const quota = await assertOwnerCanAddProject(

@@ -13,7 +13,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "projects-duplicate");
+  const limited = enforceMutationRateLimit(req, "projects-duplicate", auth.principal.userId);
   if (limited) return limited;
 
   const quota = await assertOwnerCanAddProject(

@@ -10,6 +10,61 @@ export type SniffResult = {
   mimeType: string;
 };
 
+const EXT_BY_MIME: Record<string, { ext: string; kind: SniffedKind }> = {
+  "video/mp4": { ext: ".mp4", kind: "video" },
+  "video/webm": { ext: ".webm", kind: "video" },
+  "video/quicktime": { ext: ".mov", kind: "video" },
+  "audio/mpeg": { ext: ".mp3", kind: "audio" },
+  "audio/mp4": { ext: ".m4a", kind: "audio" },
+  "audio/wav": { ext: ".wav", kind: "audio" },
+  "audio/x-wav": { ext: ".wav", kind: "audio" },
+  "audio/webm": { ext: ".webm", kind: "audio" },
+  "image/jpeg": { ext: ".jpg", kind: "image" },
+  "image/png": { ext: ".png", kind: "image" },
+  "image/webp": { ext: ".webp", kind: "image" },
+  "model/gltf-binary": { ext: ".glb", kind: "model" },
+  "model/gltf+json": { ext: ".gltf", kind: "model" },
+};
+
+const EXT_FALLBACK: Record<string, { mime: string; kind: SniffedKind }> = {
+  ".mp4": { mime: "video/mp4", kind: "video" },
+  ".webm": { mime: "video/webm", kind: "video" },
+  ".mov": { mime: "video/quicktime", kind: "video" },
+  ".mp3": { mime: "audio/mpeg", kind: "audio" },
+  ".m4a": { mime: "audio/mp4", kind: "audio" },
+  ".wav": { mime: "audio/wav", kind: "audio" },
+  ".jpg": { mime: "image/jpeg", kind: "image" },
+  ".jpeg": { mime: "image/jpeg", kind: "image" },
+  ".png": { mime: "image/png", kind: "image" },
+  ".webp": { mime: "image/webp", kind: "image" },
+  ".glb": { mime: "model/gltf-binary", kind: "model" },
+  ".gltf": { mime: "model/gltf+json", kind: "model" },
+};
+
+/** Allowlisted filename + MIME for local POST and R2 sign. */
+export function claimUploadMeta(
+  filename: string,
+  mimeType?: string,
+): SniffResult | null {
+  const ext = filename.includes(".")
+    ? `.${filename.split(".").pop()!.toLowerCase()}`
+    : "";
+  if (ext === ".glb" || ext === ".gltf") {
+    const byExt = EXT_FALLBACK[ext];
+    return { ext, kind: byExt.kind, mimeType: byExt.mime };
+  }
+  const mime = mimeType?.trim() ?? "";
+  const byMime = EXT_BY_MIME[mime];
+  if (byMime) {
+    return { ...byMime, mimeType: mime };
+  }
+  const byExt = EXT_FALLBACK[ext];
+  if (byExt) {
+    return { ext, kind: byExt.kind, mimeType: byExt.mime };
+  }
+  return null;
+}
+
 function hasPrefix(buf: Buffer, bytes: number[]): boolean {
   if (buf.length < bytes.length) return false;
   return bytes.every((b, i) => buf[i] === b);

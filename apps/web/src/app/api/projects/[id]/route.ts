@@ -90,7 +90,7 @@ export async function GET(req: Request, { params }: Params) {
 export async function PATCH(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "projects-patch");
+  const limited = enforceMutationRateLimit(req, "projects-patch", auth.principal.userId);
   if (limited) return limited;
 
   const { id: rawId } = await params;
@@ -152,7 +152,7 @@ export async function PATCH(req: Request, { params }: Params) {
 export async function DELETE(req: Request, { params }: Params) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "projects-delete");
+  const limited = enforceMutationRateLimit(req, "projects-delete", auth.principal.userId);
   if (limited) return limited;
 
   const { id: rawId } = await params;

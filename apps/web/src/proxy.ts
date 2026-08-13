@@ -4,10 +4,21 @@ import { createServerClient } from "@supabase/ssr";
 import {
   authConfigured,
   isMachineTokenRequest,
+  publishableKeyLeaksSecret,
   supabaseAuthConfigured,
 } from "@/lib/studio-auth";
 
 export async function proxy(req: NextRequest) {
+  if (publishableKeyLeaksSecret()) {
+    return NextResponse.json(
+      {
+        error:
+          "NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY must not equal STUDIO_API_TOKEN in production",
+      },
+      { status: 503 },
+    );
+  }
+
   if (!authConfigured()) {
     return NextResponse.json(
       { error: "Auth is not configured (STUDIO_API_TOKEN or Supabase)" },

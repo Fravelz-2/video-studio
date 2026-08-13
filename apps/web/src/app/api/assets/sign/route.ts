@@ -6,10 +6,10 @@ import {
   userUploadKey,
 } from "@video-studio/db";
 import { jsonError, planLimitResponse } from "@/lib/api-response";
+import { claimUploadMeta } from "@/lib/media-magic";
 import { enforceMutationRateLimit } from "@/lib/mutation-rate-limit";
 import { requirePrincipal } from "@/lib/principal";
 import { NextResponse } from "next/server";
-import path from "node:path";
 import { z } from "zod";
 
 export const runtime = "nodejs";
@@ -23,7 +23,7 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const auth = await requirePrincipal(req);
   if (!auth.ok) return auth.response;
-  const limited = enforceMutationRateLimit(req, "assets-sign");
+  const limited = enforceMutationRateLimit(req, "assets-sign", auth.principal.userId);
   if (limited) return limited;
 
   if (!isR2UserMedia()) {
@@ -48,12 +48,16 @@ export async function POST(req: Request) {
   );
   if (!quota.ok) return planLimitResponse(quota);
 
-  const ext = path.extname(parsed.data.filename).toLowerCase() || ".bin";
+  const claimed = claimUploadMeta(parsed.data.filename, parsed.data.mimeType);
+  if (!claimed) {
+    return jsonError("unsupported media type", 415);
+  }
   const assetId = createId();
-  const storageKey = userUploadKey(auth.principal.userId, assetId, ext);
+  const storageKey = userUploadKey(auth.principal.userId, assetId, claimed.ext);
   const signed = await presignUserPut({
     key: storageKey,
-    contentType: parsed.data.mimeType,
+    contentType: claimed.mimeType,
+    contentLength: parsed.data.bytes,
   });
   if (!signed) {
     return jsonError("R2 user media not configured", 503);
@@ -62,7 +66,7 @@ export async function POST(req: Request) {
   return NextResponse.json({
     assetId,
     storageKey,
-    storagePath: `uploads/${assetId}/source${ext}`,
+    storagePath: `uploads/${assetId}/source${claimed.ext}`,
     uploadUrl: signed.url,
     probe: emptyProbe(),
   });
