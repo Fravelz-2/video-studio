@@ -1,5 +1,8 @@
 import type { Clip, ClipFilterId, Effect } from "./types";
 import { effectIsEnabled } from "./effect-catalog";
+import { defaultFilterAmount, defaultFilterSoftness } from "./clip-fx-defaults";
+
+export { defaultFilterAmount, defaultFilterSoftness } from "./clip-fx-defaults";
 
 export const CLIP_FILTER_PRESETS: Array<{
   id: ClipFilterId;
@@ -12,6 +15,80 @@ export const CLIP_FILTER_PRESETS: Array<{
   { id: "blur", label: "Blur", css: "blur(4px)" },
   { id: "contrastBoost", label: "Contraste", css: "contrast(1.35) saturate(1.1)" },
 ];
+
+export type ClipFxOverlayKind = "vignette" | "glow" | "grain" | "sharpen";
+
+export type ClipFxOverlay = {
+  kind: ClipFxOverlayKind;
+  amount: number;
+  softness?: number;
+};
+
+export type ResolvedClipFx = {
+  cssFilter: string;
+  overlays: ClipFxOverlay[];
+};
+
+const OVERLAY_IDS = new Set<ClipFilterId>([
+  "vignette",
+  "glow",
+  "grain",
+  "sharpen",
+]);
+
+export function filterCssFragment(
+  id: ClipFilterId,
+  amount?: number,
+): string | null {
+  const a = amount ?? defaultFilterAmount(id);
+  switch (id) {
+    case "none":
+      return null;
+    case "grayscale":
+      return `grayscale(${a})`;
+    case "sepia":
+      return `sepia(${a})`;
+    case "blur":
+      return `blur(${a}px)`;
+    case "contrastBoost":
+      return `contrast(${a}) saturate(${Math.min(2, 0.9 + a * 0.15)})`;
+    case "brightness":
+      return `brightness(${a})`;
+    case "saturate":
+      return `saturate(${a})`;
+    case "hue":
+      return `hue-rotate(${a}deg)`;
+    case "invert":
+      return `invert(${a})`;
+    default:
+      return null;
+  }
+}
+
+export function resolveClipFx(clip: Clip): ResolvedClipFx {
+  const cssParts: string[] = [];
+  const overlays: ClipFxOverlay[] = [];
+  for (const e of clip.effects) {
+    if (e.type !== "filter" || !effectIsEnabled(e) || e.id === "none") continue;
+    if (OVERLAY_IDS.has(e.id)) {
+      overlays.push({
+        kind: e.id as ClipFxOverlayKind,
+        amount: e.amount ?? defaultFilterAmount(e.id),
+        softness:
+          e.id === "vignette"
+            ? (e.softness ?? defaultFilterSoftness())
+            : undefined,
+      });
+      continue;
+    }
+    const css = filterCssFragment(e.id, e.amount);
+    if (css) cssParts.push(css);
+  }
+  return {
+    cssFilter: cssParts.length ? cssParts.join(" ") : "none",
+    overlays,
+  };
+}
 
 export function clipSpeedRate(clip: Clip): number {
   const fx = clip.effects.find(
@@ -31,14 +108,14 @@ export function clipFilterId(clip: Clip): ClipFilterId {
 }
 
 export function clipFilterCss(clip: Clip): string {
-  const id = clipFilterId(clip);
-  return CLIP_FILTER_PRESETS.find((p) => p.id === id)?.css ?? "none";
+  return resolveClipFx(clip).cssFilter;
 }
 
 /** Transition fade-out multiplier at the end of this clip (1 = full, 0 = gone). */
 export function clipTransitionOutMul(clip: Clip, timelineT: number): number {
   const tr = clip.transitionOut;
   if (!tr || tr.durationSec <= 0) return 1;
+  if (tr.type !== "fade" && tr.type !== "crossfade") return 1;
   const end = clip.start + clip.duration;
   const startFade = end - tr.durationSec;
   if (timelineT < startFade) return 1;

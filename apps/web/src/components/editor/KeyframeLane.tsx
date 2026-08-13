@@ -15,6 +15,11 @@ const LABELS: Partial<Record<AnimProperty, string>> = {
   cropY: "Crop Y",
   cropW: "Crop W",
   cropH: "Crop H",
+  maskX: "Mask X",
+  maskY: "Mask Y",
+  maskW: "Mask W",
+  maskH: "Mask H",
+  maskFeather: "Mask feather",
 };
 
 type Props = {

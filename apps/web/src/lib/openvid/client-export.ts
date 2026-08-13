@@ -20,6 +20,7 @@ import {
   flattenVideoSegments,
   resolveClipVisualAt,
   resolvePlaybackAt,
+  transitionGeometry,
 } from "@video-studio/core";
 import {
   downloadBlob,
@@ -647,8 +648,17 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           naturalW: img.naturalWidth || 16,
           naturalH: img.naturalHeight || 9,
           clipVisual: visual,
+          clip: layer.clip,
           clipFilter: clipFilterCss(layer.clip),
           opacityMul: layer.opacityMul,
+          transitionGeo: layer.transition
+            ? transitionGeometry(
+                layer.transition.type,
+                layer.transition.direction,
+                layer.transition.progress,
+                layer.transition.role,
+              )
+            : undefined,
         });
       } else {
         const video = await getVideo(assetId);
@@ -665,8 +675,17 @@ export async function exportStudioMp4(opts: ClientExportOptions): Promise<void> 
           naturalW: nw,
           naturalH: nh,
           clipVisual: visual,
+          clip: layer.clip,
           clipFilter: clipFilterCss(layer.clip),
           opacityMul: layer.opacityMul,
+          transitionGeo: layer.transition
+            ? transitionGeometry(
+                layer.transition.type,
+                layer.transition.direction,
+                layer.transition.progress,
+                layer.transition.role,
+              )
+            : undefined,
         });
       }
     }

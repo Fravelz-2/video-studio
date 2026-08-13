@@ -34,7 +34,12 @@ export type AnimProperty =
   | "brightness"
   | "contrast"
   | "saturation"
-  | "masterVolume";
+  | "masterVolume"
+  | "maskX"
+  | "maskY"
+  | "maskW"
+  | "maskH"
+  | "maskFeather";
 
 export interface KeyframeTrack {
   property: AnimProperty;
@@ -53,6 +58,11 @@ export const CLIP_ANIM_PROPERTIES: AnimProperty[] = [
   "cropW",
   "cropH",
   "gain",
+  "maskX",
+  "maskY",
+  "maskW",
+  "maskH",
+  "maskFeather",
 ];
 
 export const CANVAS_ANIM_PROPERTIES: AnimProperty[] = [

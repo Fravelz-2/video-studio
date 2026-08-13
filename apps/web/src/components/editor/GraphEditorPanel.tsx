@@ -23,6 +23,11 @@ const LABELS: Partial<Record<AnimProperty, string>> = {
   rotation: "Rotación",
   opacity: "Opacidad",
   gain: "Gain",
+  maskX: "Máscara X",
+  maskY: "Máscara Y",
+  maskW: "Máscara W",
+  maskH: "Máscara H",
+  maskFeather: "Máscara feather",
 };
 
 export function GraphEditorPanel() {

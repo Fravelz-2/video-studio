@@ -16,19 +16,29 @@ import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   clipCropStyle,
   clipCssTransform,
+  clipMaskCssStyle,
+  clipMaskNeedsCanvas,
   compositionDuration,
   mockupChromeKind,
   resolveCanvasElementAt,
+  resolveClipFx,
   resolveClipVisualAt,
   resolveMockup3dModelUrl,
   resolveMockupMetrics,
   scaleDesignPx,
+  transitionCssStyle,
+  transitionGeometry,
   type Clip,
+  type ClipFxOverlay,
+  type PlaybackTransition,
 } from "@video-studio/core";
+import { applyClipFxOverlays } from "@/lib/openvid/clip-fx-draw";
 
 type OverlayPreviewItem = {
   clip: Clip;
   src: string | null;
+  opacityMul?: number;
+  transition?: PlaybackTransition;
 };
 
 type Props = {
@@ -39,9 +49,12 @@ type Props = {
   /** Branding / overlay images composited above the primary media. */
   overlayItems?: OverlayPreviewItem[];
   filterCss: string;
+  lookFilter?: string;
+  fxOverlays?: ClipFxOverlay[];
   activeClip?: Clip | null;
   /** Extra opacity from crossfade-in. */
   opacityMul?: number;
+  transition?: PlaybackTransition;
   emptyLabel?: string | null;
   muted?: boolean;
 };
@@ -225,8 +238,11 @@ export function VideoCanvas({
   stillImageSrc = null,
   overlayItems = [],
   filterCss,
+  lookFilter = "none",
+  fxOverlays = [],
   activeClip = null,
   opacityMul = 1,
+  transition,
   emptyLabel = null,
   muted = true,
 }: Props) {
@@ -295,12 +311,34 @@ export function VideoCanvas({
   const clipVisual = activeClip
     ? resolveClipVisualAt(activeClip, playhead)
     : null;
+  const primaryGeo = transition
+    ? transitionGeometry(
+        transition.type,
+        transition.direction,
+        transition.progress,
+        transition.role,
+      )
+    : null;
+  const primaryGeoCss = primaryGeo ? transitionCssStyle(primaryGeo) : {};
+  const maskCss =
+    clipVisual?.mask && !clipMaskNeedsCanvas(clipVisual.mask)
+      ? clipMaskCssStyle(clipVisual.mask)
+      : {};
   const clipStyle: CSSProperties = clipVisual
     ? {
-        transform: clipCssTransform(clipVisual.transform),
-        opacity: clipVisual.opacity * opacityMul,
+        transform: [clipCssTransform(clipVisual.transform), primaryGeoCss.transform]
+          .filter(Boolean)
+          .join(" "),
+        opacity:
+          clipVisual.opacity *
+          opacityMul *
+          (primaryGeoCss.opacity ?? primaryGeo?.opacity ?? 1),
         transformOrigin: "center center",
-        ...clipCropStyle(clipVisual.transform),
+        ...(primaryGeoCss.clipPath
+          ? { clipPath: primaryGeoCss.clipPath }
+          : maskCss.clipPath
+            ? { clipPath: maskCss.clipPath }
+            : clipCropStyle(clipVisual.transform)),
       }
     : {};
 
@@ -450,9 +488,25 @@ export function VideoCanvas({
             </div>
           )}
 
-          {overlayItems.map(({ clip, src }) => {
+          {overlayItems.map(({ clip, src, opacityMul: ovMul = 1, transition: ovTr }) => {
             if (!src) return null;
             const visual = resolveClipVisualAt(clip, playhead);
+            const fx = resolveClipFx(clip);
+            const geo = ovTr
+              ? transitionGeometry(
+                  ovTr.type,
+                  ovTr.direction,
+                  ovTr.progress,
+                  ovTr.role,
+                )
+              : null;
+            const geoCss = geo ? transitionCssStyle(geo) : {};
+            const overlayFilter =
+              fx.cssFilter !== "none"
+                ? `${lookFilter} ${fx.cssFilter}`
+                : lookFilter !== "none"
+                  ? lookFilter
+                  : undefined;
             return (
               <div
                 key={clip.id}
@@ -466,16 +520,30 @@ export function VideoCanvas({
                   unoptimized
                   className="m-auto max-h-full max-w-full object-contain"
                   style={{
-                    opacity: visual.opacity,
-                    transform: clipCssTransform(visual.transform),
+                    opacity:
+                      visual.opacity *
+                      ovMul *
+                      (geoCss.opacity ?? geo?.opacity ?? 1),
+                    transform: [clipCssTransform(visual.transform), geoCss.transform]
+                      .filter(Boolean)
+                      .join(" "),
                     transformOrigin: "center center",
-                    ...clipCropStyle(visual.transform),
+                    filter: overlayFilter,
+                    ...(geoCss.clipPath
+                      ? { clipPath: geoCss.clipPath }
+                      : clipCropStyle(visual.transform)),
                   }}
                   draggable={false}
                 />
+                {fx.overlays.length ? (
+                  <ClipFxOverlayCanvas overlays={fx.overlays} />
+                ) : null}
               </div>
             );
           })}
+          {fxOverlays.length ? (
+            <ClipFxOverlayCanvas overlays={fxOverlays} sourceRef={videoRef} />
+          ) : null}
 
           {show3d && mockup3dDevice && mockup3dModelUrl ? (
             <Mockup3DPreview
@@ -531,5 +599,62 @@ export function VideoCanvas({
         </div>
       </div>
     </div>
+  );
+}
+
+function ClipFxOverlayCanvas({
+  overlays,
+  sourceRef,
+}: {
+  overlays: ClipFxOverlay[];
+  sourceRef?: RefObject<HTMLVideoElement | null>;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !overlays.length) return;
+    const parent = canvas.parentElement;
+    if (!parent) return;
+    const needsRaf = overlays.some((o) => o.kind === "glow");
+
+    const draw = () => {
+      const w = Math.max(1, parent.clientWidth);
+      const h = Math.max(1, parent.clientHeight);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, w, h);
+      const source =
+        sourceRef?.current && sourceRef.current.readyState >= 2
+          ? sourceRef.current
+          : undefined;
+      applyClipFxOverlays(ctx, { x: 0, y: 0, w, h }, overlays, source);
+    };
+
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(parent);
+    let raf = 0;
+    const tick = () => {
+      draw();
+      raf = requestAnimationFrame(tick);
+    };
+    if (needsRaf) raf = requestAnimationFrame(tick);
+    return () => {
+      ro.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [overlays, sourceRef]);
+
+  return (
+    <canvas
+      ref={ref}
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      aria-hidden
+    />
   );
 }

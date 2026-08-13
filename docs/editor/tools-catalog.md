@@ -43,7 +43,7 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | Keyframe graph / presets | Graph panel + fade/zoom punch in Inspector | Live |
 | Auto-zoom (AI) | Worker writes clip/composition `animation` tracks | Live |
 | Composition zoom | Zoom module → `studio.animation` | Live |
-| Speed / reverse | Clip effect | P6 |
+| Speed / reverse | Clip effect (speed Live; reverse no) | Live / P6 |
 
 ## Captions
 
@@ -69,7 +69,9 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 
 | Tool | Behavior | Phase |
 | --- | --- | --- |
-| Basic grade | Exposure, contrast, sat, temp | P8 |
+| Clip effect stack | Parametric CSS + overlays (blur, B/N, sepia, brillo, sat, tono, invert, vignette, glow, grain, sharpen) | Live |
+| Geometric mask | Rect / ellipse + feather + invert (+ KF) | Live |
+| Basic grade | Composition look B/C/S (Inspector Color) | Live |
 | Auto color | Heuristic / model | P8 |
 | LUTs | Import .cube | P8 |
 
@@ -80,7 +82,7 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | Image / video overlay | Overlay track | P7 |
 | Titles / lower thirds | Text overlay | P7 |
 | AI B-roll insert | Topic → stock/gen placeholder | P8 |
-| Transitions | Crossfade / cut | P7 |
+| Transitions | Fade / crossfade / wipe / slide / zoom (same-track) | Live |
 
 ## Export & deliverables
 

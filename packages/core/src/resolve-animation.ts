@@ -3,7 +3,7 @@ import {
   sampleTrack,
   type KeyframeTrack,
 } from "./keyframes";
-import type { Clip, Transform } from "./types";
+import type { Clip, ClipMask, Transform } from "./types";
 import { DEFAULT_TRANSFORM } from "./types";
 import { clipTransitionOutMul } from "./clip-effects";
 
@@ -12,6 +12,7 @@ export type ResolvedClipVisual = {
   opacity: number;
   gain: number;
   localT: number;
+  mask?: ClipMask;
 };
 
 export type ResolvedCanvasElement = CanvasElement & {
@@ -63,6 +64,17 @@ export function resolveClipVisualAt(
     },
   };
 
+  const mask = clip.mask
+    ? {
+        ...clip.mask,
+        x: sampleTrack(anim, "maskX", localT, clip.mask.x),
+        y: sampleTrack(anim, "maskY", localT, clip.mask.y),
+        w: sampleTrack(anim, "maskW", localT, clip.mask.w),
+        h: sampleTrack(anim, "maskH", localT, clip.mask.h),
+        feather: sampleTrack(anim, "maskFeather", localT, clip.mask.feather),
+      }
+    : undefined;
+
   return {
     transform,
     opacity:
@@ -72,6 +84,7 @@ export function resolveClipVisualAt(
       sampleTrack(anim, "gain", localT, baseGain(clip)) *
       clipTransitionOutMul(clip, timelineT),
     localT,
+    mask,
   };
 }
 
@@ -219,6 +232,16 @@ export function getPropertyBaseValue(
       return crop.h;
     case "gain":
       return baseGain(clip);
+    case "maskX":
+      return clip.mask?.x ?? 0.1;
+    case "maskY":
+      return clip.mask?.y ?? 0.1;
+    case "maskW":
+      return clip.mask?.w ?? 0.8;
+    case "maskH":
+      return clip.mask?.h ?? 0.8;
+    case "maskFeather":
+      return clip.mask?.feather ?? 0;
     default:
       return 0;
   }

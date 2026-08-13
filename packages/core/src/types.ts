@@ -41,6 +41,10 @@ export type Effect =
   | {
       type: "filter";
       id: ClipFilterId;
+      /** Intensity / radius. Meaning depends on `id`. */
+      amount?: number;
+      /** Vignette falloff 0–1. */
+      softness?: number;
       enabled?: boolean;
       stackId?: string;
     }
@@ -56,14 +60,53 @@ export type ClipFilterId =
   | "grayscale"
   | "sepia"
   | "blur"
-  | "contrastBoost";
+  | "contrastBoost"
+  | "brightness"
+  | "saturate"
+  | "hue"
+  | "invert"
+  | "vignette"
+  | "glow"
+  | "grain"
+  | "sharpen";
 
-export type ClipTransitionType = "fade" | "crossfade";
+export type ClipTransitionType = "fade" | "crossfade" | "wipe" | "slide" | "zoom";
+
+export type ClipTransitionDirection =
+  | "left"
+  | "right"
+  | "up"
+  | "down"
+  | "in"
+  | "out";
 
 export interface ClipTransition {
   type: ClipTransitionType;
   durationSec: number;
+  direction?: ClipTransitionDirection;
 }
+
+export type ClipMask = {
+  kind: "rect" | "ellipse";
+  /** Normalized 0–1 relative to the clip dest rect (same space as crop). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0–1 feather. */
+  feather: number;
+  invert: boolean;
+};
+
+export const DEFAULT_CLIP_MASK: ClipMask = {
+  kind: "rect",
+  x: 0.1,
+  y: 0.1,
+  w: 0.8,
+  h: 0.8,
+  feather: 0,
+  invert: false,
+};
 
 export interface Clip {
   id: Id;
@@ -74,8 +117,10 @@ export interface Clip {
   out: number;
   transform: Transform;
   effects: Effect[];
-  /** Fade/crossfade applied at the end of this clip. */
+  /** Fade/crossfade/wipe/slide/zoom applied at the end of this clip. */
   transitionOut?: ClipTransition;
+  /** Geometric alpha mask (one per clip). */
+  mask?: ClipMask;
   /** Per-property keyframe tracks (local time 0…duration). */
   animation?: import("./keyframes").KeyframeTrack[];
   label?: string;

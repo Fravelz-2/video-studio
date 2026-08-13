@@ -19,14 +19,17 @@ import {
   CLIP_FILTER_PRESETS,
   clipFilterId,
   clipSpeedRate,
+  catalogIdForTransition,
+  DEFAULT_CLIP_MASK,
   DEFAULT_TEXT_BACKGROUND_GRADIENT,
   DEFAULT_TEXT_BACKGROUND_SOLID,
   DEFAULT_TEXT_CORNER_RADII,
   DEFAULT_TEXT_PADDING,
   FONT_FAMILIES,
+  TRANSITION_CATALOG,
+  transitionFromCatalogId,
   type AnimProperty,
   type ClipFilterId,
-  type ClipTransitionType,
   type TemplateVariableKey,
   type TextBackgroundFit,
 } from "@video-studio/core";
@@ -171,6 +174,9 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
   );
   const updateSelectedClipFilter = useProjectStore(
     (s) => s.updateSelectedClipFilter,
+  );
+  const updateSelectedClipMask = useProjectStore(
+    (s) => s.updateSelectedClipMask,
   );
   const updateSelectedClipTransitionOut = useProjectStore(
     (s) => s.updateSelectedClipTransitionOut,
@@ -1363,34 +1369,22 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
               <div className="space-y-2 border-t border-border pt-3">
                 <p className="text-xs font-medium">Mix / transición same-track</p>
                 <p className="text-base text-muted">
-                  Fade o crossfade al final del clip (hacia el siguiente).
+                  Fade, crossfade, wipe, slide o zoom al final del clip.
                 </p>
                 <div className="flex flex-wrap gap-1">
-                  {(
-                    [
-                      { id: null, label: "Ninguna" },
-                      { id: "fade" as ClipTransitionType, label: "Fade" },
-                      {
-                        id: "crossfade" as ClipTransitionType,
-                        label: "Crossfade",
-                      },
-                    ] as const
-                  ).map((opt) => {
-                    const current = clip.transitionOut?.type ?? null;
+                  {TRANSITION_CATALOG.map((opt) => {
+                    const current = catalogIdForTransition(clip.transitionOut);
                     const active = current === opt.id;
                     return (
                       <button
-                        key={opt.label}
+                        key={opt.id}
                         type="button"
                         onClick={() =>
                           updateSelectedClipTransitionOut(
-                            opt.id
-                              ? {
-                                  type: opt.id,
-                                  durationSec:
-                                    clip.transitionOut?.durationSec ?? 0.5,
-                                }
-                              : null,
+                            transitionFromCatalogId(
+                              opt.id,
+                              clip.transitionOut?.durationSec ?? 0.5,
+                            ),
                           )
                         }
                         className={`rounded border px-2 py-1 text-xs ${
@@ -1418,9 +1412,125 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       updateSelectedClipTransitionOut({
                         type: clip.transitionOut!.type,
                         durationSec: v,
+                        direction: clip.transitionOut!.direction,
                       })
                     }
                   />
+                ) : null}
+              </div>
+              <div className="space-y-2 border-t border-border pt-3">
+                <p className="text-xs font-medium">Máscara</p>
+                <p className="text-base text-muted">
+                  Recorte alpha geométrico (rectángulo o elipse).
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: null, label: "Ninguna" },
+                      { id: "rect" as const, label: "Rectángulo" },
+                      { id: "ellipse" as const, label: "Elipse" },
+                    ] as const
+                  ).map((opt) => {
+                    const current = clip.mask?.kind ?? null;
+                    const active = current === opt.id;
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() =>
+                          updateSelectedClipMask(
+                            opt.id
+                              ? {
+                                  ...(clip.mask ?? DEFAULT_CLIP_MASK),
+                                  kind: opt.id,
+                                }
+                              : null,
+                          )
+                        }
+                        className={`rounded border px-2 py-1 text-xs ${
+                          active
+                            ? "border-accent bg-accent-soft text-accent"
+                            : "border-border text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {clip.mask ? (
+                  <>
+                    <SliderRow
+                      label="X"
+                      value={clip.mask.x}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      display={`${Math.round(clip.mask.x * 100)}%`}
+                      keyframeProperty="maskX"
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(v) => updateSelectedClipMask({ x: v })}
+                    />
+                    <SliderRow
+                      label="Y"
+                      value={clip.mask.y}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      display={`${Math.round(clip.mask.y * 100)}%`}
+                      keyframeProperty="maskY"
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(v) => updateSelectedClipMask({ y: v })}
+                    />
+                    <SliderRow
+                      label="Ancho"
+                      value={clip.mask.w}
+                      min={0.05}
+                      max={1}
+                      step={0.01}
+                      display={`${Math.round(clip.mask.w * 100)}%`}
+                      keyframeProperty="maskW"
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(v) => updateSelectedClipMask({ w: v })}
+                    />
+                    <SliderRow
+                      label="Alto"
+                      value={clip.mask.h}
+                      min={0.05}
+                      max={1}
+                      step={0.01}
+                      display={`${Math.round(clip.mask.h * 100)}%`}
+                      keyframeProperty="maskH"
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(v) => updateSelectedClipMask({ h: v })}
+                    />
+                    <SliderRow
+                      label="Feather"
+                      value={clip.mask.feather}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      display={`${Math.round(clip.mask.feather * 100)}%`}
+                      keyframeProperty="maskFeather"
+                      onGestureStart={beginGesture}
+                      onGestureEnd={endGesture}
+                      onChange={(v) => updateSelectedClipMask({ feather: v })}
+                    />
+                    <label className="flex items-center gap-2 text-xs text-muted">
+                      <input
+                        type="checkbox"
+                        checked={clip.mask.invert}
+                        onChange={(e) =>
+                          updateSelectedClipMask({ invert: e.target.checked })
+                        }
+                      />
+                      Invertir
+                    </label>
+                  </>
                 ) : null}
               </div>
             </div>

@@ -8,6 +8,11 @@ import {
   clipSpeedRate,
   clipTransitionInMul,
 } from "./clip-effects";
+import {
+  transitionNeedsPeek,
+  transitionProgress,
+  type PlaybackTransition,
+} from "./clip-transitions";
 
 export type PlaybackLayer = {
   track: Track;
@@ -16,6 +21,7 @@ export type PlaybackLayer = {
   mediaTime: number;
   /** Extra opacity multiplier (e.g. crossfade-in). */
   opacityMul?: number;
+  transition?: PlaybackTransition;
 };
 
 export type PlaybackFrame = {
@@ -180,26 +186,37 @@ export function resolvePlaybackAt(
     for (const clip of track.clips) {
       const prev = prevAbuttingClip(track, clip);
       const inMul = clipTransitionInMul(clip, prev, t);
-      const inCrossfadePeek =
-        Boolean(prev?.transitionOut && prev.transitionOut.type === "crossfade") &&
-        inMul < 1 - 1e-4 &&
-        inMul > 1e-4 &&
-        t < clip.start - 1e-4;
+      const prevTr = prev?.transitionOut;
+      const peekingPrev =
+        Boolean(
+          prevTr &&
+            transitionNeedsPeek(prevTr.type) &&
+            prevTr.durationSec > 0,
+        ) &&
+        t < clip.start - 1e-4 &&
+        t >= prev!.start + prev!.duration - prevTr!.durationSec - 1e-4;
 
-      if (inCrossfadePeek) {
+      if (peekingPrev) {
         const endPrev = prev!.start + prev!.duration;
-        const d = prev!.transitionOut!.durationSec;
+        const d = prevTr!.durationSec;
         const fadeStart = endPrev - d;
         const localFromFade = Math.max(0, t - fadeStart);
         const mediaTime = Math.min(
           clip.out,
           Math.max(clip.in, clip.in + localFromFade * clipSpeedRate(clip)),
         );
+        const progress = transitionProgress(prev!, t);
         const layer: PlaybackLayer = {
           track,
           clip,
           mediaTime,
-          opacityMul: inMul,
+          opacityMul: prevTr!.type === "crossfade" ? inMul : 1,
+          transition: {
+            type: prevTr!.type,
+            progress,
+            direction: prevTr!.direction,
+            role: "in",
+          },
         };
         if (track.type === "video" || track.type === "overlay") {
           if (!seen.has(clip.id)) {
@@ -214,11 +231,37 @@ export function resolvePlaybackAt(
       if (!clipContains(clip, t)) continue;
       const mul = clipTransitionInMul(clip, prev, t);
       if (opacityOf(clip, t, mul) <= 0.001) continue;
+      const outProgress = transitionProgress(clip, t);
+      const inProgress = prev?.transitionOut
+        ? transitionProgress(prev, t)
+        : 0;
+      let transition: PlaybackTransition | undefined;
+      if (
+        prev?.transitionOut &&
+        transitionNeedsPeek(prev.transitionOut.type) &&
+        inProgress > 0 &&
+        inProgress < 1 + 1e-4
+      ) {
+        transition = {
+          type: prev.transitionOut.type,
+          progress: inProgress,
+          direction: prev.transitionOut.direction,
+          role: "in",
+        };
+      } else if (clip.transitionOut && outProgress > 0) {
+        transition = {
+          type: clip.transitionOut.type,
+          progress: outProgress,
+          direction: clip.transitionOut.direction,
+          role: "out",
+        };
+      }
       const layer: PlaybackLayer = {
         track,
         clip,
         mediaTime: mediaTimeAt(clip, t),
         opacityMul: mul,
+        transition,
       };
       if (track.type === "video" || track.type === "overlay") {
         if (!seen.has(clip.id)) {
@@ -234,7 +277,7 @@ export function resolvePlaybackAt(
     for (const clip of track.clips) {
       if (track.type !== "video" && track.type !== "overlay") continue;
       const tr = clip.transitionOut;
-      if (!tr || tr.type !== "crossfade" || tr.durationSec <= 0) continue;
+      if (!tr || !transitionNeedsPeek(tr.type) || tr.durationSec <= 0) continue;
       const end = clip.start + clip.duration;
       const fadeStart = end - tr.durationSec;
       if (t < fadeStart || t > end + 1e-4) continue;
@@ -245,12 +288,22 @@ export function resolvePlaybackAt(
         next.out,
         Math.max(next.in, next.in + localFromFade * clipSpeedRate(next)),
       );
-      const mul = Math.max(0, Math.min(1, localFromFade / tr.durationSec));
+      const progress = transitionProgress(clip, t);
+      const mul =
+        tr.type === "crossfade"
+          ? Math.max(0, Math.min(1, localFromFade / tr.durationSec))
+          : 1;
       videoLayers.push({
         track,
         clip: next,
         mediaTime,
         opacityMul: mul,
+        transition: {
+          type: tr.type,
+          progress,
+          direction: tr.direction,
+          role: "in",
+        },
       });
       seen.add(next.id);
     }

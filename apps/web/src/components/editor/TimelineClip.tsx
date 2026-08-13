@@ -374,6 +374,22 @@ export function TimelineClip({
       {adjacent ? (
         <span className="pointer-events-none absolute right-0 top-0 text-white/80" />
       ) : null}
+      {clip.transitionOut ? (
+        <span
+          className="pointer-events-none absolute right-1 top-1 z-[2] rounded bg-black/55 px-1 text-[9px] font-medium uppercase tracking-wide text-white/90"
+          title={`${clip.transitionOut.type}${clip.transitionOut.direction ? ` ${clip.transitionOut.direction}` : ""}`}
+        >
+          {clip.transitionOut.type === "crossfade"
+            ? "xf"
+            : clip.transitionOut.type === "wipe"
+              ? "wipe"
+              : clip.transitionOut.type === "slide"
+                ? "slide"
+                : clip.transitionOut.type === "zoom"
+                  ? "zoom"
+                  : "fade"}
+        </span>
+      ) : null}
     </button>
   );
 }

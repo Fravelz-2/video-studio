@@ -40,11 +40,40 @@ export interface Transform {
   crop?: { x: number; y: number; w: number; h: number };
 }
 
+export type ClipFilterId =
+  | "none" | "grayscale" | "sepia" | "blur" | "contrastBoost"
+  | "brightness" | "saturate" | "hue" | "invert"
+  | "vignette" | "glow" | "grain" | "sharpen";
+
 export type Effect =
-  | { type: "speed"; rate: number }
-  | { type: "opacity"; value: number }
-  | { type: "gain"; db: number }
+  | { type: "speed"; rate: number; enabled?: boolean; stackId?: string }
+  | { type: "opacity"; value: number; enabled?: boolean; stackId?: string }
+  | { type: "gain"; db: number; enabled?: boolean; stackId?: string }
+  | {
+      type: "filter";
+      id: ClipFilterId;
+      amount?: number;
+      softness?: number;
+      enabled?: boolean;
+      stackId?: string;
+    }
   | { type: "zoom"; keyframes: Array<{ t: number; scale: number; x: number; y: number }> };
+
+export type ClipTransitionType = "fade" | "crossfade" | "wipe" | "slide" | "zoom";
+export type ClipTransitionDirection = "left" | "right" | "up" | "down" | "in" | "out";
+
+export interface ClipTransition {
+  type: ClipTransitionType;
+  durationSec: number;
+  direction?: ClipTransitionDirection;
+}
+
+export type ClipMask = {
+  kind: "rect" | "ellipse";
+  x: number; y: number; w: number; h: number;
+  feather: number;
+  invert: boolean;
+};
 
 export interface Clip {
   id: Id;
@@ -55,6 +84,8 @@ export interface Clip {
   out: number;
   transform: Transform;
   effects: Effect[];
+  transitionOut?: ClipTransition;
+  mask?: ClipMask;
   /** Per-property keyframe tracks (local time). See keyframes.ts */
   animation?: KeyframeTrack[];
   label?: string;
@@ -80,7 +111,8 @@ export type AnimProperty =
   | "x" | "y" | "scaleX" | "scaleY" | "rotation" | "opacity"
   | "cropX" | "cropY" | "cropW" | "cropH" | "gain"
   | "width" | "height"
-  | "brightness" | "contrast" | "saturation" | "masterVolume";
+  | "brightness" | "contrast" | "saturation" | "masterVolume"
+  | "maskX" | "maskY" | "maskW" | "maskH" | "maskFeather";
 
 export interface KeyframeTrack {
   property: AnimProperty;

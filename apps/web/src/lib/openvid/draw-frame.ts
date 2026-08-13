@@ -1,7 +1,10 @@
 import type {
   CanvasElement,
+  Clip,
+  ClipFxOverlay,
   ResolvedClipVisual,
   StudioExtras,
+  TransitionGeometry,
 } from "@video-studio/core";
 import {
   computeTextBackgroundRect,
@@ -11,6 +14,7 @@ import {
   mockupChromeKind,
   pathRoundedRect,
   resolveCanvasElementAt,
+  resolveClipFx,
   resolveLookAt,
   resolveMockupMetrics,
   resolveTextBackgroundFit,
@@ -22,6 +26,8 @@ import {
   scaledTextPadding,
   wrapTextToLines,
 } from "@video-studio/core";
+import { applyClipFxOverlays } from "@/lib/openvid/clip-fx-draw";
+import { applyClipMaskToCanvas } from "@/lib/openvid/clip-mask-draw";
 import { getWallpaperByIndex } from "@/lib/openvid/wallpaper.catalog";
 import { resolveZoomVisualAt } from "@/lib/openvid/zoom";
 import { withStudioMediaToken } from "@/lib/media-url";
@@ -33,7 +39,10 @@ export type DrawMediaLayer = {
   clipVisual?: ResolvedClipVisual | null;
   /** Per-clip CSS filter (excluding look grade). */
   clipFilter?: string;
+  clipFxOverlays?: ClipFxOverlay[];
+  clip?: Clip;
   opacityMul?: number;
+  transitionGeo?: TransitionGeometry;
 };
 
 export type DrawFrameInput = {
@@ -614,6 +623,20 @@ function drawCanvasElements(
   }
 }
 
+let mediaOffscreen: HTMLCanvasElement | null = null;
+
+function getMediaOffscreen(w: number, h: number): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (!mediaOffscreen) mediaOffscreen = document.createElement("canvas");
+  const iw = Math.max(1, Math.round(w));
+  const ih = Math.max(1, Math.round(h));
+  if (mediaOffscreen.width !== iw) mediaOffscreen.width = iw;
+  if (mediaOffscreen.height !== ih) mediaOffscreen.height = ih;
+  const octx = mediaOffscreen.getContext("2d");
+  if (octx) octx.clearRect(0, 0, iw, ih);
+  return octx;
+}
+
 function drawMediaLayer(
   ctx: CanvasRenderingContext2D,
   layer: DrawMediaLayer,
@@ -632,6 +655,22 @@ function drawMediaLayer(
   const dy = videoAreaY + (videoAreaH - dh) / 2;
   const source = layer.source;
   const clipVisual = layer.clipVisual;
+  const resolved = layer.clip ? resolveClipFx(layer.clip) : null;
+  const clipFx =
+    (resolved && resolved.cssFilter !== "none" ? resolved.cssFilter : null) ??
+    (layer.clipFilter && layer.clipFilter !== "none" ? layer.clipFilter : "");
+  const overlays = resolved?.overlays ?? layer.clipFxOverlays ?? [];
+  const mask = clipVisual?.mask;
+
+  const octx = getMediaOffscreen(dw, dh);
+  if (!octx || !mediaOffscreen) return;
+  octx.filter = clipFx ? `${gradeFilter} ${clipFx}` : gradeFilter;
+  octx.drawImage(source, 0, 0, dw, dh);
+  octx.filter = "none";
+  if (overlays.length) {
+    applyClipFxOverlays(octx, { x: 0, y: 0, w: dw, h: dh }, overlays);
+  }
+  if (mask) applyClipMaskToCanvas(octx, mask);
 
   ctx.save();
   const cx = dx + dw / 2;
@@ -644,9 +683,6 @@ function drawMediaLayer(
     ctx.rotate((transform.rotation * Math.PI) / 180);
     ctx.scale(transform.scaleX, transform.scaleY);
     ctx.translate(-cx, -cy);
-    // Match preview CSS `clip-path: inset(...)` on the fitted element —
-    // clip the destination, don't reinterpret crop as a source rectangle
-    // (that stretched a different framing than the editor).
     const c = transform.crop;
     if (
       c &&
@@ -668,11 +704,31 @@ function drawMediaLayer(
       );
       ctx.clip();
     }
+  } else {
+    ctx.globalAlpha = Math.min(1, Math.max(0, layer.opacityMul ?? 1));
   }
-  const clipFx = layer.clipFilter && layer.clipFilter !== "none" ? layer.clipFilter : "";
-  ctx.filter = clipFx ? `${gradeFilter} ${clipFx}` : gradeFilter;
-  ctx.drawImage(source, dx, dy, dw, dh);
-  ctx.filter = "none";
+  const geo = layer.transitionGeo;
+  if (geo) {
+    ctx.globalAlpha = Math.min(
+      1,
+      Math.max(0, ctx.globalAlpha * geo.opacity),
+    );
+    ctx.translate(cx, cy);
+    ctx.translate(geo.translateX * dw, geo.translateY * dh);
+    ctx.scale(geo.scale, geo.scale);
+    ctx.translate(-cx, -cy);
+    if (geo.clipRect) {
+      ctx.beginPath();
+      ctx.rect(
+        dx + geo.clipRect.x * dw,
+        dy + geo.clipRect.y * dh,
+        Math.max(1, geo.clipRect.w * dw),
+        Math.max(1, geo.clipRect.h * dh),
+      );
+      ctx.clip();
+    }
+  }
+  ctx.drawImage(mediaOffscreen, dx, dy, dw, dh);
   ctx.restore();
 }
 

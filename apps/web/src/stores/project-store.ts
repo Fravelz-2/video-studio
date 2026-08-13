@@ -7,6 +7,7 @@ import type {
   CanvasElement,
   Clip,
   ClipFilterId,
+  ClipMask,
   ClipTransition,
   EasingId,
   EditorLook,
@@ -26,6 +27,7 @@ import {
   collectSnapTargets,
   compositionDuration,
   createId,
+  DEFAULT_CLIP_MASK,
   DEFAULT_STUDIO_EXTRAS,
   DEFAULT_TIMELINE_DURATION_SEC,
   MIN_TIMELINE_DURATION_SEC,
@@ -61,6 +63,7 @@ import {
   toggleEffectEnabled,
   removeEffectFromStack,
   reorderEffectStack,
+  updateEffectParams,
   slipClip,
   slideClip,
   rollEdit,
@@ -293,10 +296,15 @@ type EditorState = {
   updateSelectedClipTransitionOut: (
     next: ClipTransition | null,
   ) => void;
+  updateSelectedClipMask: (next: Partial<ClipMask> | null) => void;
   addEffectFromCatalog: (catalogId: string) => void;
   toggleSelectedEffect: (stackId: string) => void;
   removeSelectedEffect: (stackId: string) => void;
   reorderSelectedEffects: (fromIndex: number, toIndex: number) => void;
+  updateSelectedEffectParams: (
+    stackId: string,
+    params: Record<string, number>,
+  ) => void;
   slipSelectedClip: (deltaSec: number) => void;
   slideSelectedClip: (deltaSec: number) => void;
   rollSelectedCut: (deltaSec: number) => void;
@@ -1553,12 +1561,58 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         );
         return {
           ...clip,
-          transitionOut: { type: transition.type, durationSec },
+          transitionOut: {
+            type: transition.type,
+            durationSec,
+            direction: transition.direction,
+          },
         };
       });
     }
     if (gestureBaseline) applyEphemeral(next);
     else commit(next);
+  },
+  updateSelectedClipMask: (next) => {
+    const {
+      project,
+      selectedClipIds,
+      selectedClipId,
+      commit,
+      applyEphemeral,
+      gestureBaseline,
+    } = get();
+    const ids =
+      selectedClipIds.length > 0
+        ? selectedClipIds
+        : selectedClipId
+          ? [selectedClipId]
+          : [];
+    if (!project || !ids.length) return;
+    let updated = project;
+    for (const clipId of ids) {
+      updated = mapClip(updated, clipId, (clip) => {
+        if (!next) {
+          const { mask: _drop, ...rest } = clip;
+          void _drop;
+          return rest as Clip;
+        }
+        const base = clip.mask ?? { ...DEFAULT_CLIP_MASK };
+        return {
+          ...clip,
+          mask: {
+            ...base,
+            ...next,
+            x: Math.min(1, Math.max(0, next.x ?? base.x)),
+            y: Math.min(1, Math.max(0, next.y ?? base.y)),
+            w: Math.min(1, Math.max(0.02, next.w ?? base.w)),
+            h: Math.min(1, Math.max(0.02, next.h ?? base.h)),
+            feather: Math.min(1, Math.max(0, next.feather ?? base.feather)),
+          },
+        };
+      });
+    }
+    if (gestureBaseline) applyEphemeral(updated);
+    else commit(updated);
   },
   addEffectFromCatalog: (catalogId) => {
     const { project, selectedClipId, commit } = get();
@@ -1589,6 +1643,17 @@ export const useProjectStore = create<EditorState>((set, get) => ({
         effects: removeEffectFromStack(clip.effects, stackId),
       })),
     );
+  },
+  updateSelectedEffectParams: (stackId, params) => {
+    const { project, selectedClipId, commit, applyEphemeral, gestureBaseline } =
+      get();
+    if (!project || !selectedClipId) return;
+    const next = mapClip(project, selectedClipId, (clip) => ({
+      ...clip,
+      effects: updateEffectParams(clip.effects, stackId, params),
+    }));
+    if (gestureBaseline) applyEphemeral(next);
+    else commit(next);
   },
   reorderSelectedEffects: (fromIndex, toIndex) => {
     const { project, selectedClipId, commit } = get();

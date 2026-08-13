@@ -31,10 +31,10 @@ import {
   type MediaPreviewSource,
 } from "@/stores/project-store";
 import {
-  clipFilterCss,
   clipSpeedRate,
   compositionDuration,
   nextVideoClipStart,
+  resolveClipFx,
   resolveClipVisualAt,
   resolveLookAt,
   resolvePlaybackAt,
@@ -310,8 +310,18 @@ export function PreviewPlayer() {
 
   const duration = compositionDuration(project);
   const frame = resolvePlaybackAt(project, playhead);
-  const primary = frame.mediaPrimary ?? frame.primary;
-  const overlayLayers = frame.overlayLayers;
+  const outgoingLayer = frame.videoLayers.find((l) => l.transition?.role === "out");
+  const incomingLayers = frame.videoLayers.filter((l) => l.transition?.role === "in");
+  const primary =
+    outgoingLayer ?? frame.mediaPrimary ?? frame.primary;
+  const overlayLayers = [
+    ...incomingLayers.filter((l) => l.clip.id !== primary?.clip.id),
+    ...frame.overlayLayers.filter(
+      (l) =>
+        l.clip.id !== primary?.clip.id &&
+        !incomingLayers.some((i) => i.clip.id === l.clip.id),
+    ),
+  ];
   const primaryAsset = primary
     ? assets.find((a) => a.id === primary.clip.assetId) ?? null
     : null;
@@ -326,6 +336,8 @@ export function PreviewPlayer() {
     return {
       clip: layer.clip,
       src: asset ? mediaApiUrl(asset.id) : null,
+      opacityMul: layer.opacityMul,
+      transition: layer.transition,
     };
   });
   const fps = project?.fps ?? 30;
@@ -780,9 +792,16 @@ export function PreviewPlayer() {
 
   const lookAtPlayhead = resolveLookAt(studio, playhead);
   const lookFilter = `brightness(${1 + lookAtPlayhead.colorGrade.brightness}) contrast(${lookAtPlayhead.colorGrade.contrast}) saturate(${lookAtPlayhead.colorGrade.saturation})`;
-  const clipFx = primary ? clipFilterCss(primary.clip) : "none";
-  const filter =
-    clipFx && clipFx !== "none" ? `${lookFilter} ${clipFx}` : lookFilter;
+  const primaryFx = primary ? resolveClipFx(primary.clip) : null;
+  const clipFx = primaryFx?.cssFilter ?? "none";
+  const sharpen = primaryFx?.overlays.find((o) => o.kind === "sharpen");
+  const filter = [
+    lookFilter,
+    clipFx !== "none" ? clipFx : "",
+    sharpen ? `contrast(${(1 + sharpen.amount * 0.25).toFixed(3)})` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const progress = duration > 0 ? Math.min(100, (playhead / duration) * 100) : 0;
 
   return (
@@ -814,8 +833,11 @@ export function PreviewPlayer() {
             stillImageSrc={stillImageSrc}
             overlayItems={overlayItems}
             filterCss={filter}
+            lookFilter={lookFilter}
+            fxOverlays={primaryFx?.overlays ?? []}
             activeClip={primary?.clip ?? null}
             opacityMul={primary?.opacityMul ?? 1}
+            transition={primary?.transition}
             muted={muteVideo}
             emptyLabel={
               !primary ? "Sin clip en el playhead" : null

@@ -15,7 +15,7 @@ Freeze surface; harden Automate. Derived from the functionality audit.
 | --- | --- |
 | **B — Prompt → video** | Keep hidden from Automate UI and `/api/presets`. Synthetic TTS/visuals only. Revisit after A/C stay green. |
 | **Mockups 3D / OpenVid chrome** | Available but satellite; no feature expansion. Noncommercial license friction. |
-| **NLE toward Premiere** | No new trim/LUT/B-roll-gen scope unless Automate handoff needs it. |
+| **NLE toward Premiere** | No new trim/LUT/B-roll-gen scope unless Automate handoff needs it. **Exception (2026-08-13):** clip effect stack, wipe/slide/zoom transitions, and geometric masks shipped for editor visual polish (preview + Studio export only; worker FFmpeg unchanged). |
 | **P9 SaaS** | Proxies, Redis, multi-user auth — out of v1. |
 
 ## Golden rule

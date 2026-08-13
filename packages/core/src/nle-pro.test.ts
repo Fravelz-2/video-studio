@@ -80,6 +80,27 @@ describe("effect-catalog stack", () => {
   it("has catalog entries", () => {
     assert.ok(EFFECT_CATALOG.length >= 5);
   });
+
+  it("stacks distinct filters and replaces the same filter id", () => {
+    let effects = addCatalogEffect([], "filter-blur");
+    effects = addCatalogEffect(effects, "filter-vignette");
+    assert.equal(effects.filter((e) => e.type === "filter").length, 2);
+    effects = addCatalogEffect(effects, "filter-blur");
+    const filters = effects.filter(
+      (e): e is Extract<(typeof effects)[number], { type: "filter" }> =>
+        e.type === "filter",
+    );
+    assert.equal(filters.length, 2);
+    assert.ok(filters.some((e) => e.id === "vignette"));
+    assert.equal(filters.filter((e) => e.id === "blur").length, 1);
+  });
+
+  it("exposes param schema on visual catalog entries", () => {
+    const blur = EFFECT_CATALOG.find((e) => e.id === "filter-blur");
+    assert.ok(blur?.params?.some((p) => p.key === "amount"));
+    const vignette = EFFECT_CATALOG.find((e) => e.id === "filter-vignette");
+    assert.ok(vignette?.params?.some((p) => p.key === "softness"));
+  });
 });
 
 describe("timeline slip/roll/spacer", () => {
