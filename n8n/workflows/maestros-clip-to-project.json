@@ -1,8 +1,29 @@
 {
-  "id": "wf_maestros_clip_to_project",
-  "name": "Maestros \u2014 clip \u2192 proyecto",
+  "name": "Maestros — carpeta videos → proyectos",
   "active": false,
   "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 11,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "schedule-11h",
+      "name": "Daily 11h Bogota",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
     {
       "parameters": {},
       "id": "manual-trigger",
@@ -11,7 +32,7 @@
       "typeVersion": 1,
       "position": [
         0,
-        0
+        220
       ]
     },
     {
@@ -25,21 +46,15 @@
               "type": "string"
             },
             {
-              "id": "video",
-              "name": "VIDEO",
-              "value": "/home/fravelz/Videos/otros/instagram/futbol/cristiano-ronaldo.mp4",
-              "type": "string"
-            },
-            {
-              "id": "texto",
-              "name": "TEXTO",
-              "value": "Cristiano Ronaldo",
+              "id": "inbox",
+              "name": "INBOX",
+              "value": "/data/maestros/videos",
               "type": "string"
             },
             {
               "id": "repo",
               "name": "REPO",
-              "value": "/home/fravelz/Documentos/web/active/WEB-Video-Studio",
+              "value": "/data/video-studio",
               "type": "string"
             }
           ]
@@ -47,70 +62,97 @@
         "options": {}
       },
       "id": "set-inputs",
-      "name": "Set inputs",
+      "name": "Set inbox + BASE",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        220,
-        0
+        280,
+        100
       ]
     },
     {
       "parameters": {
-        "command": "={{ 'BASE=' + $json.BASE + ' ' + $json.REPO + '/scripts/n8n-maestros-smoke.sh ' + JSON.stringify($json.VIDEO) + ' ' + JSON.stringify($json.TEXTO) }}",
+        "command": "=BASE={{ $json.BASE }} INBOX={{ $json.INBOX }} REPO={{ $json.REPO }} node {{ $json.REPO }}/scripts/n8n-maestros-folder.mjs",
         "options": {}
       },
-      "id": "run-smoke",
-      "name": "Run smoke (upload + from-template)",
+      "id": "run-folder",
+      "name": "Process all videos in inbox",
       "type": "n8n-nodes-base.executeCommand",
       "typeVersion": 1,
       "position": [
-        460,
-        0
+        540,
+        100
       ]
     },
     {
       "parameters": {
-        "jsCode": "const out = $input.first().json.stdout || $input.first().json;\nconst text = typeof out === 'string' ? out : JSON.stringify(out);\nconst m = text.match(/projectId=([a-zA-Z0-9]+)/);\nconst e = text.match(/edit=(http\\S+)/);\nif (!m) throw new Error('No projectId in smoke output: ' + text);\nreturn [{ json: { projectId: m[1], editUrl: e ? e[1] : null, raw: text } }];"
+        "jsCode": "const raw = $input.first().json.stdout ?? $input.first().json;\nconst text = typeof raw === 'string' ? raw.trim() : JSON.stringify(raw);\nlet parsed;\ntry { parsed = JSON.parse(text); } catch (e) {\n  throw new Error('Expected JSON from folder script, got: ' + text.slice(0, 500));\n}\nconst results = Array.isArray(parsed.results) ? parsed.results : [];\nif (!results.length) {\n  return [{ json: { ...parsed, message: parsed.message || 'No videos in inbox' } }];\n}\nreturn results.map((r) => ({ json: { ...r, inbox: parsed.inbox, base: parsed.base } }));\n"
       },
-      "id": "parse-result",
-      "name": "Parse result",
+      "id": "parse-results",
+      "name": "Emit one item per video",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        700,
-        0
+        800,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Maestros — carpeta → proyectos\n- Diario **11:00** America/Bogota\n- Inbox: `~/Videos/canales/maestros-del-futbol/videos`\n- Requiere Video Studio en `:3000` (`pnpm dev`)\n- Template: `tpl_user_maestros_day4`",
+        "height": 220,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note",
+      "name": "Notas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -280
       ]
     }
   ],
   "connections": {
+    "Daily 11h Bogota": {
+      "main": [
+        [
+          {
+            "node": "Set inbox + BASE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Manual Trigger": {
       "main": [
         [
           {
-            "node": "Set inputs",
+            "node": "Set inbox + BASE",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Set inputs": {
+    "Set inbox + BASE": {
       "main": [
         [
           {
-            "node": "Run smoke (upload + from-template)",
+            "node": "Process all videos in inbox",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Run smoke (upload + from-template)": {
+    "Process all videos in inbox": {
       "main": [
         [
           {
-            "node": "Parse result",
+            "node": "Emit one item per video",
             "type": "main",
             "index": 0
           }
@@ -119,14 +161,14 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "timezone": "America/Bogota"
   },
   "staticData": null,
   "meta": {
-    "description": "MVP Maestros via scripts/n8n-maestros-smoke.sh"
+    "description": "Diario 11:00 America/Bogota: procesa cada video en la inbox de Maestros → proyecto Video Studio."
   },
   "pinData": {},
-  "versionId": "1",
   "tags": [
     {
       "name": "maestros"
@@ -134,5 +176,6 @@
     {
       "name": "video-studio"
     }
-  ]
+  ],
+  "id": "wf_maestros_clip_to_project"
 }

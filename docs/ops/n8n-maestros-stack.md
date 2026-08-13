@@ -55,16 +55,25 @@ pnpm exec tsx scripts/create-maestros-user-template.ts
 
 | Archivo | Uso |
 | --- | --- |
-| `n8n/workflows/maestros-clip-to-project.json` | MVP: 1 clip → proyecto |
+| `n8n/workflows/maestros-clip-to-project.json` | Diario 11:00 Bogotá + manual: inbox → proyectos |
 | Playbook curl | `/docs/playbook/maestros` |
 | Smoke shell | `./scripts/n8n-maestros-smoke.sh /ruta/clip.mp4 "Título"` |
 | Multi-clip | `apps/worker/scripts/batch-maestros-from-folder.ts` |
 
-### Importar en n8n
+Id en n8n: `wf_maestros_clip_to_project` (activo).
 
-1. Abrir `http://127.0.0.1:5678`
-2. Workflows → Import from File → `n8n/workflows/maestros-clip-to-project.json`
-3. Ajustar `BASE` / `VIDEO` / `TEXTO` / `REPO` en **Set inputs**
+### Importar / actualizar en n8n
+
+```bash
+docker exec n8n n8n import:workflow \
+  --input=/data/video-studio/n8n/workflows/maestros-clip-to-project.json \
+  --projectId=3uUMo04nvbbITG7O
+docker exec n8n n8n publish:workflow --id=wf_maestros_clip_to_project
+# reinicia n8n para que el schedule tome efecto
+cd ~/n8n && docker compose restart n8n
+```
+
+O UI: Workflows → Import from File → mismo JSON.
 
 ## Persistencia al boot
 
@@ -78,3 +87,33 @@ pnpm exec tsx scripts/create-maestros-user-template.ts
 - [ ] Worker vivo si exportas
 - [ ] Smoke OK
 - [ ] Workflow importado y ejecutado una vez
+
+## Inbox del canal (diario 11:00)
+
+Carpeta host (montada en n8n):
+
+`~/Videos/canales/maestros-del-futbol/videos` → `/data/maestros/videos`
+
+Workflow n8n **Maestros — carpeta videos → proyectos**:
+
+- **Schedule:** todos los días a las **11:00** (`America/Bogota`)
+- **Manual:** botón Test/Execute en n8n si quieres forzar una corrida
+- Cada `.mp4` (etc.) → un proyecto (`tpl_user_maestros_day4`, slot 0) + `editUrl`
+
+Requisitos a las 11:00:
+
+1. n8n arriba (`docker compose` en `~/n8n`, `restart: unless-stopped`)
+2. Video Studio en `:3000` (`pnpm dev`) — sin eso el job falla al llamar la API
+3. Videos en la inbox (si está vacía, la corrida termina OK sin crear proyectos)
+
+Script interno: `scripts/n8n-maestros-folder.mjs` (Node dentro del contenedor n8n).
+
+## Docker n8n (este host)
+
+Compose: `/home/fravelz/n8n/docker-compose.yml`
+
+- `network_mode: host` — alcanza el studio en `127.0.0.1:3000` (Next usa `-H 127.0.0.1`).
+- Montajes:
+  - `~/Videos/canales/maestros-del-futbol/videos` → `/data/maestros/videos`
+  - repo Video Studio → `/data/video-studio` (scripts + `.env` token)
+
