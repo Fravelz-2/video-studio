@@ -39,6 +39,10 @@ function EditorMain({ projectId }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [draftId] = useState(() => createId());
+  const [loadError, setLoadError] = useState<{
+    status: number;
+    message: string;
+  } | null>(null);
   const effectiveId = projectId ?? draftId;
   const isDraft = !projectId;
 
@@ -84,9 +88,20 @@ function EditorMain({ projectId }: Props) {
           signal: ac.signal,
         });
         if (!res.ok) {
-          if (!ac.signal.aborted) load(emptyEditorProject(effectiveId), []);
+          if (!ac.signal.aborted) {
+            setLoadError({
+              status: res.status,
+              message:
+                res.status === 401 || res.status === 403
+                  ? "Inicia sesión para abrir este proyecto."
+                  : res.status === 404
+                    ? "Proyecto no encontrado."
+                    : "No se pudo cargar el proyecto.",
+            });
+          }
           return;
         }
+        setLoadError(null);
         const data = await res.json();
         if (ac.signal.aborted) return;
         const assets: EditorAsset[] = (data.assets ?? []).map(
@@ -126,7 +141,12 @@ function EditorMain({ projectId }: Props) {
         });
       } catch (err) {
         if ((err as { name?: string })?.name === "AbortError") return;
-        if (!ac.signal.aborted) load(emptyEditorProject(effectiveId), []);
+        if (!ac.signal.aborted) {
+          setLoadError({
+            status: 0,
+            message: "No se pudo cargar el proyecto.",
+          });
+        }
       }
     })();
     return () => {
@@ -247,6 +267,21 @@ function EditorMain({ projectId }: Props) {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, []);
+
+  if (loadError) {
+    return (
+      <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-center">
+        <p className="text-sm font-medium text-foreground">{loadError.message}</p>
+        <button
+          type="button"
+          className="text-sm text-accent hover:underline"
+          onClick={() => router.push("/")}
+        >
+          Volver a proyectos
+        </button>
+      </div>
+    );
+  }
 
   if (!project) {
     return (

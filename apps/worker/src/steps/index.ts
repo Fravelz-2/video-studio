@@ -657,7 +657,11 @@ const clipBatch: StepHandler = async (ctx) => {
     await trimSegment(ctx.workingPath, trimmed, h.start, h.end);
 
     const vertical = path.join(dir, "vertical.mp4");
-    await fitVerticalSmart(trimmed, vertical);
+    const estimate = await estimateFaceCenterX(trimmed);
+    await fitVerticalSmart(trimmed, vertical, estimate);
+    await ctx.log(
+      `clip-batch ${i + 1} faceX=${estimate.faceX.toFixed(2)} detected=${estimate.detected}`,
+    );
 
     // Overlap-based slice so words straddling highlight edges are kept.
     const sliceWords = sliceWordsToWindow(words, h.start, h.end);

@@ -13,7 +13,7 @@ Desired AI/automation features backlog (A–D): [desired-automation-features.md]
 | **P6** | Auto-zoom + music bed + noise reduction | “Looks edited” |
 | **P7** | Highlights + multi-export + copywriting | Long → clips |
 | **P8** | Color + B-roll AI + advanced multi-track | Near-complete editor — **partial in-repo**: look EQ + overlays/mockups; generative B-roll AI not implemented |
-| **P9+** | Proxies, Redis queue, auth/SaaS | Scale / productize |
+| **P9+** | Proxies, Redis queue | Scale. **Auth + Postgres + Gratis/Pro + R2 are in** (invite/cost caps, not Stripe). |
 
 ## Phase exit criteria (selected)
 

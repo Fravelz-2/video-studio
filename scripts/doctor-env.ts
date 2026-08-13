@@ -204,7 +204,7 @@ async function checkDatabase(): Promise<void> {
       integrityLimit: 30,
     });
     if (reportHealth.ok && reportHealth.issues.length === 0) {
-      report("ok", `SQLite ready (${reportHealth.dbPath})`);
+      report("ok", `Postgres ready (${reportHealth.dbPath})`);
     } else {
       for (const issue of reportHealth.issues) {
         report(issue.level === "fail" ? "fail" : "warn", issue.message);
@@ -213,7 +213,7 @@ async function checkDatabase(): Promise<void> {
         reportHealth.ok &&
         reportHealth.issues.every((i) => i.level !== "fail")
       ) {
-        report("ok", `SQLite reachable (${reportHealth.dbPath})`);
+        report("ok", `Postgres reachable (${reportHealth.dbPath})`);
       }
     }
     if (!reportHealth.ok) {

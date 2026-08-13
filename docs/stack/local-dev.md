@@ -17,9 +17,10 @@
 cd /path/to/WEB-Video-Studio
 pnpm install
 cp .env.example .env
-# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY to the same secret
+# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY (local only; never equal in Vercel prod)
+docker compose -f docker-compose.postgres.yml up -d
 pnpm db:generate
-pnpm db:push:app      # writes to repo-root storage/dev.db (same as app/smokes)
+pnpm db:push
 pnpm dev              # Next on 127.0.0.1:3000
 pnpm worker           # second terminal
 pnpm doctor:env       # automate env (loads .env); WHISPER_MODE=off for hermetic-only

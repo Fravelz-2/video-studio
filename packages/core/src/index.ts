@@ -17,6 +17,7 @@ export * from "./migrate-animation";
 export * from "./timeline-snap";
 export * from "./responsive-layout";
 export * from "./clip-effects";
+export * from "./client-only-visuals";
 export * from "./clip-fx-defaults";
 export * from "./clip-mask";
 export * from "./clip-transitions";

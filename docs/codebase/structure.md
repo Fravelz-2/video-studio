@@ -6,9 +6,10 @@
 video-studio/
   apps/
     web/                 # Next.js App Router
-      app/
-        page.tsx         # Automate home
+      src/app/
+        page.tsx         # Studio / Automate home
         edit/[id]/
+        login/  photo/  docs/  auth/callback/
         api/
       components/
       lib/
@@ -27,8 +28,7 @@ video-studio/
       src/
         ffmpeg.ts
         probe.ts
-        filters/
-    db/                  # @video-studio/db — Prisma client + storage paths
+    db/                  # @video-studio/db — Prisma client + R2 + storage paths
   storage/               # runtime media (gitignored content)
     uploads/
     exports/
@@ -37,7 +37,7 @@ video-studio/
     logs/
     models/
   docs/                  # this documentation tree
-  prisma/                # schema.prisma (SQLite)
+  prisma/                # schema.prisma (postgresql)
   package.json           # pnpm workspaces root
   pnpm-workspace.yaml
   .env.example
@@ -54,7 +54,7 @@ worker ──► media
 worker ──► db
 media ──► (types only from core)
 db ──► prisma generated client
-web ──X──► media   (forbidden)
+web ──► media      # exceptional: local posters / timeline-preview only (501 on Vercel)
 ```
 
 ## Naming

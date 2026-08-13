@@ -21,7 +21,7 @@ Ideal **Studio Edit** chrome (CapCut / Premiere-inspired density, not a marketin
 
 ## Module rail
 
-Medios (Biblioteca + Grabar) · IA (presets / automate) · Texto · Transiciones (stub) · Efectos (zoom) · Filtros (fondos/look) · Elementos · Audio · Títulos · Ajustes (mockups 2D/3D + export cliente).
+IA · Subs · Medios · Audio · Elementos · Fondos · Mockups · Ajustes. Transiciones y efectos viven en el Inspector (clip), no como módulos del rail.
 
 OpenVid assets viven en `/openvid/*` (PolyForm Noncommercial).
 

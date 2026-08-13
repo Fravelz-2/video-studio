@@ -261,9 +261,13 @@ async function main() {
     include: { steps: true },
   });
   const outDir = path.join(REPO_ROOT, "storage/exports", jobId);
-  const required = selectedHighlights.map((_, i) =>
+  const required = selectedHighlights.flatMap((_, i) => [
     path.join(outDir, `clip-${i + 1}.mp4`),
-  );
+    path.join(outDir, `clip-${i + 1}.srt`),
+    path.join(outDir, `clip-${i + 1}.jpg`),
+    path.join(outDir, `clip-${i + 1}.json`),
+  ]);
+  required.push(path.join(outDir, "clips.zip"));
   const missing: string[] = [];
   for (const f of required) {
     try {

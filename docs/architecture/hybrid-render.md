@@ -57,7 +57,7 @@ FFmpeg `-progress pipe:1` parsed into `Job.progress` 0–100 within the current 
 
 ## Client Studio export
 
-Frame-accurate canvas path (`drawStudioFrame`) applies the **same** resolvers as preview (`resolveClipVisualAt`, canvas element bounds, look tracks, composition zoom). Worker FFmpeg export does **not** yet materialize arbitrary keyframe curves (v1 out of scope).
+Frame-accurate canvas path (`drawStudioFrame`) applies clip FX, masks, and transitions. Preview CSS is approximate (feather/invert may differ). Worker FFmpeg Automate export does **not** apply clip FX/masks/transitions — warn in UI. "Studio 720p" is the same Studio canvas at lower resolution, not a separate WASM scale/pad path.
 
 ## Why not FFmpeg.wasm for export
 

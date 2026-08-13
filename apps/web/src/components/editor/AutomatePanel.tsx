@@ -1,6 +1,10 @@
 "use client";
 
-import { PRESETS } from "@video-studio/core";
+import {
+  CLIENT_ONLY_VISUALS_WARNING_ES,
+  PRESETS,
+  timelineUsesClientOnlyVisuals,
+} from "@video-studio/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -89,6 +93,7 @@ function clipDownloadLabels(artifacts: Artifact[]): Array<{
 export function AutomatePanel({ projectId, homeMode = false }: Props) {
   const router = useRouter();
   const assets = useProjectStore((s) => s.assets);
+  const project = useProjectStore((s) => s.project);
   const presetId = useProjectStore((s) => s.presetId);
   const setPresetId = useProjectStore((s) => s.setPresetId);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
@@ -532,6 +537,12 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 : "Archivos en storage/music/"}
             </span>
           </label>
+        ) : null}
+
+        {project && timelineUsesClientOnlyVisuals(project) ? (
+          <p className="rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
+            {CLIENT_ONLY_VISUALS_WARNING_ES}
+          </p>
         ) : null}
 
         <button

@@ -11,7 +11,9 @@ import {
 import { mediaApiUrl } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
+  CLIENT_ONLY_VISUALS_WARNING_ES,
   compositionDuration,
+  timelineUsesClientOnlyVisuals,
 } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 
@@ -162,9 +164,18 @@ export function ClientExportPanel({
               : "border border-border text-muted"
           }`}
         >
-          Rápido
+          Studio 720p
         </button>
       </div>
+      <p className="text-[11px] leading-snug text-muted">
+        Mismo pipeline Studio (canvas). 720p solo recorta resolución; no es
+        FFmpeg WASM scale/pad.
+      </p>
+      {project && timelineUsesClientOnlyVisuals(project) ? (
+        <p className="rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-[11px] leading-snug text-muted">
+          {CLIENT_ONLY_VISUALS_WARNING_ES}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-1">
         {EXPORT_QUALITIES.map((q) => {
           const disabled = mode === "fast" && q.id === "1080p";
@@ -176,7 +187,7 @@ export function ClientExportPanel({
               disabled={disabled || busy}
               title={
                 disabled
-                  ? "Rápido exporta como máximo a 720p"
+                  ? "Studio 720p exporta como máximo a 720p"
                   : undefined
               }
               onClick={() => setQuality(q.id)}

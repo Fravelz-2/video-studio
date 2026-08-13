@@ -5,6 +5,7 @@ Logical entities. Physical tables mirror these via Prisma; JSON columns hold nes
 ## Entity relationship
 
 ```text
+User 1──* Asset / Project / Job / Template   (ownerId, plan: free|pro)
 Asset 1──* Clip
 Project 1──* Track 1──* Clip
 Project 1──* Marker

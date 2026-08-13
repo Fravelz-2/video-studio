@@ -28,6 +28,7 @@ import {
   FONT_FAMILIES,
   TRANSITION_CATALOG,
   transitionFromCatalogId,
+  CLIENT_ONLY_VISUALS_WARNING_ES,
   type AnimProperty,
   type ClipFilterId,
   type TemplateVariableKey,
@@ -1267,6 +1268,9 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
             </div>
           ) : (
             <div className="space-y-4 p-3">
+              <p className="rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-[11px] leading-snug text-muted">
+                {CLIENT_ONLY_VISUALS_WARNING_ES}
+              </p>
               <div className="space-y-2">
                 <p className="text-xs font-medium">Edición NLE</p>
                 <div className="flex flex-wrap gap-1">

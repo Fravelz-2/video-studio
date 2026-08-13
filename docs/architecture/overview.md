@@ -2,7 +2,7 @@
 
 ## Style
 
-**Hybrid NLE + job worker.** The Next.js web app owns UX, project state, and light preview. A Node worker owns FFmpeg, ASR, and export. Both share types from `@video-studio/core` and a SQLite database (Prisma).
+**Hybrid NLE + job worker.** The Next.js web app owns UX, project state, and light preview. A Node worker owns FFmpeg, ASR, and export. Both share types from `@video-studio/core` and **Postgres** (Prisma). Auth is Supabase Google or `STUDIO_API_TOKEN`; user media is local disk or R2.
 
 ```text
 ┌─────────────────────────────────────────────────────────┐
@@ -13,8 +13,8 @@
               │ enqueue / read            │ artifacts meta
               ▼                           │
 ┌─────────────────────────────────────────────────────────┐
-│ SQLite (Prisma)                                         │
-│  Asset · Project · Job · JobStep · Transcript           │
+│ Postgres (Prisma)                                       │
+│  User · Asset · Project · Job · JobStep · Transcript    │
 └─────────────┬───────────────────────────────────────────┘
               │ poll pending jobs
               ▼
@@ -40,15 +40,15 @@
 | `packages/core` | Pure types + validators + pure project mutators | Node/fs or React imports |
 | `packages/media` | FFmpeg/ffprobe command builders + runners | UI |
 
-## Trust model (v1)
+## Trust model
 
-- Single-user local machine.
-- Filesystem paths under repo `storage/` (gitignored media).
-- Optional cloud API keys in `.env` (never committed).
+- App-level tenancy via `ownerId` + session/token (no Postgres RLS yet).
+- Local: filesystem under repo `storage/` (gitignored media). Cloud: R2 user bucket.
+- Gratis/Pro is an invite + cost cap (`pnpm user:set-plan`), not a paid product.
 
-## Scaling path (documented, not built)
+## Scaling path (partially built)
 
-SQLite job table → Redis/BullMQ; local disk → S3-compatible; single worker → N workers; personal → auth + multi-tenant.
+Postgres job table + `WORKER_SLOTS` per owner plan. Still later: Redis/BullMQ, proxies, RLS.
 
 ## Related
 

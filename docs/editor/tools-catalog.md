@@ -7,7 +7,7 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | Tool | Behavior | Phase |
 | --- | --- | --- |
 | Select | Click clip; shift multi-select | P5 / V key Live |
-| Hand / pan timeline | Middle mouse or H | P5 (H sets tool stub) |
+| Hand / pan timeline | Not implemented (docs previously claimed H Live) | Later |
 | Zoom timeline | `=` / `-` / pinch | Live (`=`/`-`) |
 | Playhead scrub | Click ruler / drag | P5 |
 | Keyboard shortcuts help | `?` / Ctrl+/ dialog | Live |
@@ -42,7 +42,7 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | Fit vertical / horizontal | Preset crops | P4 |
 | Keyframe graph / presets | Graph panel + fade/zoom punch in Inspector | Live |
 | Auto-zoom (AI) | Worker writes clip/composition `animation` tracks | Live |
-| Composition zoom | Zoom module → `studio.animation` | Live |
+| Composition zoom | Keyframe tracks on composition (`studio.animation`); no Zoom module | Live |
 | Speed / reverse | Clip effect (speed Live; reverse no) | Live / P6 |
 
 ## Captions
@@ -90,7 +90,7 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 | --- | --- | --- |
 | Export profiles | 16:9 / 9:16 / 1:1 | P4 |
 | Client export (Studio) | Mediabunny canvas + look/zoom/elementos + FFmpeg audio | Live (Ajustes) |
-| Client export (Fast) | FFmpeg WASM scale/pad only | Live (Ajustes) |
+| Client export (Studio 720p) | Same Studio canvas, max 720p | Live (Ajustes) |
 | Mockup 3D bake | GLB+HDRI+video texture en preview y export frame-a-frame | Live (Ajustes) |
 | Thumbnail generator | Frame pick + AI suggest | P4 |
 | Copywriting | Title, description, hashtags | P7 |

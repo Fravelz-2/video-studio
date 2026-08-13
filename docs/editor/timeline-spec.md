@@ -52,7 +52,7 @@ Implementado con `hotkeys-js` (mismo patrón que WEB-Marcadores). Ayuda en edito
 | Delete / Backspace | Delete contextual (elemento → zoom → clip) | Live |
 | B | Razor tool | Live |
 | V | Select tool | Live |
-| H | Hand tool (stub) | Live |
+| H | Hand tool | Not implemented |
 | M | Marker at playhead | Live |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo | Live |
 | Ctrl+S | Persist project now | Live |
