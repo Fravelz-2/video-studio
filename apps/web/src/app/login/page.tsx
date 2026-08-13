@@ -4,10 +4,11 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { safeRelativeNext } from "@/lib/safe-next";
 
 function LoginForm() {
   const search = useSearchParams();
-  const next = search.get("next") || "/";
+  const next = safeRelativeNext(search.get("next"));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const supabase = createSupabaseBrowserClient();
@@ -21,15 +22,18 @@ function LoginForm() {
     }
     setBusy(true);
     setError(null);
-    const origin = window.location.origin;
-    const { error: err } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
-      },
-    });
-    if (err) {
-      setError(err.message);
+    try {
+      const origin = window.location.origin;
+      const { error: err } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
+        },
+      });
+      if (err) setError(err.message);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error al iniciar sesión");
+    } finally {
       setBusy(false);
     }
   }

@@ -447,7 +447,7 @@ function rangeClipIdsOnTrack(
   const from = findClip(project, fromId);
   const to = findClip(project, toId);
   if (!from || !to || from.track.id !== to.track.id) return [toId];
-  const sorted = [...from.track.clips].sort((a, b) => a.start - b.start);
+  const sorted = from.track.clips.toSorted((a, b) => a.start - b.start);
   const i0 = sorted.findIndex((c) => c.id === fromId);
   const i1 = sorted.findIndex((c) => c.id === toId);
   if (i0 < 0 || i1 < 0) return [toId];
@@ -1438,7 +1438,7 @@ export const useProjectStore = create<EditorState>()((set, get, store) => ({
     if (!project || !selectedClipId) return;
     const found = findClip(project, selectedClipId);
     if (!found) return;
-    const sorted = [...found.track.clips].sort((a, b) => a.start - b.start);
+    const sorted = found.track.clips.toSorted((a, b) => a.start - b.start);
     const idx = sorted.findIndex((c) => c.id === selectedClipId);
     if (idx < 0) return;
     const left = sorted[idx];

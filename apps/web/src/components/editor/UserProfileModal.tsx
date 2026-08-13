@@ -164,10 +164,15 @@ export function UserProfileModal() {
                 type="button"
                 className="text-xs text-muted hover:text-danger"
                 onClick={() => {
-                  const sb = createSupabaseBrowserClient();
-                  void sb?.auth.signOut().then(() => {
+                  void (async () => {
+                    try {
+                      const sb = createSupabaseBrowserClient();
+                      await sb?.auth.signOut();
+                    } catch {
+                      /* still leave the session UI */
+                    }
                     window.location.href = "/login";
-                  });
+                  })();
                 }}
               >
                 Cerrar sesión

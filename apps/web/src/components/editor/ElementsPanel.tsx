@@ -300,8 +300,8 @@ export function ElementsPanel({ mode = "elements" }: Props) {
 
         {tab === "layers" ? (
           <ul className="space-y-1">
-            {[...studio.canvasElements]
-              .sort((a, b) => b.zIndex - a.zIndex)
+            {studio.canvasElements
+              .toSorted((a, b) => b.zIndex - a.zIndex)
               .map((el) => (
                 <li
                   key={el.id}
@@ -331,12 +331,16 @@ export function ElementsPanel({ mode = "elements" }: Props) {
                       })
                     }
                     title="Visibilidad"
+                    aria-label={
+                      el.visible === false ? "Mostrar capa" : "Ocultar capa"
+                    }
                   >
                     {el.visible === false ? "👁‍🗨" : "👁"}
                   </button>
                   <button
                     type="button"
                     className="text-danger"
+                    aria-label="Eliminar capa"
                     onClick={() => deleteCanvasElement(el.id)}
                   >
                     ×

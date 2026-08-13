@@ -15,9 +15,47 @@ import {
   useProjectStore,
   type EditorAsset,
 } from "@/stores/project-store";
-import { createId } from "@video-studio/core";
+import {
+  createId,
+  type Project,
+  type TemplateBinding,
+  type TemplateVariableValues,
+} from "@video-studio/core";
 
 type Props = { projectId?: string };
+
+type ProjectApiPayload = {
+  project: Project & {
+    sourceTemplateId?: string | null;
+    variableValues?: TemplateVariableValues;
+  };
+  assets?: Array<EditorAsset & { probeJson?: string }>;
+  templateBindings?: TemplateBinding[];
+};
+
+type ProjectLoadResult =
+  | { ok: true; data: ProjectApiPayload }
+  | { ok: false; status: number; message: string };
+
+async function fetchProject(
+  id: string,
+  signal: AbortSignal,
+): Promise<ProjectLoadResult> {
+  const res = await apiFetch(`/api/projects/${id}`, { signal });
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      message:
+        res.status === 401 || res.status === 403
+          ? "Inicia sesión para abrir este proyecto."
+          : res.status === 404
+            ? "Proyecto no encontrado."
+            : "No se pudo cargar el proyecto.",
+    };
+  }
+  return { ok: true, data: (await res.json()) as ProjectApiPayload };
+}
 
 function buildPayload() {
   const p = useProjectStore.getState().project;
@@ -82,50 +120,34 @@ function EditorMain({ projectId }: Props) {
       };
     }
 
-    void (async () => {
-      try {
-        const res = await apiFetch(`/api/projects/${effectiveId}`, {
-          signal: ac.signal,
-        });
-        if (!res.ok) {
-          if (!ac.signal.aborted) {
-            setLoadError({
-              status: res.status,
-              message:
-                res.status === 401 || res.status === 403
-                  ? "Inicia sesión para abrir este proyecto."
-                  : res.status === 404
-                    ? "Proyecto no encontrado."
-                    : "No se pudo cargar el proyecto.",
-            });
-          }
+    void fetchProject(effectiveId, ac.signal)
+      .then((result) => {
+        if (ac.signal.aborted) return;
+        if (!result.ok) {
+          setLoadError({ status: result.status, message: result.message });
           return;
         }
         setLoadError(null);
-        const data = await res.json();
-        if (ac.signal.aborted) return;
-        const assets: EditorAsset[] = (data.assets ?? []).map(
-          (a: EditorAsset & { probeJson?: string }) => ({
-            id: a.id,
-            kind: a.kind,
-            originalName: a.originalName,
-            mimeType: a.mimeType,
-            bytes: a.bytes,
-            probe:
-              a.probe ??
-              (typeof a.probeJson === "string"
-                ? JSON.parse(a.probeJson)
-                : {
-                    durationSec: null,
-                    width: null,
-                    height: null,
-                    fps: null,
-                    videoCodec: null,
-                    audioCodec: null,
-                  }),
-          }),
-        );
-        // Ensure timeline id matches route (PATCH / load identity).
+        const data = result.data;
+        const assets: EditorAsset[] = (data.assets ?? []).map((a) => ({
+          id: a.id,
+          kind: a.kind,
+          originalName: a.originalName,
+          mimeType: a.mimeType,
+          bytes: a.bytes,
+          probe:
+            a.probe ??
+            (typeof a.probeJson === "string"
+              ? JSON.parse(a.probeJson)
+              : {
+                  durationSec: null,
+                  width: null,
+                  height: null,
+                  fps: null,
+                  videoCodec: null,
+                  audioCodec: null,
+                }),
+        }));
         const p = { ...data.project, id: effectiveId };
         load(p, assets, {
           sourceTemplateId: data.project.sourceTemplateId ?? null,
@@ -139,7 +161,8 @@ function EditorMain({ projectId }: Props) {
           fps: p.fps,
           timeline: p,
         });
-      } catch (err) {
+      })
+      .catch((err: unknown) => {
         if ((err as { name?: string })?.name === "AbortError") return;
         if (!ac.signal.aborted) {
           setLoadError({
@@ -147,8 +170,7 @@ function EditorMain({ projectId }: Props) {
             message: "No se pudo cargar el proyecto.",
           });
         }
-      }
-    })();
+      });
     return () => {
       ac.abort();
       if (saveTimer.current) {

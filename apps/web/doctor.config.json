@@ -1,6 +1,7 @@
 {
   "$schema": "https://react.doctor/schema.json",
   "ignore": {
-    "tags": ["test-noise"]
+    "tags": ["test-noise"],
+    "files": [".next/**", "**/.next/**"]
   }
 }

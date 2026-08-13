@@ -30,6 +30,21 @@ export type MePayload = {
   };
 };
 
+type AccountLoad =
+  | { kind: "ok"; me: MePayload }
+  | { kind: "unauth" }
+  | { kind: "error"; message: string };
+
+async function loadAccount(signal: AbortSignal): Promise<AccountLoad> {
+  const res = await apiFetch("/api/me", { signal });
+  if (res.status === 401) return { kind: "unauth" };
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    return { kind: "error", message: body.error || `Error ${res.status}` };
+  }
+  return { kind: "ok", me: (await res.json()) as MePayload };
+}
+
 const AccountContext = createContext<MePayload | null>(null);
 
 export function useAccount(): MePayload | null {
@@ -43,24 +58,26 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const res = await apiFetch("/api/me");
-      if (cancelled) return;
-      if (res.status === 401) {
-        router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
-        return;
-      }
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(body.error || `Error ${res.status}`);
-        return;
-      }
-      setMe((await res.json()) as MePayload);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    const controller = new AbortController();
+    void loadAccount(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.kind === "unauth") {
+          router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
+          return;
+        }
+        if (result.kind === "error") {
+          setError(result.message);
+          return;
+        }
+        setMe(result.me);
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setError("No se pudo cargar la cuenta.");
+      });
+    return () => controller.abort();
   }, [pathname, router]);
 
   if (error) {
