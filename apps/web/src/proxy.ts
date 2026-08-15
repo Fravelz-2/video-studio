@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
 import {
   authConfigured,
+  firebaseAuthConfigured,
   isMachineTokenRequest,
   publishableKeyLeaksSecret,
-  supabaseAuthConfigured,
 } from "@/lib/studio-auth";
+import { getFirebaseUserFromRequest } from "@/lib/firebase/verify-token";
 
 export async function proxy(req: NextRequest) {
   if (publishableKeyLeaksSecret()) {
@@ -19,9 +19,14 @@ export async function proxy(req: NextRequest) {
     );
   }
 
+  const path = req.nextUrl.pathname;
+  if (path === "/api/auth/session") {
+    return NextResponse.next();
+  }
+
   if (!authConfigured()) {
     return NextResponse.json(
-      { error: "Auth is not configured (STUDIO_API_TOKEN or Supabase)" },
+      { error: "Auth is not configured (STUDIO_API_TOKEN or Firebase)" },
       { status: 503 },
     );
   }
@@ -30,37 +35,15 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  if (!supabaseAuthConfigured()) {
+  if (!firebaseAuthConfigured()) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let response = NextResponse.next({ request: req });
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return req.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) => {
-            req.cookies.set(name, value);
-          });
-          response = NextResponse.next({ request: req });
-          cookiesToSet.forEach(({ name, value, options }) => {
-            response.cookies.set(name, value, options);
-          });
-        },
-      },
-    },
-  );
-
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
+  const user = await getFirebaseUserFromRequest(req);
+  if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

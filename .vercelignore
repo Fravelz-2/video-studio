@@ -1,0 +1,16 @@
+# Never upload local secrets — Vercel project env vars are the source of truth.
+.env
+.env.*
+!.env.example
+apps/web/.env
+apps/web/.env.*
+!apps/web/.env.example
+
+# Heavy / local-only paths
+node_modules
+.pnpm-store
+.next
+apps/web/.next
+storage
+.venv
+.git

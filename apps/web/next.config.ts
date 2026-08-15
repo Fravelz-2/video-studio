@@ -8,11 +8,17 @@ const monorepoRoot = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
-const requireFromRoot = createRequire(path.join(monorepoRoot, "package.json"));
-const { config: loadDotenv } = requireFromRoot("dotenv") as typeof import("dotenv");
-loadDotenv({ path: path.join(monorepoRoot, ".env") });
+// On Vercel, use project env vars only — never load a local `.env` that may
+// have been uploaded by the CLI (would leak STUDIO_API_TOKEN into NEXT_PUBLIC_*).
+const onVercel = Boolean(process.env.VERCEL);
+if (!onVercel) {
+  const requireFromRoot = createRequire(path.join(monorepoRoot, "package.json"));
+  const { config: loadDotenv } = requireFromRoot("dotenv") as typeof import("dotenv");
+  loadDotenv({ path: path.join(monorepoRoot, ".env") });
+}
 
 const isDev = process.env.NODE_ENV === "development";
+const isVercelProduction = process.env.VERCEL_ENV === "production";
 
 // React Refresh / DevTools need eval() in development; keep production strict.
 const scriptSrc = [
@@ -27,8 +33,11 @@ const scriptSrc = [
 // matching connect-src for ws/wss even for same-origin.
 const connectSrc = [
   "'self'",
-  "https://*.supabase.co",
-  "wss://*.supabase.co",
+  "https://*.googleapis.com",
+  "https://*.firebaseio.com",
+  "https://*.firebaseapp.com",
+  "https://identitytoolkit.googleapis.com",
+  "https://securetoken.googleapis.com",
   "https://*.r2.cloudflarestorage.com",
   ...(isDev ? ["ws:", "wss:"] : []),
 ].join(" ");
@@ -52,6 +61,7 @@ const securityHeaders = [
       "media-src 'self' blob: https://*.r2.cloudflarestorage.com",
       "font-src 'self' data:",
       `connect-src ${connectSrc}`,
+      "frame-src https://accounts.google.com https://*.firebaseapp.com https://apis.google.com",
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",
       "base-uri 'self'",
@@ -86,11 +96,26 @@ const nextConfig: NextConfig = {
   },
   // Inlined for the browser apiFetch helper (same value as STUDIO_API_TOKEN locally).
   // Do NOT put STUDIO_API_TOKEN here — that would leak the server secret into the client bundle.
+  // Production on Vercel must stay empty (cookie/Supabase auth); proxy returns 503 if equal.
   env: {
-    NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY:
-      process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY ??
-      process.env.NEXT_PUBLIC_STUDIO_API_TOKEN ??
-      "",
+    NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY: isVercelProduction
+      ? ""
+      : (process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY ??
+        process.env.NEXT_PUBLIC_STUDIO_API_TOKEN ??
+        ""),
+  },
+  async rewrites() {
+    const projectId =
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() || "video-studio-ria";
+    return {
+      beforeFiles: [
+        {
+          // Proxy Firebase Auth helper onto the app origin (redirect storage).
+          source: "/__/auth/:path*",
+          destination: `https://${projectId}.firebaseapp.com/__/auth/:path*`,
+        },
+      ],
+    };
   },
   async headers() {
     return [
@@ -110,6 +135,17 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           ...securityHeaders,
+        ],
+      },
+      {
+        // After catch-all so this wins for /login (last same-name header wins).
+        source: "/login",
+        headers: [
+          { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
         ],
       },
     ];

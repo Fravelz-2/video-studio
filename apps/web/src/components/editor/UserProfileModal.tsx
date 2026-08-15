@@ -5,7 +5,8 @@ import { IconUser } from "@/components/icons";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { useUserStore } from "@/stores/user-store";
 import { useAccount } from "@/components/AuthGate";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { signOut } from "firebase/auth";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 
 export function UserProfileModal() {
   const open = useUserStore((s) => s.profileModalOpen);
@@ -166,8 +167,9 @@ export function UserProfileModal() {
                 onClick={() => {
                   void (async () => {
                     try {
-                      const sb = createSupabaseBrowserClient();
-                      await sb?.auth.signOut();
+                      const auth = getFirebaseAuth();
+                      if (auth) await signOut(auth);
+                      await fetch("/api/auth/session", { method: "DELETE" });
                     } catch {
                       /* still leave the session UI */
                     }

@@ -1,0 +1,10 @@
+{
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Video Studio",
+        "supportEmail": "fravelzfv@gmail.com"
+      }
+    }
+  }
+}

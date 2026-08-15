@@ -8,15 +8,22 @@ export function getExpectedStudioToken(): string | undefined {
   return token || undefined;
 }
 
-export function supabaseAuthConfigured(): boolean {
+export function firebaseAuthConfigured(): boolean {
   return Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim(),
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() &&
+      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim() &&
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim() &&
+      process.env.NEXT_PUBLIC_FIREBASE_APP_ID?.trim(),
   );
 }
 
+/** @deprecated Use firebaseAuthConfigured — kept for older call sites/docs. */
+export function supabaseAuthConfigured(): boolean {
+  return firebaseAuthConfigured();
+}
+
 export function authConfigured(): boolean {
-  return Boolean(getExpectedStudioToken() || supabaseAuthConfigured());
+  return Boolean(getExpectedStudioToken() || firebaseAuthConfigured());
 }
 
 /** Constant-time string equality for equal-length secrets. */
@@ -102,15 +109,13 @@ export function assertStudioAuth(req: Request): StudioAuthResult {
     return {
       ok: false,
       status: 503,
-      error: "Auth is not configured (STUDIO_API_TOKEN or Supabase)",
+      error: "Auth is not configured (STUDIO_API_TOKEN or Firebase)",
     };
   }
   if (isMachineTokenRequest(req)) return { ok: true };
-  if (supabaseAuthConfigured()) {
-    // Session is checked asynchronously in proxy.ts via Supabase.
-    return { ok: true, deferSession: true } as StudioAuthResult & {
-      deferSession?: boolean;
-    };
+  if (firebaseAuthConfigured()) {
+    // Session cookie is verified in proxy.ts / requirePrincipal.
+    return { ok: true };
   }
   return { ok: false, status: 401, error: "Unauthorized" };
 }

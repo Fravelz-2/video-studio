@@ -3,10 +3,10 @@ import { ensureSystemUser, ensureUserFromAuth } from "@video-studio/db";
 import { jsonError } from "@/lib/api-response";
 import {
   authConfigured,
+  firebaseAuthConfigured,
   isMachineTokenRequest,
-  supabaseAuthConfigured,
 } from "@/lib/studio-auth";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getFirebaseUserFromRequest } from "@/lib/firebase/verify-token";
 import type { NextResponse } from "next/server";
 
 export type StudioPrincipal = {
@@ -25,7 +25,7 @@ export async function requirePrincipal(req: Request): Promise<PrincipalResult> {
   if (!authConfigured()) {
     return {
       ok: false,
-      response: jsonError("Auth is not configured (STUDIO_API_TOKEN or Supabase)", 503),
+      response: jsonError("Auth is not configured (STUDIO_API_TOKEN or Firebase)", 503),
     };
   }
 
@@ -43,23 +43,18 @@ export async function requirePrincipal(req: Request): Promise<PrincipalResult> {
     };
   }
 
-  if (!supabaseAuthConfigured()) {
+  if (!firebaseAuthConfigured()) {
     return { ok: false, response: jsonError("Unauthorized", 401) };
   }
 
-  const supabase = await createSupabaseServerClient();
-  if (!supabase) {
+  const fbUser = await getFirebaseUserFromRequest(req);
+  if (!fbUser) {
     return { ok: false, response: jsonError("Unauthorized", 401) };
   }
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user?.email) {
-    return { ok: false, response: jsonError("Unauthorized", 401) };
-  }
-  const meta = data.user.user_metadata as { full_name?: string; name?: string };
   const row = await ensureUserFromAuth({
-    id: data.user.id,
-    email: data.user.email,
-    displayName: meta?.full_name || meta?.name || "",
+    id: fbUser.uid,
+    email: fbUser.email,
+    displayName: fbUser.displayName,
   });
   return {
     ok: true,
