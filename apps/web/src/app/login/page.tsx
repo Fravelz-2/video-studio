@@ -29,15 +29,13 @@ function LoginForm() {
   const router = useRouter();
   const nextFromQuery = safeRelativeNext(search.get("next"));
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(true);
+  // Start busy only when Firebase can complete a redirect (avoid sync setState in effect).
+  const [busy, setBusy] = useState(() => Boolean(getFirebaseAuth()));
 
   // COOP: same-origin breaks signInWithPopup — use redirect + complete here.
   useEffect(() => {
     const auth = getFirebaseAuth();
-    if (!auth) {
-      setBusy(false);
-      return;
-    }
+    if (!auth) return;
     let cancelled = false;
     void (async () => {
       try {

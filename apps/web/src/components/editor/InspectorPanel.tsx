@@ -31,7 +31,6 @@ import {
   createMaskPointId,
   ensureMaskPointIds,
   type AnimProperty,
-  type ClipFilterId,
   type MaskPoint,
   type TemplateVariableKey,
   type TextBackgroundFit,
