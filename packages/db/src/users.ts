@@ -1,16 +1,44 @@
 import { prisma } from "./client";
+import {
+  clearPrincipalCache,
+  peekPrincipalCache,
+  principalCacheMatches,
+  putPrincipalCache,
+  type PrincipalRow,
+} from "./principal-cache";
 
 /** Machine / n8n principal. Default plan is pro so automation is not Gratis-capped. */
 export const SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000001";
 export const SYSTEM_USER_EMAIL = "system@studio.local";
 
-export async function ensureSystemUser(): Promise<{
+function toRow(u: {
   id: string;
   email: string;
   displayName: string;
   plan: string;
-}> {
-  return prisma.user.upsert({
+}): PrincipalRow {
+  return {
+    id: u.id,
+    email: u.email,
+    displayName: u.displayName,
+    plan: u.plan,
+  };
+}
+
+export async function ensureSystemUser(): Promise<PrincipalRow> {
+  const cached = peekPrincipalCache(SYSTEM_USER_ID);
+  if (cached) return cached;
+
+  const existing = await prisma.user.findUnique({
+    where: { id: SYSTEM_USER_ID },
+  });
+  if (existing) {
+    const row = toRow(existing);
+    putPrincipalCache(row);
+    return row;
+  }
+
+  const created = await prisma.user.upsert({
     where: { id: SYSTEM_USER_ID },
     create: {
       id: SYSTEM_USER_ID,
@@ -20,21 +48,36 @@ export async function ensureSystemUser(): Promise<{
     },
     update: {},
   });
+  const row = toRow(created);
+  putPrincipalCache(row);
+  return row;
 }
 
 export async function ensureUserFromAuth(opts: {
   id: string;
   email: string;
   displayName?: string | null;
-}): Promise<{
-  id: string;
-  email: string;
-  displayName: string;
-  plan: string;
-}> {
+}): Promise<PrincipalRow> {
   const email = opts.email.trim().toLowerCase();
   const displayName = (opts.displayName ?? "").trim();
-  return prisma.user.upsert({
+
+  const cached = peekPrincipalCache(opts.id);
+  if (cached && principalCacheMatches(cached, { email, displayName })) {
+    return cached;
+  }
+
+  const existing = await prisma.user.findUnique({ where: { id: opts.id } });
+  if (
+    existing &&
+    existing.email === email &&
+    (!displayName || existing.displayName === displayName)
+  ) {
+    const row = toRow(existing);
+    putPrincipalCache(row);
+    return row;
+  }
+
+  const saved = await prisma.user.upsert({
     where: { id: opts.id },
     create: {
       id: opts.id,
@@ -47,6 +90,9 @@ export async function ensureUserFromAuth(opts: {
       ...(displayName ? { displayName } : {}),
     },
   });
+  const row = toRow(saved);
+  putPrincipalCache(row);
+  return row;
 }
 
 export async function getUserById(id: string) {
@@ -62,8 +108,10 @@ export async function getUserByEmail(email: string) {
 export async function setUserPlan(email: string, plan: "free" | "pro") {
   const user = await getUserByEmail(email);
   if (!user) return null;
-  return prisma.user.update({
+  const updated = await prisma.user.update({
     where: { id: user.id },
     data: { plan },
   });
+  clearPrincipalCache(user.id);
+  return updated;
 }

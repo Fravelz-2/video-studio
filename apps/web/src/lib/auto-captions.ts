@@ -1,4 +1,6 @@
 import { apiFetch } from "@/lib/api-fetch";
+import { fetchEnvStatusFlags } from "@/hooks/useSoftDb";
+import { nextJobPollMs } from "@/lib/job-poll";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 
 export type TranscribeLanguage = "es" | "en" | "auto";
@@ -24,6 +26,8 @@ export async function runAutoCaptions(opts: {
     throw new Error("No se pudo guardar el proyecto antes de transcribir");
   }
 
+  const softDb = (await fetchEnvStatusFlags(opts.signal)).softDb;
+
   opts.onProgress?.("Encolando transcripción…");
   const createRes = await apiFetch("/api/jobs", {
     method: "POST",
@@ -47,6 +51,7 @@ export async function runAutoCaptions(opts: {
   const created = (await createRes.json()) as { job: { id: string } };
   const jobId = created.job.id;
 
+  let attempt = 0;
   for (;;) {
     if (opts.signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -71,7 +76,8 @@ export async function runAutoCaptions(opts: {
         ? "En cola… (¿está el worker en marcha?)"
         : `Transcribiendo… ${Math.round(progress)}%`,
     );
-    await sleep(1200);
+    await sleep(nextJobPollMs(attempt, softDb));
+    attempt += 1;
   }
 
   opts.onProgress?.("Cargando transcript…");

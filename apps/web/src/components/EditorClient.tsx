@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
+import { useSoftDb } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
+import { autosaveDebounceMs } from "@/lib/job-poll";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import {
   editorPathWithModule,
@@ -96,6 +98,7 @@ function EditorMain({ projectId }: Props) {
   const saveNowRef = useRef<() => Promise<void>>(async () => {});
   const savingRef = useRef(false);
   const pendingForceRef = useRef(false);
+  const softDb = useSoftDb();
 
   useEffect(() => {
     const editorModule = resolveEditorModuleParam(searchParams.get("module"));
@@ -273,12 +276,12 @@ function EditorMain({ projectId }: Props) {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       void saveProjectNow(false);
-    }, 800);
+    }, autosaveDebounceMs(softDb));
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on project
-  }, [project, effectiveId, isDraft, setSaveStatus]);
+  }, [project, effectiveId, isDraft, setSaveStatus, softDb]);
 
   useEffect(() => {
     if (saveRequestNonce === 0) return;

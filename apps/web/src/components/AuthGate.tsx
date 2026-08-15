@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api-fetch";
+import { fetchEnvStatusFlags } from "@/hooks/useSoftDb";
+import { meCacheTtlMs } from "@/lib/job-poll";
 
 type MeUser = {
   id: string;
@@ -35,14 +37,33 @@ type AccountLoad =
   | { kind: "unauth" }
   | { kind: "error"; message: string };
 
-async function loadAccount(signal: AbortSignal): Promise<AccountLoad> {
+let meCache: { at: number; me: MePayload } | null = null;
+
+export function clearMeClientCache(): void {
+  meCache = null;
+}
+
+async function loadAccount(
+  signal: AbortSignal,
+  softDb: boolean,
+): Promise<AccountLoad> {
+  const ttl = meCacheTtlMs(softDb);
+  if (meCache && Date.now() - meCache.at < ttl) {
+    return { kind: "ok", me: meCache.me };
+  }
+
   const res = await apiFetch("/api/me", { signal });
-  if (res.status === 401) return { kind: "unauth" };
+  if (res.status === 401) {
+    meCache = null;
+    return { kind: "unauth" };
+  }
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     return { kind: "error", message: body.error || `Error ${res.status}` };
   }
-  return { kind: "ok", me: (await res.json()) as MePayload };
+  const me = (await res.json()) as MePayload;
+  meCache = { at: Date.now(), me };
+  return { kind: "ok", me };
 }
 
 const AccountContext = createContext<MePayload | null>(null);
@@ -59,8 +80,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadAccount(controller.signal)
-      .then((result) => {
+    void (async () => {
+      const softDb = (await fetchEnvStatusFlags(controller.signal)).softDb;
+      if (controller.signal.aborted) return;
+      try {
+        const result = await loadAccount(controller.signal, softDb);
         if (controller.signal.aborted) return;
         if (result.kind === "unauth") {
           router.replace(`/login?next=${encodeURIComponent(pathname || "/")}`);
@@ -71,12 +95,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           return;
         }
         setMe(result.me);
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (controller.signal.aborted) return;
         if ((err as { name?: string })?.name === "AbortError") return;
         setError("No se pudo cargar la cuenta.");
-      });
+      }
+    })();
     return () => controller.abort();
   }, [pathname, router]);
 

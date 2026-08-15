@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useEnvStatusFlags } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
+import { statusBarPollMs } from "@/lib/job-poll";
 import { useProjectStore } from "@/stores/project-store";
 
 function formatBytes(bytes: number): string {
@@ -48,53 +50,36 @@ export function StatusBar() {
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
-  const [cloudParity, setCloudParity] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiFetch("/api/env-status");
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { cloudParity?: boolean };
-        if (!cancelled) setCloudParity(Boolean(data.cloudParity));
-      } catch {
-        if (!cancelled) setCloudParity(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { softDb, cloudParity } = useEnvStatusFlags();
 
   useEffect(() => {
     if (!project?.id) return;
     let cancelled = false;
     const projectId = project.id;
+    const intervalMs = statusBarPollMs(softDb);
 
     async function check() {
       try {
-        const res = await apiFetch(`/api/projects/${projectId}`);
+        const res = await apiFetch(`/api/projects/${projectId}/job-hints`);
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
-          jobs?: Array<{ id: string; status: string }>;
+          awaitingReviewJobId?: string | null;
         };
-        const hit = (data.jobs ?? []).find(
-          (j) => j.status === "awaiting_review",
-        );
-        if (!cancelled) setReviewJobId(hit?.id ?? null);
+        if (!cancelled) {
+          setReviewJobId(data.awaitingReviewJobId ?? null);
+        }
       } catch {
         if (!cancelled) setReviewJobId(null);
       }
     }
 
     void check();
-    const t = window.setInterval(() => void check(), 30_000);
+    const t = window.setInterval(() => void check(), intervalMs);
     return () => {
       cancelled = true;
       window.clearInterval(t);
     };
-  }, [project?.id]);
+  }, [project?.id, softDb]);
 
   const bytes = assets.reduce((sum, a) => sum + (a.bytes ?? 0), 0);
   const clipCount =
@@ -119,9 +104,13 @@ export function StatusBar() {
         {cloudParity ? (
           <span
             className="truncate text-accent"
-            title="Firebase + Postgres + R2 de producción. No ejecutes pnpm worker si Railway está activo."
+            title={
+              softDb
+                ? "Firebase + Postgres + R2 de producción (soft-DB). Autosave y polls más lentos."
+                : "Firebase + Postgres + R2 de producción. No ejecutes pnpm worker si Railway está activo."
+            }
           >
-            · Conectado a producción
+            · Conectado a producción{softDb ? " · soft-DB" : ""}
           </span>
         ) : null}
       </span>

@@ -1,4 +1,4 @@
-import { isCloudParityEnv, musicDir } from "@video-studio/db";
+import { isCloudParityEnv, isSoftDbEnv, musicDir } from "@video-studio/db";
 import { spawn } from "node:child_process";
 import { access, mkdir, readdir } from "node:fs/promises";
 import { NextResponse } from "next/server";
@@ -37,7 +37,7 @@ function probeFasterWhisper(): Promise<boolean> {
   });
 }
 
-/** Readiness hints for Automate home. */
+/** Readiness hints for Automate home + soft-DB / cloud parity flags. */
 export async function GET() {
   let bedMusicReady = false;
   let bedMusicFile: string | null = null;
@@ -78,6 +78,7 @@ export async function GET() {
       ? "r2"
       : "local";
   const cloudParity = isCloudParityEnv();
+  const softDb = isSoftDbEnv();
 
   return NextResponse.json({
     bedMusicReady,
@@ -88,8 +89,11 @@ export async function GET() {
     ffmpegConfigured: ffmpegHint,
     mediaBackend,
     cloudParity,
+    softDb,
     tip: cloudParity
-      ? "Conectado a producción — no ejecutes `pnpm worker` si Railway está activo."
+      ? softDb
+        ? "Conectado a producción (soft-DB on) — menos autosave/polls. SOFT_DB=0 para apagar."
+        : "Conectado a producción — no ejecutes `pnpm worker` si Railway está activo."
       : "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
   });
 }

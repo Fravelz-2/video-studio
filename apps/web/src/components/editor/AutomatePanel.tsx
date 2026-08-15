@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
+import { useSoftDb } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
 import {
@@ -17,6 +18,7 @@ import {
   applyTranscriptWordsToProject,
   parseSrt,
 } from "@/lib/hydrate-captions";
+import { nextJobPollMs } from "@/lib/job-poll";
 import { exportApiUrl } from "@/lib/media-url";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
 import { uploadProjectAsset } from "@/lib/upload-asset";
@@ -132,6 +134,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     null,
   );
   const [mediaBackend, setMediaBackend] = useState<"local" | "r2">("local");
+  const softDb = useSoftDb();
   const [homeImporting, setHomeImporting] = useState(false);
   const homeFileRef = useRef<HTMLInputElement>(null);
   const reviewSeedJobId = useRef<string | null>(null);
@@ -257,11 +260,30 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     ) {
       return;
     }
-    const t = setInterval(() => {
-      void pollJob(job.id);
-    }, 1200);
-    return () => clearInterval(t);
-  }, [job, pollJob]);
+    let cancelled = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const jobId = job.id;
+
+    async function tick() {
+      await pollJob(jobId);
+      if (cancelled) return;
+      const delay = nextJobPollMs(attempt, softDb);
+      attempt += 1;
+      timer = setTimeout(() => {
+        void tick();
+      }, delay);
+    }
+
+    timer = setTimeout(() => {
+      void tick();
+    }, nextJobPollMs(0, softDb));
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [job, pollJob, softDb]);
 
   async function runPipeline() {
     if (!assets.length) {

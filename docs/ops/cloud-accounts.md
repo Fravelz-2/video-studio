@@ -98,3 +98,14 @@ To test **worker** code against prod: pause Railway, then `WORKER_ALLOW_REMOTE_D
 CORS: allow GET from `http://localhost:3000` on both `video-studio-media` and `video-studio-recursos` (library thumbs use short-lived signed redirects).
 
 Status bar shows **Conectado a producción** when `MEDIA_BACKEND=r2` and `DATABASE_URL` is remote. `pnpm doctor:env` warns on publishable key + remote DB.
+
+### Soft-DB (default on for local↔prod)
+
+When cloud parity is active, **soft-DB** reduces Postgres chatter:
+
+- Principal cache (always, including Vercel): skip redundant `user` upserts for 60s
+- Autosave debounce **2.5s** (vs 800ms)
+- Job poll backoff **1.2 → 2 → 3 → 5s**
+- StatusBar uses lightweight `/api/projects/:id/job-hints` every **60s** (vs fat GET every 30s)
+
+Force off: `SOFT_DB=0`. Force on (even with local Postgres): `SOFT_DB=1`.

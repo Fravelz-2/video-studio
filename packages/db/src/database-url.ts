@@ -30,3 +30,14 @@ export function isCloudParityEnv(
   const media = (env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2";
   return media && isRemoteDatabaseUrl(env.DATABASE_URL);
 }
+
+/**
+ * Soft-DB reduces Postgres chatter (longer autosave, job poll backoff, etc.).
+ * On by default for cloud parity; `SOFT_DB=0` forces off, `SOFT_DB=1` forces on.
+ */
+export function isSoftDbEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = String(env.SOFT_DB ?? "").trim().toLowerCase();
+  if (raw === "0" || raw === "false" || raw === "off") return false;
+  if (raw === "1" || raw === "true" || raw === "on") return true;
+  return isCloudParityEnv(env);
+}

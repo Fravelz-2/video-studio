@@ -8,3 +8,4 @@ export * from "./users";
 export * from "./quota";
 export * from "./library";
 export * from "./database-url";
+export * from "./principal-cache";
