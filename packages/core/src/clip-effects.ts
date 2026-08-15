@@ -16,7 +16,13 @@ export const CLIP_FILTER_PRESETS: Array<{
   { id: "contrastBoost", label: "Contraste", css: "contrast(1.35) saturate(1.1)" },
 ];
 
-export type ClipFxOverlayKind = "vignette" | "glow" | "grain" | "sharpen";
+export type ClipFxOverlayKind =
+  | "vignette"
+  | "glow"
+  | "grain"
+  | "sharpen"
+  | "duotone"
+  | "hatch";
 
 export type ClipFxOverlay = {
   kind: ClipFxOverlayKind;
@@ -34,6 +40,8 @@ const OVERLAY_IDS = new Set<ClipFilterId>([
   "glow",
   "grain",
   "sharpen",
+  "duotone",
+  "hatch",
 ]);
 
 export function filterCssFragment(
@@ -75,7 +83,7 @@ export function resolveClipFx(clip: Clip): ResolvedClipFx {
         kind: e.id as ClipFxOverlayKind,
         amount: e.amount ?? defaultFilterAmount(e.id),
         softness:
-          e.id === "vignette"
+          e.id === "vignette" || e.id === "hatch"
             ? (e.softness ?? defaultFilterSoftness())
             : undefined,
       });

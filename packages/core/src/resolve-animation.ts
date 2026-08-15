@@ -6,6 +6,7 @@ import {
 import type { Clip, ClipMask, Transform } from "./types";
 import { DEFAULT_TRANSFORM } from "./types";
 import { clipTransitionOutMul } from "./clip-effects";
+import { normalizeClipMask } from "./clip-mask";
 
 export type ResolvedClipVisual = {
   transform: Transform;
@@ -65,14 +66,17 @@ export function resolveClipVisualAt(
   };
 
   const mask = clip.mask
-    ? {
-        ...clip.mask,
-        x: sampleTrack(anim, "maskX", localT, clip.mask.x),
-        y: sampleTrack(anim, "maskY", localT, clip.mask.y),
-        w: sampleTrack(anim, "maskW", localT, clip.mask.w),
-        h: sampleTrack(anim, "maskH", localT, clip.mask.h),
-        feather: sampleTrack(anim, "maskFeather", localT, clip.mask.feather),
-      }
+    ? (() => {
+        const sampled = {
+          ...clip.mask,
+          x: sampleTrack(anim, "maskX", localT, clip.mask.x),
+          y: sampleTrack(anim, "maskY", localT, clip.mask.y),
+          w: sampleTrack(anim, "maskW", localT, clip.mask.w),
+          h: sampleTrack(anim, "maskH", localT, clip.mask.h),
+          feather: sampleTrack(anim, "maskFeather", localT, clip.mask.feather),
+        };
+        return normalizeClipMask(sampled);
+      })()
     : undefined;
 
   return {

@@ -8,6 +8,10 @@ import type {
 import {
   addCatalogEffect,
   DEFAULT_CLIP_MASK,
+  defaultPolygonInBBox,
+  horizontalBandPolygon,
+  normalizeClipMask,
+  remapPolygonToBBox,
   removeEffectFromStack,
   reorderEffectStack,
   setClipEffect,
@@ -21,6 +25,11 @@ export type ClipFxSlice = {
   updateSelectedClipFilter: (id: ClipFilterId) => void;
   updateSelectedClipTransitionOut: (next: ClipTransition | null) => void;
   updateSelectedClipMask: (next: Partial<ClipMask> | null) => void;
+  setSelectedClipMaskKind: (
+    kind: ClipMask["kind"] | null,
+    preset?: "default" | "band",
+  ) => void;
+  applyEngravedFramePreset: () => void;
   addEffectFromCatalog: (catalogId: string) => void;
   toggleSelectedEffect: (stackId: string) => void;
   removeSelectedEffect: (stackId: string) => void;
@@ -110,22 +119,116 @@ export const createClipFxSlice: StateCreator<
           return rest as Clip;
         }
         const base = clip.mask ?? { ...DEFAULT_CLIP_MASK };
+        const merged = {
+          ...base,
+          ...nextMask,
+          points: nextMask.points ?? base.points,
+        };
+        // BBox edits on polygons must remap vertices; otherwise normalize overwrites bbox.
+        if (
+          merged.kind === "polygon" &&
+          !nextMask.points &&
+          (nextMask.x != null ||
+            nextMask.y != null ||
+            nextMask.w != null ||
+            nextMask.h != null)
+        ) {
+          return {
+            ...clip,
+            mask: remapPolygonToBBox(merged, {
+              x: merged.x,
+              y: merged.y,
+              w: merged.w,
+              h: merged.h,
+            }),
+          };
+        }
         return {
           ...clip,
-          mask: {
-            ...base,
-            ...nextMask,
-            x: Math.min(1, Math.max(0, nextMask.x ?? base.x)),
-            y: Math.min(1, Math.max(0, nextMask.y ?? base.y)),
-            w: Math.min(1, Math.max(0.02, nextMask.w ?? base.w)),
-            h: Math.min(1, Math.max(0.02, nextMask.h ?? base.h)),
-            feather: Math.min(1, Math.max(0, nextMask.feather ?? base.feather)),
-          },
+          mask: normalizeClipMask(merged),
         };
       });
     }
     if (host.gestureBaseline) host.applyEphemeral(updated);
     else host.commit(updated);
+  },
+  setSelectedClipMaskKind: (kind, preset = "default") => {
+    const host = get();
+    const ids = selectedIds(host);
+    if (!host.project || !ids.length) return;
+    let updated = host.project;
+    for (const clipId of ids) {
+      updated = mapClip(updated, clipId, (clip) => {
+        if (!kind) {
+          const { mask: _drop, ...rest } = clip;
+          void _drop;
+          return rest as Clip;
+        }
+        const base = clip.mask ?? { ...DEFAULT_CLIP_MASK };
+        if (kind === "polygon") {
+          const points =
+            preset === "band"
+              ? horizontalBandPolygon()
+              : defaultPolygonInBBox(base.x, base.y, base.w, base.h, 4);
+          return {
+            ...clip,
+            mask: normalizeClipMask({
+              ...base,
+              kind: "polygon",
+              points,
+            }),
+          };
+        }
+        if (kind === "roundRect") {
+          return {
+            ...clip,
+            mask: normalizeClipMask({
+              ...base,
+              kind: "roundRect",
+              cornerRadius: base.cornerRadius ?? 0.15,
+              points: undefined,
+            }),
+          };
+        }
+        return {
+          ...clip,
+          mask: normalizeClipMask({
+            ...base,
+            kind,
+            cornerRadius: undefined,
+            points: undefined,
+          }),
+        };
+      });
+    }
+    host.commit(updated);
+  },
+  applyEngravedFramePreset: () => {
+    const host = get();
+    const ids = selectedIds(host);
+    if (!host.project || !ids.length) return;
+    let updated = host.project;
+    for (const clipId of ids) {
+      updated = mapClip(updated, clipId, (clip) => {
+        let effects = addCatalogEffect(clip.effects, "filter-duotone");
+        effects = addCatalogEffect(effects, "filter-hatch");
+        return {
+          ...clip,
+          mask: normalizeClipMask({
+            kind: "polygon",
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            feather: 0.02,
+            invert: false,
+            points: horizontalBandPolygon(0.34, 0.26, 0.06),
+          }),
+          effects,
+        };
+      });
+    }
+    host.commit(updated);
   },
   addEffectFromCatalog: (catalogId) => {
     const { project, selectedClipId, commit } = get();

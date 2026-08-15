@@ -291,6 +291,11 @@ type EditorState = {
     next: ClipTransition | null,
   ) => void;
   updateSelectedClipMask: (next: Partial<ClipMask> | null) => void;
+  setSelectedClipMaskKind: (
+    kind: ClipMask["kind"] | null,
+    preset?: "default" | "band",
+  ) => void;
+  applyEngravedFramePreset: () => void;
   addEffectFromCatalog: (catalogId: string) => void;
   toggleSelectedEffect: (stackId: string) => void;
   removeSelectedEffect: (stackId: string) => void;

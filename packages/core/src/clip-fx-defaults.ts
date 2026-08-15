@@ -26,6 +26,10 @@ export function defaultFilterAmount(id: ClipFilterId): number {
       return 0.35;
     case "sharpen":
       return 0.45;
+    case "duotone":
+      return 1;
+    case "hatch":
+      return 0.65;
     default:
       return 1;
   }

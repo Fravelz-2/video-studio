@@ -68,7 +68,9 @@ export type ClipFilterId =
   | "vignette"
   | "glow"
   | "grain"
-  | "sharpen";
+  | "sharpen"
+  | "duotone"
+  | "hatch";
 
 export type ClipTransitionType = "fade" | "crossfade" | "wipe" | "slide" | "zoom";
 
@@ -86,8 +88,10 @@ export interface ClipTransition {
   direction?: ClipTransitionDirection;
 }
 
+export type MaskPoint = { x: number; y: number };
+
 export type ClipMask = {
-  kind: "rect" | "ellipse";
+  kind: "rect" | "ellipse" | "roundRect" | "polygon";
   /** Normalized 0–1 relative to the clip dest rect (same space as crop). */
   x: number;
   y: number;
@@ -96,6 +100,10 @@ export type ClipMask = {
   /** 0–1 feather. */
   feather: number;
   invert: boolean;
+  /** roundRect only: 0–0.5 relative to min(w,h). */
+  cornerRadius?: number;
+  /** polygon only: closed path in normalized 0–1 space. */
+  points?: MaskPoint[];
 };
 
 export const DEFAULT_CLIP_MASK: ClipMask = {

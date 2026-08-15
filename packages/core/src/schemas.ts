@@ -125,6 +125,8 @@ const clipFilterIdSchema = z.enum([
   "glow",
   "grain",
   "sharpen",
+  "duotone",
+  "hatch",
 ]);
 
 export const effectSchema = z.discriminatedUnion("type", [
@@ -177,15 +179,38 @@ export const clipTransitionSchema = z.object({
   direction: z.enum(["left", "right", "up", "down", "in", "out"]).optional(),
 });
 
-export const clipMaskSchema = z.object({
-  kind: z.enum(["rect", "ellipse"]),
-  x: boundedNumber(0, 1),
-  y: boundedNumber(0, 1),
-  w: boundedNumber(0, 1),
-  h: boundedNumber(0, 1),
-  feather: boundedNumber(0, 1),
-  invert: z.boolean(),
-});
+export const clipMaskSchema = z
+  .object({
+    kind: z.enum(["rect", "ellipse", "roundRect", "polygon"]),
+    x: boundedNumber(0, 1),
+    y: boundedNumber(0, 1),
+    w: boundedNumber(0, 1),
+    h: boundedNumber(0, 1),
+    feather: boundedNumber(0, 1),
+    invert: z.boolean(),
+    cornerRadius: boundedNumber(0, 0.5).optional(),
+    points: z
+      .array(
+        z.object({
+          x: boundedNumber(0, 1),
+          y: boundedNumber(0, 1),
+        }),
+      )
+      .max(64)
+      .optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.kind === "polygon") {
+      const n = val.points?.length ?? 0;
+      if (n < 3) {
+        ctx.addIssue({
+          code: "custom",
+          message: "polygon mask requires at least 3 points",
+          path: ["points"],
+        });
+      }
+    }
+  });
 
 const clipSchema = z
   .object({

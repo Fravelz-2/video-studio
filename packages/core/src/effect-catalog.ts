@@ -242,6 +242,43 @@ export const EFFECT_CATALOG: EffectCatalogEntry[] = [
     }),
     params: [AMOUNT("Cantidad", 0, 1, 0.01, defaultFilterAmount("sharpen"))],
   },
+  {
+    id: "filter-duotone",
+    category: "stylize",
+    label: "Duotone",
+    description: "Mapa luminancia a dos tonos (navy/crema)",
+    create: () => ({
+      type: "filter",
+      id: "duotone",
+      amount: defaultFilterAmount("duotone"),
+      enabled: true,
+    }),
+    params: [AMOUNT("Cantidad", 0, 1, 0.01, defaultFilterAmount("duotone"))],
+  },
+  {
+    id: "filter-hatch",
+    category: "stylize",
+    label: "Hatch",
+    description: "Líneas diagonales tipo grabado",
+    create: () => ({
+      type: "filter",
+      id: "hatch",
+      amount: defaultFilterAmount("hatch"),
+      softness: 0.45,
+      enabled: true,
+    }),
+    params: [
+      AMOUNT("Cantidad", 0, 1, 0.01, defaultFilterAmount("hatch")),
+      {
+        key: "softness",
+        label: "Densidad",
+        min: 0,
+        max: 1,
+        step: 0.01,
+        default: 0.45,
+      },
+    ],
+  },
 ];
 
 export const EFFECT_CATEGORIES: Array<{

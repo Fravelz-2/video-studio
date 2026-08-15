@@ -20,7 +20,6 @@ import {
   clipFilterId,
   clipSpeedRate,
   catalogIdForTransition,
-  DEFAULT_CLIP_MASK,
   DEFAULT_TEXT_BACKGROUND_GRADIENT,
   DEFAULT_TEXT_BACKGROUND_SOLID,
   DEFAULT_TEXT_CORNER_RADII,
@@ -179,6 +178,12 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
   const addEffectFromCatalog = useProjectStore((s) => s.addEffectFromCatalog);
   const updateSelectedClipMask = useProjectStore(
     (s) => s.updateSelectedClipMask,
+  );
+  const setSelectedClipMaskKind = useProjectStore(
+    (s) => s.setSelectedClipMaskKind,
+  );
+  const applyEngravedFramePreset = useProjectStore(
+    (s) => s.applyEngravedFramePreset,
   );
   const updateSelectedClipTransitionOut = useProjectStore(
     (s) => s.updateSelectedClipTransitionOut,
@@ -1439,7 +1444,8 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
               <div className="space-y-2 border-t border-border pt-3">
                 <p className="text-xs font-medium">Máscara</p>
                 <p className="text-base text-muted">
-                  Recorte alpha geométrico (rectángulo o elipse).
+                  Formas alpha (rect, elipse, redondeado, polígono). Solo preview
+                  / Export Studio.
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {(
@@ -1447,6 +1453,8 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       { id: null, label: "Ninguna" },
                       { id: "rect" as const, label: "Rectángulo" },
                       { id: "ellipse" as const, label: "Elipse" },
+                      { id: "roundRect" as const, label: "Redondeado" },
+                      { id: "polygon" as const, label: "Polígono" },
                     ] as const
                   ).map((opt) => {
                     const current = clip.mask?.kind ?? null;
@@ -1455,16 +1463,7 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       <button
                         key={opt.label}
                         type="button"
-                        onClick={() =>
-                          updateSelectedClipMask(
-                            opt.id
-                              ? {
-                                  ...(clip.mask ?? DEFAULT_CLIP_MASK),
-                                  kind: opt.id,
-                                }
-                              : null,
-                          )
-                        }
+                        onClick={() => setSelectedClipMaskKind(opt.id)}
                         className={`rounded border px-2 py-1 text-xs ${
                           active
                             ? "border-accent bg-accent-soft text-accent"
@@ -1475,6 +1474,22 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       </button>
                     );
                   })}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedClipMaskKind("polygon", "band")}
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                  >
+                    Marco horizontal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyEngravedFramePreset()}
+                    className="rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+                  >
+                    Marco + grabado
+                  </button>
                 </div>
                 {clip.mask ? (
                   <>
@@ -1526,6 +1541,21 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       onGestureEnd={endGesture}
                       onChange={(v) => updateSelectedClipMask({ h: v })}
                     />
+                    {clip.mask.kind === "roundRect" ? (
+                      <SliderRow
+                        label="Radio"
+                        value={clip.mask.cornerRadius ?? 0.15}
+                        min={0}
+                        max={0.5}
+                        step={0.01}
+                        display={`${Math.round((clip.mask.cornerRadius ?? 0.15) * 100)}%`}
+                        onGestureStart={beginGesture}
+                        onGestureEnd={endGesture}
+                        onChange={(v) =>
+                          updateSelectedClipMask({ cornerRadius: v })
+                        }
+                      />
+                    ) : null}
                     <SliderRow
                       label="Feather"
                       value={clip.mask.feather}
@@ -1548,6 +1578,94 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       />
                       Invertir
                     </label>
+                    {clip.mask.kind === "polygon" && clip.mask.points ? (
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-medium">Puntos</p>
+                        {clip.mask.points.map((p, i) => (
+                          <div
+                            key={`pt-${i}`}
+                            className="flex items-center gap-1 font-mono text-base"
+                          >
+                            <span className="w-6 text-muted">{i + 1}</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              value={Number(p.x.toFixed(3))}
+                              onChange={(e) => {
+                                const points = clip.mask!.points!.map(
+                                  (pt, j) =>
+                                    j === i
+                                      ? {
+                                          ...pt,
+                                          x: Number(e.target.value),
+                                        }
+                                      : pt,
+                                );
+                                updateSelectedClipMask({ points });
+                              }}
+                              className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              max={1}
+                              step={0.01}
+                              value={Number(p.y.toFixed(3))}
+                              onChange={(e) => {
+                                const points = clip.mask!.points!.map(
+                                  (pt, j) =>
+                                    j === i
+                                      ? {
+                                          ...pt,
+                                          y: Number(e.target.value),
+                                        }
+                                      : pt,
+                                );
+                                updateSelectedClipMask({ points });
+                              }}
+                              className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
+                            />
+                            <button
+                              type="button"
+                              disabled={(clip.mask?.points?.length ?? 0) <= 3}
+                              onClick={() => {
+                                const points = clip.mask!.points!.filter(
+                                  (_, j) => j !== i,
+                                );
+                                updateSelectedClipMask({ points });
+                              }}
+                              className="text-danger disabled:opacity-30"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pts = clip.mask!.points ?? [];
+                            const last = pts[pts.length - 1] ?? {
+                              x: 0.5,
+                              y: 0.5,
+                            };
+                            updateSelectedClipMask({
+                              points: [
+                                ...pts,
+                                {
+                                  x: Math.min(1, last.x + 0.05),
+                                  y: Math.min(1, last.y + 0.05),
+                                },
+                              ],
+                            });
+                          }}
+                          className="text-xs text-accent hover:underline"
+                        >
+                          Añadir punto
+                        </button>
+                      </div>
+                    ) : null}
                   </>
                 ) : null}
               </div>

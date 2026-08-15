@@ -24,7 +24,7 @@ No Stripe. Default new Google accounts = Gratis. Machine token (`STUDIO_API_TOKE
 | --- | --- |
 | **B — Prompt → video** | Hidden from Automate UI, `/api/presets`, and `POST /api/jobs` unless `ENABLE_PROMPT_TO_VIDEO=1`. Synthetic TTS/visuals only. |
 | **Mockups 3D / OpenVid chrome** | Available, satellite; no feature expansion. PolyForm Noncommercial — personal/non-sale use; NOTICE required. Do not treat Pro as a commercial sublicense. |
-| **NLE toward Premiere** | No new trim/LUT/B-roll-gen unless Automate handoff needs it. **In (2026-08-13):** clip effect stack, wipe/slide/zoom transitions, geometric masks — preview + Studio export only; worker FFmpeg unchanged. |
+| **NLE toward Premiere** | No new trim/LUT/B-roll-gen unless Automate handoff needs it. **In:** clip effect stack (incl. duotone/hatch), wipe/slide/zoom transitions, multi-shape masks (rect/ellipse/roundRect/polygon) — preview + Studio export only; worker FFmpeg unchanged. |
 | **P9 scale** | Auth + Postgres + R2 + Gratis/Pro **are in**. Still later: Redis/BullMQ, proxies, RLS, Stripe. |
 
 ## Golden rule

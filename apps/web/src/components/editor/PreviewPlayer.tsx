@@ -14,6 +14,7 @@ import {
   IconSkipForward,
 } from "@/components/icons";
 import { VideoCanvas } from "@/components/editor/VideoCanvas";
+import { MaskHandlesOverlay } from "@/components/editor/MaskHandlesOverlay";
 import { PlaybackSpeedControl } from "@/components/editor/PlaybackSpeedControl";
 import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
@@ -843,7 +844,9 @@ export function PreviewPlayer() {
               !primary ? "Sin clip en el playhead" : null
             }
           />
-          {suggestMobile ? (
+          {primary?.clip?.mask ? (
+            <MaskHandlesOverlay mask={primary.clip.mask} />
+          ) : null}          {suggestMobile ? (
             <div className="absolute left-2 right-2 top-2 z-10 flex justify-center">
               <button
                 type="button"

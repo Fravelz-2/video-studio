@@ -69,8 +69,8 @@ Status legend for roadmap tracking: **Doc** = specified only · **P#** = planned
 
 | Tool | Behavior | Phase |
 | --- | --- | --- |
-| Clip effect stack | Parametric CSS + overlays (blur, B/N, sepia, brillo, sat, tono, invert, vignette, glow, grain, sharpen) | Live |
-| Geometric mask | Rect / ellipse + feather + invert (+ KF) | Live |
+| Clip effect stack | Parametric CSS + overlays (blur, B/N, sepia, brillo, sat, tono, invert, vignette, glow, grain, sharpen, **duotone**, **hatch**) | Live Studio |
+| Geometric mask | Rect / ellipse / **roundRect** / **polygon** (editable points) + feather + invert (+ KF bbox) | Live Studio |
 | Basic grade | Composition look B/C/S (Inspector Color) | Live |
 | Auto color | Heuristic / model | P8 |
 | LUTs | Import .cube | P8 |
