@@ -1,4 +1,4 @@
-import { musicDir } from "@video-studio/db";
+import { isCloudParityEnv, musicDir } from "@video-studio/db";
 import { spawn } from "node:child_process";
 import { access, mkdir, readdir } from "node:fs/promises";
 import { NextResponse } from "next/server";
@@ -77,6 +77,7 @@ export async function GET() {
     (process.env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2"
       ? "r2"
       : "local";
+  const cloudParity = isCloudParityEnv();
 
   return NextResponse.json({
     bedMusicReady,
@@ -86,6 +87,9 @@ export async function GET() {
     whisperModel: process.env.WHISPER_MODEL ?? "small",
     ffmpegConfigured: ffmpegHint,
     mediaBackend,
-    tip: "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
+    cloudParity,
+    tip: cloudParity
+      ? "Conectado a producción — no ejecutes `pnpm worker` si Railway está activo."
+      : "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
   });
 }

@@ -357,6 +357,60 @@ export async function listLibrary(): Promise<LibraryListResult> {
   };
 }
 
+/** In-process TTL for library listings (avoids ListObjects on every Recursos tab). */
+export const LIBRARY_LIST_TTL_MS = 90_000;
+
+type LibraryListCacheEntry = {
+  at: number;
+  data: LibraryListResult;
+};
+
+let libraryListCache: LibraryListCacheEntry | null = null;
+
+export function clearLibraryListCache(): void {
+  libraryListCache = null;
+}
+
+export async function listLibraryCached(opts?: {
+  refresh?: boolean;
+  ttlMs?: number;
+}): Promise<{ data: LibraryListResult; cache: "hit" | "miss" }> {
+  const ttl = opts?.ttlMs ?? LIBRARY_LIST_TTL_MS;
+  const now = Date.now();
+  if (
+    !opts?.refresh &&
+    libraryListCache &&
+    now - libraryListCache.at < ttl
+  ) {
+    return { data: libraryListCache.data, cache: "hit" };
+  }
+  const data = await listLibrary();
+  libraryListCache = { at: now, data };
+  return { data, cache: "miss" };
+}
+
+/** Short-lived signed GET for shared recursos (browser loads directly from R2). */
+export async function presignLibraryGet(opts: {
+  key: string;
+  expiresSec?: number;
+}): Promise<{ url: string; bucket: string; key: string } | null> {
+  const safe = assertSafeLibraryRel(opts.key);
+  const r2 = await createR2Client();
+  if (!r2) return null;
+  const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+  const url = await getSignedUrl(
+    r2.client as never,
+    new r2.GetObjectCommand({ Bucket: r2.bucket, Key: safe }),
+    { expiresIn: opts.expiresSec ?? 1800 },
+  );
+  return { url, bucket: r2.bucket, key: safe };
+}
+
+export function librarySourceMode(): "local" | "r2" {
+  const force = (process.env.LIBRARY_SOURCE ?? "r2").toLowerCase().trim();
+  return force === "local" ? "local" : "r2";
+}
+
 export async function openLibraryFile(relPath: string): Promise<{
   source: "local" | "r2";
   stream: NodeJS.ReadableStream;

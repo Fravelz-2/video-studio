@@ -7,3 +7,4 @@ export * from "./user-media";
 export * from "./users";
 export * from "./quota";
 export * from "./library";
+export * from "./database-url";

@@ -8,7 +8,12 @@ import {
   IconPause,
   IconPlay,
   IconPlus,
+  IconSparkles,
 } from "@/components/icons";
+import {
+  EXTERNAL_RESOURCES,
+  filterExternalResources,
+} from "@/lib/external-resources";
 import { libraryFileUrl } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -200,7 +205,9 @@ export function ResourcesBrowser({
   const openMediaPreview = useProjectStore((s) => s.openMediaPreview);
   const mediaPreview = useProjectStore((s) => s.mediaPreview);
   const playerSource = useProjectStore((s) => s.playerSource);
-  const [sectionId, setSectionId] = useState<LibrarySectionId | null>(null);
+  const [sectionId, setSectionId] = useState<LibrarySectionId | "enlaces" | null>(
+    null,
+  );
   const [subFilter, setSubFilter] = useState<string | "all">("all");
 
   function previewInPlayer(item: LibraryItem) {
@@ -244,14 +251,21 @@ export function ResourcesBrowser({
     return defaults.filter((s) => present.has(s.category));
   }, [items, sections]);
 
+  const showEnlaces = sectionId === "enlaces";
+  const externalVisible = useMemo(
+    () => filterExternalResources(EXTERNAL_RESOURCES, query),
+    [query],
+  );
+
   const activeSection = useMemo(() => {
+    if (showEnlaces) return null;
     if (activeSections.length === 0) return null;
     return (
       activeSections.find((s) => s.id === sectionId) ?? activeSections[0] ?? null
     );
-  }, [activeSections, sectionId]);
+  }, [activeSections, sectionId, showEnlaces]);
 
-  function selectSection(id: LibrarySectionId) {
+  function selectSection(id: LibrarySectionId | "enlaces") {
     setSubFilter("all");
     setSectionId(id);
   }
@@ -301,16 +315,31 @@ export function ResourcesBrowser({
 
   const isAudioSection = activeSection?.id === "audio";
 
-  if (activeSections.length === 0) {
+  if (activeSections.length === 0 && !showEnlaces) {
+    // Still offer Enlaces when the media library is empty.
     return (
-      <div className="rounded-md border border-dashed border-border px-3 py-6 text-center">
-        <p className="text-sm font-medium text-foreground">
-          Biblioteca compartida vacía
-        </p>
-        <p className="mt-1 text-base text-muted">
-          Añade audio, fondos u overlays al directorio de recursos del servidor,
-          o importa archivos desde la pestaña Proyecto.
-        </p>
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <ChipScroller>
+          <button
+            type="button"
+            aria-pressed={false}
+            onClick={() => selectSection("enlaces")}
+            className="shrink-0 rounded-md px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-panel-elevated hover:text-foreground"
+          >
+            Enlaces
+            <span className="ml-1 opacity-70">{EXTERNAL_RESOURCES.length}</span>
+          </button>
+        </ChipScroller>
+        <div className="rounded-md border border-dashed border-border px-3 py-6 text-center">
+          <p className="text-sm font-medium text-foreground">
+            Biblioteca compartida vacía
+          </p>
+          <p className="mt-1 text-base text-muted">
+            Añade audio, fondos u overlays al directorio de recursos del servidor,
+            o importa archivos desde la pestaña Proyecto. También puedes abrir
+            herramientas externas en Enlaces.
+          </p>
+        </div>
       </div>
     );
   }
@@ -323,7 +352,7 @@ export function ResourcesBrowser({
             const count = items.filter(
               (i) => i.category === section.category,
             ).length;
-            const active = section.id === activeSection?.id;
+            const active = !showEnlaces && section.id === activeSection?.id;
             return (
               <button
                 key={section.id}
@@ -341,9 +370,23 @@ export function ResourcesBrowser({
               </button>
             );
           })}
+          <button
+            type="button"
+            aria-pressed={showEnlaces}
+            onClick={() => selectSection("enlaces")}
+            className={`shrink-0 rounded-md px-2.5 py-1.5 text-xs transition-colors ${
+              showEnlaces
+                ? "bg-accent-soft text-accent"
+                : "text-muted hover:bg-panel-elevated hover:text-foreground"
+            }`}
+          >
+            Enlaces
+            <span className="ml-1 opacity-70">{EXTERNAL_RESOURCES.length}</span>
+          </button>
         </ChipScroller>
 
-        {subcategories.keys.length > 0 || subcategories.rootCount > 0 ? (
+        {!showEnlaces &&
+        (subcategories.keys.length > 0 || subcategories.rootCount > 0) ? (
           <ChipScroller>
             <button
               type="button"
@@ -395,7 +438,46 @@ export function ResourcesBrowser({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pt-1">
-        {visibleItems.length === 0 ? (
+        {showEnlaces ? (
+          externalVisible.length === 0 ? (
+            <div className="rounded-md border border-dashed border-border px-3 py-5 text-center">
+              <p className="text-sm font-medium text-foreground">Sin resultados</p>
+              <p className="mt-1 text-base text-muted">
+                No hay enlaces que coincidan con «{query.trim()}».
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {externalVisible.map((resource) => (
+                <li key={resource.id}>
+                  <a
+                    href={resource.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start gap-3 rounded-md border border-border px-3 py-3 transition-colors hover:border-accent hover:bg-panel-elevated"
+                  >
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                      <IconSparkles className="h-4 w-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline gap-2">
+                        <span className="text-sm font-medium text-foreground">
+                          {resource.name}
+                        </span>
+                        <span className="truncate font-mono text-base text-muted">
+                          {resource.url.replace(/^https?:\/\//, "")}
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-base text-muted">
+                        {resource.blurb}
+                      </span>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : visibleItems.length === 0 ? (
           <div className="rounded-md border border-dashed border-border px-3 py-5 text-center">
             <p className="text-sm font-medium text-foreground">
               {query.trim()

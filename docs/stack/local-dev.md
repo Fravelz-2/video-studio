@@ -11,7 +11,9 @@
 | Python 3.10+ | Optional | Only if using faster-whisper sidecar |
 | GitHub CLI `gh` | Optional | Private repo creation |
 
-## First-time setup
+## First-time setup (isolated local)
+
+Postgres + disk on your machine. Data is **not** shared with Vercel.
 
 ```bash
 cd /path/to/WEB-Video-Studio
@@ -28,6 +30,10 @@ pnpm smoke:hermetic   # talking-head + long-clips without ASR
 pnpm test             # node:test suites
 pnpm ci:check         # generate + typecheck + test + lint + build
 ```
+
+## Local against production (same account / data)
+
+Point `.env` at prod Firebase + Supabase + R2 (see [cloud accounts](../ops/cloud-accounts.md#local-against-production)). Omit `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY`, run **only** `pnpm dev`, and leave Automate jobs to Railway. Do not run `pnpm worker` against that DB unless Railway is paused and `WORKER_ALLOW_REMOTE_DB=1` is set.
 
 ## Directory expectations
 

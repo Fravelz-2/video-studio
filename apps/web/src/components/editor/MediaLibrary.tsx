@@ -485,6 +485,8 @@ export function MediaLibrary({ projectId }: Props) {
   const [libraryBusyPath, setLibraryBusyPath] = useState<string | null>(null);
   const [mediaBackend, setMediaBackend] = useState<"local" | "r2">("local");
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Skip re-fetch when switching away from Recursos and back (same reload key). */
+  const libraryFetchedForKey = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -549,13 +551,16 @@ export function MediaLibrary({ projectId }: Props) {
 
   useEffect(() => {
     if (tab !== "recursos") return;
+    if (libraryFetchedForKey.current === libraryReloadKey) return;
     let cancelled = false;
     const controller = new AbortController();
+    const forceRefresh = libraryReloadKey > 0;
     void (async () => {
       setLibraryLoading(true);
       setLibraryError(null);
       try {
-        const res = await apiFetch("/api/library", {
+        const qs = forceRefresh ? "?refresh=1" : "";
+        const res = await apiFetch(`/api/library${qs}`, {
           signal: controller.signal,
         });
         const data = (await res.json()) as LibraryResponse;
@@ -566,11 +571,12 @@ export function MediaLibrary({ projectId }: Props) {
           return;
         }
         setLibrary(data);
+        libraryFetchedForKey.current = libraryReloadKey;
       } catch (err) {
         if (cancelled) return;
         setLibraryError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLibraryLoading(false);
+        if (!cancelled) setLibraryLoading(false);
       }
     })();
     return () => {
@@ -936,10 +942,10 @@ export function MediaLibrary({ projectId }: Props) {
               {library.tip}
             </p>
           ) : null}
-          {!libraryLoading && library ? (
+          {!libraryLoading ? (
             <ResourcesBrowser
-              items={library.items}
-              sections={library.sections ?? []}
+              items={library?.items ?? []}
+              sections={library?.sections ?? []}
               query={query}
               busyPath={libraryBusyPath}
               onImport={(item) => void onImportFromLibrary(item)}

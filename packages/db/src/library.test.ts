@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   LIBRARY_SECTIONS,
+  clearLibraryListCache,
+  listLibraryCached,
   parseLibraryRelPath,
   sectionIdForCategory,
   subcategoryDisplayLabel,
@@ -80,5 +82,31 @@ describe("sectionIdForCategory", () => {
         "Pantalla verde",
       ],
     );
+  });
+});
+
+describe("listLibraryCached", () => {
+  it("returns hit on second call within TTL without R2", async () => {
+    clearLibraryListCache();
+    const prev = process.env.LIBRARY_SOURCE;
+    const prevId = process.env.R2_ACCOUNT_ID;
+    process.env.LIBRARY_SOURCE = "r2";
+    delete process.env.R2_ACCOUNT_ID;
+    try {
+      const a = await listLibraryCached({ ttlMs: 60_000 });
+      assert.equal(a.cache, "miss");
+      assert.equal(a.data.source, "none");
+      const b = await listLibraryCached({ ttlMs: 60_000 });
+      assert.equal(b.cache, "hit");
+      assert.equal(b.data.source, "none");
+      const c = await listLibraryCached({ refresh: true, ttlMs: 60_000 });
+      assert.equal(c.cache, "miss");
+    } finally {
+      clearLibraryListCache();
+      if (prev === undefined) delete process.env.LIBRARY_SOURCE;
+      else process.env.LIBRARY_SOURCE = prev;
+      if (prevId === undefined) delete process.env.R2_ACCOUNT_ID;
+      else process.env.R2_ACCOUNT_ID = prevId;
+    }
   });
 });

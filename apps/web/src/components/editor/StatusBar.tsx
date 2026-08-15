@@ -48,6 +48,24 @@ export function StatusBar() {
   const saveStatus = useProjectStore((s) => s.saveStatus);
   const openProjectsModal = useProjectStore((s) => s.openProjectsModal);
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
+  const [cloudParity, setCloudParity] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiFetch("/api/env-status");
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { cloudParity?: boolean };
+        if (!cancelled) setCloudParity(Boolean(data.cloudParity));
+      } catch {
+        if (!cancelled) setCloudParity(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!project?.id) return;
@@ -90,13 +108,23 @@ export function StatusBar() {
       className="mt-[var(--layout-gap)] flex h-7 shrink-0 items-center justify-between gap-4 bg-transparent px-3 text-base text-muted"
       aria-label="Estado del estudio"
     >
-      <Link
-        href="/"
-        className="shrink-0 hover:text-accent hover:underline"
-        title="Ir al inicio"
-      >
-        Video Studio 0.1.0
-      </Link>
+      <span className="flex min-w-0 shrink-0 items-center gap-2">
+        <Link
+          href="/"
+          className="shrink-0 hover:text-accent hover:underline"
+          title="Ir al inicio"
+        >
+          Video Studio 0.1.0
+        </Link>
+        {cloudParity ? (
+          <span
+            className="truncate text-accent"
+            title="Firebase + Postgres + R2 de producción. No ejecutes pnpm worker si Railway está activo."
+          >
+            · Conectado a producción
+          </span>
+        ) : null}
+      </span>
       <span
         className="truncate text-center"
         role="status"

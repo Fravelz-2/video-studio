@@ -228,6 +228,48 @@ async function checkDatabase(): Promise<void> {
   }
 }
 
+function isRemoteDatabaseUrl(raw: string | undefined): boolean {
+  const u = String(raw ?? "").trim().toLowerCase();
+  if (!u) return false;
+  if (u.includes("supabase.com") || u.includes("pooler.supabase")) return true;
+  if (
+    /@(127\.0\.0\.1|localhost|\[::1\])([:/]|$)/.test(u) ||
+    /@127\.0\.0\.1/.test(u) ||
+    /@localhost/.test(u)
+  ) {
+    return false;
+  }
+  return /@[a-z0-9._-]+([:/]|$)/.test(u);
+}
+
+async function checkCloudParity(): Promise<void> {
+  const remote = isRemoteDatabaseUrl(process.env.DATABASE_URL);
+  const mediaR2 =
+    (process.env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2";
+  const publishable = Boolean(
+    process.env.NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY?.trim(),
+  );
+
+  if (remote && mediaR2) {
+    report(
+      "ok",
+      "cloud parity profile (remote Postgres + MEDIA_BACKEND=r2) — use Google login; leave jobs to Railway",
+    );
+  }
+  if (remote && publishable) {
+    report(
+      "warn",
+      "NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY set with remote DATABASE_URL — UI may act as system@studio.local instead of your Google account; omit the publishable key for local↔prod parity",
+    );
+  }
+  if (remote && process.env.WORKER_ALLOW_REMOTE_DB !== "1") {
+    report(
+      "warn",
+      "remote DATABASE_URL: do not run `pnpm worker` while Railway is up (set WORKER_ALLOW_REMOTE_DB=1 only after pausing Railway)",
+    );
+  }
+}
+
 async function checkResources(): Promise<void> {
   const r2 =
     Boolean(process.env.R2_ACCOUNT_ID?.trim()) &&
@@ -267,6 +309,7 @@ async function main() {
   await checkMusic();
   await checkFixture();
   await checkDatabase();
+  await checkCloudParity();
   await checkResources();
 
   console.log("");

@@ -1,5 +1,7 @@
 import {
+  librarySourceMode,
   openLibraryFile,
+  presignLibraryGet,
   UnsafeStoragePathError,
 } from "@video-studio/db";
 import { NextResponse } from "next/server";
@@ -8,7 +10,11 @@ import { jsonError, publicErrorMessage } from "@/lib/api-response";
 
 export const runtime = "nodejs";
 
-/** Stream a library file for preview (Bearer auth via proxy). */
+/**
+ * Serve a library file for preview.
+ * R2: 302 to short-lived signed URL (no proxy egress).
+ * Local: stream from disk with Cache-Control.
+ */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const relPath = url.searchParams.get("path");
@@ -17,6 +23,22 @@ export async function GET(req: Request) {
   }
 
   try {
+    if (librarySourceMode() === "r2") {
+      const signed = await presignLibraryGet({
+        key: relPath,
+        expiresSec: 1800,
+      });
+      if (signed) {
+        return NextResponse.redirect(signed.url, {
+          status: 302,
+          headers: {
+            "Cache-Control": "private, max-age=300",
+            "X-Library-Source": "r2",
+          },
+        });
+      }
+    }
+
     const file = await openLibraryFile(relPath);
     const webStream = Readable.toWeb(
       file.stream as import("node:stream").Readable,
@@ -24,6 +46,8 @@ export async function GET(req: Request) {
     const headers: Record<string, string> = {
       "Content-Type": file.mimeType,
       "Content-Disposition": `inline; filename="${encodeURIComponent(file.name)}"`,
+      "Cache-Control": "private, max-age=300",
+      "Accept-Ranges": "bytes",
       "X-Library-Source": file.source,
     };
     if (file.bytes != null) {

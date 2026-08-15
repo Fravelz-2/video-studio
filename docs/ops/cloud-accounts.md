@@ -68,4 +68,33 @@ Build `apps/worker/Dockerfile` (context: monorepo root). Attach ~100 GiB volume 
 
 ## Vercel
 
-Set all web env vars (Postgres, Supabase, R2, `MEDIA_BACKEND=r2`, `STUDIO_API_TOKEN` for n8n, `NEXT_PUBLIC_SITE_URL`). Do **not** set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` in production (cookies only). Timeline filmstrips and FFmpeg posters return **501** (`VERCEL`); generate them locally or via the worker.
+Set all web env vars (Postgres, Firebase, R2, `MEDIA_BACKEND=r2`, `STUDIO_API_TOKEN` for n8n, `NEXT_PUBLIC_SITE_URL`). Do **not** set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` in production (cookies only). Timeline filmstrips and FFmpeg posters return **501** (`VERCEL`); generate them locally or via the worker.
+
+## Local against production
+
+Run `pnpm dev` on localhost against the **same** Firebase project, Supabase Postgres, and R2 buckets as Vercel so Google login yields the same `User.id`, plan, projects, and library.
+
+```bash
+# .env (do not commit)
+DATABASE_URL="postgresql://…pooler.supabase.com:6543/postgres?pgbouncer=true"
+MEDIA_BACKEND="r2"
+LIBRARY_SOURCE="r2"
+NEXT_PUBLIC_SITE_URL="http://localhost:3000"
+# NEXT_PUBLIC_FIREBASE_* = same as Vercel
+# R2_* = same as Vercel (recursos + media buckets)
+# Unset / omit NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY  ← cookie Google, not machine token
+pnpm dev
+# Do NOT run `pnpm worker` here while Railway is up
+```
+
+| Do | Don't |
+| --- | --- |
+| Login with Google | Set `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` (UI would act as `system@studio.local` Pro) |
+| Let **Railway** process Automate jobs | Run a second local worker against prod DB (dual claim) |
+| Use local Next for UI + FFmpeg filmstrips/posters | Import huge library clips casually (each import copies into user media quota) |
+
+To test **worker** code against prod: pause Railway, then `WORKER_ALLOW_REMOTE_DB=1 pnpm worker`. Prefer isolated local Postgres for day-to-day worker work.
+
+CORS: allow GET from `http://localhost:3000` on both `video-studio-media` and `video-studio-recursos` (library thumbs use short-lived signed redirects).
+
+Status bar shows **Conectado a producción** when `MEDIA_BACKEND=r2` and `DATABASE_URL` is remote. `pnpm doctor:env` warns on publishable key + remote DB.

@@ -3,6 +3,7 @@ import {
   configureSqlitePragmas,
   ensureSystemUser,
   formatLocalHealthReport,
+  isRemoteDatabaseUrl,
   prisma,
 } from "@video-studio/db";
 import { claimNextJob, reclaimCrashedJobs, runJob } from "./runner";
@@ -12,6 +13,22 @@ import { PRESETS } from "@video-studio/core";
 const POLL_MS = 1500;
 const MAX_SLOTS = Math.max(1, Number(process.env.WORKER_SLOTS) || 3);
 let inflight = 0;
+
+function assertWorkerDbAllowed(): void {
+  if (!isRemoteDatabaseUrl()) return;
+  if (process.env.WORKER_ALLOW_REMOTE_DB === "1") {
+    console.warn(
+      "[worker] WORKER_ALLOW_REMOTE_DB=1 — claiming jobs on remote DB. Pause Railway to avoid dual workers.",
+    );
+    return;
+  }
+  console.error(
+    "[worker] DATABASE_URL looks remote. Refusing to start (dual claim with Railway).\n" +
+      "  Pause Railway, then set WORKER_ALLOW_REMOTE_DB=1, or use local Postgres for worker work.\n" +
+      "  See docs/ops/cloud-accounts.md § Local against production.",
+  );
+  process.exit(1);
+}
 
 async function tick(): Promise<void> {
   if (inflight >= MAX_SLOTS) return;
@@ -35,6 +52,7 @@ async function main(): Promise<void> {
   console.log("[worker] Video Studio worker starting…");
   console.log(`[worker] ${PRESETS.length} presets available, slots=${MAX_SLOTS}`);
 
+  assertWorkerDbAllowed();
   await ensureSystemUser();
   await configureSqlitePragmas(prisma);
   const health = await assertLocalPersistenceHealthy({
