@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { IconChevronRight, IconX } from "@/components/icons";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import { EffectStackPanel } from "@/components/editor/EffectStackPanel";
@@ -28,8 +28,11 @@ import {
   TRANSITION_CATALOG,
   transitionFromCatalogId,
   CLIENT_ONLY_VISUALS_WARNING_ES,
+  createMaskPointId,
+  ensureMaskPointIds,
   type AnimProperty,
   type ClipFilterId,
+  type MaskPoint,
   type TemplateVariableKey,
   type TextBackgroundFit,
 } from "@video-studio/core";
@@ -42,6 +45,98 @@ const INSPECTOR_TABS: Array<{ id: Tab; label: string }> = [
   { id: "color", label: "Color" },
   { id: "efectos", label: "Efectos" },
 ];
+
+/** Stable row keys for polygon vertices. */
+function MaskPolygonPointsEditor({
+  points,
+  onChange,
+}: {
+  points: MaskPoint[];
+  onChange: (next: MaskPoint[]) => void;
+}) {
+  const [seed] = useState(() =>
+    points.some((p) => !p.id) ? ensureMaskPointIds(points) : null,
+  );
+
+  useLayoutEffect(() => {
+    if (seed) onChange(seed);
+  }, [seed, onChange]);
+
+  const keyed =
+    points.every((p) => p.id) ? points : (seed ?? ensureMaskPointIds(points));
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium">Puntos</p>
+      {keyed.map((p, i) => (
+        <div
+          key={p.id}
+          className="flex items-center gap-1 font-mono text-base"
+        >
+          <span className="w-6 text-muted">{i + 1}</span>
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.01}
+            aria-label={`Punto ${i + 1} X`}
+            value={Number(p.x.toFixed(3))}
+            onChange={(e) => {
+              const next = keyed.map((pt, j) =>
+                j === i ? { ...pt, x: Number(e.target.value) } : pt,
+              );
+              onChange(next);
+            }}
+            className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
+          />
+          <input
+            type="number"
+            min={0}
+            max={1}
+            step={0.01}
+            aria-label={`Punto ${i + 1} Y`}
+            value={Number(p.y.toFixed(3))}
+            onChange={(e) => {
+              const next = keyed.map((pt, j) =>
+                j === i ? { ...pt, y: Number(e.target.value) } : pt,
+              );
+              onChange(next);
+            }}
+            className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
+          />
+          <button
+            type="button"
+            aria-label={`Eliminar punto ${i + 1}`}
+            disabled={keyed.length <= 3}
+            onClick={() => {
+              onChange(keyed.filter((_, j) => j !== i));
+            }}
+            className="text-danger disabled:opacity-30"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          const last = keyed[keyed.length - 1] ?? { x: 0.5, y: 0.5 };
+          onChange([
+            ...keyed,
+            {
+              id: createMaskPointId(),
+              x: Math.min(1, last.x + 0.05),
+              y: Math.min(1, last.y + 0.05),
+            },
+          ]);
+        }}
+        className="text-xs text-accent hover:underline"
+      >
+        Añadir punto
+      </button>
+    </div>
+  );
+}
 
 function SliderRow({
   label,
@@ -1579,92 +1674,12 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
                       Invertir
                     </label>
                     {clip.mask.kind === "polygon" && clip.mask.points ? (
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-medium">Puntos</p>
-                        {clip.mask.points.map((p, i) => (
-                          <div
-                            key={`pt-${i}`}
-                            className="flex items-center gap-1 font-mono text-base"
-                          >
-                            <span className="w-6 text-muted">{i + 1}</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={1}
-                              step={0.01}
-                              value={Number(p.x.toFixed(3))}
-                              onChange={(e) => {
-                                const points = clip.mask!.points!.map(
-                                  (pt, j) =>
-                                    j === i
-                                      ? {
-                                          ...pt,
-                                          x: Number(e.target.value),
-                                        }
-                                      : pt,
-                                );
-                                updateSelectedClipMask({ points });
-                              }}
-                              className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
-                            />
-                            <input
-                              type="number"
-                              min={0}
-                              max={1}
-                              step={0.01}
-                              value={Number(p.y.toFixed(3))}
-                              onChange={(e) => {
-                                const points = clip.mask!.points!.map(
-                                  (pt, j) =>
-                                    j === i
-                                      ? {
-                                          ...pt,
-                                          y: Number(e.target.value),
-                                        }
-                                      : pt,
-                                );
-                                updateSelectedClipMask({ points });
-                              }}
-                              className="w-16 rounded border border-border bg-panel-elevated px-1 py-0.5"
-                            />
-                            <button
-                              type="button"
-                              disabled={(clip.mask?.points?.length ?? 0) <= 3}
-                              onClick={() => {
-                                const points = clip.mask!.points!.filter(
-                                  (_, j) => j !== i,
-                                );
-                                updateSelectedClipMask({ points });
-                              }}
-                              className="text-danger disabled:opacity-30"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const pts = clip.mask!.points ?? [];
-                            const last = pts[pts.length - 1] ?? {
-                              x: 0.5,
-                              y: 0.5,
-                            };
-                            updateSelectedClipMask({
-                              points: [
-                                ...pts,
-                                {
-                                  x: Math.min(1, last.x + 0.05),
-                                  y: Math.min(1, last.y + 0.05),
-                                },
-                              ],
-                            });
-                          }}
-                          className="text-xs text-accent hover:underline"
-                        >
-                          Añadir punto
-                        </button>
-                      </div>
+                      <MaskPolygonPointsEditor
+                        points={clip.mask.points}
+                        onChange={(points) =>
+                          updateSelectedClipMask({ points })
+                        }
+                      />
                     ) : null}
                   </>
                 ) : null}

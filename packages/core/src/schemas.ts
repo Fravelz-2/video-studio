@@ -194,6 +194,7 @@ export const clipMaskSchema = z
         z.object({
           x: boundedNumber(0, 1),
           y: boundedNumber(0, 1),
+          id: z.string().min(1).max(64).optional(),
         }),
       )
       .max(64)

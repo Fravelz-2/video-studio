@@ -5,6 +5,18 @@ function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 
+let maskPointSeq = 0;
+
+/** Stable id for polygon vertices (UI keys / edits). */
+export function createMaskPointId(): string {
+  maskPointSeq += 1;
+  return `mp-${maskPointSeq.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function ensureMaskPointIds(points: MaskPoint[]): MaskPoint[] {
+  return points.map((p) => (p.id ? p : { ...p, id: createMaskPointId() }));
+}
+
 export function bboxFromPoints(points: MaskPoint[]): {
   x: number;
   y: number;
@@ -49,6 +61,7 @@ export function defaultPolygonInBBox(
   for (let i = 0; i < count; i++) {
     const a = -Math.PI / 2 + (i / count) * Math.PI * 2;
     pts.push({
+      id: createMaskPointId(),
       x: clamp01(cx + Math.cos(a) * rx),
       y: clamp01(cy + Math.sin(a) * ry),
     });
@@ -66,12 +79,12 @@ export function horizontalBandPolygon(
   const bottom = clamp01(y + h);
   const left = clamp01(inset);
   const right = clamp01(1 - inset);
-  return [
+  return ensureMaskPointIds([
     { x: left, y: top },
     { x: right, y: top },
     { x: right, y: bottom },
     { x: left, y: bottom },
-  ];
+  ]);
 }
 
 export function syncMaskBBoxFromPoints(mask: ClipMask): ClipMask {
@@ -93,6 +106,7 @@ export function remapPolygonToBBox(
     const u = old.w > 1e-6 ? (p.x - old.x) / old.w : 0.5;
     const v = old.h > 1e-6 ? (p.y - old.y) / old.h : 0.5;
     return {
+      id: p.id,
       x: clamp01(box.x + u * box.w),
       y: clamp01(box.y + v * box.h),
     };
@@ -120,7 +134,11 @@ export function normalizeClipMask(mask: ClipMask): ClipMask {
 
   if (base.kind === "polygon") {
     let points = (mask.points ?? [])
-      .map((p) => ({ x: clamp01(p.x), y: clamp01(p.y) }))
+      .map((p) => ({
+        ...(p.id ? { id: p.id } : {}),
+        x: clamp01(p.x),
+        y: clamp01(p.y),
+      }))
       .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
     if (points.length < 3) {
       points = defaultPolygonInBBox(base.x, base.y, base.w, base.h, 4);

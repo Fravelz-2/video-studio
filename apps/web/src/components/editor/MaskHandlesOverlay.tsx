@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
+  createMaskPointId,
+  ensureMaskPointIds,
   normalizeClipMask,
   type ClipMask,
   type MaskPoint,
@@ -25,6 +27,25 @@ export function MaskHandlesOverlay({ mask }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const m = normalizeClipMask(mask);
 
+  const [seedPoints] = useState(() =>
+    m.kind === "polygon" && m.points && m.points.some((p) => !p.id)
+      ? ensureMaskPointIds(m.points)
+      : null,
+  );
+
+  useLayoutEffect(() => {
+    if (seedPoints) {
+      updateSelectedClipMask({ kind: "polygon", points: seedPoints });
+    }
+  }, [seedPoints, updateSelectedClipMask]);
+
+  const points: MaskPoint[] | undefined =
+    m.kind === "polygon"
+      ? m.points?.every((p) => p.id)
+        ? m.points
+        : (seedPoints ?? (m.points ? ensureMaskPointIds(m.points) : undefined))
+      : undefined;
+
   const pointerToNorm = useCallback((clientX: number, clientY: number) => {
     const el = rootRef.current;
     if (!el) return { x: 0, y: 0 };
@@ -43,10 +64,10 @@ export function MaskHandlesOverlay({ mask }: Props) {
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     const onMove = (ev: PointerEvent) => {
-      const pts = [...(m.points ?? [])];
+      const pts = [...(points ?? [])];
       if (!pts[index]) return;
       const n = pointerToNorm(ev.clientX, ev.clientY);
-      pts[index] = n;
+      pts[index] = { ...pts[index]!, ...n };
       updateSelectedClipMask({ kind: "polygon", points: pts });
     };
     const onUp = () => {
@@ -126,11 +147,15 @@ export function MaskHandlesOverlay({ mask }: Props) {
     if (e.detail < 2) return;
     e.preventDefault();
     e.stopPropagation();
-    const pts = [...(m.points ?? [])] as MaskPoint[];
+    const pts = [...(points ?? [])] as MaskPoint[];
     if (pts.length < 2) return;
     const a = pts[i]!;
     const b = pts[(i + 1) % pts.length]!;
-    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const mid = {
+      id: createMaskPointId(),
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+    };
     pts.splice(i + 1, 0, mid);
     updateSelectedClipMask({ kind: "polygon", points: pts });
   }
@@ -147,36 +172,42 @@ export function MaskHandlesOverlay({ mask }: Props) {
     <div
       ref={rootRef}
       className="pointer-events-none absolute inset-0 z-20"
-      aria-hidden
+      role="presentation"
     >
-      {m.kind === "polygon" && m.points
-        ? m.points.map((p, i) => (
+      {m.kind === "polygon" && points
+        ? points.map((p, i) => (
             <button
-              key={`v-${i}`}
+              key={p.id}
               type="button"
-              title="Arrastra · doble clic en arista para añadir"
+              tabIndex={-1}
+              aria-label={`Vértice de máscara ${i + 1}`}
+              title="Arrastra · doble clic para quitar"
               className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-white shadow"
               style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%` }}
               onPointerDown={(e) => startVertexDrag(i, e)}
               onDoubleClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                if ((m.points?.length ?? 0) <= 3) return;
-                const points = m.points!.filter((_, j) => j !== i);
-                updateSelectedClipMask({ kind: "polygon", points });
+                if (points.length <= 3) return;
+                updateSelectedClipMask({
+                  kind: "polygon",
+                  points: points.filter((_, j) => j !== i),
+                });
               }}
             />
           ))
         : null}
-      {m.kind === "polygon" && m.points
-        ? m.points.map((p, i) => {
-            const n = m.points![(i + 1) % m.points!.length]!;
+      {m.kind === "polygon" && points
+        ? points.map((p, i) => {
+            const n = points[(i + 1) % points.length]!;
             const mx = ((p.x + n.x) / 2) * 100;
             const my = ((p.y + n.y) / 2) * 100;
             return (
               <button
-                key={`e-${i}`}
+                key={`edge-${p.id}-${n.id}`}
                 type="button"
+                tabIndex={-1}
+                aria-label={`Añadir punto en arista ${i + 1}`}
                 title="Doble clic: añadir punto"
                 className="pointer-events-auto absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/40"
                 style={{ left: `${mx}%`, top: `${my}%` }}
@@ -190,6 +221,8 @@ export function MaskHandlesOverlay({ mask }: Props) {
             <button
               key={c}
               type="button"
+              tabIndex={-1}
+              aria-label={`Escalar máscara esquina ${c}`}
               className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-sm border-2 border-accent bg-white shadow"
               style={cornerPos[c]}
               onPointerDown={(e) => startBBoxCorner(c, e)}

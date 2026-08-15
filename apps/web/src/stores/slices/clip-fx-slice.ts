@@ -9,6 +9,7 @@ import {
   addCatalogEffect,
   DEFAULT_CLIP_MASK,
   defaultPolygonInBBox,
+  ensureMaskPointIds,
   horizontalBandPolygon,
   normalizeClipMask,
   remapPolygonToBBox,
@@ -122,7 +123,9 @@ export const createClipFxSlice: StateCreator<
         const merged = {
           ...base,
           ...nextMask,
-          points: nextMask.points ?? base.points,
+          points: nextMask.points
+            ? ensureMaskPointIds(nextMask.points)
+            : base.points,
         };
         // BBox edits on polygons must remap vertices; otherwise normalize overwrites bbox.
         if (
@@ -135,17 +138,35 @@ export const createClipFxSlice: StateCreator<
         ) {
           return {
             ...clip,
-            mask: remapPolygonToBBox(merged, {
-              x: merged.x,
-              y: merged.y,
-              w: merged.w,
-              h: merged.h,
-            }),
+            mask: (() => {
+              const remapped = remapPolygonToBBox(merged, {
+                x: merged.x,
+                y: merged.y,
+                w: merged.w,
+                h: merged.h,
+              });
+              if (remapped.points) {
+                return {
+                  ...remapped,
+                  points: ensureMaskPointIds(remapped.points),
+                };
+              }
+              return remapped;
+            })(),
           };
         }
         return {
           ...clip,
-          mask: normalizeClipMask(merged),
+          mask: (() => {
+            const normalized = normalizeClipMask(merged);
+            if (normalized.kind === "polygon" && normalized.points) {
+              return {
+                ...normalized,
+                points: ensureMaskPointIds(normalized.points),
+              };
+            }
+            return normalized;
+          })(),
         };
       });
     }

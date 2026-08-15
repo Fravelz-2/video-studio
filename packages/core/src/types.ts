@@ -88,7 +88,7 @@ export interface ClipTransition {
   direction?: ClipTransitionDirection;
 }
 
-export type MaskPoint = { x: number; y: number };
+export type MaskPoint = { x: number; y: number; id?: string };
 
 export type ClipMask = {
   kind: "rect" | "ellipse" | "roundRect" | "polygon";
