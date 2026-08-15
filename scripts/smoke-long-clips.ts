@@ -191,18 +191,11 @@ async function main() {
   await runJob(jobId);
   const paused = await prisma.job.findUnique({ where: { id: jobId } });
   if (paused?.status !== "awaiting_review") {
-    console.log(
-      JSON.stringify(
-        {
-          status: paused?.status,
-          error: paused?.error,
-          phase: "awaiting_review",
-        },
-        null,
-        2,
-      ),
-    );
-    process.exit(1);
+    smokeFail("smoke:long-clips awaiting_review gate", {
+      status: paused?.status,
+      error: paused?.error,
+      phase: "awaiting_review",
+    });
   }
 
   let highlights: Array<{
@@ -297,6 +290,11 @@ async function main() {
     highlightCount: highlights.length,
     exported: selectedHighlights.length,
     ttfpsSec,
+    faceAwareClipBatch: Boolean(
+      job?.steps
+        .find((s) => s.key === "clip-batch")
+        ?.log?.includes("faceX="),
+    ),
     missing,
     steps: job?.steps.map((s) => ({
       key: s.key,
@@ -311,6 +309,9 @@ async function main() {
       error: job?.error,
       missing,
     });
+  }
+  if (!summary.faceAwareClipBatch) {
+    smokeFail("smoke:long-clips missing face-aware clip-batch log", summary);
   }
   smokePass("smoke:long-clips (job completed, clip-1/clip-2 present)");
 }

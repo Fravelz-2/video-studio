@@ -170,11 +170,12 @@ export interface Transcript {
 export type JobStatus =
   | "queued"
   | "running"
+  | "awaiting_review"
   | "completed"
   | "failed"
   | "cancelled";
 
-export type JobType = "pipeline" | "export" | "probe" | "transcribe";
+export type JobType = "pipeline" | "export" | "probe" | "transcribe" | "preview";
 
 export type PipelineStepKey =
   | "probe"
@@ -188,7 +189,13 @@ export type PipelineStepKey =
   | "copywriting"
   | "noise-reduce"
   | "highlight-detect"
-  | "export";
+  | "clip-batch"
+  | "script"
+  | "tts"
+  | "visuals"
+  | "assemble"
+  | "export"
+  | "timeline-preview";
 
 export interface PipelineStepDef {
   key: PipelineStepKey;
@@ -249,7 +256,7 @@ export interface JobStep {
 
 ## API sketch (web → DB)
 
-Auth: `Authorization: Bearer ${STUDIO_API_TOKEN}` (or `?token=`). Agent-facing docs: `/docs` (source: `apps/web/content/agents/`).
+Auth: `Authorization: Bearer ${STUDIO_API_TOKEN}` (or Supabase session cookie). Query `?token=` is allowlisted only on media/export/library GET downloads — not on all APIs. Agent-facing docs: `/docs` (source: `apps/web/content/agents/`). MCP: `pnpm mcp` / `docs/ops/mcp.md`.
 
 | Method | Path | Body / result |
 | --- | --- | --- |

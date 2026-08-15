@@ -4,6 +4,7 @@ import type { MetadataRoute } from "next";
 const DOC_PATHS = [
   "/docs",
   "/docs/auth",
+  "/docs/mcp",
   "/docs/playbook/talking-head-short",
   "/docs/api",
   "/docs/api/projects",

@@ -37,10 +37,11 @@ No Stripe. Default new Google accounts = Gratis. Machine token (`STUDIO_API_TOKE
 - **Upload source:** `RESOURCES_ROOT` (`~/Videos/recursos`) via `pnpm sync:recursos`.
 - Spec: [recursos-library-design](../superpowers/specs/2026-07-26-recursos-library-design.md).
 
-## Smokes
+## Ops
 
 ```bash
-pnpm smoke:talking-head          # A hermetic
-SMOKE_ASR=1 pnpm smoke:talking-head:asr
-pnpm smoke:long-clips            # C hermetic
+pnpm doctor:env          # FFmpeg, Whisper, face, music
+pnpm smoke:talking-head
+pnpm smoke:long-clips
+pnpm smoke:mcp           # needs studio + worker + token
 ```

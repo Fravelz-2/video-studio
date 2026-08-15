@@ -15,6 +15,7 @@ export type AgentDoc = AgentDocMeta & {
 const SLUG_TO_HREF: Record<string, string> = {
   index: "/docs",
   auth: "/docs/auth",
+  mcp: "/docs/mcp",
   "playbook-talking-head": "/docs/playbook/talking-head-short",
   "playbook-maestros": "/docs/playbook/maestros",
   "playbook-maestros-batch": "/docs/playbook/maestros-batch",

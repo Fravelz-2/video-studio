@@ -31,6 +31,7 @@
 | core (schemas, mutators, keyframes) | `node:test` + tsx | pure transforms + Zod |
 | media helpers | `node:test` + tsx | FFmpeg escape / builders |
 | API | (manual / future) | upload/job create |
+| mcp (HTTP client + playbooks) | `node:test` + tsx | mock fetch; no live studio |
 | E2E (later) | Playwright | automate happy path |
 
 Run via root: `pnpm test` (also part of `pnpm ci:check`).

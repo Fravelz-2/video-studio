@@ -187,6 +187,23 @@ async function main() {
     if (tr?.status !== "completed") {
       missing.push("transcribe-step");
     }
+    // Non-empty SRT proves live ASR produced cues (not just an empty placeholder).
+    try {
+      const { readFile } = await import("node:fs/promises");
+      const srt = await readFile(path.join(outDir, "captions.srt"), "utf8");
+      if (!srt.trim() || !/\d{2}:\d{2}:\d{2}/.test(srt)) {
+        missing.push("captions-asr-content");
+      }
+    } catch {
+      missing.push("captions-asr-content");
+    }
+    const transcript = await prisma.transcript.findFirst({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!transcript?.fullText?.trim()) {
+      missing.push("transcript-fullText");
+    }
   }
 
   let ttfpsSec: number | null = null;

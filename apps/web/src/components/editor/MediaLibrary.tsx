@@ -31,6 +31,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { mediaApiUrl } from "@/lib/media-url";
 import { formatFromMediaSize } from "@/lib/project-format";
 import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
+import { uploadProjectAsset } from "@/lib/upload-asset";
 import { openStudioContextMenu } from "@/stores/context-menu-store";
 
 type LibraryResponse = {
@@ -482,7 +483,26 @@ export function MediaLibrary({ projectId }: Props) {
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [libraryReloadKey, setLibraryReloadKey] = useState(0);
   const [libraryBusyPath, setLibraryBusyPath] = useState<string | null>(null);
+  const [mediaBackend, setMediaBackend] = useState<"local" | "r2">("local");
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiFetch("/api/env-status");
+        if (!res.ok || cancelled) return;
+        const env = (await res.json()) as { mediaBackend?: string };
+        if (cancelled) return;
+        if (env.mediaBackend === "r2") setMediaBackend("r2");
+      } catch {
+        /* keep local */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const pendingDeleteFolder =
     lib.folders.find((f) => f.id === pendingDeleteFolderId) ?? null;
@@ -637,22 +657,18 @@ export function MediaLibrary({ projectId }: Props) {
         setImportError("No se pudo crear el proyecto");
         return;
       }
-      const fd = new FormData();
-      fd.set("file", file);
-      fd.set("projectId", resolvedId);
-      const res = await apiFetch("/api/assets", { method: "POST", body: fd });
-      if (!res.ok) {
-        setImportError("No se pudo importar el archivo");
-        return;
-      }
-      const data = await res.json();
+      const dataAsset = await uploadProjectAsset({
+        file,
+        projectId: resolvedId,
+        mediaBackend,
+      });
       let next: EditorAsset = {
-        id: data.asset.id,
-        kind: data.asset.kind,
-        originalName: data.asset.originalName,
-        mimeType: data.asset.mimeType,
-        bytes: data.asset.bytes,
-        probe: data.asset.probe ?? {
+        id: dataAsset.id,
+        kind: dataAsset.kind,
+        originalName: dataAsset.originalName,
+        mimeType: dataAsset.mimeType,
+        bytes: dataAsset.bytes,
+        probe: dataAsset.probe ?? {
           durationSec: null,
           width: null,
           height: null,
@@ -702,6 +718,8 @@ export function MediaLibrary({ projectId }: Props) {
         }));
       }
       placeAssetOnTimeline(next);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
     } finally {
       setImporting(false);
     }

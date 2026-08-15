@@ -13,6 +13,11 @@ export const DOCS_SEO: Record<
     description:
       "Autenticación Bearer y query token para las rutas /api de Video Studio.",
   },
+  "/docs/mcp": {
+    title: "MCP",
+    description:
+      "Servidor MCP local para agentes: tools, playbooks Talking Head y Maestros.",
+  },
   "/docs/playbook/talking-head-short": {
     title: "Playbook — Talking Head → Short",
     description:

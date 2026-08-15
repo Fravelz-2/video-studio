@@ -29,4 +29,6 @@ The first automation slice users feel. Implemented across P2–P4; specified her
 
 ## Out of scope for the five
 
-Auto-zoom, highlights, B-roll, color, multi-clip podcast — documented elsewhere, later phases.
+Highlights, B-roll, color, multi-clip podcast — documented elsewhere.
+
+**Note:** the product preset `talking-head-short` also includes `noise-reduce` and `auto-zoom` after the vertical fit (beyond this historical “five”). Treat this doc as the MVP core; see `packages/core/src/presets.ts` for the live step list.

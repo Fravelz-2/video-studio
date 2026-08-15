@@ -25,7 +25,7 @@ export default function HomePage() {
           aria-live="polite"
           className="flex h-dvh items-center justify-center bg-background text-muted"
         >
-          Cargando editor…
+          Cargando Video Studio…
         </div>
       }
     >

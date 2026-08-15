@@ -7,7 +7,7 @@ video-studio/
   apps/
     web/                 # Next.js App Router
       src/app/
-        page.tsx         # Studio / Automate home
+        page.tsx         # Studio draft — Automate-first (homeMode / IA)
         edit/[id]/
         login/  photo/  docs/  auth/callback/
         api/
@@ -17,6 +17,8 @@ video-studio/
       src/
         index.ts
         steps/
+    mcp/                 # MCP stdio + localhost HTTP (wraps /api/*)
+      src/
   packages/
     core/                # @video-studio/core
       src/
@@ -52,6 +54,7 @@ web ──► db
 worker ──► core
 worker ──► media
 worker ──► db
+mcp ──► HTTP /api/* only (no db/core)
 media ──► (types only from core)
 db ──► prisma generated client
 web ──► media      # exceptional: local posters / timeline-preview only (501 on Vercel)

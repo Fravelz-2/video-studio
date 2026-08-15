@@ -99,10 +99,17 @@ function EditorMain({ projectId }: Props) {
 
   useEffect(() => {
     const editorModule = resolveEditorModuleParam(searchParams.get("module"));
-    if (!editorModule) return;
-    setActiveModule(editorModule);
-    setCatalogOpen(true);
-  }, [searchParams, setActiveModule, setCatalogOpen]);
+    if (editorModule) {
+      setActiveModule(editorModule);
+      setCatalogOpen(true);
+      return;
+    }
+    // Draft home (`/`) opens Automate-first (IA / Procesar).
+    if (isDraft) {
+      setActiveModule("ia");
+      setCatalogOpen(true);
+    }
+  }, [searchParams, setActiveModule, setCatalogOpen, isDraft]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -317,6 +324,7 @@ function EditorMain({ projectId }: Props) {
     <>
       <StudioShell
         projectId={project.id}
+        homeMode={isDraft}
         onExport={() => useProjectStore.getState().openExportModal()}
       />
       <ClientExportDialog />

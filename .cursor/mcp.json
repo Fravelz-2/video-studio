@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "video-studio": {
+      "command": "pnpm",
+      "args": ["mcp"]
+    }
+  }
+}

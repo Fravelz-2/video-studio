@@ -33,6 +33,8 @@ import { useProjectStore } from "@/stores/project-store";
 type Props = {
   projectId: string;
   onExport: () => void;
+  /** Draft `/` — Automate-first catalog (Procesar). */
+  homeMode?: boolean;
 };
 
 const MODULE_LABELS: Record<string, string> = {
@@ -81,7 +83,7 @@ function MobileSheetDialog({
   );
 }
 
-export function StudioShell({ projectId, onExport }: Props) {
+export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
   const activeModule = useProjectStore((s) => s.activeModule);
   const catalogOpen = useProjectStore((s) => s.catalogOpen);
   const catalogWidth = useProjectStore((s) => s.catalogWidth);
@@ -137,7 +139,7 @@ export function StudioShell({ projectId, onExport }: Props) {
       case "medios":
         return <MediaLibrary projectId={projectId} />;
       case "ia":
-        return <AutomatePanel projectId={projectId} />;
+        return <AutomatePanel projectId={projectId} homeMode={homeMode} />;
       case "texto":
         return <CaptionsPanel />;
       case "elementos":

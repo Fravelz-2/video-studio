@@ -4,16 +4,16 @@
 
 **Goal:** Raw talking-head → vertical Short with captions.
 
-1. Open `/` (Automate home).
-2. Drag `recording.mp4` onto the dropzone (or file picker).
-3. System creates `Asset` + empty `Project`, probes media on the worker.
+1. Open `/` (Studio draft; module **IA / Procesar** with dropzone).
+2. Drag `recording.mp4` onto the dropzone (or file picker / Medios).
+3. System creates `Asset` + `Project`, probes media on the worker.
 4. User selects preset **Talking Head → Short**.
-5. User clicks **Process**.
+5. User clicks **Procesar con preset**.
 6. UI shows `Job` progress per `PipelineStep`.
-7. On success: download MP4, SRT, thumbnail; CTA **Open in editor**.
-8. Optional: tweak captions / cut points on timeline; re-export.
+7. On success: download MP4, SRT, thumbnail; CTA **Abrir en editor** (hydrates captions → Subs).
+8. Optional: tweak captions / cut points on timeline; re-export (Studio or worker pack).
 
-**Failure path:** Job fails on a step → show step name + log snippet → **Retry step** or **Retry pipeline** without re-uploading.
+**Failure path:** Job fails on a step → show step name + actionable hint → **Reintentar paso** or **Reintentar pipeline** without re-uploading.
 
 ## J2 — Podcast → clips
 

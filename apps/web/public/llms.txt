@@ -1,15 +1,25 @@
 # Video Studio — Agent docs
 
-> Local-first hybrid video editor. Prefer HTTP API over UI automation.
+> Local-first hybrid video editor. Prefer MCP tools over HTTP docs. Prefer HTTP API over UI automation.
 
 ## Primary
 
+- [MCP (preferred for agents)](/docs/mcp)
 - [Agent docs index](/docs)
 - [Auth (Bearer / token)](/docs/auth)
 - [Playbook: Talking Head → Short](/docs/playbook/talking-head-short)
 - [API overview](/docs/api)
 
-## API reference
+## MCP
+
+- Local stdio: `pnpm mcp` (Cursor: `.cursor/mcp.json`)
+- Streamable HTTP: `pnpm mcp:http` → `http://127.0.0.1:8788/mcp`
+- Same `STUDIO_API_TOKEN` + `STUDIO_BASE_URL` as n8n
+- Playbook tools: `run_talking_head`, `run_long_clips`, `run_maestros_clip`
+- Smoke: `pnpm smoke:mcp` (needs studio + worker)
+- Ops: `docs/ops/mcp.md`
+
+## API reference (n8n / curl)
 
 - [Projects](/docs/api/projects)
 - [Assets](/docs/api/assets)

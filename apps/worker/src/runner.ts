@@ -27,6 +27,7 @@ import {
 } from "@video-studio/media";
 import { hydrateAssetFromR2, uploadJobArtifactsToR2 } from "./media-io";
 import { isJobStale } from "./job-stale";
+import { resolveStepHandler } from "./resolve-step-handler";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { stepHandlers } from "./steps/index";
@@ -286,9 +287,10 @@ export async function runJob(jobId: string): Promise<void> {
         where: { id: stepRow.id },
         data: { status: "running", progress: 0 },
       });
+      const stepStartedAt = Date.now();
       await appendJobLog("step.started", { jobId, key });
 
-      const handler = stepHandlers[key];
+      const handler = resolveStepHandler(key, stepHandlers);
       let stepOptions =
         payload.steps.find((s) => s.key === key)?.options ?? {};
 
@@ -300,18 +302,6 @@ export async function runJob(jobId: string): Promise<void> {
       }
       if (key === "script" && payload.prompt) {
         stepOptions = { ...stepOptions, prompt: payload.prompt };
-      }
-
-      if (!handler) {
-        await prisma.jobStep.update({
-          where: { id: stepRow.id },
-          data: {
-            status: "completed",
-            progress: 100,
-            log: "skipped:not-implemented",
-          },
-        });
-        continue;
       }
 
       const result = await handler({
@@ -368,7 +358,11 @@ export async function runJob(jobId: string): Promise<void> {
           resultJson: JSON.stringify(stepResultPayload),
         },
       });
-      await appendJobLog("step.completed", { jobId, key });
+      await appendJobLog("step.completed", {
+        jobId,
+        key,
+        durationMs: Date.now() - stepStartedAt,
+      });
 
       // Review gate after highlight-detect
       if (

@@ -11,7 +11,7 @@ docker compose -f docker-compose.postgres.yml up -d
 pnpm db:generate
 pnpm db:push
 pnpm db:backup   # pg_dump → storage/backups/
-pnpm dev      # http://localhost:3000 — CapCut-style studio
+pnpm dev      # http://localhost:3000 — Automate-first Studio (`/` → IA / Procesar)
 pnpm worker   # second terminal — FFmpeg/AI jobs
 pnpm doctor
 pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + build)
@@ -19,7 +19,7 @@ pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + bu
 
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 
-Local data: Postgres + `storage/` media (`MEDIA_BACKEND=local`). Cloud: Supabase + R2 + Railway worker — see [`docs/ops/cloud-accounts.md`](docs/ops/cloud-accounts.md).
+Local data: Postgres + `storage/` media (`MEDIA_BACKEND=local`). Cloud: Supabase + R2 + Railway worker — see [`docs/ops/cloud-accounts.md`](docs/ops/cloud-accounts.md). UI uploads use `sign` → PUT → `complete` when `MEDIA_BACKEND=r2`.
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
 (faster-whisper + opencv for face-aware vertical crop).
@@ -73,6 +73,8 @@ Product north star: [`docs/`](docs/README.md).
 
 **Agent docs** (API playbooks): [`/docs`](http://127.0.0.1:3000/docs) when the app is running — source [`apps/web/content/agents/`](apps/web/content/agents/), index [`llms.txt`](apps/web/public/llms.txt).
 
+**MCP** (Cursor / Claude / Codex): `pnpm mcp` (stdio) or `pnpm mcp:http` — see [`docs/ops/mcp.md`](docs/ops/mcp.md). n8n stays on HTTP.
+
 ## Deploy
 
 Production UI: [https://video-studio-nu.vercel.app](https://video-studio-nu.vercel.app)
@@ -95,6 +97,7 @@ APIs (`/api/*`) require a **Supabase session** or `Authorization: Bearer ${STUDI
 | --- | --- | --- |
 | `apps/web` | `@video-studio/web` | Next.js UI + API |
 | `apps/worker` | `@video-studio/worker` | Job runner |
+| `apps/mcp` | `@video-studio/mcp` | MCP stdio + localhost HTTP (wraps `/api/*`) |
 | `packages/core` | `@video-studio/core` | Types, presets, mutators |
 | `packages/media` | `@video-studio/media` | FFmpeg wrappers |
 | `packages/db` | `@video-studio/db` | Prisma + storage paths |
@@ -108,5 +111,5 @@ P0–P1 scaffold done. **MVP Automate (P2–P4)** and timeline editor (P5–P7) 
 - **P8 (partial):** basic look color (brightness/contrast/saturation) and overlays/mockups — **not** generative B-roll AI.
 - **P9 (partial):** Postgres + Google accounts + Gratis/Pro (invite + cost caps, not Stripe) + R2 user media + Railway worker. Redis/proxies still later.
 
-Home `/` is Automate-first (dropzone + presets); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
+Home `/` is Automate-first (Studio `homeMode` / módulo IA + dropzone); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
 

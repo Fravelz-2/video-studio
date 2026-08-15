@@ -27,7 +27,7 @@ One sentence: *Upload once, automate the boring edits, tweak only what matters, 
 1. **Automation first** — the happy path is a preset pipeline, not an empty timeline.
 2. **One project model** — Automate, Edit, and AI all mutate the same `Project`.
 3. **Hybrid honesty** — preview is fast in the browser; final quality comes from native FFmpeg on a worker.
-4. **Local-first for v1** — personal machine, SQLite, private repo; cloud is optional later.
+4. **Local-first for v1, cloud-ready** — personal machine + Postgres + `storage/` (or R2 when `MEDIA_BACKEND=r2`); private repo. See ADR [0004](../adr/0004-cloud-postgres-auth-r2.md).
 5. **Speed as a feature** — time-to-first-Short is the north-star metric.
 6. **Progressive disclosure** — advanced tools appear as the user needs them; docs still describe the full catalog.
 
@@ -56,4 +56,4 @@ For the primary user: a 20–40 minute talking-head recording becomes a captione
 
 ## Brand / UX tone
 
-Calm, dense, tool-like — closer to a DAW/NLE than a marketing landing page. Automate home is large dropzone + preset cards; Edit is panels and timeline. Spanish UI copy is fine for personal use; code, commits, and docs stay in English.
+Calm, dense, tool-like — closer to a DAW/NLE than a marketing landing page. `/` opens Studio with **IA / Procesar** (`homeMode`: dropzone + presets); `/edit/[id]` is the full timeline. Spanish UI copy is fine for personal use; code, commits, and docs stay in English.

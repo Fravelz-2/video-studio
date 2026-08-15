@@ -73,6 +73,11 @@ export async function GET() {
     whisperReady = await probeFasterWhisper();
   }
 
+  const mediaBackend =
+    (process.env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2"
+      ? "r2"
+      : "local";
+
   return NextResponse.json({
     bedMusicReady,
     bedMusicFile,
@@ -80,6 +85,7 @@ export async function GET() {
     whisperReady,
     whisperModel: process.env.WHISPER_MODEL ?? "small",
     ffmpegConfigured: ffmpegHint,
+    mediaBackend,
     tip: "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
   });
 }

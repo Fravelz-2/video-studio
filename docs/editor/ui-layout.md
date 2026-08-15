@@ -27,15 +27,15 @@ OpenVid assets viven en `/openvid/*` (PolyForm Noncommercial).
 
 ## Automate home (`/`)
 
-`/` opens the **Studio Edit** CapCut chrome on the **most recently updated** project (creates one only if the DB is empty). **Nuevo** (TopBar) creates a draft and opens `/edit/[id]`. **Proyectos** opens an in-editor modal (list + nested detail). Upload lives in **Biblioteca**; presets and job progress live in **IA**. Exportar opens Ajustes (export).
+`/` opens the Studio shell in **homeMode**: module **IA** with dropzone + Talking Head presets (CTA **Procesar**). After upload/persist, navigation goes to `/edit/[id]?module=…`. Full NLE chrome is always available via the module rail (**Medios**, **Subs**, …). **Proyectos** opens an in-editor modal. Cloud uploads use `sign` → PUT R2 → `complete` when `MEDIA_BACKEND=r2`.
 
-Legacy linear upload+preset page is replaced by this shell.
+Legacy “Automate-only page without Studio chrome” is gone; automation-first is the default module on `/`, not a separate route.
 
 ## Routes (ideal)
 
 | Route | Surface |
 | --- | --- |
-| `/` | Resume latest project → editor |
+| `/` | Draft Studio — Automate-first (`homeMode` / módulo IA) |
 | `/edit/[id]` | Timeline editor |
 | `/projects`, `/projects/[id]` | **404** (use Proyectos modal) |
 

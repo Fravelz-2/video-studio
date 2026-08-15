@@ -27,7 +27,7 @@ A reliable one-click path: raw face-cam / monologue → vertical Short with capt
 
 - Presets: `talking-head-short` (default), `talking-head-short-mvp` (`packages/core/src/presets.ts`)
 - Worker steps: `probe`, `silence-cut`, `transcribe`, `fit-vertical`, `burn-captions`, `thumbnail`, `bed-music`, `noise-reduce`, `auto-zoom`, `copywriting`, `export`
-- **Automate home** at `/` (dropzone + presets); editor secondary at `/edit/[id]`
+- **Automate entry** at `/` (Studio `homeMode` / módulo IA: dropzone + presets); full editor at `/edit/[id]`
 - UI Automate panel + job progress + pack downloads + retry
 
 ### Gaps closed (2026-07-26)

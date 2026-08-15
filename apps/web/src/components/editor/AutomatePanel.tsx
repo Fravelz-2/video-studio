@@ -3,6 +3,7 @@
 import {
   CLIENT_ONLY_VISUALS_WARNING_ES,
   PRESETS,
+  describePipelineStepFailure,
   timelineUsesClientOnlyVisuals,
 } from "@video-studio/core";
 import Link from "next/link";
@@ -11,8 +12,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
+import {
+  applyCaptionCuesToProject,
+  applyTranscriptWordsToProject,
+  parseSrt,
+} from "@/lib/hydrate-captions";
 import { exportApiUrl } from "@/lib/media-url";
+import { ensureProjectPersisted } from "@/lib/projects/ensure-persisted";
+import { uploadProjectAsset } from "@/lib/upload-asset";
 import { useProjectStore } from "@/stores/project-store";
+import type { EditorAsset } from "@/stores/project-store";
+import type { Project } from "@video-studio/core";
 
 type JobStep = {
   id: string;
@@ -121,6 +131,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
   const [editedHighlights, setEditedHighlights] = useState<Highlight[] | null>(
     null,
   );
+  const [mediaBackend, setMediaBackend] = useState<"local" | "r2">("local");
+  const [homeImporting, setHomeImporting] = useState(false);
+  const homeFileRef = useRef<HTMLInputElement>(null);
   const reviewSeedJobId = useRef<string | null>(null);
   const hydratedProject = useRef<string | null>(null);
 
@@ -181,10 +194,12 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           const env = (await envRes.json()) as {
             bedMusicReady?: boolean;
             bedMusicFile?: string | null;
+            mediaBackend?: string;
           };
           if (cancelled) return;
           bedMusicReadyRef.current = Boolean(env.bedMusicReady);
           setBedMusicFile(env.bedMusicFile ?? null);
+          if (env.mediaBackend === "r2") setMediaBackend("r2");
         }
         if (!projRes.ok) return;
         const data = await projRes.json();
@@ -399,7 +414,33 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 }),
         }),
       );
-      load({ ...data.project, id: projectId }, nextAssets);
+      let timeline = { ...data.project, id: projectId } as Project;
+      const captionTrack = timeline.tracks?.find((t) => t.type === "caption");
+      const hasCaptionClips = Boolean(captionTrack?.clips?.length);
+      if (!hasCaptionClips) {
+        const words = (data.transcript?.words ?? []) as Array<{
+          start: number;
+          end: number;
+          text: string;
+        }>;
+        if (words.length) {
+          timeline = applyTranscriptWordsToProject(timeline, words);
+        } else if (job?.id) {
+          try {
+            const srtRes = await fetch(exportApiUrl(job.id, "captions.srt"));
+            if (srtRes.ok) {
+              const srt = await srtRes.text();
+              const cues = parseSrt(srt);
+              if (cues.length) {
+                timeline = applyCaptionCuesToProject(timeline, cues);
+              }
+            }
+          } catch {
+            /* optional SRT hydrate */
+          }
+        }
+      }
+      load(timeline, nextAssets);
       const editorModule = job ? lastMileModule(job) : "texto";
       if (homeMode) {
         router.push(editorPathWithModule(projectId, editorModule));
@@ -418,6 +459,46 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function onHomeImport(file: File) {
+    setHomeImporting(true);
+    setError(null);
+    try {
+      const resolvedId = await ensureProjectPersisted();
+      if (!resolvedId) throw new Error("No se pudo crear el proyecto");
+      if (resolvedId !== projectId) {
+        router.replace(editorPathWithModule(resolvedId, "ia"));
+      }
+      const uploaded = await uploadProjectAsset({
+        file,
+        projectId: resolvedId,
+        mediaBackend,
+      });
+      const next: EditorAsset = {
+        id: uploaded.id,
+        kind: uploaded.kind,
+        originalName: uploaded.originalName,
+        mimeType: uploaded.mimeType,
+        bytes: uploaded.bytes,
+        probe: uploaded.probe ?? {
+          durationSec: null,
+          width: null,
+          height: null,
+          fps: null,
+          videoCodec: null,
+          audioCodec: null,
+        },
+      };
+      const store = useProjectStore.getState();
+      const current = store.assets;
+      store.setAssets([next, ...current.filter((a) => a.id !== next.id)]);
+      store.placeAssetOnTimeline(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHomeImporting(false);
     }
   }
 
@@ -473,6 +554,48 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
+        {homeMode ? (
+          <div
+            className="rounded-lg border border-dashed border-border bg-panel-elevated px-4 py-6 text-center"
+            onDragOver={(e) => {
+              e.preventDefault();
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const f = e.dataTransfer.files?.[0];
+              if (f) void onHomeImport(f);
+            }}
+          >
+            <p className="text-sm font-medium">Suelta un vídeo aquí</p>
+            <p className="mt-1 text-base text-muted">
+              Luego elige preset y pulsa Procesar
+            </p>
+            <input
+              ref={homeFileRef}
+              type="file"
+              accept="video/*,audio/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void onHomeImport(f);
+              }}
+            />
+            <button
+              type="button"
+              disabled={homeImporting}
+              onClick={() => homeFileRef.current?.click()}
+              className="mt-3 rounded-lg border border-border px-3 py-1.5 text-xs hover:border-accent disabled:opacity-40"
+            >
+              {homeImporting ? "Subiendo…" : "Elegir archivo"}
+            </button>
+            {assets.length > 0 ? (
+              <p className="mt-2 font-mono text-base text-muted">
+                Listo: {assets[0]?.originalName}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <p className="text-base font-medium tracking-wide text-muted uppercase">
           Presets
         </p>
@@ -603,9 +726,11 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             {job.status === "failed" ? (
               <div className="flex flex-col gap-1.5 pt-1">
                 <p className="text-base text-danger">
-                  {failedStep
-                    ? `Falló «${failedStep.key}»: ${job.error ?? failedStep.log ?? ""}`
-                    : job.error}
+                  {describePipelineStepFailure(
+                    failedStep?.key,
+                    job.error,
+                    failedStep?.log,
+                  )}
                 </p>
                 <button
                   type="button"

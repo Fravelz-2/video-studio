@@ -2,6 +2,8 @@
 
 Motor **local always-on**. No usar `https://video-studio-nu.vercel.app/` como API (DB efímera, sin worker).
 
+n8n is an **HTTP** consumer of `/api/*` (Header Auth + `STUDIO_API_TOKEN`). Cursor / Claude / Codex use the sibling **MCP** server (`pnpm mcp`) — same API, same token. Do not rewrite these workflows to MCP. See [mcp.md](mcp.md).
+
 ## Puertos
 
 | Servicio | Puerto | Notas |
