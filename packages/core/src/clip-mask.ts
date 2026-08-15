@@ -133,17 +133,18 @@ export function normalizeClipMask(mask: ClipMask): ClipMask {
   }
 
   if (base.kind === "polygon") {
-    let points = (mask.points ?? [])
-      .map((p) => ({
-        ...(p.id ? { id: p.id } : {}),
-        x: clamp01(p.x),
-        y: clamp01(p.y),
-      }))
-      .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
-    if (points.length < 3) {
-      points = defaultPolygonInBBox(base.x, base.y, base.w, base.h, 4);
+    const points: MaskPoint[] = [];
+    for (const p of mask.points ?? []) {
+      const x = clamp01(p.x);
+      const y = clamp01(p.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      points.push(p.id ? { id: p.id, x, y } : { x, y });
     }
-    return syncMaskBBoxFromPoints({ ...base, points });
+    const resolved =
+      points.length < 3
+        ? defaultPolygonInBBox(base.x, base.y, base.w, base.h, 4)
+        : points;
+    return syncMaskBBoxFromPoints({ ...base, points: resolved });
   }
 
   return base;

@@ -14,6 +14,8 @@ type Props = {
   mask: ClipMask;
 };
 
+const MASK_BBOX_CORNERS = ["nw", "ne", "sw", "se"] as const;
+
 /**
  * Overlay handles for editing mask bbox / polygon vertices in composition %.
  * Parent must be `position: relative` covering the preview frame.
@@ -160,7 +162,7 @@ export function MaskHandlesOverlay({ mask }: Props) {
     updateSelectedClipMask({ kind: "polygon", points: pts });
   }
 
-  const corners: Array<"nw" | "ne" | "sw" | "se"> = ["nw", "ne", "sw", "se"];
+  const corners = MASK_BBOX_CORNERS;
   const cornerPos: Record<(typeof corners)[number], { left: string; top: string }> = {
     nw: { left: `${m.x * 100}%`, top: `${m.y * 100}%` },
     ne: { left: `${(m.x + m.w) * 100}%`, top: `${m.y * 100}%` },
