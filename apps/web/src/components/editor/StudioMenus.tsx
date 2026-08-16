@@ -13,22 +13,14 @@ import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   DropdownItem,
   DropdownSeparator,
-  StudioDropdown,
 } from "@/components/editor/StudioDropdown";
 import { PosterPickerDialog } from "@/components/editor/PosterPickerDialog";
 import { ProjectsModal } from "@/components/editor/ProjectsModal";
 import { SaveTemplateDialog } from "@/components/editor/SaveTemplateDialog";
+import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
 import { IconMenu } from "@/components/icons";
 import { useProjectStore } from "@/stores/project-store";
-
-export type StudioMenuId =
-  | "proyecto"
-  | "editar"
-  | "ver"
-  | "exportar"
-  | "ayuda"
-  | null;
 
 type Props = {
   onExport: () => void;
@@ -36,13 +28,16 @@ type Props = {
   variant?: "rail" | "bottom";
 };
 
-const MENUS: Array<{ id: Exclude<StudioMenuId, null>; label: string }> = [
-  { id: "proyecto", label: "Proyecto" },
-  { id: "editar", label: "Editar" },
-  { id: "ver", label: "Ver" },
-  { id: "exportar", label: "Exportar" },
-  { id: "ayuda", label: "Ayuda" },
-];
+function MenuSectionLabel({ children }: { children: string }) {
+  return (
+    <p
+      role="presentation"
+      className="px-3 pb-1 pt-2 text-base font-medium uppercase tracking-wide text-muted"
+    >
+      {children}
+    </p>
+  );
+}
 
 export function StudioMenus({ onExport, variant = "rail" }: Props) {
   const project = useProjectStore((s) => s.project);
@@ -67,27 +62,16 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const flyoutRef = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<StudioMenuId>(null);
-  const [nameDraft, setNameDraft] = useState(project?.name ?? "");
-  const [nameMenu, setNameMenu] = useState(menu);
+  const [nuevoOpen, setNuevoOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
   const [posterPickerOpen, setPosterPickerOpen] = useState(false);
   const [menusOpen, setMenusOpen] = useState(false);
 
-  // Reset draft when opening the project menu (React "adjust state during render").
-  if (menu !== nameMenu) {
-    setNameMenu(menu);
-    if (menu === "proyecto") setNameDraft(project?.name ?? "");
-  }
-
   function close() {
-    setMenu(null);
+    setNuevoOpen(false);
     setMenusOpen(false);
-  }
-
-  function closeSubmenu() {
-    setMenu(null);
   }
 
   const closeEvent = useEffectEvent(close);
@@ -119,19 +103,58 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
   useLayoutEffect(() => {
     if (!menusOpen) return;
     positionFlyoutEvent();
-  }, [menusOpen, variant]);
+  }, [menusOpen, variant, nuevoOpen, project]);
 
   useEffect(() => {
     if (!menusOpen) return;
 
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      if (menu) {
-        setMenu(null);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (nuevoOpen) {
+          setNuevoOpen(false);
+          return;
+        }
+        closeEvent();
         return;
       }
-      closeEvent();
+
+      const panel = flyoutRef.current;
+      if (!panel) return;
+      // Only navigate top-level items (ignore Nuevo submenu panel).
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>(':scope [role="menuitem"]'),
+      ).filter((el) => !el.closest(`#${CSS.escape(`${baseId}-nuevo-menu`)}`));
+      if (items.length === 0) return;
+      const currentIndex = items.findIndex((el) => el === document.activeElement);
+
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[0]
+            : items[(currentIndex + 1) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        const next =
+          currentIndex < 0
+            ? items[items.length - 1]
+            : items[(currentIndex - 1 + items.length) % items.length];
+        next?.focus();
+        return;
+      }
+      if (e.key === "Home") {
+        e.preventDefault();
+        items[0]?.focus();
+        return;
+      }
+      if (e.key === "End") {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      }
     }
 
     function onPointer(e: MouseEvent) {
@@ -151,6 +174,10 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
     window.addEventListener("scroll", onReposition, true);
     const t = window.setTimeout(() => {
       window.addEventListener("mousedown", onPointer);
+      const first = flyoutRef.current?.querySelector<HTMLElement>(
+        '[role="menuitem"]',
+      );
+      first?.focus();
     }, 0);
     return () => {
       window.clearTimeout(t);
@@ -159,17 +186,10 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
       window.removeEventListener("scroll", onReposition, true);
       window.removeEventListener("mousedown", onPointer);
     };
-  }, [menusOpen, menu]);
+  }, [menusOpen, nuevoOpen, baseId]);
 
   function runAndClose(fn: () => void) {
     fn();
-    close();
-  }
-
-  function renameAndSave() {
-    if (!project || !nameDraft.trim()) return;
-    commit({ ...project, name: nameDraft.trim() });
-    requestSave();
     close();
   }
 
@@ -186,429 +206,367 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
     close();
   }
 
-  function triggerId(id: string) {
-    return `${baseId}-trigger-${id}`;
-  }
-
-  function menuPanelId(id: string) {
-    return `${baseId}-menu-${id}`;
-  }
-
   const flyoutClass =
-    "fixed z-[80] flex min-w-[10rem] flex-col gap-0.5 rounded-md border border-border bg-panel-elevated p-1 shadow-xl";
+    "fixed z-[80] flex max-h-[min(80vh,40rem)] min-w-[14rem] flex-col overflow-y-auto rounded-md border border-border bg-panel-elevated py-1 shadow-xl";
 
   const flyout =
     menusOpen && typeof document !== "undefined"
       ? createPortal(
           <div
             ref={flyoutRef}
+            id={`${baseId}-menu`}
             className={flyoutClass}
-            role="menubar"
+            role="menu"
             aria-label="Menú principal"
           >
-            {MENUS.map(({ id, label }) => (
-              <div key={id} className="relative">
-                <button
-                  type="button"
-                  id={triggerId(id)}
-                  role="menuitem"
-                  aria-haspopup="menu"
-                  aria-expanded={menu === id}
-                  aria-controls={menu === id ? menuPanelId(id) : undefined}
-                  onClick={() => setMenu(menu === id ? null : id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowDown" && menu !== id) {
-                      e.preventDefault();
-                      setMenu(id);
-                    } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                      e.preventDefault();
-                      const idx = MENUS.findIndex((m) => m.id === id);
-                      const next =
-                        e.key === "ArrowRight"
-                          ? MENUS[(idx + 1) % MENUS.length]!
-                          : MENUS[(idx - 1 + MENUS.length) % MENUS.length]!;
-                      setMenu(next.id);
-                      requestAnimationFrame(() => {
-                        document.getElementById(triggerId(next.id))?.focus();
-                      });
-                    }
-                  }}
-                  className={`min-h-10 w-full rounded px-3 py-2 text-left text-xs hover:bg-panel hover:text-foreground ${
-                    menu === id
-                      ? "bg-panel text-foreground"
-                      : "text-muted"
-                  }`}
+            <MenuSectionLabel>Proyecto</MenuSectionLabel>
+            <div className="relative">
+              <button
+                type="button"
+                id={`${baseId}-nuevo-trigger`}
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={nuevoOpen}
+                aria-controls={nuevoOpen ? `${baseId}-nuevo-menu` : undefined}
+                onClick={() => setNuevoOpen((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowRight" || e.key === "Enter") {
+                    e.preventDefault();
+                    setNuevoOpen(true);
+                  } else if (e.key === "ArrowLeft" && nuevoOpen) {
+                    e.preventDefault();
+                    setNuevoOpen(false);
+                  }
+                }}
+                className="flex w-full items-center justify-between px-3 py-2 text-left outline-none hover:bg-panel focus-visible:bg-panel"
+              >
+                <span className="text-xs font-medium text-foreground">
+                  Nuevo
+                </span>
+                <span className="text-base text-muted" aria-hidden>
+                  →
+                </span>
+              </button>
+              {nuevoOpen ? (
+                <div
+                  id={`${baseId}-nuevo-menu`}
+                  role="menu"
+                  aria-labelledby={`${baseId}-nuevo-trigger`}
+                  className="absolute left-full top-0 z-50 ml-1 min-w-[200px] rounded-[var(--panel-radius)] border border-border bg-panel py-1 shadow-xl"
                 >
-                  {label}
-                </button>
+                  <div className="px-1 py-0.5">
+                    <CreateProjectButton
+                      label="En blanco"
+                      onBeforeCreate={close}
+                      className="flex w-full flex-col items-start rounded px-2 py-2 text-left text-xs font-medium hover:bg-panel-elevated disabled:opacity-50"
+                    />
+                  </div>
+                  <DropdownItem
+                    label="Desde plantilla…"
+                    hint="Variables"
+                    onClick={() => {
+                      setPickerOpen(true);
+                      close();
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <DropdownItem
+              label="Guardar"
+              hint="Ctrl+S"
+              onClick={() =>
+                runAndClose(() => {
+                  requestSave();
+                })
+              }
+            />
+            {project ? (
+              <DropdownItem
+                label="Renombrar…"
+                onClick={() => {
+                  setRenameOpen(true);
+                  close();
+                }}
+              />
+            ) : null}
+            <DropdownSeparator />
+            {project ? (
+              <DropdownItem
+                label="Guardar como plantilla…"
+                onClick={() => {
+                  setSaveTemplateOpen(true);
+                  close();
+                }}
+              />
+            ) : null}
+            {project ? (
+              <DropdownItem
+                label="Elegir portada…"
+                hint="Frame del video"
+                onClick={() => {
+                  setPosterPickerOpen(true);
+                  close();
+                }}
+              />
+            ) : null}
+            <DropdownItem
+              label="Abrir…"
+              hint="Lista y ficha"
+              onClick={() =>
+                runAndClose(() => {
+                  openProjectsModal();
+                })
+              }
+            />
+            {project ? (
+              <p className="px-3 py-2 font-mono text-base text-muted">
+                {project.width}×{project.height} · {project.fps} fps
+              </p>
+            ) : null}
 
-                {id === "proyecto" ? (
-                  <StudioDropdown
-                    open={menu === "proyecto"}
-                    onClose={closeSubmenu}
-                    id={menuPanelId("proyecto")}
-                    triggerId={triggerId("proyecto")}
-                    side={variant === "rail" ? "right" : "top"}
-                  >
-                    <div className="px-3 py-2">
-                      <label className="block text-base text-muted">
-                        Nombre
-                        <input
-                          value={nameDraft}
-                          onChange={(e) => setNameDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") renameAndSave();
-                          }}
-                          className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
-                        />
-                      </label>
-                    </div>
-                    <DropdownItem
-                      label="Guardar nombre"
-                      hint="Actualiza el título"
-                      onClick={renameAndSave}
-                    />
-                    <DropdownItem
-                      label="Guardar ahora"
-                      hint="Ctrl+S"
-                      onClick={() =>
-                        runAndClose(() => {
-                          requestSave();
-                        })
-                      }
-                    />
-                    <DropdownSeparator />
-                    <div className="px-1 py-0.5">
-                      <CreateProjectButton
-                        label="En blanco"
-                        className="flex w-full flex-col items-start rounded px-2 py-2 text-left text-xs font-medium hover:bg-panel-elevated disabled:opacity-50"
-                      />
-                    </div>
-                    <DropdownItem
-                      label="Desde plantilla…"
-                      hint="Variables"
-                      onClick={() => {
-                        setPickerOpen(true);
-                        close();
-                      }}
-                    />
-                    {project ? (
-                      <DropdownItem
-                        label="Guardar como plantilla…"
-                        onClick={() => {
-                          setSaveTemplateOpen(true);
-                          close();
-                        }}
-                      />
-                    ) : null}
-                    {project ? (
-                      <DropdownItem
-                        label="Elegir portada…"
-                        hint="Frame del video"
-                        onClick={() => {
-                          setPosterPickerOpen(true);
-                          close();
-                        }}
-                      />
-                    ) : null}
-                    <DropdownItem
-                      label="Proyectos…"
-                      hint="Lista y ficha"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openProjectsModal();
-                        })
-                      }
-                    />
-                    {project ? (
-                      <>
-                        <DropdownSeparator />
-                        <p className="px-3 py-2 font-mono text-base text-muted">
-                          {project.width}×{project.height} · {project.fps} fps
-                        </p>
-                      </>
-                    ) : null}
-                  </StudioDropdown>
-                ) : null}
+            <DropdownSeparator />
+            <MenuSectionLabel>Editar</MenuSectionLabel>
+            <DropdownItem
+              label="Deshacer"
+              hint="Ctrl+Z"
+              onClick={() => {
+                if (past.length) runAndClose(undo);
+                else close();
+              }}
+            />
+            <DropdownItem
+              label="Rehacer"
+              hint="Ctrl+Shift+Z"
+              onClick={() => {
+                if (future.length) runAndClose(redo);
+                else close();
+              }}
+            />
+            <DropdownSeparator />
+            <DropdownItem
+              label="Cortar en playhead"
+              hint="S"
+              onClick={() => runAndClose(splitAtPlayhead)}
+            />
+            <DropdownItem
+              label="Eliminar y compactar pista"
+              hint="Delete · empaqueta clips en la pista"
+              danger
+              onClick={() => runAndClose(deleteContextual)}
+            />
+            <DropdownItem
+              label="Limpiar selección"
+              hint="Esc"
+              onClick={() => runAndClose(clearSelection)}
+            />
+            <DropdownSeparator />
+            <DropdownItem
+              label="Editar foto"
+              hint="/photo"
+              onClick={() =>
+                runAndClose(() => {
+                  window.location.assign("/photo");
+                })
+              }
+            />
+            <DropdownItem
+              label="Editar fotograma"
+              hint="Still → /photo"
+              onClick={() => {
+                close();
+                void (async () => {
+                  try {
+                    const { openPlayheadInPhoto } = await import(
+                      "@/lib/editor-photo-actions"
+                    );
+                    await openPlayheadInPhoto((href) => {
+                      window.location.assign(href);
+                    });
+                  } catch (err) {
+                    useProjectStore
+                      .getState()
+                      .setEditorNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo capturar el fotograma",
+                      );
+                  }
+                })();
+              }}
+            />
+            <DropdownItem
+              label="Descargar fotograma"
+              onClick={() => {
+                close();
+                void (async () => {
+                  try {
+                    const { downloadPlayheadStill } = await import(
+                      "@/lib/editor-photo-actions"
+                    );
+                    await downloadPlayheadStill();
+                  } catch (err) {
+                    useProjectStore
+                      .getState()
+                      .setEditorNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo descargar el fotograma",
+                      );
+                  }
+                })();
+              }}
+            />
 
-                {id === "editar" ? (
-                  <StudioDropdown
-                    open={menu === "editar"}
-                    onClose={closeSubmenu}
-                    id={menuPanelId("editar")}
-                    triggerId={triggerId("editar")}
-                    side={variant === "rail" ? "right" : "top"}
-                  >
-                    <DropdownItem
-                      label="Deshacer"
-                      hint="Ctrl+Z"
-                      onClick={() => {
-                        if (past.length) runAndClose(undo);
-                        else close();
-                      }}
-                    />
-                    <DropdownItem
-                      label="Rehacer"
-                      hint="Ctrl+Shift+Z"
-                      onClick={() => {
-                        if (future.length) runAndClose(redo);
-                        else close();
-                      }}
-                    />
-                    <DropdownSeparator />
-                    <DropdownItem
-                      label="Cortar en playhead"
-                      hint="S"
-                      onClick={() => runAndClose(splitAtPlayhead)}
-                    />
-                    <DropdownItem
-                      label="Eliminar y compactar pista"
-                      hint="Delete · empaqueta clips en la pista"
-                      danger
-                      onClick={() => runAndClose(deleteContextual)}
-                    />
-                    <DropdownItem
-                      label="Limpiar selección"
-                      hint="Esc"
-                      onClick={() => runAndClose(clearSelection)}
-                    />
-                    <DropdownSeparator />
-                    <DropdownItem
-                      label="Editar foto"
-                      hint="/photo"
-                      onClick={() =>
-                        runAndClose(() => {
-                          window.location.assign("/photo");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Editar fotograma"
-                      hint="Still → /photo"
-                      onClick={() => {
-                        close();
-                        void (async () => {
-                          try {
-                            const { openPlayheadInPhoto } = await import(
-                              "@/lib/editor-photo-actions"
-                            );
-                            await openPlayheadInPhoto((href) => {
-                              window.location.assign(href);
-                            });
-                          } catch (err) {
-                            useProjectStore
-                              .getState()
-                              .setEditorNotice(
-                                err instanceof Error
-                                  ? err.message
-                                  : "No se pudo capturar el fotograma",
-                              );
-                          }
-                        })();
-                      }}
-                    />
-                    <DropdownItem
-                      label="Descargar fotograma"
-                      onClick={() => {
-                        close();
-                        void (async () => {
-                          try {
-                            const { downloadPlayheadStill } = await import(
-                              "@/lib/editor-photo-actions"
-                            );
-                            await downloadPlayheadStill();
-                          } catch (err) {
-                            useProjectStore
-                              .getState()
-                              .setEditorNotice(
-                                err instanceof Error
-                                  ? err.message
-                                  : "No se pudo descargar el fotograma",
-                              );
-                          }
-                        })();
-                      }}
-                    />
-                  </StudioDropdown>
-                ) : null}
+            <DropdownSeparator />
+            <MenuSectionLabel>Ver</MenuSectionLabel>
+            <DropdownItem
+              label={catalogOpen ? "Ocultar catálogo" : "Mostrar catálogo"}
+              onClick={() => runAndClose(toggleCatalog)}
+            />
+            <DropdownItem
+              label={
+                inspectorOpen ? "Ocultar inspector" : "Mostrar inspector"
+              }
+              onClick={() => runAndClose(toggleInspector)}
+            />
+            <DropdownItem
+              label="Abrir Biblioteca"
+              onClick={() =>
+                runAndClose(() => {
+                  openModule("medios");
+                })
+              }
+            />
+            <DropdownItem
+              label="Abrir IA"
+              onClick={() =>
+                runAndClose(() => {
+                  openModule("ia");
+                })
+              }
+            />
+            <DropdownItem
+              label="Abrir Subs"
+              onClick={() =>
+                runAndClose(() => {
+                  openModule("texto");
+                })
+              }
+            />
+            <DropdownItem
+              label="Abrir Mockups"
+              onClick={() =>
+                runAndClose(() => {
+                  openModule("mockups");
+                })
+              }
+            />
+            <DropdownItem
+              label="Abrir Photo"
+              hint="/photo"
+              onClick={() => {
+                close();
+                window.location.assign("/photo");
+              }}
+            />
+            <DropdownItem
+              label="Pantalla completa (app)"
+              onClick={() => void toggleFullscreen()}
+            />
 
-                {id === "ver" ? (
-                  <StudioDropdown
-                    open={menu === "ver"}
-                    onClose={closeSubmenu}
-                    id={menuPanelId("ver")}
-                    triggerId={triggerId("ver")}
-                    side={variant === "rail" ? "right" : "top"}
-                  >
-                    <DropdownItem
-                      label={
-                        catalogOpen ? "Ocultar catálogo" : "Mostrar catálogo"
-                      }
-                      onClick={() => runAndClose(toggleCatalog)}
-                    />
-                    <DropdownItem
-                      label={
-                        inspectorOpen ? "Ocultar inspector" : "Mostrar inspector"
-                      }
-                      onClick={() => runAndClose(toggleInspector)}
-                    />
-                    <DropdownItem
-                      label="Abrir Biblioteca"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openModule("medios");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Abrir IA"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openModule("ia");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Abrir Subs"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openModule("texto");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Abrir Mockups"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openModule("mockups");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Abrir Photo"
-                      hint="/photo"
-                      onClick={() => {
-                        close();
-                        window.location.assign("/photo");
-                      }}
-                    />
-                    <DropdownItem
-                      label="Pantalla completa (app)"
-                      onClick={() => void toggleFullscreen()}
-                    />
-                  </StudioDropdown>
-                ) : null}
+            <DropdownSeparator />
+            <MenuSectionLabel>Exportar</MenuSectionLabel>
+            <DropdownItem
+              label="Exportar MP4…"
+              hint="Ctrl+E"
+              onClick={() => runAndClose(onExport)}
+            />
+            <DropdownItem
+              label="Abrir fotograma en Photo"
+              hint="Still"
+              onClick={() => {
+                close();
+                void (async () => {
+                  try {
+                    const { openPlayheadInPhoto } = await import(
+                      "@/lib/editor-photo-actions"
+                    );
+                    await openPlayheadInPhoto((href) => {
+                      window.location.assign(href);
+                    });
+                  } catch (err) {
+                    useProjectStore
+                      .getState()
+                      .setEditorNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo capturar el fotograma",
+                      );
+                  }
+                })();
+              }}
+            />
+            <DropdownItem
+              label="Descargar fotograma"
+              onClick={() => {
+                close();
+                void (async () => {
+                  try {
+                    const { downloadPlayheadStill } = await import(
+                      "@/lib/editor-photo-actions"
+                    );
+                    await downloadPlayheadStill();
+                  } catch (err) {
+                    useProjectStore
+                      .getState()
+                      .setEditorNotice(
+                        err instanceof Error
+                          ? err.message
+                          : "No se pudo descargar el fotograma",
+                      );
+                  }
+                })();
+              }}
+            />
+            <DropdownItem
+              label="Ajustes"
+              onClick={() =>
+                runAndClose(() => {
+                  openModule("ajustes");
+                })
+              }
+            />
 
-                {id === "exportar" ? (
-                  <StudioDropdown
-                    open={menu === "exportar"}
-                    onClose={closeSubmenu}
-                    id={menuPanelId("exportar")}
-                    triggerId={triggerId("exportar")}
-                    side={variant === "rail" ? "right" : "top"}
-                  >
-                    <DropdownItem
-                      label="Exportar MP4…"
-                      hint="Ctrl+E"
-                      onClick={() => runAndClose(onExport)}
-                    />
-                    <DropdownItem
-                      label="Abrir fotograma en Photo"
-                      hint="Still"
-                      onClick={() => {
-                        close();
-                        void (async () => {
-                          try {
-                            const { openPlayheadInPhoto } = await import(
-                              "@/lib/editor-photo-actions"
-                            );
-                            await openPlayheadInPhoto((href) => {
-                              window.location.assign(href);
-                            });
-                          } catch (err) {
-                            useProjectStore
-                              .getState()
-                              .setEditorNotice(
-                                err instanceof Error
-                                  ? err.message
-                                  : "No se pudo capturar el fotograma",
-                              );
-                          }
-                        })();
-                      }}
-                    />
-                    <DropdownItem
-                      label="Descargar fotograma"
-                      onClick={() => {
-                        close();
-                        void (async () => {
-                          try {
-                            const { downloadPlayheadStill } = await import(
-                              "@/lib/editor-photo-actions"
-                            );
-                            await downloadPlayheadStill();
-                          } catch (err) {
-                            useProjectStore
-                              .getState()
-                              .setEditorNotice(
-                                err instanceof Error
-                                  ? err.message
-                                  : "No se pudo descargar el fotograma",
-                              );
-                          }
-                        })();
-                      }}
-                    />
-                    <DropdownItem
-                      label="Ajustes"
-                      onClick={() =>
-                        runAndClose(() => {
-                          openModule("ajustes");
-                        })
-                      }
-                    />
-                  </StudioDropdown>
-                ) : null}
-
-                {id === "ayuda" ? (
-                  <StudioDropdown
-                    open={menu === "ayuda"}
-                    onClose={closeSubmenu}
-                    id={menuPanelId("ayuda")}
-                    triggerId={triggerId("ayuda")}
-                    side={variant === "rail" ? "right" : "top"}
-                  >
-                    <DropdownItem
-                      label="Ir al inicio"
-                      hint="/"
-                      onClick={() =>
-                        runAndClose(() => {
-                          window.location.assign("/");
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Atajos de teclado"
-                      hint="? · Shift+/ · Ctrl+/"
-                      onClick={() =>
-                        runAndClose(() => {
-                          toggleShortcutsHelp();
-                        })
-                      }
-                    />
-                    <DropdownItem
-                      label="Documentación"
-                      hint="/docs"
-                      onClick={() =>
-                        runAndClose(() => {
-                          window.open("/docs", "_blank", "noopener,noreferrer");
-                        })
-                      }
-                    />
-                  </StudioDropdown>
-                ) : null}
-              </div>
-            ))}
+            <DropdownSeparator />
+            <MenuSectionLabel>Ayuda</MenuSectionLabel>
+            <DropdownItem
+              label="Ir al inicio"
+              hint="/"
+              onClick={() =>
+                runAndClose(() => {
+                  window.location.assign("/");
+                })
+              }
+            />
+            <DropdownItem
+              label="Atajos de teclado"
+              hint="? · Shift+/ · Ctrl+/"
+              onClick={() =>
+                runAndClose(() => {
+                  toggleShortcutsHelp();
+                })
+              }
+            />
+            <DropdownItem
+              label="Documentación"
+              hint="/docs"
+              onClick={() =>
+                runAndClose(() => {
+                  window.open("/docs", "_blank", "noopener,noreferrer");
+                })
+              }
+            />
           </div>,
           document.body,
         )
@@ -623,9 +581,10 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
           aria-label="Abrir menú principal"
           aria-expanded={menusOpen}
           aria-haspopup="menu"
+          aria-controls={menusOpen ? `${baseId}-menu` : undefined}
           onClick={() => {
             if (menusOpen) {
-              setMenu(null);
+              setNuevoOpen(false);
               setMenusOpen(false);
             } else {
               setMenusOpen(true);
@@ -646,6 +605,21 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
       {flyout}
 
       <ProjectsModal />
+      <StudioPromptDialog
+        open={renameOpen}
+        title="Renombrar proyecto"
+        label="Nombre"
+        defaultValue={project?.name ?? ""}
+        confirmLabel="Guardar"
+        cancelLabel="Cancelar"
+        onClose={() => setRenameOpen(false)}
+        onConfirm={(value) => {
+          const trimmed = value.trim();
+          if (!project || !trimmed) return;
+          commit({ ...project, name: trimmed });
+          requestSave();
+        }}
+      />
       <TemplatePickerDialog
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}

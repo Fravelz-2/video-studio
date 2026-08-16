@@ -27,6 +27,21 @@ type Level = "ok" | "warn" | "fail";
 
 const counts = { ok: 0, warn: 0, fail: 0 };
 
+/** Hide credentials in doctor output (postgres://user:pass@host/db → host/db). */
+function redactDbLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "(unset)";
+  try {
+    const u = new URL(trimmed);
+    if (!/^postgres(ql)?:$/i.test(u.protocol)) return trimmed;
+    const host = u.hostname || "(host)";
+    const port = u.port && u.port !== "5432" ? `:${u.port}` : "";
+    return `${host}${port}${u.pathname || ""}`;
+  } catch {
+    return trimmed.replace(/\/\/([^/@]+)@/, "//***@");
+  }
+}
+
 function run(
   bin: string,
   args: string[],
@@ -204,7 +219,7 @@ async function checkDatabase(): Promise<void> {
       integrityLimit: 30,
     });
     if (reportHealth.ok && reportHealth.issues.length === 0) {
-      report("ok", `Postgres ready (${reportHealth.dbPath})`);
+      report("ok", `Postgres ready (${redactDbLabel(reportHealth.dbPath)})`);
     } else {
       for (const issue of reportHealth.issues) {
         report(issue.level === "fail" ? "fail" : "warn", issue.message);
@@ -213,7 +228,7 @@ async function checkDatabase(): Promise<void> {
         reportHealth.ok &&
         reportHealth.issues.every((i) => i.level !== "fail")
       ) {
-        report("ok", `Postgres reachable (${reportHealth.dbPath})`);
+        report("ok", `Postgres reachable (${redactDbLabel(reportHealth.dbPath)})`);
       }
     }
     if (!reportHealth.ok) {

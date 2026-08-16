@@ -19,6 +19,13 @@ const DEFAULT_FLAGS: EnvStatusFlags = {
   mediaBackend: "local",
 };
 
+/** Sync peek of cached flags (no network). */
+export function peekEnvStatusFlags(): EnvStatusFlags | null {
+  if (!cached) return null;
+  if (Date.now() - cached.at >= CACHE_MS) return null;
+  return cached.flags;
+}
+
 /** Shared env-status fetch (softDb / cloudParity) with short client TTL. */
 export async function fetchEnvStatusFlags(
   signal?: AbortSignal,
@@ -29,7 +36,8 @@ export async function fetchEnvStatusFlags(
 
   inflight = (async () => {
     try {
-      const res = await apiFetch("/api/env-status", { signal });
+      // lite=1 skips Whisper/ffmpeg/music probes (can take seconds).
+      const res = await apiFetch("/api/env-status?lite=1", { signal });
       if (!res.ok) return DEFAULT_FLAGS;
       const data = (await res.json()) as {
         softDb?: boolean;

@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useState } from "react";
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { Spinner } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 import { withStudioMediaToken } from "@/lib/media-url";
 import {
@@ -148,7 +149,14 @@ export function BackgroundsPanel() {
               className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-6 text-base text-muted hover:border-accent hover:text-accent"
               aria-busy={uploading}
             >
-              {uploading ? "Subiendo…" : "Subir imagen de fondo"}
+              {uploading ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Spinner size="sm" />
+                  Subiendo…
+                </span>
+              ) : (
+                "Subir imagen de fondo"
+              )}
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"

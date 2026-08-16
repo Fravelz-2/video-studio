@@ -11,29 +11,23 @@
 | Python 3.10+ | Optional | Only if using faster-whisper sidecar |
 | GitHub CLI `gh` | Optional | Private repo creation |
 
-## First-time setup (isolated local)
+## First-time setup (default: same data as Vercel)
 
-Postgres + disk on your machine. Data is **not** shared with Vercel.
+No Docker. Local uses Neon + R2 + Firebase like production (see [cloud accounts](../ops/cloud-accounts.md)).
 
 ```bash
 cd /path/to/WEB-Video-Studio
 pnpm install
 cp .env.example .env
-# Set STUDIO_API_TOKEN and NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY (local only; never equal in Vercel prod)
-docker compose -f docker-compose.postgres.yml up -d
+# Fill DATABASE_URL (Neon), R2_*, NEXT_PUBLIC_FIREBASE_* — same values as Vercel
+# Omit NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY (Google cookie auth)
 pnpm db:generate
-pnpm db:push
 pnpm dev              # Next on 127.0.0.1:3000
-pnpm worker           # second terminal
-pnpm doctor:env       # automate env (loads .env); WHISPER_MODE=off for hermetic-only
-pnpm smoke:hermetic   # talking-head + long-clips without ASR
-pnpm test             # node:test suites
-pnpm ci:check         # generate + typecheck + test + lint + build
+# Do NOT run pnpm worker against Neon while Railway is up
+pnpm doctor:env
+pnpm test
+pnpm ci:check
 ```
-
-## Local against production (same account / data)
-
-Point `.env` at prod Firebase + Supabase + R2 (see [cloud accounts](../ops/cloud-accounts.md#local-against-production)). Omit `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY`, run **only** `pnpm dev`, and leave Automate jobs to Railway. Do not run `pnpm worker` against that DB unless Railway is paused and `WORKER_ALLOW_REMOTE_DB=1` is set.
 
 ## Directory expectations
 

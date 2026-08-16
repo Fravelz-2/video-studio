@@ -14,7 +14,11 @@
           "https://video-studio-ria.web.app",
           "https://video-studio-ria.web.app/__/auth/handler",
           "http://localhost",
-          "http://127.0.0.1"
+          "http://localhost:3000",
+          "http://localhost:3000/__/auth/handler",
+          "http://127.0.0.1",
+          "http://127.0.0.1:3000",
+          "http://127.0.0.1:3000/__/auth/handler"
         ]
       }
     }

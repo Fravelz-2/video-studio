@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { InlineLoader } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 
 type PosterSource = {
@@ -98,7 +99,7 @@ export function PosterFramePicker({
   }, [atSec, source?.kind]);
 
   if (!ready) {
-    return <p className="text-base text-muted">Cargando portada…</p>;
+    return <InlineLoader label="Cargando portada…" />;
   }
   if (error || !source) {
     return <p className="text-base text-muted">{error ?? "Sin media."}</p>;

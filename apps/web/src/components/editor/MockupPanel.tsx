@@ -5,6 +5,7 @@ import { OrbitControls, useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 import * as THREE from "three";
 import { EditableNumber } from "@/components/editor/EditableNumber";
+import { Spinner } from "@/components/loading";
 import {
   DEFAULT_MOCKUP_POSE,
   MOCKUP_2D_IDS,
@@ -273,7 +274,14 @@ export function MockupPanel() {
             </li>
           </ul>
           <label className="mt-2 flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border px-3 py-2 text-base text-muted hover:border-accent hover:text-accent">
-            {uploading ? "Subiendo…" : "Subir GLB / GLTF propio"}
+            {uploading ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Spinner size="sm" />
+                Subiendo…
+              </span>
+            ) : (
+              "Subir GLB / GLTF propio"
+            )}
             <input
               type="file"
               accept=".glb,.gltf,model/gltf-binary,model/gltf+json"

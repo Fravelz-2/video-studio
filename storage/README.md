@@ -17,11 +17,11 @@ Runtime media root (`STORAGE_ROOT`). Binaries are gitignored; folders kept via `
 
 ## Persistence (local)
 
-- Canonical DB: Postgres (`DATABASE_URL`, Docker `docker-compose.postgres.yml`).
+- Canonical DB: Neon Postgres (`DATABASE_URL`, same as Vercel).
 - Schema sync: `pnpm db:push`
 - Backup: `pnpm db:backup` → `storage/backups/pg-*.sql`
 - Health: `pnpm doctor:env` (also runs on worker/web startup)
-- Cloud: Supabase Postgres + R2 (`MEDIA_BACKEND=r2`) — see `docs/ops/cloud-accounts.md`.
+- Media: R2 (`MEDIA_BACKEND=r2`) — see `docs/ops/cloud-accounts.md`.
 
 ## Automate tips
 

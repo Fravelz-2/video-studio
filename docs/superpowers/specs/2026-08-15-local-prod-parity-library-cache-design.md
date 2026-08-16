@@ -9,7 +9,7 @@ Develop on localhost with the **same** Google account, Postgres rows, R2 media, 
 
 ## Decisions
 
-1. **Parity profile** — local Next uses prod Firebase + Supabase `DATABASE_URL` + `MEDIA_BACKEND=r2` + `LIBRARY_SOURCE=r2`. No `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` (cookie auth like Vercel).
+1. **Parity profile** — local Next uses prod Firebase + Neon `DATABASE_URL` + `MEDIA_BACKEND=r2` + `LIBRARY_SOURCE=r2`. No `NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY` (cookie auth like Vercel).
 2. **Worker** — default: do not run local worker against remote DB (`WORKER_ALLOW_REMOTE_DB=1` required). Railway owns job claims.
 3. **Library list** — in-process TTL cache (~90s); `Cache-Control: private, max-age=60`; `?refresh=1` bypass; `X-Library-Cache: hit|miss`.
 4. **Library file** — R2: authenticated route redirects 302 to short-lived signed GET; local source still streams. UI keeps library JSON across Medios tab switches.

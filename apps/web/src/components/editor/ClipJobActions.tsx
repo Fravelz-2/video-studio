@@ -3,6 +3,7 @@
 import { MIN_HIGHLIGHT_DURATION_SEC } from "@video-studio/core";
 import { useCallback, useEffect, useState } from "react";
 import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
+import { InlineLoader } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 import { exportApiUrl } from "@/lib/media-url";
 
@@ -135,7 +136,7 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
   if (status !== "awaiting_review" && status !== "completed") return null;
 
   if (!job && !error) {
-    return <p className="mt-1 text-base text-muted">Cargando artefactos…</p>;
+    return <InlineLoader label="Cargando artefactos…" className="mt-1" />;
   }
 
   return (

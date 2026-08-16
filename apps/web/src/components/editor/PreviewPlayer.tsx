@@ -19,6 +19,7 @@ import { PlaybackSpeedControl } from "@/components/editor/PlaybackSpeedControl";
 import { TimecodeInput } from "@/components/editor/TimecodeInput";
 import { formatTimecode } from "@/lib/timecode";
 import { mediaApiUrl } from "@/lib/media-url";
+import { useRequestNavigate } from "@/components/editor/UnsavedLeaveGuard";
 import {
   downloadPlayheadStill,
   openPlayheadInPhoto,
@@ -276,6 +277,7 @@ function MediaSourcePreview({ source }: { source: MediaPreviewSource }) {
 
 export function PreviewPlayer() {
   const router = useRouter();
+  const requestNavigate = useRequestNavigate();
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
   const playhead = useProjectStore((s) => s.playhead);
@@ -1015,7 +1017,9 @@ export function PreviewPlayer() {
                   try {
                     setStillBusy(true);
                     useProjectStore.setState({ playing: false });
-                    await openPlayheadInPhoto((href) => router.push(href));
+                    await openPlayheadInPhoto((href) =>
+                      requestNavigate(() => router.push(href)),
+                    );
                   } catch (err) {
                     setEditorNotice(
                       err instanceof Error

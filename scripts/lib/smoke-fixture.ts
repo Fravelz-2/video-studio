@@ -68,7 +68,7 @@ export async function ensureSmokeDatabase(_repoRoot?: string): Promise<void> {
   } catch (err) {
     smokeFail(
       "Postgres not ready",
-      `Run: docker compose -f docker-compose.postgres.yml up -d && pnpm db:push\n${err instanceof Error ? err.message : err}`,
+      `Set DATABASE_URL (Neon) and run pnpm db:push\n${err instanceof Error ? err.message : err}`,
     );
   }
 }

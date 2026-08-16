@@ -20,7 +20,12 @@ export async function proxy(req: NextRequest) {
   }
 
   const path = req.nextUrl.pathname;
-  if (path === "/api/auth/session") {
+  // Public: session cookie write, Firebase helper, readiness flags (no user data).
+  if (
+    path === "/api/auth/session" ||
+    path === "/api/firebase-init" ||
+    path === "/api/env-status"
+  ) {
     return NextResponse.next();
   }
 

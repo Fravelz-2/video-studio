@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
+import { UnsavedLeaveGuard } from "@/components/editor/UnsavedLeaveGuard";
+import { PageLoader } from "@/components/loading";
 import { useSoftDb } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
 import { autosaveDebounceMs } from "@/lib/job-poll";
@@ -72,7 +74,11 @@ function buildPayload() {
 }
 
 export function EditorClient(props: Props) {
-  return <EditorMain {...props} />;
+  return (
+    <UnsavedLeaveGuard routeProjectId={props.projectId}>
+      <EditorMain {...props} />
+    </UnsavedLeaveGuard>
+  );
 }
 
 function EditorMain({ projectId }: Props) {
@@ -288,18 +294,6 @@ function EditorMain({ projectId }: Props) {
     void saveNowRef.current();
   }, [saveRequestNonce]);
 
-  useEffect(() => {
-    function onBeforeUnload(e: BeforeUnloadEvent) {
-      const status = useProjectStore.getState().saveStatus;
-      if (status === "dirty" || status === "error" || status === "saving") {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    }
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
-
   if (loadError) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-center">
@@ -316,11 +310,7 @@ function EditorMain({ projectId }: Props) {
   }
 
   if (!project) {
-    return (
-      <div className="flex h-dvh items-center justify-center bg-background text-muted">
-        Cargando editor…
-      </div>
-    );
+    return <PageLoader label="Cargando editor…" />;
   }
 
   return (

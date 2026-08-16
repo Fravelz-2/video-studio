@@ -24,7 +24,7 @@ function assertWorkerDbAllowed(): void {
   }
   console.error(
     "[worker] DATABASE_URL looks remote. Refusing to start (dual claim with Railway).\n" +
-      "  Pause Railway, then set WORKER_ALLOW_REMOTE_DB=1, or use local Postgres for worker work.\n" +
+      "  Pause Railway, then set WORKER_ALLOW_REMOTE_DB=1.\n" +
       "  See docs/ops/cloud-accounts.md § Local against production.",
   );
   process.exit(1);
@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   });
   if (!health.ok) {
     console.error("[worker] persistence unhealthy:\n" + formatLocalHealthReport(health));
-    console.error("[worker] Fix: docker compose -f docker-compose.postgres.yml up -d && pnpm db:push");
+    console.error("[worker] Fix: set DATABASE_URL (Neon) and run pnpm db:push");
     process.exit(1);
   }
   if (health.issues.length > 0) {

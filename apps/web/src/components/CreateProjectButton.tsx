@@ -2,16 +2,20 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Spinner } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 
 type Props = {
   className?: string;
   label?: string;
+  /** Called before the create request (e.g. close menus). */
+  onBeforeCreate?: () => void;
 };
 
 export function CreateProjectButton({
   className,
   label = "Nuevo proyecto",
+  onBeforeCreate,
 }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -26,6 +30,7 @@ export function CreateProjectButton({
         aria-label={busy ? "Creando proyecto" : label}
         className={className}
         onClick={() => {
+          onBeforeCreate?.();
           void (async () => {
             setBusy(true);
             setError(null);
@@ -45,7 +50,14 @@ export function CreateProjectButton({
           })();
         }}
       >
-        {busy ? "Creando…" : label}
+        {busy ? (
+          <span className="inline-flex items-center gap-1.5">
+            <Spinner size="sm" />
+            Creando…
+          </span>
+        ) : (
+          label
+        )}
       </button>
       {error ? (
         <span role="alert" aria-live="assertive" className="mt-0.5 px-2 text-base text-danger">

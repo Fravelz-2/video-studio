@@ -26,6 +26,7 @@ const scriptSrc = [
   "'unsafe-inline'",
   "'wasm-unsafe-eval'",
   "blob:",
+  "https://accounts.google.com",
   ...(isDev ? ["'unsafe-eval'"] : []),
 ].join(" ");
 
@@ -61,11 +62,13 @@ const securityHeaders = [
       "media-src 'self' blob: https://*.r2.cloudflarestorage.com",
       "font-src 'self' data:",
       `connect-src ${connectSrc}`,
-      "frame-src https://accounts.google.com https://*.firebaseapp.com https://apis.google.com",
+      // 'self' required: same-origin authDomain loads /__/auth/iframe for Google redirect.
+      "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://apis.google.com",
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      // Google redirect starts with a form POST from the login page / auth helper.
+      "form-action 'self' https://accounts.google.com https://*.google.com https://*.firebaseapp.com",
     ].join("; "),
   },
 ];
@@ -110,9 +113,13 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         {
-          // Proxy Firebase Auth helper onto the app origin (redirect storage).
+          // Firebase Auth helper + init.json (popup/iframe + optional proxy).
           source: "/__/auth/:path*",
           destination: `https://${projectId}.firebaseapp.com/__/auth/:path*`,
+        },
+        {
+          source: "/__/firebase/init.json",
+          destination: "/api/firebase-init",
         },
       ],
     };
@@ -139,12 +146,40 @@ const nextConfig: NextConfig = {
       },
       {
         // After catch-all so this wins for /login (last same-name header wins).
+        // COEP credentialless + COOP same-origin break Firebase Google popup
+        // (auth/internal-error). Login must opt out of both.
         source: "/login",
         headers: [
-          { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+          { key: "Cross-Origin-Embedder-Policy", value: "unsafe-none" },
           {
             key: "Cross-Origin-Opener-Policy",
             value: "same-origin-allow-popups",
+          },
+        ],
+      },
+      {
+        // Firebase Auth helper is rewritten onto this origin. Catch-all CSP
+        // (frame-ancestors 'none') + COOP/COEP break the auth iframe/handler.
+        source: "/__/auth/:path*",
+        headers: [
+          { key: "Cross-Origin-Embedder-Policy", value: "unsafe-none" },
+          {
+            key: "Cross-Origin-Opener-Policy",
+            value: "same-origin-allow-popups",
+          },
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://www.google.com https://apis.google.com",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: https:",
+              "connect-src 'self' https://*.googleapis.com https://*.google.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+              "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://apis.google.com https://www.google.com",
+              "frame-ancestors 'self'",
+              "base-uri 'self'",
+              "form-action 'self' https://accounts.google.com https://*.google.com",
+            ].join("; "),
           },
         ],
       },

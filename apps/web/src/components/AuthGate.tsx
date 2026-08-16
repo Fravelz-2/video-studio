@@ -2,9 +2,10 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { PageLoader } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
-import { fetchEnvStatusFlags } from "@/hooks/useSoftDb";
-import { meCacheTtlMs } from "@/lib/job-poll";
+import { peekEnvStatusFlags } from "@/hooks/useSoftDb";
+import { ME_CACHE_TTL_MS, meCacheTtlMs } from "@/lib/job-poll";
 
 type MeUser = {
   id: string;
@@ -72,17 +73,23 @@ export function useAccount(): MePayload | null {
   return useContext(AccountContext);
 }
 
+function peekFreshMe(): MePayload | null {
+  if (!meCache) return null;
+  if (Date.now() - meCache.at >= ME_CACHE_TTL_MS) return null;
+  return meCache.me;
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [me, setMe] = useState<MePayload | null>(null);
+  const [me, setMe] = useState<MePayload | null>(() => peekFreshMe());
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
-      const softDb = (await fetchEnvStatusFlags(controller.signal)).softDb;
-      if (controller.signal.aborted) return;
+      // softDb only tweaks me-cache TTL — never block first paint on env-status.
+      const softDb = peekEnvStatusFlags()?.softDb ?? false;
       try {
         const result = await loadAccount(controller.signal, softDb);
         if (controller.signal.aborted) return;
@@ -112,11 +119,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
   if (!me) {
-    return (
-      <div className="flex h-dvh items-center justify-center bg-background text-muted">
-        Cargando cuenta…
-      </div>
-    );
+    return <PageLoader label="Cargando cuenta…" />;
   }
   return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>;
 }

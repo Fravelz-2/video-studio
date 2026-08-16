@@ -39,17 +39,18 @@
 ## Environment variables
 
 ```bash
-DATABASE_URL="postgresql://studio:studio@127.0.0.1:5432/video_studio"
+DATABASE_URL="postgresql://…-pooler….neon.tech/neondb?sslmode=require"
 STORAGE_ROOT="./storage"
-MEDIA_BACKEND="local"         # local | r2
+MEDIA_BACKEND="r2"            # local | r2
+LIBRARY_SOURCE="r2"
 MAX_UPLOAD_BYTES="524288000"
 NEXT_PUBLIC_SITE_URL="http://localhost:3000"
 FFMPEG_PATH="ffmpeg"
 FFPROBE_PATH="ffprobe"
 WHISPER_MODE="local"          # local | off
-STUDIO_API_TOKEN="…"          # n8n / local machine token
-NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY="…"  # local only; omit on Vercel
-# NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY — Google auth
+STUDIO_API_TOKEN="…"          # n8n / machine token
+# Omit NEXT_PUBLIC_STUDIO_PUBLISHABLE_KEY (Google cookie auth like Vercel)
+# NEXT_PUBLIC_FIREBASE_* — Google auth (see .env.example)
 ```
 
 ## UI

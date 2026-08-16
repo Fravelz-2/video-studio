@@ -16,6 +16,7 @@ import {
   timelineUsesClientOnlyVisuals,
 } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
+import { ProgressBar, Spinner } from "@/components/loading";
 
 function formatRange(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -212,14 +213,21 @@ export function ClientExportPanel({
         type="button"
         disabled={busy}
         onClick={() => void runExport()}
-        className="w-full rounded-md bg-accent py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-accent py-1.5 text-xs font-semibold text-white disabled:opacity-40"
       >
+        {busy ? <Spinner size="sm" className="border-white border-r-transparent" /> : null}
         {busy
           ? `${message || "Exportando…"} ${progress}%`
           : rangeActive
             ? `Descargar (${exportDuration.toFixed(1)}s)`
           : `Descargar MP4 (${exportDuration.toFixed(1)}s)`}
       </button>
+      {busy ? (
+        <ProgressBar
+          value={progress}
+          label={message || "Exportando…"}
+        />
+      ) : null}
       {busy ? (
         <button
           type="button"

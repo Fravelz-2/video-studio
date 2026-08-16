@@ -9,6 +9,8 @@ import {
 import { useRouter } from "next/navigation";
 import type { TemplateVariable, TemplateVariableValues } from "@video-studio/core";
 import { StudioDialog } from "@/components/editor/StudioDialog";
+import { useRequestNavigate } from "@/components/editor/UnsavedLeaveGuard";
+import { SkeletonGrid, Spinner } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 
 type TemplateListItem = {
@@ -74,6 +76,7 @@ function TemplatePickerBody({
   initialTemplateId: string | null;
 }) {
   const router = useRouter();
+  const requestNavigate = useRequestNavigate();
   const [templates, setTemplates] = useState<TemplateListItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [values, setValues] = useState<TemplateVariableValues>({});
@@ -113,36 +116,45 @@ function TemplatePickerBody({
 
   async function submit() {
     if (!selectedId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const cleaned: TemplateVariableValues = {};
-      for (const v of selected?.variables ?? []) {
-        const raw = values[v.key]?.trim();
-        if (raw) cleaned[v.key] = raw;
-      }
 
-      const res = await apiFetch("/api/projects/from-template", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          templateId: selectedId,
-          values: cleaned,
-        }),
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        throw new Error(body?.error ?? `HTTP ${res.status}`);
+    const createFromTemplate = async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const cleaned: TemplateVariableValues = {};
+        for (const v of selected?.variables ?? []) {
+          const raw = values[v.key]?.trim();
+          if (raw) cleaned[v.key] = raw;
+        }
+
+        const res = await apiFetch("/api/projects/from-template", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            templateId: selectedId,
+            values: cleaned,
+          }),
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as {
+            error?: string;
+          } | null;
+          throw new Error(body?.error ?? `HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as { project: { id: string } };
+        onClose();
+        router.push(`/edit/${data.project.id}`);
+      } catch (e) {
+        setError(
+          e instanceof Error ? e.message : "No se pudo crear el proyecto",
+        );
+        setBusy(false);
       }
-      const data = (await res.json()) as { project: { id: string } };
-      onClose();
-      router.push(`/edit/${data.project.id}`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo crear el proyecto");
-      setBusy(false);
-    }
+    };
+
+    requestNavigate(() => {
+      void createFromTemplate();
+    });
   }
 
   return (
@@ -153,9 +165,7 @@ function TemplatePickerBody({
         </p>
       ) : null}
       {!ready ? (
-        <p className="text-base text-muted" role="status" aria-live="polite">
-          Cargando…
-        </p>
+        <SkeletonGrid count={6} />
       ) : templates.length === 0 ? (
         <p className="text-base text-muted">No hay plantillas disponibles.</p>
       ) : (
@@ -202,9 +212,16 @@ function TemplatePickerBody({
               type="button"
               disabled={busy || !selectedId}
               onClick={() => void submit()}
-              className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {busy ? "Creando…" : "Crear proyecto"}
+              {busy ? (
+                <>
+                  <Spinner size="sm" className="border-white border-r-transparent" />
+                  Creando…
+                </>
+              ) : (
+                "Crear proyecto"
+              )}
             </button>
           </div>
         </div>

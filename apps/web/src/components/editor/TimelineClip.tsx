@@ -367,9 +367,10 @@ export function TimelineClip({
         {clip.label ?? asset?.originalName ?? clip.id.slice(0, 8)}
       </span>
       {preview.status === "pending" || preview.status === "loading" ? (
-        <span className="pointer-events-none absolute bottom-1 right-1.5 z-[1] text-[9px] text-white/70">
-          …
-        </span>
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-1 bottom-1 z-[1] h-1 animate-pulse rounded-sm bg-white/25"
+        />
       ) : null}
       {adjacent ? (
         <span className="pointer-events-none absolute right-0 top-0 text-white/80" />

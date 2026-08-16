@@ -7,19 +7,19 @@ Hybrid web video editor — **automation first**, progressive timeline. Private 
 ```bash
 pnpm install
 cp .env.example .env
-docker compose -f docker-compose.postgres.yml up -d
+# Fill DATABASE_URL (Neon), R2_*, NEXT_PUBLIC_FIREBASE_* — same values as Vercel
 pnpm db:generate
 pnpm db:push
 pnpm db:backup   # pg_dump → storage/backups/
 pnpm dev      # http://localhost:3000 — Automate-first Studio (`/` → IA / Procesar)
-pnpm worker   # second terminal — FFmpeg/AI jobs
+# Do NOT run `pnpm worker` against Neon while Railway is up
 pnpm doctor
 pnpm ci:check  # same checks as GitHub Actions (generate + typecheck + lint + build)
 ```
 
 Requires **Node 22+**, **pnpm**, and **FFmpeg** on PATH.
 
-Local data: Postgres + `storage/` media (`MEDIA_BACKEND=local`). Cloud: Supabase + R2 + Railway worker — see [`docs/ops/cloud-accounts.md`](docs/ops/cloud-accounts.md). UI uploads use `sign` → PUT → `complete` when `MEDIA_BACKEND=r2`.
+Local ↔ prod parity: Neon Postgres + Firebase Auth + R2 (`MEDIA_BACKEND=r2`) — see [`docs/ops/cloud-accounts.md`](docs/ops/cloud-accounts.md). UI uploads use `sign` → PUT → `complete` when `MEDIA_BACKEND=r2`.
 
 Optional captions (P3+): `pip install -r apps/worker/python/requirements.txt`
 (faster-whisper + opencv for face-aware vertical crop).

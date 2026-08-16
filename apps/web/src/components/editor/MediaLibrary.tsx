@@ -22,6 +22,7 @@ import {
 } from "@/components/editor/ResourcesBrowser";
 import { StudioConfirmDialog } from "@/components/editor/StudioConfirmDialog";
 import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
+import { SkeletonGrid, Spinner } from "@/components/loading";
 import {
   useAssetDraggable,
   useLibraryFolderDropTarget,
@@ -923,7 +924,7 @@ export function MediaLibrary({ projectId }: Props) {
       ) : tab === "recursos" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
           {libraryLoading ? (
-            <p className="text-base text-muted">Cargando recursos…</p>
+            <SkeletonGrid count={6} />
           ) : null}
           {!libraryLoading && libraryError && !library ? (
             <div className="rounded-md border border-danger/40 bg-danger/5 px-3 py-3">
@@ -979,8 +980,15 @@ export function MediaLibrary({ projectId }: Props) {
               }`}
             >
               <IconUpload className="h-8 w-8 opacity-70" />
-              <p className="text-sm font-medium text-foreground">
-                {importing ? "Importando…" : "Arrastra media aquí"}
+              <p className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+                {importing ? (
+                  <>
+                    <Spinner size="sm" />
+                    Importando…
+                  </>
+                ) : (
+                  "Arrastra media aquí"
+                )}
               </p>
               <p className="text-base">
                 Video, audio o imagen · o haz clic para elegir
@@ -1099,8 +1107,17 @@ export function MediaLibrary({ projectId }: Props) {
                 onClick={() => inputRef.current?.click()}
                 className="flex w-full items-center justify-center gap-2 rounded-md border border-dashed border-border py-2 text-base text-muted hover:border-accent hover:text-accent"
               >
-                <IconUpload className="h-4 w-4" />
-                {importing ? "Importando…" : "Importar"}
+                {importing ? (
+                  <>
+                    <Spinner size="sm" />
+                    Importando…
+                  </>
+                ) : (
+                  <>
+                    <IconUpload className="h-4 w-4" />
+                    Importar
+                  </>
+                )}
               </button>
             </>
           )}

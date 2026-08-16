@@ -25,7 +25,7 @@ function probeFasterWhisper(): Promise<boolean> {
     const t = setTimeout(() => {
       child.kill("SIGKILL");
       finish(false);
-    }, 4000);
+    }, 1500);
     child.on("error", () => {
       clearTimeout(t);
       finish(false);
@@ -37,8 +37,40 @@ function probeFasterWhisper(): Promise<boolean> {
   });
 }
 
-/** Readiness hints for Automate home + soft-DB / cloud parity flags. */
-export async function GET() {
+function mediaBackendFlag(): "local" | "r2" {
+  return (process.env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2"
+    ? "r2"
+    : "local";
+}
+
+function tipFor(cloudParity: boolean, softDb: boolean): string {
+  if (cloudParity) {
+    return softDb
+      ? "Conectado a producción (soft-DB on) — menos autosave/polls. SOFT_DB=0 para apagar."
+      : "Conectado a producción — no ejecutes `pnpm worker` si Railway está activo.";
+  }
+  return "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.";
+}
+
+/**
+ * Readiness hints for Automate home + soft-DB / cloud parity flags.
+ * `?lite=1` returns only env flags (no fs/python probes) for fast AuthGate/softDb.
+ */
+export async function GET(req: Request) {
+  const lite = new URL(req.url).searchParams.get("lite") === "1";
+  const mediaBackend = mediaBackendFlag();
+  const cloudParity = isCloudParityEnv();
+  const softDb = isSoftDbEnv();
+
+  if (lite) {
+    return NextResponse.json({
+      mediaBackend,
+      cloudParity,
+      softDb,
+      tip: tipFor(cloudParity, softDb),
+    });
+  }
+
   let bedMusicReady = false;
   let bedMusicFile: string | null = null;
   try {
@@ -69,16 +101,10 @@ export async function GET() {
 
   const whisperMode = (process.env.WHISPER_MODE ?? "local").toLowerCase();
   let whisperReady = whisperMode === "off";
-  if (whisperMode !== "off") {
+  // Serverless / Vercel: never spawn Python — can hang up to the probe timeout.
+  if (whisperMode !== "off" && !process.env.VERCEL) {
     whisperReady = await probeFasterWhisper();
   }
-
-  const mediaBackend =
-    (process.env.MEDIA_BACKEND ?? "local").trim().toLowerCase() === "r2"
-      ? "r2"
-      : "local";
-  const cloudParity = isCloudParityEnv();
-  const softDb = isSoftDbEnv();
 
   return NextResponse.json({
     bedMusicReady,
@@ -90,10 +116,6 @@ export async function GET() {
     mediaBackend,
     cloudParity,
     softDb,
-    tip: cloudParity
-      ? softDb
-        ? "Conectado a producción (soft-DB on) — menos autosave/polls. SOFT_DB=0 para apagar."
-        : "Conectado a producción — no ejecutes `pnpm worker` si Railway está activo."
-      : "Run `pnpm doctor:env` and `pnpm worker` for the full Automate path.",
+    tip: tipFor(cloudParity, softDb),
   });
 }

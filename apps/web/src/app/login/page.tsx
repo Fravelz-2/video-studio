@@ -1,14 +1,18 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   GoogleAuthProvider,
-  getRedirectResult,
-  signInWithRedirect,
+  signInWithCredential,
 } from "firebase/auth";
+import { PageLoader } from "@/components/loading";
 import { getFirebaseAuth } from "@/lib/firebase/client";
 import { firebaseAuthConfigured } from "@/lib/firebase/config";
+import {
+  googleGisConfigured,
+  requestGoogleAccessToken,
+} from "@/lib/firebase/google-gis";
 import { safeRelativeNext } from "@/lib/safe-next";
 
 async function establishSession(idToken: string): Promise<string | null> {
@@ -29,60 +33,18 @@ function LoginForm() {
   const router = useRouter();
   const nextFromQuery = safeRelativeNext(search.get("next"));
   const [error, setError] = useState<string | null>(null);
-  // Start busy only when Firebase can complete a redirect (avoid sync setState in effect).
-  const [busy, setBusy] = useState(() => Boolean(getFirebaseAuth()));
-
-  // COOP: same-origin breaks signInWithPopup — use redirect + complete here.
-  useEffect(() => {
-    const auth = getFirebaseAuth();
-    if (!auth) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const result = await getRedirectResult(auth);
-        if (cancelled) return;
-        if (result?.user) {
-          const stored =
-            typeof sessionStorage !== "undefined"
-              ? sessionStorage.getItem("studio_login_next")
-              : null;
-          if (stored) sessionStorage.removeItem("studio_login_next");
-          const dest = safeRelativeNext(stored || nextFromQuery);
-          const idToken = await result.user.getIdToken();
-          const err = await establishSession(idToken);
-          if (cancelled) return;
-          if (err) {
-            setError(err);
-            setBusy(false);
-            return;
-          }
-          router.replace(dest);
-          return;
-        }
-      } catch (e) {
-        if (!cancelled) {
-          const err = e as { code?: string; message?: string; customData?: unknown };
-          const detail =
-            err?.code || err?.message
-              ? `${err.message || "Error"}${err.code ? ` (${err.code})` : ""}`
-              : e instanceof Error
-                ? e.message
-                : "Error al iniciar sesión";
-          setError(detail);
-        }
-      } finally {
-        if (!cancelled) setBusy(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [nextFromQuery, router]);
+  const [busy, setBusy] = useState(false);
 
   async function signInGoogle() {
     if (!firebaseAuthConfigured()) {
       setError(
         "Firebase Auth no está configurado. Faltan NEXT_PUBLIC_FIREBASE_* en el entorno.",
+      );
+      return;
+    }
+    if (!googleGisConfigured()) {
+      setError(
+        "Falta NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID (cliente OAuth web de Google).",
       );
       return;
     }
@@ -94,11 +56,27 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      // Persist next across the Google redirect hop.
-      sessionStorage.setItem("studio_login_next", nextFromQuery);
-      await signInWithRedirect(auth, new GoogleAuthProvider());
+      // GIS popup (Google) + Firebase credential — skips Firebase auth iframe
+      // that Firefox Enhanced Tracking Protection blocks as auth/internal-error.
+      const accessToken = await requestGoogleAccessToken();
+      const credential = GoogleAuthProvider.credential(null, accessToken);
+      const cred = await signInWithCredential(auth, credential);
+      const err = await establishSession(await cred.user.getIdToken());
+      if (err) {
+        setError(err);
+        setBusy(false);
+        return;
+      }
+      router.replace(nextFromQuery);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error al iniciar sesión");
+      const err = e as { code?: string; message?: string };
+      const detail =
+        err?.code || err?.message
+          ? `${err.message || "Error"}${err.code ? ` (${err.code})` : ""}`
+          : e instanceof Error
+            ? e.message
+            : "Error al iniciar sesión";
+      setError(detail);
       setBusy(false);
     }
   }
@@ -127,13 +105,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-dvh items-center justify-center bg-background text-muted">
-          Cargando…
-        </main>
-      }
-    >
+    <Suspense fallback={<PageLoader label="Cargando…" />}>
       <LoginForm />
     </Suspense>
   );

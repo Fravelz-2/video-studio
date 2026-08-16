@@ -11,6 +11,7 @@ import {
   Mockup3DPreview,
   type Mockup3dStatus,
 } from "@/components/editor/Mockup3DPreview";
+import { InlineLoader } from "@/components/loading";
 import { withStudioMediaToken } from "@/lib/media-url";
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
@@ -558,9 +559,11 @@ export function VideoCanvas({
 
           {show3d && mockup3dStatus === "loading" ? (
             <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[2] flex justify-center">
-              <span className="rounded bg-black/70 px-2 py-1 text-xs text-white/80">
-                Cargando mockup 3D…
-              </span>
+              <InlineLoader
+                compact
+                label="Cargando mockup 3D…"
+                className="rounded bg-black/70 px-2 py-1 text-xs text-white/80"
+              />
             </div>
           ) : null}
           {show3d && mockup3dError ? (

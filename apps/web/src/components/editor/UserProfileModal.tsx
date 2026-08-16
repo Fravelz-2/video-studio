@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { IconUser } from "@/components/icons";
+import { Spinner } from "@/components/loading";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { useUserStore } from "@/stores/user-store";
 import { useAccount } from "@/components/AuthGate";
@@ -91,7 +92,14 @@ export function UserProfileModal() {
                 uploading ? "pointer-events-none opacity-50" : ""
               }`}
             >
-              {uploading ? "Subiendo…" : "Subir foto de perfil"}
+              {uploading ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Spinner size="sm" />
+                  Subiendo…
+                </span>
+              ) : (
+                "Subir foto de perfil"
+              )}
             </label>
             {avatarDataUrl ? (
               <button

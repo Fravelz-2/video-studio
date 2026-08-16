@@ -8,6 +8,7 @@ import { ClipJobActions } from "@/components/editor/ClipJobActions";
 import { StudioDialog } from "@/components/editor/StudioDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
 import { IconCopy, IconTrash2 } from "@/components/icons";
+import { InlineLoader, Skeleton, SkeletonGrid } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
 import { exportApiUrl } from "@/lib/media-url";
@@ -415,6 +416,7 @@ export function ProjectsModal() {
         setProjectsModalDetailId(null);
       }
       if (currentProjectId === id) {
+        useProjectStore.getState().setSaveStatus("idle");
         closeProjectsModal();
         if (remaining[0]) {
           router.push(`/edit/${remaining[0].id}`);
@@ -565,6 +567,7 @@ export function ProjectsModal() {
         );
       }
       if (currentProjectId && deleted.has(currentProjectId)) {
+        useProjectStore.getState().setSaveStatus("idle");
         closeProjectsModal();
         if (remaining[0]) {
           router.push(`/edit/${remaining[0].id}`);
@@ -695,7 +698,17 @@ export function ProjectsModal() {
               ← Volver a la lista
             </button>
             {!detailReady ? (
-              <p className="text-base text-muted">Cargando…</p>
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-start gap-4">
+                  <Skeleton className="aspect-video w-28 shrink-0" />
+                  <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-4 w-56" />
+                    <Skeleton className="h-4 w-32" />
+                  </div>
+                </div>
+                <InlineLoader label="Cargando…" className="sr-only" />
+              </div>
             ) : (
               <>
                 <div className="flex flex-wrap items-start gap-4">
@@ -850,7 +863,7 @@ export function ProjectsModal() {
               />
             ) : null}
             {!templatesReady ? (
-              <p className="text-base text-muted">Cargando…</p>
+              <SkeletonGrid count={6} className="max-h-[55vh] overflow-y-auto" />
             ) : templates.length === 0 ? (
               <p className="text-base text-muted">Aún no hay plantillas.</p>
             ) : (
@@ -977,7 +990,7 @@ export function ProjectsModal() {
               />
             ) : null}
             {!listReady ? (
-              <p className="text-base text-muted">Cargando…</p>
+              <SkeletonGrid count={6} className="max-h-[55vh] overflow-y-auto" />
             ) : list.length === 0 ? (
               <p className="text-base text-muted">Aún no hay proyectos.</p>
             ) : (

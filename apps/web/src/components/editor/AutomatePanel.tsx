@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
+import { ProgressBar, Spinner } from "@/components/loading";
 import { useSoftDb } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
@@ -607,9 +608,16 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
               type="button"
               disabled={homeImporting}
               onClick={() => homeFileRef.current?.click()}
-              className="mt-3 rounded-lg border border-border px-3 py-1.5 text-xs hover:border-accent disabled:opacity-40"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs hover:border-accent disabled:opacity-40"
             >
-              {homeImporting ? "Subiendo…" : "Elegir archivo"}
+              {homeImporting ? (
+                <>
+                  <Spinner size="sm" />
+                  Subiendo…
+                </>
+              ) : (
+                "Elegir archivo"
+              )}
             </button>
             {assets.length > 0 ? (
               <p className="mt-2 font-mono text-base text-muted">
@@ -700,8 +708,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
               void runPipeline();
             }
           }}
-          className="w-full rounded-lg bg-accent py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
         >
+          {busy ? <Spinner size="sm" className="border-white border-r-transparent" /> : null}
           {busy ? "Encolando…" : "Procesar con preset"}
         </button>
         {error ? <p className="text-base text-danger">{error}</p> : null}
@@ -714,6 +723,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 ? ` · TTFPS ${wallClockSec(job)!.toFixed(1)}s`
                 : ""}
             </p>
+            <ProgressBar value={job.progress} label={`Job ${job.status}`} />
             <ul className="space-y-1">
               {job.steps?.map((s) => (
                 <li
@@ -726,6 +736,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                     </span>
                     <span>{Math.round(s.progress)}%</span>
                   </div>
+                  {s.status === "running" || s.status === "queued" ? (
+                    <ProgressBar value={s.progress} className="mt-0.5" />
+                  ) : null}
                   {s.log &&
                   (s.status === "failed" || s.status === "running") ? (
                     <span className="text-muted">{s.log}</span>

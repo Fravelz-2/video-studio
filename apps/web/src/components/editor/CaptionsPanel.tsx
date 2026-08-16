@@ -14,6 +14,7 @@ import {
   runAutoCaptions,
   type TranscribeLanguage,
 } from "@/lib/auto-captions";
+import { ProgressBar, Spinner } from "@/components/loading";
 import {
   STUDIO_CATALOG_ELEMENT_DRAG,
   useCatalogElementDraggable,
@@ -157,6 +158,7 @@ export function CaptionsPanel() {
   const [language, setLanguage] = useState<TranscribeLanguage>("es");
   const [autoBusy, setAutoBusy] = useState(false);
   const [autoMsg, setAutoMsg] = useState<string | null>(null);
+  const [autoProgress, setAutoProgress] = useState<number | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -261,12 +263,17 @@ export function CaptionsPanel() {
     setAutoBusy(true);
     setAutoError(null);
     setAutoMsg(null);
+    setAutoProgress(null);
     try {
       const words = await runAutoCaptions({
         assetId: mediaAsset.id,
         language,
         signal: ac.signal,
-        onProgress: setAutoMsg,
+        onProgress: (msg) => {
+          setAutoMsg(msg);
+          const match = msg.match(/(\d+)\s*%/);
+          setAutoProgress(match ? Number(match[1]) : null);
+        },
       });
       const cues = wordsToCues(words);
       if (!cues.length) {
@@ -277,10 +284,12 @@ export function CaptionsPanel() {
       if (!current) return;
       setProject(applyCaptionClips(current, cuesToCaptionClips(current, cues)));
       setAutoMsg(`${cues.length} cues generados`);
+      setAutoProgress(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setAutoError(err instanceof Error ? err.message : String(err));
       setAutoMsg(null);
+      setAutoProgress(null);
     } finally {
       setAutoBusy(false);
     }
@@ -412,16 +421,25 @@ export function CaptionsPanel() {
                 type="button"
                 disabled={autoBusy || !mediaAsset}
                 onClick={() => void onAutoCaptions()}
-                className="w-full rounded border border-accent bg-accent-soft px-3 py-2 text-xs text-accent disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-accent bg-accent-soft px-3 py-2 text-xs text-accent disabled:opacity-50"
               >
-                {autoBusy ? "Transcribiendo…" : "Generar subtítulos"}
+                {autoBusy ? (
+                  <>
+                    <Spinner size="sm" />
+                    Transcribiendo…
+                  </>
+                ) : (
+                  "Generar subtítulos"
+                )}
               </button>
               {!mediaAsset ? (
                 <p className="text-base text-muted">
                   Añade un vídeo o audio en Medios para poder transcribir.
                 </p>
               ) : null}
-              {autoMsg ? (
+              {autoBusy && autoProgress != null ? (
+                <ProgressBar value={autoProgress} label={autoMsg ?? undefined} />
+              ) : autoMsg ? (
                 <p className="text-base text-muted">{autoMsg}</p>
               ) : null}
               {autoError ? (

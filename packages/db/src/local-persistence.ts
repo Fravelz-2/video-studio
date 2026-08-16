@@ -72,7 +72,7 @@ export async function assertLocalPersistenceHealthy(
       level: requireDb ? "fail" : "warn",
       code: "db-not-postgres",
       message:
-        "DATABASE_URL must be postgresql://… (docker compose -f docker-compose.postgres.yml up -d). See docs/ops/cloud-accounts.md",
+        "DATABASE_URL must be postgresql://… (Neon pooled URL). See docs/ops/cloud-accounts.md",
     });
   } else if (opts.client) {
     try {
