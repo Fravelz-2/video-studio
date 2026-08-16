@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Video Studio
+Comment=Native Linux video studio (offline)
+Exec=video-studio
+Icon=video-studio
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+StartupNotify=true

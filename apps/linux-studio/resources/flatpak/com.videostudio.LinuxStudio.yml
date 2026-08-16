@@ -1,0 +1,24 @@
+app-id: com.videostudio.LinuxStudio
+runtime: org.kde.Platform
+runtime-version: '6.7'
+sdk: org.kde.Sdk
+command: video-studio
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-videos:rw
+  - --filesystem=xdg-download:rw
+  - --filesystem=home
+modules:
+  - name: video-studio
+    buildsystem: simple
+    build-commands:
+      - ./scripts/build-release.sh
+      - install -Dm755 build-release/video-studio /app/bin/video-studio
+      - install -Dm644 resources/video-studio.desktop /app/share/applications/com.videostudio.LinuxStudio.desktop
+    sources:
+      - type: dir
+        path: .

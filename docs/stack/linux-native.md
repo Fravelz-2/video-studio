@@ -37,13 +37,11 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 - Link **dynamically** to system or Flatpak Qt 6 (`libQt6Widgets.so`, etc.).
 - Do not statically link Qt into the binary for distribution.
-- Users may rebuild the UI against a modified Qt; object files / sources for the app are available from this repository (`apps/linux-studio/`).
-- Flatpak: use the KDE/Qt runtime; document rebuild steps in Phase 9.
-
-## Preview backend
-
-**Chosen: libmpv** (Phase 1 spike on this machine). GStreamer discarded. Embed via `MpvWidget` (QOpenGLWidget + `mpv_render_context`); audio `ao=pipewire,pulse,alsa`. Scrub uses proxy ~540p when ready.
+- Users may rebuild the UI against a modified Qt; sources are in `apps/linux-studio/`.
+- Flatpak: `resources/flatpak/com.videostudio.LinuxStudio.yml` + KDE/Qt runtime.
+- Desktop entry: `resources/video-studio.desktop`.
+- Distro notes: `apps/linux-studio/docs/install.md`.
 
 ## CI / Release
 
-`scripts/build-release.sh` runs `cargo test --release` and CMake Release. Wire the same script in branch CI when available.
+`scripts/build-release.sh` runs `cargo test --release` and CMake Release. Use the same script in branch CI.
