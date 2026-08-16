@@ -42,6 +42,30 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 - Desktop entry: `resources/video-studio.desktop`.
 - Distro notes: `apps/linux-studio/docs/install.md`.
 
+## Preview backend
+
+**Chosen: libmpv.** Embed via `MpvWidget`; audio PipeWire. Scrub uses proxy ~540p when ready. Theme: `resources/theme.qss`.
+
+## Mapa web → Qt
+
+| Web | Qt |
+|-----|-----|
+| `StudioShell` | `MainWindow` + gaps + `StudioPanel` frames |
+| `ModuleNav` | Rail botones ES + Export accent |
+| `AutomatePanel` | `AutomatePanel` (presets, jobs, review) |
+| `TimelinePanel` | `TimelineWidget` + toolbar |
+| `PreviewPlayer` / `VideoCanvas` | `MpvWidget` + `CanvasOverlay` |
+| `InspectorPanel` | `InspectorPanel` |
+| Captions / Elements / … | `StudioSidePanels` |
+| `StatusBar` | `QStatusBar` (encoder, dirty, job) |
+| Tokens `globals.css` | `resources/theme.qss` |
+
+## Instalación usuario
+
+```bash
+./scripts/build-release.sh && ./scripts/install-user.sh
+```
+
 ## CI / Release
 
 `scripts/build-release.sh` runs `cargo test --release` and CMake Release. Use the same script in branch CI.
