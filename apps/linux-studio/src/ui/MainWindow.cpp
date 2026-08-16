@@ -1,5 +1,6 @@
 #include "ui/MainWindow.h"
 #include "ui/AutomatePanel.h"
+#include "ui/TimelineWidget.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 
@@ -46,7 +47,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   railLay->addStretch();
   root->addWidget(rail);
 
-  auto *split = new QSplitter(Qt::Horizontal, central);
+  auto *mainCol = new QWidget(central);
+  auto *mainLay = new QVBoxLayout(mainCol);
+  auto *split = new QSplitter(Qt::Horizontal, mainCol);
 
   // Media panel
   auto *mediaPanel = new QWidget(split);
@@ -78,7 +81,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_automate = new AutomatePanel(split);
   split->addWidget(m_automate);
 
-  root->addWidget(split, 1);
+  mainLay->addWidget(split, 1);
+  m_timeline = new TimelineWidget(mainCol);
+  mainLay->addWidget(m_timeline);
+  root->addWidget(mainCol, 1);
   setCentralWidget(central);
 
   connect(importBtn, &QPushButton::clicked, this, &MainWindow::onImport);
@@ -93,6 +99,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(playBtn, &QPushButton::clicked, this, &MainWindow::onPlayPause);
   connect(m_preview, &MpvWidget::positionChanged, this, &MainWindow::onPosition);
   connect(m_preview, &MpvWidget::durationChanged, this, &MainWindow::onDuration);
+  connect(m_timeline, &TimelineWidget::playheadChanged, this,
+          &MainWindow::onTimelinePlayhead);
 
   m_proxyTimer = new QTimer(this);
   connect(m_proxyTimer, &QTimer::timeout, this, &MainWindow::pollProxies);
@@ -165,8 +173,23 @@ void MainWindow::onAssetActivated() {
   if (m_automate)
     m_automate->setSelectedAssetId(id);
   const QString path = EngineBridge::scrubPath(id);
-  if (!path.isEmpty())
+  if (!path.isEmpty()) {
     m_preview->loadFile(path);
+    QVector<TimelineClip> clips;
+    TimelineClip c;
+    c.id = id;
+    c.label = item->text();
+    c.track = 0;
+    c.start = 0;
+    c.duration = 10;
+    clips.push_back(c);
+    m_timeline->setClips(clips);
+  }
+}
+
+void MainWindow::onTimelinePlayhead(double s) {
+  if (m_preview)
+    m_preview->seek(s);
 }
 
 void MainWindow::onScrub(int value) {
@@ -212,6 +235,8 @@ void MainWindow::onPosition(double s) {
   const double dur = m_preview->duration();
   if (dur > 0)
     m_scrub->setValue(static_cast<int>((s / dur) * 1000.0));
+  if (m_timeline)
+    m_timeline->setPlayhead(s);
   m_timeLabel->setText(QStringLiteral("%1 / %2")
                            .arg(QString::number(s, 'f', 1))
                            .arg(QString::number(dur, 'f', 1)));

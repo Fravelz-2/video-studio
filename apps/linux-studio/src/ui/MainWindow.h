@@ -9,6 +9,7 @@ class QLabel;
 class QTimer;
 class MpvWidget;
 class AutomatePanel;
+class TimelineWidget;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -23,6 +24,7 @@ private slots:
   void pollProxies();
   void onPosition(double s);
   void onDuration(double s);
+  void onTimelinePlayhead(double s);
 
 private:
   void refreshAssets();
@@ -35,5 +37,6 @@ private:
   QLabel *m_timeLabel = nullptr;
   QTimer *m_proxyTimer = nullptr;
   AutomatePanel *m_automate = nullptr;
+  TimelineWidget *m_timeline = nullptr;
   bool m_scrubbing = false;
 };

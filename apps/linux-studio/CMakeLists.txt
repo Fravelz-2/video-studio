@@ -44,6 +44,8 @@ add_executable(video-studio
   src/preview/MpvWidget.h
   src/ui/AutomatePanel.cpp
   src/ui/AutomatePanel.h
+  src/ui/TimelineWidget.cpp
+  src/ui/TimelineWidget.h
 )
 
 add_dependencies(video-studio studio_engine_rust)
