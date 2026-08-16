@@ -35,6 +35,8 @@ public:
   void addMarker(double t, const QString &label);
   void setWorkArea(double a, double b);
   QVector<TimelineClip> clips() const { return m_clips; }
+  void setEmptyHint(const QString &text);
+  void applyRazor(double seconds, int track);
 
 signals:
   void playheadChanged(double seconds);
@@ -65,4 +67,5 @@ private:
   bool m_dragging = false;
   QString m_dragId;
   double m_dragOrigin = 0;
+  QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
 };

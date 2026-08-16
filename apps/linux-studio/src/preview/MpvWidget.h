@@ -15,6 +15,7 @@ public:
   void seek(double seconds);
   void setPaused(bool paused);
   void togglePause();
+  void setVolume(double percent); // 0–100
   double duration() const { return m_duration; }
   double position() const { return m_position; }
 

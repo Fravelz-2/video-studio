@@ -137,3 +137,14 @@ void MpvWidget::togglePause() {
   const char *cmd[] = {"cycle", "pause", nullptr};
   mpv_command_async(m_mpv, 0, cmd);
 }
+
+void MpvWidget::setVolume(double percent) {
+  if (!m_mpv)
+    return;
+  double v = percent;
+  if (v < 0)
+    v = 0;
+  if (v > 150)
+    v = 150;
+  mpv_set_property_async(m_mpv, 0, "volume", MPV_FORMAT_DOUBLE, &v);
+}

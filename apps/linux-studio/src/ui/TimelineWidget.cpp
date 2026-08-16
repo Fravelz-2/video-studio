@@ -37,6 +37,31 @@ void TimelineWidget::setWorkArea(double a, double b) {
   update();
 }
 
+void TimelineWidget::setEmptyHint(const QString &text) {
+  m_emptyHint = text;
+  update();
+}
+
+void TimelineWidget::applyRazor(double seconds, int track) {
+  QVector<TimelineClip> next;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track != track || seconds <= c.start + 0.05 || seconds >= c.start + c.duration - 0.05) {
+      next.push_back(c);
+      continue;
+    }
+    TimelineClip left = c;
+    left.duration = seconds - c.start;
+    TimelineClip right = c;
+    right.id = c.id + QStringLiteral("_r");
+    right.start = seconds;
+    right.duration = (c.start + c.duration) - seconds;
+    next.push_back(left);
+    next.push_back(right);
+  }
+  m_clips = next;
+  update();
+}
+
 double TimelineWidget::xToTime(int x) const {
   return (x + m_scroll) / m_pps;
 }
@@ -59,6 +84,11 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
   const int trackH = 36;
   const int header = 22;
   const int tracks = 4;
+
+  if (m_clips.isEmpty()) {
+    p.setPen(QColor(139, 139, 150));
+    p.drawText(rect(), Qt::AlignCenter, m_emptyHint);
+  }
 
   // Ruler
   p.setPen(QColor(90, 90, 100));
@@ -114,6 +144,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   const double t = snapTime(xToTime(event->pos().x()));
   if (m_tool == Razor) {
     const int track = qBound((event->pos().y() - 22) / 36, 0, 3);
+    applyRazor(t, track);
     emit razorAt(t, track);
     return;
   }
