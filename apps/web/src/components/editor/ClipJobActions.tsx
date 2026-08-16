@@ -3,7 +3,7 @@
 import { MIN_HIGHLIGHT_DURATION_SEC } from "@video-studio/core";
 import { useCallback, useEffect, useState } from "react";
 import { handleNumberArrowKey } from "@/components/editor/nudgeNumber";
-import { InlineLoader } from "@/components/loading";
+import { Skeleton } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 import { exportApiUrl } from "@/lib/media-url";
 
@@ -136,7 +136,18 @@ export function ClipJobActions({ jobId, status, onStatusChange }: Props) {
   if (status !== "awaiting_review" && status !== "completed") return null;
 
   if (!job && !error) {
-    return <InlineLoader label="Cargando artefactos…" className="mt-1" />;
+    return (
+      <div
+        className="mt-1.5 space-y-1.5"
+        role="status"
+        aria-live="polite"
+        aria-label="Cargando artefactos"
+      >
+        <Skeleton className="h-3 w-36" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+    );
   }
 
   return (

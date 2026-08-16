@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   FREE_STORAGE_BYTES,
+  PRO_MAX_UPLOAD_BYTES,
   PRO_STORAGE_BYTES,
   assertDurationWithinPlan,
   assertProjectCountWithinPlan,
@@ -41,7 +42,7 @@ describe("getPlanLimits", () => {
     assert.equal(l.concurrentRenders, 3);
     assert.equal(l.maxQueuedJobs, 20);
     assert.equal(l.maxSourceDurationSec, 4 * 3600);
-    assert.equal(l.maxUploadBytes, 2 * 1024 * 1024 * 1024);
+    assert.equal(l.maxUploadBytes, PRO_MAX_UPLOAD_BYTES);
   });
 });
 

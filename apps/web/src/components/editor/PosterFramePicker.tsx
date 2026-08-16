@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { InlineLoader } from "@/components/loading";
+import { Skeleton } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 
 type PosterSource = {
@@ -99,7 +99,20 @@ export function PosterFramePicker({
   }, [atSec, source?.kind]);
 
   if (!ready) {
-    return <InlineLoader label="Cargando portada…" />;
+    return (
+      <div
+        className={`space-y-2 ${className}`}
+        role="status"
+        aria-live="polite"
+        aria-label="Cargando portada"
+      >
+        {!hideLabel ? (
+          <Skeleton className="h-3 w-16" />
+        ) : null}
+        <Skeleton className="mx-auto aspect-[9/16] max-h-56 w-full max-w-[140px]" />
+        <Skeleton className="h-8 w-full" />
+      </div>
+    );
   }
   if (error || !source) {
     return <p className="text-base text-muted">{error ?? "Sin media."}</p>;

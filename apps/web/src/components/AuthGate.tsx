@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { PageLoader } from "@/components/loading";
+import { StudioShellSkeleton } from "@/components/loading";
 import { peekEnvStatusFlags } from "@/hooks/useSoftDb";
 import {
   loadAccount,
@@ -57,7 +57,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
   if (!me) {
-    return <PageLoader label="Cargando cuenta…" />;
+    return <StudioShellSkeleton label="Cargando cuenta…" />;
   }
   return <AccountContext.Provider value={me}>{children}</AccountContext.Provider>;
 }

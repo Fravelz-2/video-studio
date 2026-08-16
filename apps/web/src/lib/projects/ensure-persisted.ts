@@ -15,10 +15,19 @@ function buildPayload() {
   });
 }
 
+async function readApiError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    message?: string;
+  };
+  return body.error || body.message || fallback;
+}
+
 /**
  * Ensures the in-memory project exists in the DB.
  * Drafts (home `/`) get created on first save/upload, then the caller
  * can navigate to `/edit/[id]`.
+ * @throws Error with API message when create is rejected (e.g. plan limit)
  */
 export async function ensureProjectPersisted(): Promise<string | null> {
   const store = useProjectStore.getState();
@@ -33,7 +42,14 @@ export async function ensureProjectPersisted(): Promise<string | null> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name: project.name || "Proyecto sin título" }),
   });
-  if (!createRes.ok) return null;
+  if (!createRes.ok) {
+    throw new Error(
+      await readApiError(
+        createRes,
+        `No se pudo crear el proyecto (${createRes.status})`,
+      ),
+    );
+  }
 
   const data = (await createRes.json()) as { project: { id: string } };
   const newId = data.project.id;

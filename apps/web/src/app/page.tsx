@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { EditorClient } from "@/components/EditorClient";
-import { PageLoader } from "@/components/loading";
+import { StudioShellSkeleton } from "@/components/loading";
 
 export const metadata: Metadata = {
   title: { absolute: "Video Studio" },
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
 
 export default function HomePage() {
   return (
-    <Suspense fallback={<PageLoader label="Cargando Video Studio…" />}>
+    <Suspense fallback={<StudioShellSkeleton label="Cargando Video Studio…" />}>
       <EditorClient />
     </Suspense>
   );

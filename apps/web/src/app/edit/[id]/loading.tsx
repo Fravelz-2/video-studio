@@ -1,5 +1,5 @@
-import { PageLoader } from "@/components/loading";
+import { StudioShellSkeleton } from "@/components/loading";
 
 export default function EditLoading() {
-  return <PageLoader label="Cargando editor…" />;
+  return <StudioShellSkeleton label="Cargando editor…" />;
 }

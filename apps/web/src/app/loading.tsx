@@ -1,5 +1,5 @@
-import { PageLoader } from "@/components/loading";
+import { StudioShellSkeleton } from "@/components/loading";
 
 export default function Loading() {
-  return <PageLoader label="Cargando Video Studio…" />;
+  return <StudioShellSkeleton label="Cargando Video Studio…" />;
 }

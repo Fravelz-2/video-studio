@@ -45,7 +45,12 @@ async function uploadViaMultipart(
   fd.set("projectId", projectId);
   const res = await apiFetch("/api/assets", { method: "POST", body: fd });
   if (!res.ok) {
-    throw new Error(`No se pudo importar el archivo (${res.status})`);
+    const err = (await res.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      err?.error ?? `No se pudo importar el archivo (${res.status})`,
+    );
   }
   const data = (await res.json()) as { asset: UploadedAsset };
   return data.asset;

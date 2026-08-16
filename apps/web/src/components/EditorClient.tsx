@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { StudioShell } from "@/components/editor/StudioShell";
 import { ClientExportDialog } from "@/components/editor/ClientExportDialog";
 import { UnsavedLeaveGuard } from "@/components/editor/UnsavedLeaveGuard";
-import { PageLoader } from "@/components/loading";
+import { StudioShellSkeleton } from "@/components/loading";
 import { useSoftDb } from "@/hooks/useSoftDb";
 import { apiFetch } from "@/lib/api-fetch";
 import { autosaveDebounceMs } from "@/lib/job-poll";
@@ -310,7 +310,7 @@ function EditorMain({ projectId }: Props) {
   }
 
   if (!project) {
-    return <PageLoader label="Cargando editor…" />;
+    return <StudioShellSkeleton label="Cargando editor…" />;
   }
 
   return (

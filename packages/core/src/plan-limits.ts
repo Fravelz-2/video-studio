@@ -29,6 +29,9 @@ export type PlanLimitResult = PlanLimitOk | PlanLimitDenial;
 const GIB = BigInt(1024) * BigInt(1024) * BigInt(1024);
 export const FREE_STORAGE_BYTES = BigInt(25) * GIB;
 export const PRO_STORAGE_BYTES = BigInt(1024) * GIB;
+/** Pro single-file cap — large game captures / long takes. */
+export const PRO_MAX_UPLOAD_BYTES = 10 * 1024 * 1024 * 1024;
+export const FREE_MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
 export function normalizePlan(raw: string | null | undefined): PlanId {
   return String(raw ?? "").trim().toLowerCase() === "pro" ? "pro" : "free";
@@ -44,7 +47,7 @@ export function getPlanLimits(plan: string | null | undefined): PlanLimits {
       concurrentRenders: 3,
       maxQueuedJobs: 20,
       maxSourceDurationSec: 4 * 3600,
-      maxUploadBytes: 2 * 1024 * 1024 * 1024,
+      maxUploadBytes: PRO_MAX_UPLOAD_BYTES,
     };
   }
   return {
@@ -54,7 +57,7 @@ export function getPlanLimits(plan: string | null | undefined): PlanLimits {
     concurrentRenders: 1,
     maxQueuedJobs: 3,
     maxSourceDurationSec: 20 * 60,
-    maxUploadBytes: 500 * 1024 * 1024,
+    maxUploadBytes: FREE_MAX_UPLOAD_BYTES,
   };
 }
 
@@ -143,12 +146,14 @@ export function assertUploadSizeWithinPlan(
 ): PlanLimitResult {
   if (bytes <= limits.maxUploadBytes) return { ok: true };
   const mb = Math.round(limits.maxUploadBytes / (1024 * 1024));
+  const pretty =
+    mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`;
   return {
     ok: false,
     code: "plan_limit",
     plan: limits.plan,
     limit: "upload",
-    message: `Archivo demasiado grande para el plan (${mb} MB máx).`,
+    message: `Archivo demasiado grande para el plan (${pretty} máx).`,
     current: bytes,
   };
 }

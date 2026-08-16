@@ -592,7 +592,7 @@ export function MediaLibrary({ projectId }: Props) {
     try {
       const resolvedId = await resolveProjectId();
       if (!resolvedId) {
-        setLibraryError("No se pudo crear el proyecto");
+        setLibraryError("No hay proyecto cargado");
         return;
       }
       const res = await apiFetch("/api/library/import", {
@@ -655,76 +655,97 @@ export function MediaLibrary({ projectId }: Props) {
     }
   }
 
-  async function onImport(file: File) {
+  async function onImportFiles(fileList: FileList | File[]) {
+    const files = Array.from(fileList).filter((f) => f instanceof File);
+    if (files.length === 0) return;
+
     setImporting(true);
     setImportError(null);
+    const errors: string[] = [];
     try {
       const resolvedId = await resolveProjectId();
       if (!resolvedId) {
-        setImportError("No se pudo crear el proyecto");
+        setImportError("No hay proyecto cargado");
         return;
       }
-      const dataAsset = await uploadProjectAsset({
-        file,
-        projectId: resolvedId,
-        mediaBackend,
-      });
-      let next: EditorAsset = {
-        id: dataAsset.id,
-        kind: dataAsset.kind,
-        originalName: dataAsset.originalName,
-        mimeType: dataAsset.mimeType,
-        bytes: dataAsset.bytes,
-        probe: dataAsset.probe ?? {
-          durationSec: null,
-          width: null,
-          height: null,
-          fps: null,
-          videoCodec: null,
-          audioCodec: null,
-        },
-      };
-      if (
-        next.probe.durationSec == null ||
-        next.probe.width == null ||
-        next.probe.height == null
-      ) {
-        const meta = await probeMediaMeta(next.id, next.kind);
-        next = {
-          ...next,
-          probe: {
-            ...next.probe,
-            durationSec: meta.durationSec ?? next.probe.durationSec,
-            width: meta.width ?? next.probe.width,
-            height: meta.height ?? next.probe.height,
-          },
-        };
-      }
-      const current = useProjectStore.getState().assets;
-      const store = useProjectStore.getState();
-      store.setAssets([next, ...current.filter((a) => a.id !== next.id)]);
 
-      // If canvas is still default landscape and media is portrait → switch to 9:16
-      const proj = store.project;
-      if (
-        proj &&
-        proj.width >= proj.height &&
-        next.probe.width != null &&
-        next.probe.height != null &&
-        next.probe.height > next.probe.width
-      ) {
-        const fmt = formatFromMediaSize(next.probe.width, next.probe.height);
-        store.applyProjectFormat(fmt);
+      for (const file of files) {
+        try {
+          const dataAsset = await uploadProjectAsset({
+            file,
+            projectId: resolvedId,
+            mediaBackend,
+          });
+          let next: EditorAsset = {
+            id: dataAsset.id,
+            kind: dataAsset.kind,
+            originalName: dataAsset.originalName,
+            mimeType: dataAsset.mimeType,
+            bytes: dataAsset.bytes,
+            probe: dataAsset.probe ?? {
+              durationSec: null,
+              width: null,
+              height: null,
+              fps: null,
+              videoCodec: null,
+              audioCodec: null,
+            },
+          };
+          if (
+            next.probe.durationSec == null ||
+            next.probe.width == null ||
+            next.probe.height == null
+          ) {
+            const meta = await probeMediaMeta(next.id, next.kind);
+            next = {
+              ...next,
+              probe: {
+                ...next.probe,
+                durationSec: meta.durationSec ?? next.probe.durationSec,
+                width: meta.width ?? next.probe.width,
+                height: meta.height ?? next.probe.height,
+              },
+            };
+          }
+          const current = useProjectStore.getState().assets;
+          const store = useProjectStore.getState();
+          store.setAssets([next, ...current.filter((a) => a.id !== next.id)]);
+
+          // If canvas is still default landscape and media is portrait → switch to 9:16
+          const proj = store.project;
+          if (
+            proj &&
+            proj.width >= proj.height &&
+            next.probe.width != null &&
+            next.probe.height != null &&
+            next.probe.height > next.probe.width
+          ) {
+            const fmt = formatFromMediaSize(next.probe.width, next.probe.height);
+            store.applyProjectFormat(fmt);
+          }
+
+          if (selectedFolderId) {
+            moveAssetToFolder(next.id, selectedFolderId);
+            setExpandedFolderIds((prev) => ({
+              ...prev,
+              [selectedFolderId]: true,
+            }));
+          }
+          placeAssetOnTimeline(next);
+        } catch (err) {
+          errors.push(
+            `${file.name}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       }
 
-      if (selectedFolderId) {
-        moveAssetToFolder(next.id, selectedFolderId);
-        setExpandedFolderIds((prev) => ({
-          ...prev,
-          [selectedFolderId]: true,
-        }));
+      if (errors.length > 0) {
+        setImportError(
+          errors.length === files.length
+            ? errors.join(" · ")
+            : `Algunos archivos fallaron: ${errors.join(" · ")}`,
+        );
       }
-      placeAssetOnTimeline(next);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -907,11 +928,12 @@ export function MediaLibrary({ projectId }: Props) {
             <input
               ref={inputRef}
               type="file"
+              multiple
               accept="video/*,audio/*,image/*"
               className="hidden"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onImport(f);
+                const list = e.target.files;
+                if (list?.length) void onImportFiles(list);
                 e.target.value = "";
               }}
             />
@@ -964,8 +986,8 @@ export function MediaLibrary({ projectId }: Props) {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) void onImport(f);
+            const list = e.dataTransfer.files;
+            if (list?.length) void onImportFiles(list);
           }}
         >
           {!hasAnyVisible ? (
@@ -991,7 +1013,7 @@ export function MediaLibrary({ projectId }: Props) {
                 )}
               </p>
               <p className="text-base">
-                Video, audio o imagen · o haz clic para elegir
+                Video, audio o imagen · varios a la vez · o haz clic para elegir
               </p>
             </button>
           ) : (
