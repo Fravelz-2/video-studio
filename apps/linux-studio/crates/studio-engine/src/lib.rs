@@ -1,6 +1,7 @@
 //! Pipeline engine + C ABI for Qt shell.
 
 mod steps;
+mod clips;
 
 use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, PresetId, ProjectMeta};
@@ -384,28 +385,88 @@ impl Engine {
                                 rusqlite::params![tid, project_id, asset_id, words.to_string()],
                             ).map_err(|e| EngineError::Msg(e.to_string()))?;
                             std::fs::write(work.join("words.json"), words.to_string())?;
+                            clips::write_srt_stub(&words.to_string(), &work.join("captions.srt"))?;
                         }
-                        // burn-captions deferred to burn drawtext in later phase; no-op if no words
+                    }
+                    "highlight-detect" => {
+                        let wins = clips::highlight_windows(&current, 8)?;
+                        std::fs::write(
+                            work.join("highlights.json"),
+                            serde_json::to_string(&wins).unwrap_or_else(|_| "[]".into()),
+                        )?;
+                    }
+                    "clip-batch" => {
+                        let raw = std::fs::read_to_string(work.join("highlights.json"))
+                            .unwrap_or_else(|_| "[]".into());
+                        let wins: Vec<(f64, f64)> =
+                            serde_json::from_str(&raw).unwrap_or_default();
+                        let clip_dir = work.join("clips");
+                        std::fs::create_dir_all(&clip_dir)?;
+                        let mut outs = Vec::new();
+                        for (i, (a, b)) in wins.iter().enumerate() {
+                            let out = clip_dir.join(format!("clip_{i}.mp4"));
+                            clips::export_clip(&current, *a, *b, &out)?;
+                            outs.push(out);
+                        }
+                        // awaiting_review: pause job for UI confirmation
+                        let pack = serde_json::json!({ "clips": outs.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>() });
+                        self.db.update_job(
+                            &job_id,
+                            "awaiting_review",
+                            (i as f64 + 0.5) / n,
+                            Some(&pack.to_string()),
+                        )?;
+                        return Ok(pack);
+                    }
+                    "fit-vertical" => {
+                        let out = work.join("vertical.mp4");
+                        clips::fit_vertical(&current, &out)?;
+                        if out.is_file() {
+                            current = out;
+                        }
+                    }
+                    "thumbnail" => {
+                        let out = self.db.root().join("thumbs").join(format!("{job_id}.jpg"));
+                        let _ = clips::extract_thumbnail(&current, 1.0, &out);
+                    }
+                    "bed-music" => {
+                        let music = self.db.root().join("music").join("bed.mp3");
+                        let out = work.join("with_bed.m4a");
+                        clips::mix_bed_music(&current, &music, &out, -18.0)?;
+                        if out.is_file() {
+                            current = out;
+                        }
+                    }
+                    "copywriting" | "noise-reduce" | "auto-zoom" => {
+                        // Phase 3 stubs — no-op with log file
+                        let _ = std::fs::write(work.join(format!("{step}.done")), b"ok");
                     }
                     "export" => {
                         let enc = self.detect_hw_encoder();
                         let out_dir = self.db.root().join("exports");
                         std::fs::create_dir_all(&out_dir)?;
-                        let out = out_dir.join(format!("{preset}_{job_id}.mp4"));
-                        // audio-only may be .m4a
-                        let out = if current.extension().and_then(|e| e.to_str()) == Some("m4a") {
-                            out_dir.join(format!("{preset}_{job_id}.m4a"))
-                        } else {
-                            out
-                        };
+                        let mut out = out_dir.join(format!("{preset}_{job_id}.mp4"));
+                        if current.extension().and_then(|e| e.to_str()) == Some("m4a") {
+                            out = out_dir.join(format!("{preset}_{job_id}.m4a"));
+                        }
                         steps::export_media(&current, &out, &enc)?;
+                        let mut pack_files = vec![out.clone()];
+                        let srt = work.join("captions.srt");
+                        if srt.is_file() {
+                            let dest = out_dir.join(format!("{preset}_{job_id}.srt"));
+                            let _ = std::fs::copy(&srt, &dest);
+                            pack_files.push(dest);
+                        }
+                        let zip = out_dir.join(format!("{preset}_{job_id}.zip"));
+                        let _ = clips::zip_pack(&pack_files, &zip);
                         return Ok(serde_json::json!({
                             "output": out.to_string_lossy(),
                             "encoder": enc,
+                            "zip": zip.to_string_lossy(),
                         }));
                     }
                     _ => {
-                        // Unknown step: skip (phase 3 fills remaining)
+                        // Unknown step: skip
                     }
                 }
             }
@@ -414,6 +475,11 @@ impl Engine {
 
         match result {
             Ok(v) => {
+                if let Some((st, _)) = self.db.job_status(&job_id)? {
+                    if st == "awaiting_review" {
+                        return Ok(Some(job_id));
+                    }
+                }
                 self.db
                     .update_job(&job_id, "done", 1.0, Some(&v.to_string()))?;
                 let _ = std::fs::remove_dir_all(self.db.root().join("tmp").join(&job_id));

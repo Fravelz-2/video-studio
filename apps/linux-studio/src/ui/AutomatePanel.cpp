@@ -16,6 +16,8 @@
 AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel(QStringLiteral("Automate"), this));
+  lay->addWidget(new QLabel(
+      QStringLiteral("Presets · review clips cuando status=awaiting_review"), this));
 
   m_preset = new QComboBox(this);
   m_preset->addItem(QStringLiteral("Silence only"), QStringLiteral("silence-only"));
