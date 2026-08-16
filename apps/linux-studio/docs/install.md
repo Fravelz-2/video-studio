@@ -5,6 +5,12 @@
 ```bash
 sudo pacman -S --needed qt6-base cmake ninja rust ffmpeg mpv pkgconf
 cd apps/linux-studio && ./scripts/build-release.sh
+./scripts/install-user.sh   # menú de aplicaciones (~/.local)
+```
+
+Opcional (sistema):
+
+```bash
 sudo install -Dm755 build-release/video-studio /usr/local/bin/video-studio
 sudo install -Dm644 resources/video-studio.desktop /usr/local/share/applications/video-studio.desktop
 ```
