@@ -1,0 +1,8 @@
+/target/
+/build-release/
+/build/
+*.user
+CMakeCache.txt
+CMakeFiles/
+*.a
+*.so
