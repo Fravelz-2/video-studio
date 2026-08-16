@@ -3,6 +3,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QListWidgetItem>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
@@ -10,23 +11,27 @@
 #include <QWidget>
 
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
+  setObjectName(QStringLiteral("StudioPanel"));
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
   m_captions = new QPlainTextEdit(cap);
-  m_captions->setPlaceholderText(QStringLiteral("SRT / captions…"));
+  m_captions->setPlaceholderText(QStringLiteral("Subtítulos SRT…"));
   auto *autoCap = new QPushButton(QStringLiteral("Auto desde ASR"), cap);
   cl->addWidget(m_captions, 1);
   cl->addWidget(autoCap);
-  addTab(cap, QStringLiteral("Captions"));
+  addTab(cap, QStringLiteral("Subtítulos"));
   connect(m_captions, &QPlainTextEdit::textChanged, this, [this] {
     emit captionsChanged(m_captions->toPlainText());
+  });
+  connect(autoCap, &QPushButton::clicked, this, [this] {
+    emit captionsChanged(QStringLiteral("__auto_asr__"));
   });
 
   auto *el = new QWidget(this);
   auto *elLay = new QVBoxLayout(el);
   m_elements = new QListWidget(el);
-  for (const char *k : {"text", "shape", "image", "lower-third"})
-    m_elements->addItem(QString::fromUtf8(k));
+  m_elements->addItems({QStringLiteral("texto"), QStringLiteral("forma"),
+                        QStringLiteral("imagen"), QStringLiteral("lower-third")});
   auto *addBtn = new QPushButton(QStringLiteral("Añadir al canvas"), el);
   elLay->addWidget(m_elements, 1);
   elLay->addWidget(addBtn);
@@ -51,19 +56,22 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *auLay = new QVBoxLayout(au);
   m_voice = new QSlider(Qt::Horizontal, au);
   m_music = new QSlider(Qt::Horizontal, au);
-  m_voice->setRange(-30, 12);
-  m_music->setRange(-60, 0);
-  m_voice->setValue(0);
-  m_music->setValue(-18);
-  auLay->addWidget(new QLabel(QStringLiteral("Voz"), au));
+  m_voice->setRange(0, 150);
+  m_music->setRange(0, 100);
+  m_voice->setValue(100);
+  m_music->setValue(30);
+  auLay->addWidget(new QLabel(QStringLiteral("Voz (preview)"), au));
   auLay->addWidget(m_voice);
-  auLay->addWidget(new QLabel(QStringLiteral("Música"), au));
+  auLay->addWidget(new QLabel(QStringLiteral("Música (mezcla jobs)"), au));
   auLay->addWidget(m_music);
   auLay->addStretch();
   addTab(au, QStringLiteral("Audio"));
-  auto emitMix = [this] {
-    emit mixChanged(m_voice->value(), m_music->value());
-  };
+  auto emitMix = [this] { emit mixChanged(m_voice->value(), m_music->value()); };
   connect(m_voice, &QSlider::valueChanged, this, emitMix);
   connect(m_music, &QSlider::valueChanged, this, emitMix);
+}
+
+void StudioSidePanels::setCaptionsText(const QString &srt) {
+  if (m_captions)
+    m_captions->setPlainText(srt);
 }

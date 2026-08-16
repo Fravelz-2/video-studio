@@ -11,6 +11,7 @@ class StudioSidePanels : public QTabWidget {
   Q_OBJECT
 public:
   explicit StudioSidePanels(QWidget *parent = nullptr);
+  void setCaptionsText(const QString &srt);
 
 signals:
   void captionsChanged(const QString &srt);

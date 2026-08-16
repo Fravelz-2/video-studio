@@ -33,27 +33,27 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QTabWidget(parent) {
   xf->addRow(QStringLiteral("W"), m_w);
   xf->addRow(QStringLiteral("H"), m_h);
   xf->addRow(QStringLiteral("Rot"), m_rot);
-  addTab(xfPage, QStringLiteral("Transform"));
+  addTab(xfPage, QStringLiteral("Transformar"));
 
   auto *audioPage = new QWidget(this);
   auto *af = new QFormLayout(audioPage);
   m_gain = new QDoubleSpinBox(audioPage);
   m_gain->setRange(-60, 24);
   m_gain->setSuffix(QStringLiteral(" dB"));
-  af->addRow(QStringLiteral("Gain"), m_gain);
+  af->addRow(QStringLiteral("Ganancia"), m_gain);
   addTab(audioPage, QStringLiteral("Audio"));
 
   auto *fxPage = new QWidget(this);
   auto *fl = new QVBoxLayout(fxPage);
   m_effects = new QListWidget(fxPage);
-  for (const char *e : {"Brightness", "Contrast", "Blur", "Sharpen", "Vignette",
-                        "Fade", "Dissolve", "Crop", "Mask oval", "Mask rect"}) {
+  for (const char *e : {"Brillo", "Contraste", "Desenfoque", "Nitidez", "Viñeta",
+                        "Fundido", "Disolver", "Recorte", "Máscara óvalo", "Máscara rect"}) {
     auto *item = new QListWidgetItem(QString::fromUtf8(e), m_effects);
     item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
     item->setCheckState(Qt::Unchecked);
   }
   fl->addWidget(m_effects);
-  addTab(fxPage, QStringLiteral("FX / Masks"));
+  addTab(fxPage, QStringLiteral("FX / Máscaras"));
 
   auto emitXf = [this] {
     if (m_id.isEmpty())
