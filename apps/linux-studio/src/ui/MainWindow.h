@@ -2,12 +2,15 @@
 
 #include <QMainWindow>
 #include <QString>
+#include <QVector>
 
 class QListWidget;
-class QSlider;
 class QLabel;
+class QSlider;
 class QTimer;
 class QStackedWidget;
+class QPushButton;
+class QWidget;
 class MpvWidget;
 class AutomatePanel;
 class TimelineWidget;
@@ -26,6 +29,7 @@ public:
 protected:
   void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
 
 private slots:
   void onImport();
@@ -39,17 +43,30 @@ private slots:
   void onExport();
   void onProjects();
   void showModule(int index);
+  void onSave();
+  void onJobActivity(const QString &text);
+  void onAddResultPath(const QString &path);
+  void onAutoCaptions(const QString &payload);
+  void onMixChanged(double voice, double music);
+  void onCanvasSelection(const QString &id);
+  void onTransform(const QString &id, double x, double y, double w, double h, double rot);
+  void onTextChanged(const QString &id, const QString &text);
 
 private:
   void refreshAssets();
   void updateStatus();
   void buildMenus();
   void setupHotkeys();
+  void setRailActive(int index);
+  QWidget *wrapPanel(QWidget *inner);
 
   QString m_projectId;
+  QString m_projectName = QStringLiteral("Proyecto local");
   QListWidget *m_assets = nullptr;
+  QLabel *m_mediaEmpty = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
+  QWidget *m_previewHost = nullptr;
   QSlider *m_scrub = nullptr;
   QLabel *m_timeLabel = nullptr;
   QTimer *m_proxyTimer = nullptr;
@@ -61,6 +78,9 @@ private:
   PhotoPanel *m_photo = nullptr;
   MockupPanel *m_mockups = nullptr;
   QStackedWidget *m_rightStack = nullptr;
+  QVector<QPushButton *> m_railButtons;
+  QString m_jobStatusText;
   bool m_scrubbing = false;
   bool m_dirty = false;
+  bool m_savedOnce = true;
 };

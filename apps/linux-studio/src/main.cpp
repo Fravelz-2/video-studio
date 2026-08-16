@@ -2,18 +2,40 @@
 #include "engine/EngineBridge.h"
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFile>
 #include <QMessageBox>
 #include <clocale>
 
+static void loadTheme(QApplication &app) {
+  QFile f(QStringLiteral(":/theme.qss"));
+  if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    app.setStyleSheet(QString::fromUtf8(f.readAll()));
+    return;
+  }
+  // Fallback: path next to binary / source tree
+  const QStringList candidates = {
+      QStringLiteral("resources/theme.qss"),
+      QCoreApplication::applicationDirPath() + QStringLiteral("/../resources/theme.qss"),
+  };
+  for (const QString &p : candidates) {
+    QFile disk(p);
+    if (disk.open(QIODevice::ReadOnly | QIODevice::Text)) {
+      app.setStyleSheet(QString::fromUtf8(disk.readAll()));
+      return;
+    }
+  }
+}
+
 int main(int argc, char *argv[]) {
-  // libmpv requires C numeric locale.
   setlocale(LC_NUMERIC, "C");
   qputenv("LC_NUMERIC", QByteArrayLiteral("C"));
 
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("Video Studio"));
   QApplication::setOrganizationName(QStringLiteral("VideoStudio"));
-  QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+  QApplication::setApplicationVersion(QStringLiteral("0.2.0"));
+  loadTheme(app);
 
   if (!EngineBridge::init()) {
     QMessageBox::critical(

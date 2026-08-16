@@ -59,6 +59,9 @@ add_executable(video-studio
   src/ui/MockupPanel.h
   src/ui/ProjectsDialog.cpp
   src/ui/ProjectsDialog.h
+  src/ui/ExportDialog.cpp
+  src/ui/ExportDialog.h
+  resources/resources.qrc
 )
 
 add_dependencies(video-studio studio_engine_rust)
