@@ -43,6 +43,24 @@ function mediaBackendFlag(): "local" | "r2" {
     : "local";
 }
 
+const FFMPEG_CANDIDATE_PATHS = ["/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg"] as const;
+
+/** Probe once per process — avoid fs.access on every /api/env-status hit. */
+async function resolveFfmpegConfigured(): Promise<boolean> {
+  if (process.env.FFMPEG_PATH) return true;
+  for (const candidate of FFMPEG_CANDIDATE_PATHS) {
+    try {
+      await access(candidate);
+      return true;
+    } catch {
+      /* try next */
+    }
+  }
+  return false;
+}
+
+const ffmpegConfiguredPromise = resolveFfmpegConfigured();
+
 function tipFor(cloudParity: boolean, softDb: boolean): string {
   if (cloudParity) {
     return softDb
@@ -84,20 +102,7 @@ export async function GET(req: Request) {
     bedMusicReady = false;
   }
 
-  let ffmpegHint = Boolean(process.env.FFMPEG_PATH);
-  if (!ffmpegHint) {
-    try {
-      await access("/usr/bin/ffmpeg");
-      ffmpegHint = true;
-    } catch {
-      try {
-        await access("/usr/local/bin/ffmpeg");
-        ffmpegHint = true;
-      } catch {
-        ffmpegHint = false;
-      }
-    }
-  }
+  const ffmpegHint = await ffmpegConfiguredPromise;
 
   const whisperMode = (process.env.WHISPER_MODE ?? "local").toLowerCase();
   let whisperReady = whisperMode === "off";

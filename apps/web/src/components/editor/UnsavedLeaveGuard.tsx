@@ -48,7 +48,10 @@ export function UnsavedLeaveGuard({ routeProjectId, children }: Props) {
   const pathname = usePathname() || "/";
   const [pending, setPending] = useState<(() => void) | null>(null);
   const pendingRef = useRef<(() => void) | null>(null);
-  pendingRef.current = pending;
+
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
 
   const requestNavigate = useCallback<RequestNavigate>((action, opts) => {
     if (opts?.force) {

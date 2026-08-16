@@ -577,7 +577,7 @@ export function MediaLibrary({ projectId }: Props) {
         if (cancelled) return;
         setLibraryError(err instanceof Error ? err.message : String(err));
       } finally {
-        if (!cancelled) setLibraryLoading(false);
+        setLibraryLoading(false);
       }
     })();
     return () => {
