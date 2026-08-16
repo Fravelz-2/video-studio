@@ -193,6 +193,103 @@ impl StudioDb {
         })?;
         Ok(rows.next().transpose()?)
     }
+
+    pub fn insert_job(
+        &self,
+        id: &str,
+        project_id: &str,
+        preset: &str,
+        payload_json: &str,
+    ) -> Result<(), DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO jobs (id, project_id, preset, status, progress, payload_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'queued', 0, ?4, ?5, ?5)",
+            params![id, project_id, preset, payload_json, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn claim_next_job(&self) -> Result<Option<(String, String, String, String)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_id, preset, payload_json FROM jobs
+             WHERE status = 'queued' ORDER BY created_at LIMIT 1",
+        )?;
+        let row = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    r.get::<_, String>(3)?,
+                ))
+            })?
+            .next()
+            .transpose()?;
+        if let Some((id, project_id, preset, payload)) = row {
+            let now = chrono::Utc::now().to_rfc3339();
+            self.conn.execute(
+                "UPDATE jobs SET status = 'running', updated_at = ?1 WHERE id = ?2 AND status = 'queued'",
+                params![now, id],
+            )?;
+            return Ok(Some((id, project_id, preset, payload)));
+        }
+        Ok(None)
+    }
+
+    pub fn update_job(
+        &self,
+        id: &str,
+        status: &str,
+        progress: f64,
+        result_json: Option<&str>,
+    ) -> Result<(), DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE jobs SET status = ?1, progress = ?2, result_json = COALESCE(?3, result_json), updated_at = ?4 WHERE id = ?5",
+            params![status, progress, result_json, now, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn cancel_job(&self, id: &str) -> Result<(), DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE jobs SET status = 'cancelled', updated_at = ?1 WHERE id = ?2 AND status IN ('queued','running','awaiting_review')",
+            params![now, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_jobs_json(&self, project_id: &str) -> Result<String, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, preset, status, progress, result_json FROM jobs WHERE project_id = ?1 ORDER BY created_at DESC LIMIT 50",
+        )?;
+        let rows = stmt.query_map(params![project_id], |r| {
+            Ok(serde_json::json!({
+                "id": r.get::<_, String>(0)?,
+                "preset": r.get::<_, Option<String>>(1)?,
+                "status": r.get::<_, String>(2)?,
+                "progress": r.get::<_, f64>(3)?,
+                "result_json": r.get::<_, Option<String>>(4)?,
+            }))
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+    }
+
+    pub fn job_status(&self, id: &str) -> Result<Option<(String, f64)>, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT status, progress FROM jobs WHERE id = ?1")?;
+        let mut rows = stmt.query_map(params![id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
+        })?;
+        Ok(rows.next().transpose()?)
+    }
 }
 
 /// Default data root: ~/.local/share/video-studio

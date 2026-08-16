@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/AutomatePanel.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 
@@ -73,6 +74,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   prevLay->addLayout(transport);
   split->addWidget(previewPanel);
   split->setStretchFactor(1, 1);
+
+  m_automate = new AutomatePanel(split);
+  split->addWidget(m_automate);
 
   root->addWidget(split, 1);
   setCentralWidget(central);
@@ -158,6 +162,8 @@ void MainWindow::onAssetActivated() {
   if (!item || !m_preview)
     return;
   const QString id = item->data(Qt::UserRole).toString();
+  if (m_automate)
+    m_automate->setSelectedAssetId(id);
   const QString path = EngineBridge::scrubPath(id);
   if (!path.isEmpty())
     m_preview->loadFile(path);
@@ -182,6 +188,8 @@ void MainWindow::onPlayPause() {
 void MainWindow::pollProxies() {
   refreshAssets();
   updateStatus();
+  if (m_automate)
+    m_automate->refreshJobs();
   // If selection still on master and proxy ready, reload scrub path.
   auto *item = m_assets->currentItem();
   if (item && m_preview) {

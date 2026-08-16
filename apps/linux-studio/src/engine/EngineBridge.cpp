@@ -52,3 +52,26 @@ int EngineBridge::proxyPendingCount() { return studio_engine_proxy_pending_count
 qint64 EngineBridge::freeSpaceBytes() {
   return static_cast<qint64>(studio_engine_free_space_bytes());
 }
+
+QString EngineBridge::enqueueJob(const QString &assetId, const QString &preset,
+                                 const QString &language) {
+  const QByteArray a = assetId.toUtf8();
+  const QByteArray p = preset.toUtf8();
+  const QByteArray l = language.toUtf8();
+  return takeCString(
+      studio_engine_enqueue_job(a.constData(), p.constData(), l.constData()));
+}
+
+bool EngineBridge::cancelJob(const QString &jobId) {
+  const QByteArray id = jobId.toUtf8();
+  return studio_engine_cancel_job(id.constData()) == 0;
+}
+
+QString EngineBridge::listJobsJson() {
+  return takeCString(studio_engine_list_jobs_json());
+}
+
+QString EngineBridge::jobStatusJson(const QString &jobId) {
+  const QByteArray id = jobId.toUtf8();
+  return takeCString(studio_engine_job_status(id.constData()));
+}

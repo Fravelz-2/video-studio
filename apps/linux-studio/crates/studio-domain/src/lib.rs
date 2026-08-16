@@ -55,6 +55,18 @@ impl PresetId {
         }
     }
 
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "talking-head-short" => Some(Self::TalkingHeadShort),
+            "talking-head-short-mvp" => Some(Self::TalkingHeadShortMvp),
+            "silence-only" => Some(Self::SilenceOnly),
+            "captions-only" => Some(Self::CaptionsOnly),
+            "podcast-clips" => Some(Self::PodcastClips),
+            "long-highlights" => Some(Self::LongHighlights),
+            _ => None,
+        }
+    }
+
     pub fn steps(&self) -> &'static [&'static str] {
         match self {
             Self::SilenceOnly => &["probe", "silence-cut", "export"],

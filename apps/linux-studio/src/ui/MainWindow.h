@@ -8,6 +8,7 @@ class QSlider;
 class QLabel;
 class QTimer;
 class MpvWidget;
+class AutomatePanel;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -33,5 +34,6 @@ private:
   QSlider *m_scrub = nullptr;
   QLabel *m_timeLabel = nullptr;
   QTimer *m_proxyTimer = nullptr;
+  AutomatePanel *m_automate = nullptr;
   bool m_scrubbing = false;
 };

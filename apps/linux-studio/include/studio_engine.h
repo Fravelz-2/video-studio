@@ -17,6 +17,11 @@ char *studio_engine_list_assets_json(void);
 char *studio_engine_scrub_path(const char *asset_id);
 int studio_engine_proxy_pending_count(void);
 long long studio_engine_free_space_bytes(void);
+char *studio_engine_enqueue_job(const char *asset_id, const char *preset,
+                                const char *language);
+int studio_engine_cancel_job(const char *job_id);
+char *studio_engine_list_jobs_json(void);
+char *studio_engine_job_status(const char *job_id);
 
 #ifdef __cplusplus
 }

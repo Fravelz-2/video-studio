@@ -1,5 +1,7 @@
 //! Pipeline engine + C ABI for Qt shell.
 
+mod steps;
+
 use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, PresetId, ProjectMeta};
 use std::ffi::{CStr, CString};
@@ -10,6 +12,8 @@ use std::sync::Mutex;
 use std::thread;
 use thiserror::Error;
 use uuid::Uuid;
+
+pub use steps::{apply_silence_cut, detect_keep_ranges, duration_sec};
 
 #[derive(Debug, Error)]
 pub enum EngineError {
@@ -273,24 +277,266 @@ impl Engine {
     }
 
     pub fn probe_json(&self, path: &Path) -> Result<String, EngineError> {
-        let ffprobe = std::env::var("FFPROBE_PATH").unwrap_or_else(|_| "ffprobe".into());
-        let out = Command::new(ffprobe)
-            .args([
-                "-v",
-                "quiet",
-                "-print_format",
-                "json",
-                "-show_format",
-                "-show_streams",
-                path.to_str().unwrap_or(""),
-            ])
-            .output()
-            .map_err(|e| EngineError::Msg(format!("ffprobe: {e}")))?;
-        if !out.status.success() {
-            return Err(EngineError::Msg("ffprobe failed".into()));
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        Ok(steps::probe(path)?.to_string())
     }
+
+    pub fn enqueue_job(
+        &self,
+        project_id: &str,
+        asset_id: &str,
+        preset: PresetId,
+        language: &str,
+    ) -> Result<String, EngineError> {
+        let id = Uuid::new_v4().to_string();
+        let payload = serde_json::json!({
+            "asset_id": asset_id,
+            "language": language,
+            "steps": preset.steps(),
+        });
+        self.db.insert_job(
+            &id,
+            project_id,
+            preset.as_str(),
+            &payload.to_string(),
+        )?;
+        Ok(id)
+    }
+
+    pub fn process_one_job(&self) -> Result<Option<String>, EngineError> {
+        let Some((job_id, project_id, preset, payload)) = self.db.claim_next_job()? else {
+            return Ok(None);
+        };
+        let payload: serde_json::Value =
+            serde_json::from_str(&payload).unwrap_or_else(|_| serde_json::json!({}));
+        let asset_id = payload
+            .get("asset_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let language = payload
+            .get("language")
+            .and_then(|v| v.as_str())
+            .unwrap_or("auto")
+            .to_string();
+
+        let result = (|| -> Result<serde_json::Value, EngineError> {
+            let Some((_, _, master, _, _)) = self.db.get_asset(&asset_id)? else {
+                return Err(EngineError::Msg("asset missing".into()));
+            };
+            let master = PathBuf::from(master);
+            let work = self.db.root().join("tmp").join(&job_id);
+            std::fs::create_dir_all(&work)?;
+            let mut current = master.clone();
+            let step_keys: Vec<String> = payload
+                .get("steps")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            let n = step_keys.len().max(1) as f64;
+            for (i, step) in step_keys.iter().enumerate() {
+                // cancel check
+                if let Some((st, _)) = self.db.job_status(&job_id)? {
+                    if st == "cancelled" {
+                        return Err(EngineError::Msg("cancelled".into()));
+                    }
+                }
+                self.db
+                    .update_job(&job_id, "running", (i as f64) / n, None)?;
+
+                match step.as_str() {
+                    "probe" => {
+                        let _ = steps::probe(&current)?;
+                    }
+                    "silence-cut" => {
+                        let keep = steps::detect_keep_ranges(&current, -35.0, 400, 120)?;
+                        let out = work.join("silence_cut.m4a");
+                        // Prefer video-capable cut: if probe has video, use segment copy fallback via atrim only for audio fixtures.
+                        let probed = steps::probe(&current)?;
+                        let has_video = probed
+                            .get("streams")
+                            .and_then(|s| s.as_array())
+                            .map(|a| {
+                                a.iter().any(|st| st.get("codec_type") == Some(&serde_json::json!("video")))
+                            })
+                            .unwrap_or(false);
+                        if has_video {
+                            // For video: use select filter via concat demuxer list
+                            self.silence_cut_video(&current, &keep, &work.join("silence_cut.mp4"))?;
+                            current = work.join("silence_cut.mp4");
+                        } else {
+                            steps::apply_silence_cut(&current, &keep, &out)?;
+                            current = out;
+                        }
+                    }
+                    "transcribe" | "burn-captions" => {
+                        if step == "transcribe" {
+                            let script = sidecar_transcribe_path();
+                            let words = steps::transcribe_sidecar(&current, &language, &script)?;
+                            let _ = project_id;
+                            let tid = Uuid::new_v4().to_string();
+                            self.db.connection().execute(
+                                "INSERT INTO transcripts (id, project_id, asset_id, words_json) VALUES (?1, ?2, ?3, ?4)",
+                                rusqlite::params![tid, project_id, asset_id, words.to_string()],
+                            ).map_err(|e| EngineError::Msg(e.to_string()))?;
+                            std::fs::write(work.join("words.json"), words.to_string())?;
+                        }
+                        // burn-captions deferred to burn drawtext in later phase; no-op if no words
+                    }
+                    "export" => {
+                        let enc = self.detect_hw_encoder();
+                        let out_dir = self.db.root().join("exports");
+                        std::fs::create_dir_all(&out_dir)?;
+                        let out = out_dir.join(format!("{preset}_{job_id}.mp4"));
+                        // audio-only may be .m4a
+                        let out = if current.extension().and_then(|e| e.to_str()) == Some("m4a") {
+                            out_dir.join(format!("{preset}_{job_id}.m4a"))
+                        } else {
+                            out
+                        };
+                        steps::export_media(&current, &out, &enc)?;
+                        return Ok(serde_json::json!({
+                            "output": out.to_string_lossy(),
+                            "encoder": enc,
+                        }));
+                    }
+                    _ => {
+                        // Unknown step: skip (phase 3 fills remaining)
+                    }
+                }
+            }
+            Ok(serde_json::json!({"ok": true, "working": current.to_string_lossy()}))
+        })();
+
+        match result {
+            Ok(v) => {
+                self.db
+                    .update_job(&job_id, "done", 1.0, Some(&v.to_string()))?;
+                let _ = std::fs::remove_dir_all(self.db.root().join("tmp").join(&job_id));
+                Ok(Some(job_id))
+            }
+            Err(e) if e.to_string() == "cancelled" => {
+                Ok(Some(job_id))
+            }
+            Err(e) => {
+                self.db.update_job(
+                    &job_id,
+                    "failed",
+                    1.0,
+                    Some(&serde_json::json!({"error": e.to_string()}).to_string()),
+                )?;
+                Ok(Some(job_id))
+            }
+        }
+    }
+
+    fn silence_cut_video(
+        &self,
+        input: &Path,
+        keep: &[steps::KeepRange],
+        output: &Path,
+    ) -> Result<(), EngineError> {
+        // Build concat list of trimmed segments (re-encode for reliability).
+        let list = output.with_extension("txt");
+        let seg_dir = output.with_extension("segs");
+        std::fs::create_dir_all(&seg_dir)?;
+        let mut lines = String::new();
+        for (i, r) in keep.iter().enumerate() {
+            let seg = seg_dir.join(format!("s{i}.mp4"));
+            let dur = (r.end - r.start).max(0.05);
+            let status = Command::new(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()))
+                .args([
+                    "-y",
+                    "-ss",
+                    &format!("{:.3}", r.start),
+                    "-i",
+                    input.to_str().unwrap_or(""),
+                    "-t",
+                    &format!("{dur:.3}"),
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-crf",
+                    "23",
+                    "-c:a",
+                    "aac",
+                    seg.to_str().unwrap_or(""),
+                ])
+                .status()
+                .map_err(|e| EngineError::Msg(e.to_string()))?;
+            if !status.success() {
+                return Err(EngineError::Msg("segment trim failed".into()));
+            }
+            lines.push_str(&format!("file '{}'\n", seg.display()));
+        }
+        std::fs::write(&list, lines)?;
+        let status = Command::new(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()))
+            .args([
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                list.to_str().unwrap_or(""),
+                "-c",
+                "copy",
+                output.to_str().unwrap_or(""),
+            ])
+            .status()
+            .map_err(|e| EngineError::Msg(e.to_string()))?;
+        if !status.success() {
+            return Err(EngineError::Msg("concat failed".into()));
+        }
+        Ok(())
+    }
+
+    pub fn cancel_job(&self, id: &str) -> Result<(), EngineError> {
+        self.db.cancel_job(id)?;
+        Ok(())
+    }
+
+    pub fn job_status(&self, id: &str) -> Result<Option<(String, f64)>, EngineError> {
+        Ok(self.db.job_status(id)?)
+    }
+
+    pub fn list_jobs_json(&self, project_id: &str) -> Result<String, EngineError> {
+        Ok(self.db.list_jobs_json(project_id)?)
+    }
+
+    pub fn start_job_worker_background() {
+        thread::spawn(|| loop {
+            let did = with_engine(|st| st.engine.process_one_job());
+            match did {
+                Some(Some(_)) => {}
+                Some(None) => thread::sleep(std::time::Duration::from_millis(400)),
+                None => thread::sleep(std::time::Duration::from_millis(800)),
+            }
+        });
+    }
+}
+
+fn sidecar_transcribe_path() -> PathBuf {
+    if let Ok(p) = std::env::var("STUDIO_TRANSCRIBE_PY") {
+        return PathBuf::from(p);
+    }
+    // Relative to data root sibling: apps/linux-studio/python/transcribe.py when running from repo
+    let candidates = [
+        PathBuf::from("python/transcribe.py"),
+        PathBuf::from("apps/linux-studio/python/transcribe.py"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/transcribe.py"),
+    ];
+    for c in candidates {
+        if c.is_file() {
+            return c;
+        }
+    }
+    PathBuf::from("python/transcribe.py")
 }
 
 // --- C ABI for Qt -----------------------------------------------------------
@@ -364,6 +610,7 @@ pub extern "C" fn studio_engine_init() -> i32 {
                     engine: eng,
                     current_project: None,
                 });
+                Engine::start_job_worker_background();
                 0
             } else {
                 set_last_error("engine lock poisoned");
@@ -537,6 +784,94 @@ pub extern "C" fn studio_engine_free_space_bytes() -> i64 {
     .unwrap_or(-1)
 }
 
+#[no_mangle]
+pub extern "C" fn studio_engine_enqueue_job(
+    asset_id: *const c_char,
+    preset: *const c_char,
+    language: *const c_char,
+) -> *mut c_char {
+    let asset_id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    let preset = unsafe {
+        if preset.is_null() {
+            "silence-only"
+        } else {
+            CStr::from_ptr(preset).to_str().unwrap_or("silence-only")
+        }
+    };
+    let language = unsafe {
+        if language.is_null() {
+            "auto"
+        } else {
+            CStr::from_ptr(language).to_str().unwrap_or("auto")
+        }
+    };
+    let Some(preset_id) = PresetId::parse(preset) else {
+        set_last_error(format!("unknown preset: {preset}"));
+        return std::ptr::null_mut();
+    };
+    with_engine(|st| {
+        let pid = st
+            .current_project
+            .clone()
+            .ok_or_else(|| EngineError::Msg("no project".into()))?;
+        st.engine.enqueue_job(&pid, asset_id, preset_id, language)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_cancel_job(job_id: *const c_char) -> i32 {
+    let id = unsafe {
+        if job_id.is_null() {
+            return 1;
+        }
+        CStr::from_ptr(job_id).to_str().unwrap_or("")
+    };
+    with_engine(|st| {
+        st.engine.cancel_job(id)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_jobs_json() -> *mut c_char {
+    with_engine(|st| {
+        let pid = st
+            .current_project
+            .clone()
+            .ok_or_else(|| EngineError::Msg("no project".into()))?;
+        st.engine.list_jobs_json(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_job_status(job_id: *const c_char) -> *mut c_char {
+    let id = unsafe {
+        if job_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(job_id).to_str().unwrap_or("")
+    };
+    with_engine(|st| {
+        let Some((status, progress)) = st.engine.job_status(id)? else {
+            return Err(EngineError::Msg("job not found".into()));
+        };
+        Ok(serde_json::json!({"status": status, "progress": progress}).to_string())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,6 +898,32 @@ mod tests {
         assert!(
             mode == ImportMode::Hardlink || mode == ImportMode::Symlink || mode == ImportMode::Copy
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn silence_only_job_e2e() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-job-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("job").unwrap();
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/speech_silence.m4a");
+        if !fixture.is_file() {
+            return;
+        }
+        let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
+        let job = eng
+            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto")
+            .unwrap();
+        let done = eng.process_one_job().unwrap();
+        assert_eq!(done.as_deref(), Some(job.as_str()));
+        let (status, progress) = eng.job_status(&job).unwrap().unwrap();
+        assert_eq!(status, "done");
+        assert!((progress - 1.0).abs() < f64::EPSILON);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -42,6 +42,8 @@ add_executable(video-studio
   src/engine/EngineBridge.h
   src/preview/MpvWidget.cpp
   src/preview/MpvWidget.h
+  src/ui/AutomatePanel.cpp
+  src/ui/AutomatePanel.h
 )
 
 add_dependencies(video-studio studio_engine_rust)
