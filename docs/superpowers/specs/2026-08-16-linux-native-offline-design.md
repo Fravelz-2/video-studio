@@ -57,7 +57,9 @@ Ship with **dynamic** Qt6. Document source offer / rebuild against system Qt in 
 
 ## KEEP / DROP / DEFER
 
-See plan inventory: DROP cloud auth/R2/Neon; DEFER prompt-to-video, full FX bake, fine 3D, MCP; KEEP Automate + NLE parity checklist (~92 items).
+See plan inventory: DROP cloud auth/R2/Neon; DEFER prompt-to-video, full FX bake, fine 3D mockups, MCP; KEEP Automate + NLE parity checklist (~92 items).
+
+**3D mockups:** deferred — UI exposes 2D frames only (`MockupPanel`).
 
 ## Layout
 
