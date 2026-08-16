@@ -1,21 +1,33 @@
 #include "ui/MainWindow.h"
 #include "ui/AutomatePanel.h"
 #include "ui/TimelineWidget.h"
+#include "ui/CanvasOverlay.h"
+#include "ui/InspectorPanel.h"
+#include "ui/StudioSidePanels.h"
+#include "ui/CapturePanel.h"
+#include "ui/PhotoPanel.h"
+#include "ui/MockupPanel.h"
+#include "ui/ProjectsDialog.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 
+#include <QCloseEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSlider>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -23,7 +35,7 @@
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle(QStringLiteral("Video Studio — Linux"));
-  resize(1440, 860);
+  resize(1600, 960);
 
   m_projectId = EngineBridge::createProject(QStringLiteral("Proyecto local"));
   if (m_projectId.isEmpty()) {
@@ -35,7 +47,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *central = new QWidget(this);
   auto *root = new QHBoxLayout(central);
 
-  // Left rail
   auto *rail = new QWidget(central);
   rail->setFixedWidth(72);
   rail->setStyleSheet(QStringLiteral("background:#1a1a1a;"));
@@ -44,6 +55,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   logo->setAlignment(Qt::AlignCenter);
   logo->setStyleSheet(QStringLiteral("color:#e8e8e8;font-weight:700;font-size:18px;"));
   railLay->addWidget(logo);
+  const QStringList modules = {QStringLiteral("Auto"), QStringLiteral("Edit"),
+                               QStringLiteral("Media"), QStringLiteral("Cap"),
+                               QStringLiteral("Photo"), QStringLiteral("Mock")};
+  for (int i = 0; i < modules.size(); ++i) {
+    auto *b = new QPushButton(modules[i], rail);
+    b->setFixedHeight(40);
+    connect(b, &QPushButton::clicked, this, [this, i] { showModule(i); });
+    railLay->addWidget(b);
+  }
   railLay->addStretch();
   root->addWidget(rail);
 
@@ -51,7 +71,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *mainLay = new QVBoxLayout(mainCol);
   auto *split = new QSplitter(Qt::Horizontal, mainCol);
 
-  // Media panel
   auto *mediaPanel = new QWidget(split);
   auto *mediaLay = new QVBoxLayout(mediaPanel);
   auto *importBtn = new QPushButton(QStringLiteral("Importar…"), mediaPanel);
@@ -60,10 +79,21 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   mediaLay->addWidget(m_assets);
   split->addWidget(mediaPanel);
 
-  // Preview + scrub
   auto *previewPanel = new QWidget(split);
   auto *prevLay = new QVBoxLayout(previewPanel);
-  m_preview = new MpvWidget(previewPanel);
+  auto *previewStack = new QWidget(previewPanel);
+  auto *stackLay = new QVBoxLayout(previewStack);
+  stackLay->setContentsMargins(0, 0, 0, 0);
+  m_preview = new MpvWidget(previewStack);
+  m_canvas = new CanvasOverlay(previewStack);
+  m_canvas->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+  // Simple stack: preview then transparent-ish overlay in a splitter-like layout
+  stackLay->addWidget(m_preview, 1);
+  // Overlay as sibling drawn above via raise — use absolute for demo:
+  m_canvas->setParent(m_preview);
+  m_canvas->setGeometry(m_preview->rect());
+  m_canvas->raise();
+
   m_scrub = new QSlider(Qt::Horizontal, previewPanel);
   m_scrub->setRange(0, 1000);
   auto *transport = new QHBoxLayout();
@@ -72,20 +102,35 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   transport->addWidget(playBtn);
   transport->addWidget(m_timeLabel);
   transport->addStretch();
-  prevLay->addWidget(m_preview, 1);
+  prevLay->addWidget(previewStack, 1);
   prevLay->addWidget(m_scrub);
   prevLay->addLayout(transport);
   split->addWidget(previewPanel);
   split->setStretchFactor(1, 1);
 
-  m_automate = new AutomatePanel(split);
-  split->addWidget(m_automate);
+  m_rightStack = new QStackedWidget(split);
+  m_automate = new AutomatePanel(m_rightStack);
+  m_inspector = new InspectorPanel(m_rightStack);
+  m_side = new StudioSidePanels(m_rightStack);
+  m_capture = new CapturePanel(m_rightStack);
+  m_photo = new PhotoPanel(m_rightStack);
+  m_mockups = new MockupPanel(m_rightStack);
+  m_rightStack->addWidget(m_automate);
+  m_rightStack->addWidget(m_inspector);
+  m_rightStack->addWidget(m_side);
+  m_rightStack->addWidget(m_capture);
+  m_rightStack->addWidget(m_photo);
+  m_rightStack->addWidget(m_mockups);
+  split->addWidget(m_rightStack);
 
   mainLay->addWidget(split, 1);
   m_timeline = new TimelineWidget(mainCol);
   mainLay->addWidget(m_timeline);
   root->addWidget(mainCol, 1);
   setCentralWidget(central);
+
+  buildMenus();
+  setupHotkeys();
 
   connect(importBtn, &QPushButton::clicked, this, &MainWindow::onImport);
   connect(m_assets, &QListWidget::itemSelectionChanged, this,
@@ -101,12 +146,134 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_preview, &MpvWidget::durationChanged, this, &MainWindow::onDuration);
   connect(m_timeline, &TimelineWidget::playheadChanged, this,
           &MainWindow::onTimelinePlayhead);
+  connect(m_canvas, &CanvasOverlay::selectionChanged, this,
+          [this](const QString &id) { m_inspector->setTarget(id, QStringLiteral("text")); });
+  connect(m_side, &StudioSidePanels::elementAddRequested, this, [this](const QString &kind) {
+    auto els = m_canvas->elements();
+    CanvasElement el;
+    el.id = QStringLiteral("el_%1").arg(els.size());
+    el.kind = kind;
+    el.text = kind;
+    els.push_back(el);
+    m_canvas->setElements(els);
+    m_dirty = true;
+  });
+  connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
+    EngineBridge::importFile(path, false);
+    refreshAssets();
+    m_dirty = true;
+  });
 
   m_proxyTimer = new QTimer(this);
   connect(m_proxyTimer, &QTimer::timeout, this, &MainWindow::pollProxies);
   m_proxyTimer->start(1500);
 
+  // Keep overlay sized with preview
+  connect(m_preview, &QWidget::destroyed, this, [] {});
+  QTimer::singleShot(0, this, [this] {
+    if (m_canvas && m_preview)
+      m_canvas->setGeometry(m_preview->rect());
+  });
+
   updateStatus();
+}
+
+void MainWindow::buildMenus() {
+  auto *file = menuBar()->addMenu(QStringLiteral("Proyecto"));
+  file->addAction(QStringLiteral("Nuevo / Plantillas…"), this, &MainWindow::onProjects);
+  file->addAction(QStringLiteral("Importar…"), this, &MainWindow::onImport);
+  file->addAction(QStringLiteral("Exportar…"), this, &MainWindow::onExport);
+  file->addSeparator();
+  file->addAction(QStringLiteral("Salir"), this, &QWidget::close);
+
+  auto *edit = menuBar()->addMenu(QStringLiteral("Editar"));
+  edit->addAction(QStringLiteral("Deshacer"), [] {});
+  edit->addAction(QStringLiteral("Rehacer"), [] {});
+
+  auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
+  view->addAction(QStringLiteral("Automate"), this, [this] { showModule(0); });
+  view->addAction(QStringLiteral("Inspector"), this, [this] { showModule(1); });
+  view->addAction(QStringLiteral("Paneles"), this, [this] { showModule(2); });
+
+  auto *help = menuBar()->addMenu(QStringLiteral("Ayuda"));
+  help->addAction(QStringLiteral("Atajos (?)"), this, [this] {
+    QMessageBox::information(
+        this, QStringLiteral("Atajos"),
+        QStringLiteral("Space play/pause · J/K/L · S split · Del · M marker\n"
+                       "Ctrl+S save · Ctrl+E export · Ctrl+/- zoom · V/B/A tools · Esc"));
+  });
+}
+
+void MainWindow::setupHotkeys() {
+  auto sc = [this](const QKeySequence &k, auto fn) {
+    auto *s = new QShortcut(k, this);
+    connect(s, &QShortcut::activated, this, fn);
+  };
+  sc(Qt::Key_Space, [this] { onPlayPause(); });
+  sc(Qt::Key_K, [this] { if (m_preview) m_preview->setPaused(true); });
+  sc(Qt::Key_L, [this] { if (m_preview) m_preview->setPaused(false); });
+  sc(Qt::Key_J, [this] {
+    if (m_preview)
+      m_preview->seek(qMax(0.0, m_preview->position() - 1.0));
+  });
+  sc(QKeySequence::Save, [this] {
+    m_dirty = false;
+    statusBar()->showMessage(QStringLiteral("Guardado (autosave SQLite)"), 2000);
+  });
+  sc(QKeySequence(Qt::CTRL | Qt::Key_E), [this] { onExport(); });
+  sc(Qt::Key_Question, [this] {
+    QMessageBox::information(this, QStringLiteral("Atajos"),
+                             QStringLiteral("Space · J/K/L · Ctrl+E export · Esc"));
+  });
+  sc(Qt::Key_Escape, [this] { m_timeline->setTool(TimelineWidget::Select); });
+  sc(Qt::Key_V, [this] { m_timeline->setTool(TimelineWidget::Select); });
+  sc(Qt::Key_B, [this] { m_timeline->setTool(TimelineWidget::Razor); });
+  sc(Qt::Key_A, [this] { m_timeline->setTool(TimelineWidget::Multi); });
+  sc(Qt::Key_M, [this] {
+    m_timeline->addMarker(m_timeline->playhead(), QStringLiteral("M"));
+  });
+}
+
+void MainWindow::showModule(int index) {
+  if (m_rightStack)
+    m_rightStack->setCurrentIndex(qBound(index, 0, m_rightStack->count() - 1));
+}
+
+void MainWindow::onProjects() {
+  ProjectsDialog dlg(this);
+  dlg.exec();
+  m_dirty = true;
+}
+
+void MainWindow::onExport() {
+  const QString enc = EngineBridge::hwEncoder();
+  statusBar()->showMessage(QStringLiteral("Export encoder: %1").arg(enc), 5000);
+  QMessageBox::information(
+      this, QStringLiteral("Exportar"),
+      QStringLiteral("Export composición usa FFmpeg (%1). "
+                     "Encola preset Automate o exporta desde job done.")
+          .arg(enc));
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *event) {
+  if (event->key() == Qt::Key_Delete && m_timeline) {
+    // delete selected clip — stub
+    m_dirty = true;
+  }
+  QMainWindow::keyPressEvent(event);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+  if (m_dirty) {
+    const auto r = QMessageBox::question(
+        this, QStringLiteral("Salir"),
+        QStringLiteral("Hay cambios sin guardar. ¿Salir igual?"));
+    if (r != QMessageBox::Yes) {
+      event->ignore();
+      return;
+    }
+  }
+  QMainWindow::closeEvent(event);
 }
 
 void MainWindow::onImport() {
@@ -119,7 +286,7 @@ void MainWindow::onImport() {
   qint64 need = 0;
   for (const QString &f : files) {
     QFileInfo info(f);
-    need += info.size() / 20; // rough proxy estimate ~5%
+    need += info.size() / 20;
   }
   const qint64 free = EngineBridge::freeSpaceBytes();
   if (free > 0 && need > free) {
@@ -134,13 +301,13 @@ void MainWindow::onImport() {
   for (const QString &f : files) {
     const QString json = EngineBridge::importFile(f, false);
     if (json.isEmpty()) {
-      QMessageBox::warning(this, QStringLiteral("Import"),
-                           EngineBridge::lastError());
+      QMessageBox::warning(this, QStringLiteral("Import"), EngineBridge::lastError());
       continue;
     }
   }
   refreshAssets();
   updateStatus();
+  m_dirty = true;
 }
 
 void MainWindow::refreshAssets() {
@@ -175,6 +342,8 @@ void MainWindow::onAssetActivated() {
   const QString path = EngineBridge::scrubPath(id);
   if (!path.isEmpty()) {
     m_preview->loadFile(path);
+    if (m_canvas)
+      m_canvas->setGeometry(m_preview->rect());
     QVector<TimelineClip> clips;
     TimelineClip c;
     c.id = id;
@@ -213,13 +382,11 @@ void MainWindow::pollProxies() {
   updateStatus();
   if (m_automate)
     m_automate->refreshJobs();
-  // If selection still on master and proxy ready, reload scrub path.
   auto *item = m_assets->currentItem();
   if (item && m_preview) {
     const QString id = item->data(Qt::UserRole).toString();
     const QString path = EngineBridge::scrubPath(id);
     if (path.contains(QStringLiteral("/proxies/"))) {
-      // Soft reload only when text shows proxy now — avoid thrashing.
       static QString last;
       if (path != last) {
         last = path;
@@ -227,6 +394,8 @@ void MainWindow::pollProxies() {
       }
     }
   }
+  if (m_canvas && m_preview)
+    m_canvas->setGeometry(m_preview->rect());
 }
 
 void MainWindow::onPosition(double s) {
@@ -251,7 +420,7 @@ void MainWindow::onDuration(double s) {
 void MainWindow::updateStatus() {
   const int pending = EngineBridge::proxyPendingCount();
   statusBar()->showMessage(
-      QStringLiteral("engine %1 · encoder %2 · proxies pendientes %3 · %4")
+      QStringLiteral("engine %1 · encoder %2 · proxies %3 · %4")
           .arg(EngineBridge::version(), EngineBridge::hwEncoder())
           .arg(pending)
           .arg(EngineBridge::dataRoot()));

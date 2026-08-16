@@ -9,7 +9,6 @@ set(CMAKE_AUTOUIC ON)
 
 set(STUDIO_CARGO_PROFILE "release" CACHE STRING "Cargo profile: release or debug")
 set(STUDIO_RUST_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/target")
-# Prefer shared library (cdylib) for reliable C ABI linking.
 set(STUDIO_ENGINE_SO "${STUDIO_RUST_TARGET_DIR}/${STUDIO_CARGO_PROFILE}/libstudio_engine.so")
 
 if(STUDIO_CARGO_PROFILE STREQUAL "release")
@@ -46,6 +45,20 @@ add_executable(video-studio
   src/ui/AutomatePanel.h
   src/ui/TimelineWidget.cpp
   src/ui/TimelineWidget.h
+  src/ui/CanvasOverlay.cpp
+  src/ui/CanvasOverlay.h
+  src/ui/InspectorPanel.cpp
+  src/ui/InspectorPanel.h
+  src/ui/StudioSidePanels.cpp
+  src/ui/StudioSidePanels.h
+  src/ui/CapturePanel.cpp
+  src/ui/CapturePanel.h
+  src/ui/PhotoPanel.cpp
+  src/ui/PhotoPanel.h
+  src/ui/MockupPanel.cpp
+  src/ui/MockupPanel.h
+  src/ui/ProjectsDialog.cpp
+  src/ui/ProjectsDialog.h
 )
 
 add_dependencies(video-studio studio_engine_rust)
@@ -68,7 +81,6 @@ target_link_libraries(video-studio PRIVATE
 
 target_compile_options(video-studio PRIVATE ${MPV_CFLAGS_OTHER})
 
-# RPATH so the binary finds libstudio_engine.so next to cargo target.
 set_target_properties(video-studio PROPERTIES
   BUILD_RPATH "${STUDIO_RUST_TARGET_DIR}/${STUDIO_CARGO_PROFILE}"
   INSTALL_RPATH_USE_LINK_PATH TRUE
