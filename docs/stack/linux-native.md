@@ -42,7 +42,7 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## Preview backend
 
-Phase 1 measures GStreamer vs libmpv on this machine; only one is kept. See design spec.
+**Chosen: libmpv** (Phase 1 spike on this machine). GStreamer discarded. Embed via `MpvWidget` (QOpenGLWidget + `mpv_render_context`); audio `ao=pipewire,pulse,alsa`. Scrub uses proxy ~540p when ready.
 
 ## CI / Release
 

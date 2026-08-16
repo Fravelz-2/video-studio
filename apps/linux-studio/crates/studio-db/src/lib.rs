@@ -149,6 +149,50 @@ impl StudioDb {
         )?;
         Ok(())
     }
+
+    pub fn set_proxy_path(&self, asset_id: &str, proxy_path: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE assets SET proxy_path = ?1 WHERE id = ?2",
+            params![proxy_path, asset_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_assets(&self, project_id: &str) -> Result<Vec<(String, String, String, Option<String>, u64)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE project_id = ?1 ORDER BY original_name",
+        )?;
+        let rows = stmt.query_map(params![project_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, i64>(4)? as u64,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_asset(&self, id: &str) -> Result<Option<(String, String, String, Option<String>, u64)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, i64>(4)? as u64,
+            ))
+        })?;
+        Ok(rows.next().transpose()?)
+    }
 }
 
 /// Default data root: ~/.local/share/video-studio

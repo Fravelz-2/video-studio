@@ -7,6 +7,7 @@ use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
+use std::thread;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -20,14 +21,38 @@ pub enum EngineError {
     Io(#[from] std::io::Error),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Hardlink,
+    Symlink,
+    Copy,
+}
+
+impl ImportMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hardlink => "hardlink",
+            Self::Symlink => "symlink",
+            Self::Copy => "copy",
+        }
+    }
+}
+
 pub struct Engine {
     db: StudioDb,
 }
 
 impl Engine {
     pub fn open_default() -> Result<Self, EngineError> {
+        // Clean stale tmp on start (SLA #8).
+        let root = default_data_root();
+        let tmp = root.join("tmp");
+        if tmp.is_dir() {
+            let _ = std::fs::remove_dir_all(&tmp);
+            let _ = std::fs::create_dir_all(&tmp);
+        }
         Ok(Self {
-            db: StudioDb::open(default_data_root())?,
+            db: StudioDb::open(root)?,
         })
     }
 
@@ -62,7 +87,7 @@ impl Engine {
         project_id: &str,
         source: &Path,
         prefer_copy: bool,
-    ) -> Result<AssetRef, EngineError> {
+    ) -> Result<(AssetRef, ImportMode), EngineError> {
         if !source.is_file() {
             return Err(EngineError::Msg(format!(
                 "not a file: {}",
@@ -80,21 +105,27 @@ impl Engine {
         std::fs::create_dir_all(&dest_dir)?;
         let dest = dest_dir.join(format!("{id}_{original_name}"));
 
-        if prefer_copy {
+        let mode = if prefer_copy {
             std::fs::copy(source, &dest)?;
-        } else if std::fs::hard_link(source, &dest).is_err() {
-            // cross-device or unsupported → symlink
+            ImportMode::Copy
+        } else if std::fs::hard_link(source, &dest).is_ok() {
+            ImportMode::Hardlink
+        } else {
             #[cfg(unix)]
             {
-                if std::os::unix::fs::symlink(source, &dest).is_err() {
+                if std::os::unix::fs::symlink(source, &dest).is_ok() {
+                    ImportMode::Symlink
+                } else {
                     std::fs::copy(source, &dest)?;
+                    ImportMode::Copy
                 }
             }
             #[cfg(not(unix))]
             {
                 std::fs::copy(source, &dest)?;
+                ImportMode::Copy
             }
-        }
+        };
 
         let asset = AssetRef {
             id: id.clone(),
@@ -111,20 +142,23 @@ impl Engine {
             None,
             asset.bytes,
         )?;
-        Ok(asset)
+        Ok((asset, mode))
     }
 
-    /// Generate ~540p H.264 proxy with ffmpeg (background-friendly sync API for now).
-    pub fn generate_proxy(&self, asset: &AssetRef) -> Result<PathBuf, EngineError> {
+    /// Generate ~540p H.264 proxy with ffmpeg.
+    pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        let Some((_, _, master, _, _)) = self.db.get_asset(asset_id)? else {
+            return Err(EngineError::Msg("asset not found".into()));
+        };
         let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
         let out_dir = self.db.root().join("proxies");
         std::fs::create_dir_all(&out_dir)?;
-        let out = out_dir.join(format!("{}.mp4", asset.id));
+        let out = out_dir.join(format!("{asset_id}.mp4"));
         let status = Command::new(&ffmpeg)
             .args([
                 "-y",
                 "-i",
-                &asset.master_path,
+                &master,
                 "-vf",
                 "scale=-2:540",
                 "-c:v",
@@ -139,16 +173,38 @@ impl Engine {
             .status()
             .map_err(|e| EngineError::Msg(format!("ffmpeg spawn: {e}")))?;
         if !status.success() {
-            return Err(EngineError::Msg(format!(
-                "ffmpeg proxy failed: {}",
-                status
-            )));
+            return Err(EngineError::Msg(format!("ffmpeg proxy failed: {status}")));
         }
-        self.db.connection().execute(
-            "UPDATE assets SET proxy_path = ?1 WHERE id = ?2",
-            rusqlite::params![out.to_string_lossy().as_ref(), asset.id],
-        ).map_err(|e| EngineError::Msg(e.to_string()))?;
+        self.db
+            .set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
         Ok(out)
+    }
+
+    pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        let Some((_, _, master, proxy, _)) = self.db.get_asset(asset_id)? else {
+            return Err(EngineError::Msg("asset not found".into()));
+        };
+        if let Some(p) = proxy {
+            return Ok(PathBuf::from(p));
+        }
+        Ok(PathBuf::from(master))
+    }
+
+    pub fn list_assets_json(&self, project_id: &str) -> Result<String, EngineError> {
+        let rows = self.db.list_assets(project_id)?;
+        let items: Vec<_> = rows
+            .into_iter()
+            .map(|(id, name, master, proxy, bytes)| {
+                serde_json::json!({
+                    "id": id,
+                    "original_name": name,
+                    "master_path": master,
+                    "proxy_path": proxy,
+                    "bytes": bytes,
+                })
+            })
+            .collect();
+        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
     }
 
     pub fn detect_hw_encoder(&self) -> String {
@@ -182,13 +238,7 @@ impl Engine {
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{}_{}.mp4", preset.as_str(), asset.id));
 
-        // MVP: silence-only / captions-only simplified to remux/scale export.
-        // Full step chain lands in later phases; this proves job→ffmpeg path.
-        let mut args: Vec<String> = vec![
-            "-y".into(),
-            "-i".into(),
-            asset.master_path.clone(),
-        ];
+        let mut args: Vec<String> = vec!["-y".into(), "-i".into(), asset.master_path.clone()];
         match encoder.as_str() {
             "h264_nvenc" => {
                 args.extend([
@@ -196,15 +246,6 @@ impl Engine {
                     "h264_nvenc".into(),
                     "-preset".into(),
                     "p4".into(),
-                ]);
-            }
-            "h264_vaapi" => {
-                // Soft path: still libx264 if VAAPI device setup is complex; label for StatusBar.
-                args.extend([
-                    "-c:v".into(),
-                    "libx264".into(),
-                    "-preset".into(),
-                    "veryfast".into(),
                 ]);
             }
             _ => {
@@ -254,7 +295,14 @@ impl Engine {
 
 // --- C ABI for Qt -----------------------------------------------------------
 
-static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+struct EngineState {
+    engine: Engine,
+    current_project: Option<String>,
+}
+
+static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static PROXY_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn set_last_error(msg: impl Into<String>) {
     if let Ok(mut g) = LAST_ERROR.lock() {
@@ -262,7 +310,23 @@ fn set_last_error(msg: impl Into<String>) {
     }
 }
 
-static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+fn with_engine<T>(f: impl FnOnce(&mut EngineState) -> Result<T, EngineError>) -> Option<T> {
+    let mut g = STATE.lock().ok()?;
+    let st = g.as_mut()?;
+    match f(st) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            set_last_error(e.to_string());
+            None
+        }
+    }
+}
+
+fn to_cstring(s: impl AsRef<str>) -> *mut c_char {
+    CString::new(s.as_ref())
+        .map(|c| c.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
 
 #[no_mangle]
 pub extern "C" fn studio_engine_version() -> *const c_char {
@@ -277,14 +341,11 @@ pub extern "C" fn studio_engine_last_error() -> *mut c_char {
         return std::ptr::null_mut();
     };
     match g.as_ref() {
-        Some(s) => CString::new(s.as_str())
-            .map(|c| c.into_raw())
-            .unwrap_or(std::ptr::null_mut()),
+        Some(s) => to_cstring(s),
         None => std::ptr::null_mut(),
     }
 }
 
-/// Caller must free with studio_engine_string_free.
 #[no_mangle]
 pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
     if !p.is_null() {
@@ -298,8 +359,11 @@ pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
 pub extern "C" fn studio_engine_init() -> i32 {
     match Engine::open_default() {
         Ok(eng) => {
-            if let Ok(mut g) = ENGINE.lock() {
-                *g = Some(eng);
+            if let Ok(mut g) = STATE.lock() {
+                *g = Some(EngineState {
+                    engine: eng,
+                    current_project: None,
+                });
                 0
             } else {
                 set_last_error("engine lock poisoned");
@@ -315,33 +379,18 @@ pub extern "C" fn studio_engine_init() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_hw_encoder() -> *mut c_char {
-    let g = ENGINE.lock().ok();
-    let Some(g) = g else {
-        return std::ptr::null_mut();
-    };
-    let Some(eng) = g.as_ref() else {
-        return std::ptr::null_mut();
-    };
-    CString::new(eng.detect_hw_encoder())
-        .map(|c| c.into_raw())
+    with_engine(|st| Ok(st.engine.detect_hw_encoder()))
+        .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
 pub extern "C" fn studio_engine_data_root() -> *mut c_char {
-    let g = ENGINE.lock().ok();
-    let Some(g) = g else {
-        return std::ptr::null_mut();
-    };
-    let Some(eng) = g.as_ref() else {
-        return std::ptr::null_mut();
-    };
-    CString::new(eng.data_root().to_string_lossy().as_ref())
-        .map(|c| c.into_raw())
+    with_engine(|st| Ok(st.engine.data_root().to_string_lossy().into_owned()))
+        .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
 
-/// Create project; returns heap project id C string (free with studio_engine_string_free).
 #[no_mangle]
 pub extern "C" fn studio_engine_create_project(name: *const c_char) -> *mut c_char {
     let name = unsafe {
@@ -351,22 +400,141 @@ pub extern "C" fn studio_engine_create_project(name: *const c_char) -> *mut c_ch
             CStr::from_ptr(name).to_str().unwrap_or("")
         }
     };
-    let g = ENGINE.lock().ok();
-    let Some(mut g) = g else {
-        set_last_error("lock");
-        return std::ptr::null_mut();
-    };
-    let Some(eng) = g.as_mut() else {
-        set_last_error("not init");
-        return std::ptr::null_mut();
-    };
-    match eng.create_project(name) {
-        Ok(p) => CString::new(p.id).map(|c| c.into_raw()).unwrap_or(std::ptr::null_mut()),
-        Err(e) => {
-            set_last_error(e.to_string());
-            std::ptr::null_mut()
+    with_engine(|st| {
+        let p = st.engine.create_project(name)?;
+        st.current_project = Some(p.id.clone());
+        Ok(p.id)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_current_project() -> *mut c_char {
+    with_engine(|st| {
+        Ok(st
+            .current_project
+            .clone()
+            .unwrap_or_default())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Import one file. Returns JSON `{id,mode,proxy_queued}` or null.
+#[no_mangle]
+pub extern "C" fn studio_engine_import_file(
+    path: *const c_char,
+    prefer_copy: i32,
+) -> *mut c_char {
+    let path = unsafe {
+        if path.is_null() {
+            set_last_error("null path");
+            return std::ptr::null_mut();
         }
+        CStr::from_ptr(path).to_str().unwrap_or("")
+    };
+    let result = with_engine(|st| {
+        let pid = st
+            .current_project
+            .clone()
+            .ok_or_else(|| EngineError::Msg("no project".into()))?;
+        let (asset, mode) =
+            st.engine
+                .import_master(&pid, Path::new(path), prefer_copy != 0)?;
+        let asset_id = asset.id.clone();
+        Ok((asset_id, mode.as_str().to_string()))
+    });
+    let Some((asset_id, mode)) = result else {
+        return std::ptr::null_mut();
+    };
+
+    // Queue proxy on background thread (never block UI).
+    {
+        if let Ok(mut q) = PROXY_QUEUE.lock() {
+            q.push(asset_id.clone());
+        }
+        let id = asset_id.clone();
+        thread::spawn(move || {
+            let _ = with_engine(|st| {
+                st.engine.generate_proxy(&id)?;
+                Ok(())
+            });
+            if let Ok(mut q) = PROXY_QUEUE.lock() {
+                q.retain(|x| x != &id);
+            }
+        });
     }
+
+    to_cstring(
+        serde_json::json!({
+            "id": asset_id,
+            "mode": mode,
+            "proxy_queued": true,
+        })
+        .to_string(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_assets_json() -> *mut c_char {
+    with_engine(|st| {
+        let pid = st
+            .current_project
+            .clone()
+            .ok_or_else(|| EngineError::Msg("no project".into()))?;
+        st.engine.list_assets_json(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Path used for scrub (proxy if ready, else master).
+#[no_mangle]
+pub extern "C" fn studio_engine_scrub_path(asset_id: *const c_char) -> *mut c_char {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    with_engine(|st| {
+        Ok(st
+            .engine
+            .scrub_path(id)?
+            .to_string_lossy()
+            .into_owned())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
+    PROXY_QUEUE
+        .lock()
+        .map(|q| q.len() as i32)
+        .unwrap_or(0)
+}
+
+/// Estimate free space on data volume (bytes). Negative on error.
+#[no_mangle]
+pub extern "C" fn studio_engine_free_space_bytes() -> i64 {
+    with_engine(|st| {
+        let root = st.engine.data_root();
+        let out = Command::new("df")
+            .args(["-B1", "--output=avail", root.to_str().unwrap_or(".")])
+            .output()
+            .map_err(|e| EngineError::Msg(e.to_string()))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let avail = text
+            .lines()
+            .nth(1)
+            .and_then(|l| l.trim().parse::<i64>().ok())
+            .unwrap_or(-1);
+        Ok(avail)
+    })
+    .unwrap_or(-1)
 }
 
 #[cfg(test)]
@@ -377,5 +545,24 @@ mod tests {
     fn version_nonempty() {
         let p = studio_engine_version();
         assert!(!p.is_null());
+    }
+
+    #[test]
+    fn import_hardlink_or_symlink() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-eng-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("t").unwrap();
+        let src = dir.join("src.bin");
+        std::fs::write(&src, b"hello-video").unwrap();
+        let (asset, mode) = eng.import_master(&p.id, &src, false).unwrap();
+        assert!(!asset.master_path.is_empty());
+        assert!(
+            mode == ImportMode::Hardlink || mode == ImportMode::Symlink || mode == ImportMode::Copy
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

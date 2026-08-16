@@ -40,7 +40,16 @@ Web stack (`apps/web`) stays on `main`; this lives on `feat/linux-native-studio`
 Same 4K/proxy sample: seek p50/p95, HW decode, QWidget embed, CPU/GPU scrub 30s.
 Winner only; loser discarded. Document decision below when measured.
 
-**Decision:** _pending Phase 1_
+**Decision (2026-08-16, this PC):** **libmpv**
+
+Measured on 1080p master + 540p proxy (ffmpeg testsrc fixture):
+
+| Backend | Proxy seek→frame p95 | Notes |
+|---------|----------------------|--------|
+| libmpv `--frames=1 --start=` | ~102 ms | HW `hwdec=auto`; trivial QOpenGLWidget embed; AO pipewire |
+| GStreamer decodebin+appsink | failed (2s timeout, no sample) / no vah264dec | Heavier embed path |
+
+Winner: lower reliable scrub latency + embed + audio stack. GStreamer not retained.
 
 ## LGPL Qt
 

@@ -3,8 +3,13 @@
 
 #include <QApplication>
 #include <QMessageBox>
+#include <clocale>
 
 int main(int argc, char *argv[]) {
+  // libmpv requires C numeric locale.
+  setlocale(LC_NUMERIC, "C");
+  qputenv("LC_NUMERIC", QByteArrayLiteral("C"));
+
   QApplication app(argc, argv);
   QApplication::setApplicationName(QStringLiteral("Video Studio"));
   QApplication::setOrganizationName(QStringLiteral("VideoStudio"));

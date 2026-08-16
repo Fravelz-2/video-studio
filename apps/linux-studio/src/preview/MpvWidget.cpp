@@ -1,0 +1,139 @@
+#include "preview/MpvWidget.h"
+
+#include <QOpenGLContext>
+#include <QMetaObject>
+#include <cstring>
+
+static void wakeup(void *ctx) {
+  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "handleMpvEvents",
+                            Qt::QueuedConnection);
+}
+
+void MpvWidget::onMpvEvents(void *ctx) { wakeup(ctx); }
+
+void MpvWidget::onMpvUpdate(void *ctx) {
+  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "update",
+                            Qt::QueuedConnection);
+}
+
+void *MpvWidget::getProcAddress(void * /*ctx*/, const char *name) {
+  QOpenGLContext *glctx = QOpenGLContext::currentContext();
+  if (!glctx)
+    return nullptr;
+  return reinterpret_cast<void *>(glctx->getProcAddress(QByteArray(name)));
+}
+
+MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
+  setMinimumSize(320, 180);
+  m_mpv = mpv_create();
+  if (!m_mpv) {
+    m_error = QStringLiteral("mpv_create failed (¿DISPLAY/Wayland?)");
+    return;
+  }
+  mpv_set_option_string(m_mpv, "terminal", "no");
+  mpv_set_option_string(m_mpv, "msg-level", "all=error");
+  mpv_set_option_string(m_mpv, "hwdec", "auto");
+  mpv_set_option_string(m_mpv, "vo", "libmpv");
+  mpv_set_option_string(m_mpv, "ao", "pipewire,pulse,alsa");
+  if (mpv_initialize(m_mpv) < 0) {
+    mpv_terminate_destroy(m_mpv);
+    m_mpv = nullptr;
+    m_error = QStringLiteral("mpv_initialize failed");
+    return;
+  }
+  mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
+  mpv_observe_property(m_mpv, 0, "duration", MPV_FORMAT_DOUBLE);
+  mpv_set_wakeup_callback(m_mpv, onMpvEvents, this);
+}
+
+MpvWidget::~MpvWidget() {
+  makeCurrent();
+  if (m_mpvGl)
+    mpv_render_context_free(m_mpvGl);
+  if (m_mpv)
+    mpv_terminate_destroy(m_mpv);
+  doneCurrent();
+}
+
+void MpvWidget::initializeGL() {
+  if (!m_mpv)
+    return;
+  mpv_opengl_init_params gl_init{getProcAddress, this};
+  mpv_render_param params[] = {
+      {MPV_RENDER_PARAM_API_TYPE,
+       const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+      {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init},
+      {MPV_RENDER_PARAM_INVALID, nullptr}};
+  if (mpv_render_context_create(&m_mpvGl, m_mpv, params) < 0) {
+    m_error = QStringLiteral("mpv GL context failed");
+    m_mpvGl = nullptr;
+  } else {
+    mpv_render_context_set_update_callback(m_mpvGl, onMpvUpdate, this);
+  }
+}
+
+void MpvWidget::paintGL() {
+  if (!m_mpvGl) {
+    glClearColor(0.08f, 0.08f, 0.1f, 1.f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    return;
+  }
+  mpv_opengl_fbo fbo{static_cast<int>(defaultFramebufferObject()), width(),
+                     height(), 0};
+  int flip = 1;
+  mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
+                               {MPV_RENDER_PARAM_FLIP_Y, &flip},
+                               {MPV_RENDER_PARAM_INVALID, nullptr}};
+  mpv_render_context_render(m_mpvGl, params);
+}
+
+void MpvWidget::handleMpvEvents() {
+  while (m_mpv) {
+    mpv_event *event = mpv_wait_event(m_mpv, 0);
+    if (event->event_id == MPV_EVENT_NONE)
+      break;
+    if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+      auto *prop = static_cast<mpv_event_property *>(event->data);
+      if (prop->format == MPV_FORMAT_DOUBLE) {
+        const double v = *static_cast<double *>(prop->data);
+        if (strcmp(prop->name, "time-pos") == 0) {
+          m_position = v;
+          emit positionChanged(v);
+        } else if (strcmp(prop->name, "duration") == 0) {
+          m_duration = v;
+          emit durationChanged(v);
+        }
+      }
+    }
+  }
+}
+
+void MpvWidget::loadFile(const QString &path) {
+  if (!m_mpv || path.isEmpty())
+    return;
+  const QByteArray utf8 = path.toUtf8();
+  const char *cmd[] = {"loadfile", utf8.constData(), nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+}
+
+void MpvWidget::seek(double seconds) {
+  if (!m_mpv)
+    return;
+  const QByteArray s = QByteArray::number(seconds, 'f', 3);
+  const char *cmd[] = {"seek", s.constData(), "absolute", nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+}
+
+void MpvWidget::setPaused(bool paused) {
+  if (!m_mpv)
+    return;
+  int p = paused ? 1 : 0;
+  mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &p);
+}
+
+void MpvWidget::togglePause() {
+  if (!m_mpv)
+    return;
+  const char *cmd[] = {"cycle", "pause", nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+}
