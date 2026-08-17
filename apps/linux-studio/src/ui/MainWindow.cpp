@@ -45,6 +45,7 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QSettings>
 #include <QMimeData>
 #include <QPushButton>
 #include <QScrollArea>
@@ -442,6 +443,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     restoreTimeline(json);
     refreshAssets();
     onHydrateCaptions();
+    QSettings settings;
+    if (!settings.value(QStringLiteral("onboarding/done")).toBool()) {
+      settings.setValue(QStringLiteral("onboarding/done"), true);
+      QTimer::singleShot(400, this, &MainWindow::onDoctor);
+    }
   });
 
   updateStatus();
