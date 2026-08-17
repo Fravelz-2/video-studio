@@ -39,6 +39,7 @@ private slots:
   void onRetry();
   void onOpenExports();
   void onJobActivated();
+  void onOpenInEditor();
   void onExportSelected();
   void onKeepToggle();
   void onDiscard();
@@ -65,6 +66,7 @@ private:
   QLabel *m_stepLabel = nullptr;
   QPushButton *m_processBtn = nullptr;
   QPushButton *m_retryBtn = nullptr;
+  QPushButton *m_openEditorBtn = nullptr;
   QPushButton *m_exportSelectedBtn = nullptr;
   QPushButton *m_keepBtn = nullptr;
   QPushButton *m_discardBtn = nullptr;

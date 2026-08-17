@@ -631,7 +631,11 @@ void MainWindow::onPackReady(const QString &path) {
   if (path.isEmpty() || !m_preview)
     return;
   loadPreview(path);
+  addPathToTimeline(path, QFileInfo(path).fileName());
+  onHydrateCaptions();
   setPreviewEmptyVisible(false);
+  m_dirty = true;
+  m_savedOnce = false;
 }
 
 void MainWindow::onUndo() {

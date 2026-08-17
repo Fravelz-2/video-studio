@@ -103,9 +103,12 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *cancelBtn = new QPushButton(QStringLiteral("Cancelar job"));
   m_retryBtn = new QPushButton(QStringLiteral("Reintentar"));
   m_retryBtn->setEnabled(false);
+  m_openEditorBtn = new QPushButton(QStringLiteral("Abrir en editor"));
+  m_openEditorBtn->setEnabled(false);
   auto *jobBtnRow = new QHBoxLayout;
   jobBtnRow->addWidget(cancelBtn);
   jobBtnRow->addWidget(m_retryBtn);
+  jobBtnRow->addWidget(m_openEditorBtn);
   jobLay->addWidget(m_jobCard);
   jobLay->addWidget(m_activeLabel);
   jobLay->addWidget(m_stepLabel);
@@ -180,6 +183,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   connect(m_processBtn, &QPushButton::clicked, this, &AutomatePanel::onProcess);
   connect(cancelBtn, &QPushButton::clicked, this, &AutomatePanel::onCancel);
   connect(m_retryBtn, &QPushButton::clicked, this, &AutomatePanel::onRetry);
+  connect(m_openEditorBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenInEditor);
   connect(exportsBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenExports);
   connect(bedBtn, &QPushButton::clicked, this, [this] {
     const QString f = QFileDialog::getOpenFileName(
@@ -311,16 +315,39 @@ void AutomatePanel::onOpenExports() {
   QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
+void AutomatePanel::onOpenInEditor() {
+  auto *item = m_jobs->currentItem();
+  if (!item)
+    return;
+  const QJsonObject o =
+      QJsonDocument::fromJson(item->data(Qt::UserRole + 1).toString().toUtf8()).object();
+  const QString out = o.value(QStringLiteral("output")).toString();
+  const QString zip = o.value(QStringLiteral("zip")).toString();
+  if (out.isEmpty()) {
+    QMessageBox::information(this, QStringLiteral("Editor"),
+                             QStringLiteral("Este job no tiene export listo."));
+    return;
+  }
+  emit addResultToTimeline(out);
+  emit packReady(out);
+  emit hydrateCaptions();
+  if (!zip.isEmpty())
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(zip).absolutePath()));
+  emit jobActivity(QStringLiteral("Resultado en timeline"));
+}
+
 void AutomatePanel::onJobActivated() {
   auto *item = m_jobs->currentItem();
   if (!item)
     return;
   const QString result = item->data(Qt::UserRole + 1).toString();
   const QString status = item->data(Qt::UserRole + 2).toString();
+  const QJsonObject o = QJsonDocument::fromJson(result.toUtf8()).object();
   m_retryBtn->setEnabled(status == QLatin1String("failed") ||
                          status == QLatin1String("cancelled"));
+  m_openEditorBtn->setEnabled(status == QLatin1String("done") &&
+                              !o.value(QStringLiteral("output")).toString().isEmpty());
   m_reviewClips->clear();
-  const QJsonObject o = QJsonDocument::fromJson(result.toUtf8()).object();
   const QJsonArray clips = o.value(QStringLiteral("clips")).toArray();
   if (status == QLatin1String("awaiting_review") || status == QLatin1String("done")) {
     for (const QJsonValue &v : clips) {
@@ -356,13 +383,6 @@ void AutomatePanel::onJobActivated() {
   }
   m_exportSelectedBtn->setEnabled(status == QLatin1String("awaiting_review") &&
                                   m_reviewClips->count() > 0);
-  if (status == QLatin1String("done")) {
-    const QString out = o.value(QStringLiteral("output")).toString();
-    if (!out.isEmpty()) {
-      emit packReady(out);
-      emit hydrateCaptions();
-    }
-  }
   updateEmptyState();
 }
 
@@ -411,6 +431,7 @@ void AutomatePanel::onExportSelected() {
   auto *item = m_jobs->currentItem();
   if (!item)
     return;
+  applySpinToCurrent();
   const QString id = item->data(Qt::UserRole).toString();
   const QString json = QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
   const QString pack = EngineBridge::resumeJob(id, json);

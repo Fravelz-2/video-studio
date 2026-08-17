@@ -564,6 +564,12 @@ impl Engine {
                             pack_files.push(dest);
                         }
                         let jpg = out_dir.join(format!("{preset}_{job_id}.jpg"));
+                        if !jpg.is_file() {
+                            let thumb = work.join("thumb.jpg");
+                            if clips::extract_thumbnail(&current, 1.0, &thumb).is_ok() {
+                                let _ = std::fs::copy(&thumb, &jpg);
+                            }
+                        }
                         if jpg.is_file() {
                             pack_files.push(jpg);
                         }
