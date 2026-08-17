@@ -51,3 +51,9 @@ EOF
 update-desktop-database "${APPS}" 2>/dev/null || true
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
 echo "OK: ${APPS}/video-studio.desktop"
+echo ""
+echo "Siguiente: ${ROOT}/scripts/doctor.sh"
+if [[ -x "${ROOT}/scripts/doctor.sh" ]]; then
+  "${ROOT}/scripts/doctor.sh" || true
+fi
+echo "Sidecars opcionales: ${ROOT}/scripts/setup-sidecars.sh"

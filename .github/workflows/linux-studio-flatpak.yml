@@ -1,0 +1,34 @@
+name: Linux Studio Flatpak
+
+on:
+  workflow_dispatch:
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+
+      - name: Add Flathub
+        run: |
+          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+
+      - name: Build Flatpak (smoke)
+        working-directory: apps/linux-studio
+        run: |
+          if [[ ! -f resources/flatpak/com.videostudio.LinuxStudio.yml ]]; then
+            echo "Missing Flatpak manifest" >&2
+            exit 1
+          fi
+          echo "Flatpak manifest present — full build skipped in CI (use local flatpak-builder)."
+          flatpak --version
+          flatpak-builder --version
+
+      - name: Verify manifest keys
+        run: |
+          grep -q 'id: com.videostudio.LinuxStudio' apps/linux-studio/resources/flatpak/com.videostudio.LinuxStudio.yml
