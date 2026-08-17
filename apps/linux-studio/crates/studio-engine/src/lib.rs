@@ -1,6 +1,7 @@
 //! Pipeline engine + C ABI for Qt shell.
 
 mod clips;
+mod composite;
 mod encode;
 mod paths;
 mod proc;
@@ -810,16 +811,47 @@ impl Engine {
     ) -> Result<PathBuf, EngineError> {
         let v: serde_json::Value =
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
+        let export_opts = v.get("export").and_then(|e| e.as_object());
+        let aspect = export_opts
+            .and_then(|e| e.get("aspect"))
+            .and_then(|a| a.as_str())
+            .unwrap_or("16:9");
+        let burn = export_opts
+            .and_then(|e| e.get("burnCaptions"))
+            .and_then(|b| b.as_bool())
+            .unwrap_or(true);
+        let export_h = export_opts
+            .and_then(|e| e.get("height"))
+            .and_then(|h| h.as_i64())
+            .unwrap_or(height as i64) as i32;
+
         let clips_v = v.get("clips").and_then(|c| c.as_array()).cloned().unwrap_or_default();
+        let mut video_clips: Vec<&serde_json::Value> = clips_v
+            .iter()
+            .filter(|c| c.get("track").and_then(|t| t.as_i64()).unwrap_or(0) <= 1)
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                tr == 0 || tr == 1
+            })
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                tr == 0
+            })
+            .collect();
+        video_clips.sort_by(|a, b| {
+            a.get("start")
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0)
+                .partial_cmp(&b.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
         let mut files: Vec<PathBuf> = Vec::new();
         let data_root = self.data_root.clone();
         let work = data_root.join("tmp").join(format!("studio-export-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&work)?;
-        for (i, c) in clips_v.iter().enumerate() {
-            let track = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-            if track != 0 {
-                continue;
-            }
+
+        for (i, c) in video_clips.iter().enumerate() {
             let path = c.get("path").and_then(|p| p.as_str()).unwrap_or("");
             if path.is_empty() || !Path::new(path).is_file() {
                 continue;
@@ -833,18 +865,26 @@ impl Engine {
         if files.is_empty() {
             return Err(EngineError::Msg("timeline sin clips exportables".into()));
         }
+
         let list = work.join("list.txt");
         let mut lines = String::new();
         for f in &files {
             lines.push_str(&paths::concat_file_line(f));
         }
         std::fs::write(&list, lines)?;
-        let out_dir = data_root.join("exports");
-        std::fs::create_dir_all(&out_dir)?;
-        let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
+
+        let canvas = v
+            .get("canvas")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let canvas_refs: Vec<serde_json::Value> = canvas;
+        let scale_vf = composite::aspect_scale_vf(aspect, export_h);
+        let text_vf = composite::canvas_text_vf(&canvas_refs);
+        let vf = composite::combine_vf(&scale_vf, text_vf.as_deref());
+
+        let concat_out = work.join("concat.mp4");
         let enc = self.detect_hw_encoder();
-        let h = if height > 0 { height } else { 1080 };
-        let vf = format!("scale=-2:{h}");
         let mut cmd = crate::proc::command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()));
         cmd.args([
             "-y",
@@ -858,24 +898,37 @@ impl Engine {
         for arg in encode::video_encode_args(&enc, Some(&vf)) {
             cmd.arg(arg);
         }
-        cmd.args(["-c:a", "aac", "-b:a", "128k"]);
-        if !captions_srt.trim().is_empty() {
-            let srt = work.join("burn.srt");
-            std::fs::write(&srt, captions_srt)?;
-            let burned = work.join("with_subs.mp4");
-            cmd.arg(burned.to_str().unwrap_or(""));
-            let status = crate::proc::run_status(cmd)?;
-            if !status.success() {
-                return Err(EngineError::Msg("export studio concat failed".into()));
-            }
-            clips::burn_captions(&burned, &srt, &out)?;
-        } else {
-            cmd.arg(out.to_str().unwrap_or(""));
-            let status = crate::proc::run_status(cmd)?;
-            if !status.success() {
-                return Err(EngineError::Msg("export studio failed".into()));
-            }
+        cmd.args(["-c:a", "aac", "-b:a", "128k", concat_out.to_str().unwrap_or("")]);
+        let status = crate::proc::run_status(cmd)?;
+        if !status.success() {
+            return Err(EngineError::Msg("export studio concat failed".into()));
         }
+
+        let out_dir = data_root.join("exports");
+        std::fs::create_dir_all(&out_dir)?;
+        let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
+
+        let srt_body = if burn {
+            if !captions_srt.trim().is_empty() {
+                captions_srt.to_string()
+            } else {
+                v.get("captions")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            }
+        } else {
+            String::new()
+        };
+
+        if !srt_body.trim().is_empty() {
+            let srt = work.join("burn.srt");
+            std::fs::write(&srt, &srt_body)?;
+            clips::burn_captions(&concat_out, &srt, &out)?;
+        } else {
+            std::fs::copy(&concat_out, &out)?;
+        }
+
         let _ = std::fs::remove_dir_all(&work);
         Ok(out)
     }

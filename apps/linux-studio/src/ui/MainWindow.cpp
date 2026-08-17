@@ -561,7 +561,8 @@ void MainWindow::onExport() {
     return;
   }
   ExportDialog dlg(EngineBridge::hwEncoder(), this);
-  connect(&dlg, &ExportDialog::exportRequested, this, [this](int h) {
+  connect(&dlg, &ExportDialog::exportRequested, this,
+          [this](int h, const QString &aspect, bool burn) {
     if (m_exportBusy)
       return;
     m_exportBusy = true;
@@ -570,7 +571,7 @@ void MainWindow::onExport() {
     auto *thread = new QThread(this);
     const QString json = timelineJson();
     const QString srt = m_side ? m_side->captionsText() : QString();
-    auto *worker = new ExportWorker(json, h, srt);
+    auto *worker = new ExportWorker(json, h, aspect, burn, srt);
     worker->moveToThread(thread);
     connect(thread, &QThread::started, worker, &ExportWorker::run);
     connect(worker, &ExportWorker::finished, this, [this, thread, worker](const QString &path) {

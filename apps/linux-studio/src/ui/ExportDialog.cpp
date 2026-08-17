@@ -1,5 +1,6 @@
 #include "ui/ExportDialog.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -10,7 +11,7 @@
 
 ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(parent) {
   setWindowTitle(QStringLiteral("Exportar"));
-  resize(420, 280);
+  resize(420, 320);
   auto *lay = new QVBoxLayout(this);
   auto *form = new QFormLayout();
   m_res = new QComboBox(this);
@@ -18,11 +19,21 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
   m_res->addItem(QStringLiteral("720p"), 720);
   m_res->addItem(QStringLiteral("480p"), 480);
   form->addRow(QStringLiteral("Resolución"), m_res);
+
+  m_aspect = new QComboBox(this);
+  m_aspect->addItem(QStringLiteral("16:9 horizontal"), QStringLiteral("16:9"));
+  m_aspect->addItem(QStringLiteral("9:16 vertical"), QStringLiteral("9:16"));
+  m_aspect->addItem(QStringLiteral("1:1 cuadrado"), QStringLiteral("1:1"));
+  form->addRow(QStringLiteral("Aspecto"), m_aspect);
+
+  m_burn = new QCheckBox(QStringLiteral("Quemar subtítulos del panel"), this);
+  m_burn->setChecked(true);
+  form->addRow(QStringLiteral("Captions"), m_burn);
+
   form->addRow(QStringLiteral("Encoder"), new QLabel(encoder, this));
   auto *warn = new QLabel(
-      QStringLiteral("Export Studio concatena los clips de la timeline. "
-                     "Efectos, máscaras y overlay del canvas no se queman en este ciclo "
-                     "(tampoco en el pack del worker)."),
+      QStringLiteral("Export Studio concatena clips de vídeo (track 0), aplica aspecto, "
+                     "overlay de texto del canvas y subtítulos opcionales."),
       this);
   warn->setObjectName(QStringLiteral("MutedLabel"));
   warn->setWordWrap(true);
@@ -41,10 +52,14 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
   connect(box, &QDialogButtonBox::accepted, this, [this] {
     if (m_progress)
       m_progress->setVisible(true);
-    emit exportRequested(heightPx());
+    emit exportRequested(heightPx(), aspect(), burnCaptions());
     accept();
   });
   connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
 
 int ExportDialog::heightPx() const { return m_res->currentData().toInt(); }
+
+QString ExportDialog::aspect() const { return m_aspect->currentData().toString(); }
+
+bool ExportDialog::burnCaptions() const { return m_burn->isChecked(); }

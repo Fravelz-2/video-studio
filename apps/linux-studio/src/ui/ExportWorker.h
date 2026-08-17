@@ -6,7 +6,8 @@
 class ExportWorker : public QObject {
   Q_OBJECT
 public:
-  explicit ExportWorker(QString timelineJson, int height, QString captionsSrt,
+  explicit ExportWorker(QString timelineJson, int height, QString aspect,
+                        bool burnCaptions, QString captionsSrt,
                         QObject *parent = nullptr);
 
 public slots:
@@ -19,5 +20,7 @@ signals:
 private:
   QString m_timelineJson;
   int m_height = 1080;
+  QString m_aspect = QStringLiteral("16:9");
+  bool m_burnCaptions = true;
   QString m_captionsSrt;
 };
