@@ -11,7 +11,6 @@
 #include <QWidget>
 
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
-  setObjectName(QStringLiteral("StudioPanel"));
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
   m_captions = new QPlainTextEdit(cap);

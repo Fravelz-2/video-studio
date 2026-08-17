@@ -9,7 +9,9 @@ class QLabel;
 class QSlider;
 class QTimer;
 class QStackedWidget;
+class QSplitter;
 class QPushButton;
+class QAction;
 class QWidget;
 class MpvWidget;
 class AutomatePanel;
@@ -57,6 +59,7 @@ private slots:
   void onDoctor();
   void onHydrateCaptions();
   void onPackReady(const QString &path);
+  void toggleFullscreen();
 
 private:
   void refreshAssets();
@@ -64,7 +67,8 @@ private:
   void buildMenus();
   void setupHotkeys();
   void setRailActive(int index);
-  QWidget *wrapPanel(QWidget *inner);
+  QWidget *wrapRegion(QWidget *inner, const char *edge = "none");
+  void togglePanel(QWidget *panel, QAction *action);
   QString timelineJson() const;
   void restoreTimeline(const QString &json);
   void importPaths(const QStringList &files);
@@ -88,6 +92,13 @@ private:
   PhotoPanel *m_photo = nullptr;
   MockupPanel *m_mockups = nullptr;
   QStackedWidget *m_rightStack = nullptr;
+  QSplitter *m_centerSplit = nullptr;
+  QWidget *m_mediaPanel = nullptr;
+  QWidget *m_rightPanel = nullptr;
+  QWidget *m_timelinePanel = nullptr;
+  QAction *m_actCatalog = nullptr;
+  QAction *m_actInspectorPanel = nullptr;
+  QAction *m_actTimeline = nullptr;
   QVector<QPushButton *> m_railButtons;
   QString m_jobStatusText;
   bool m_scrubbing = false;

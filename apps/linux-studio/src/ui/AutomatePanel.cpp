@@ -21,9 +21,8 @@
 #include <QVBoxLayout>
 
 AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
-  setObjectName(QStringLiteral("StudioPanel"));
   auto *lay = new QVBoxLayout(this);
-  lay->setContentsMargins(14, 14, 14, 14);
+  lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(10);
 
   auto *title = new QLabel(QStringLiteral("Automatizar"), this);

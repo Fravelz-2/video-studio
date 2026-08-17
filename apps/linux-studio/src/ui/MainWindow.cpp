@@ -12,6 +12,7 @@
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 
+#include <QAction>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -46,11 +47,13 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-QWidget *MainWindow::wrapPanel(QWidget *inner) {
+QWidget *MainWindow::wrapRegion(QWidget *inner, const char *edge) {
   auto *frame = new QFrame(this);
-  frame->setObjectName(QStringLiteral("StudioPanel"));
+  frame->setObjectName(QStringLiteral("StudioRegion"));
+  frame->setProperty("edge", QString::fromUtf8(edge));
   auto *lay = new QVBoxLayout(frame);
   lay->setContentsMargins(8, 8, 8, 8);
+  lay->setSpacing(6);
   lay->addWidget(inner);
   return frame;
 }
@@ -73,11 +76,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *central = new QWidget(this);
   auto *root = new QHBoxLayout(central);
-  root->setContentsMargins(10, 10, 10, 10);
-  root->setSpacing(10);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(0);
 
   auto *rail = new QFrame(central);
-  rail->setObjectName(QStringLiteral("StudioPanel"));
+  rail->setObjectName(QStringLiteral("StudioRail"));
   rail->setFixedWidth(84);
   auto *railLay = new QVBoxLayout(rail);
   railLay->setSpacing(6);
@@ -122,8 +125,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *mainCol = new QWidget(central);
   auto *mainLay = new QVBoxLayout(mainCol);
   mainLay->setContentsMargins(0, 0, 0, 0);
-  mainLay->setSpacing(10);
-  auto *split = new QSplitter(Qt::Horizontal, mainCol);
+  mainLay->setSpacing(0);
+  m_centerSplit = new QSplitter(Qt::Horizontal, mainCol);
+  m_centerSplit->setHandleWidth(1);
+  m_centerSplit->setChildrenCollapsible(false);
+  auto *split = m_centerSplit;
 
   auto *mediaInner = new QWidget;
   auto *mediaLay = new QVBoxLayout(mediaInner);
@@ -142,7 +148,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   mediaLay->addWidget(importBtn);
   mediaLay->addWidget(m_mediaEmpty);
   mediaLay->addWidget(m_assets, 1);
-  split->addWidget(wrapPanel(mediaInner));
+  m_mediaPanel = wrapRegion(mediaInner, "right");
+  split->addWidget(m_mediaPanel);
 
   auto *previewInner = new QWidget;
   auto *prevLay = new QVBoxLayout(previewInner);
@@ -176,7 +183,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   prevLay->addWidget(m_previewHost, 1);
   prevLay->addWidget(m_scrub);
   prevLay->addLayout(transport);
-  split->addWidget(wrapPanel(previewInner));
+  split->addWidget(wrapRegion(previewInner, "right"));
   split->setStretchFactor(1, 1);
 
   m_rightStack = new QStackedWidget;
@@ -192,7 +199,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_rightStack->addWidget(m_capture);
   m_rightStack->addWidget(m_photo);
   m_rightStack->addWidget(m_mockups);
-  split->addWidget(wrapPanel(m_rightStack));
+  m_rightPanel = wrapRegion(m_rightStack, "none");
+  split->addWidget(m_rightPanel);
   m_rightStack->setCurrentIndex(0);
   setRailActive(0);
 
@@ -223,7 +231,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       QStringLiteral("Importa un clip o aprueba un pack Automate\npara ver la timeline"));
   tlLay->addLayout(tlTools);
   tlLay->addWidget(m_timeline, 1);
-  mainLay->addWidget(wrapPanel(tlWrap));
+  m_timelinePanel = wrapRegion(tlWrap, "top");
+  mainLay->addWidget(m_timelinePanel);
 
   root->addWidget(mainCol, 1);
   setCentralWidget(central);
@@ -331,7 +340,33 @@ void MainWindow::buildMenus() {
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
   view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(0); });
   view->addAction(QStringLiteral("Inspector"), this, [this] { showModule(1); });
-  view->addAction(QStringLiteral("Paneles"), this, [this] { showModule(2); });
+
+  auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
+  m_actCatalog = panelsMenu->addAction(QStringLiteral("Catálogo"));
+  m_actCatalog->setCheckable(true);
+  m_actCatalog->setChecked(true);
+  connect(m_actCatalog, &QAction::triggered, this, [this] {
+    togglePanel(m_mediaPanel, m_actCatalog);
+  });
+
+  m_actInspectorPanel = panelsMenu->addAction(QStringLiteral("Inspector"));
+  m_actInspectorPanel->setCheckable(true);
+  m_actInspectorPanel->setChecked(true);
+  connect(m_actInspectorPanel, &QAction::triggered, this, [this] {
+    togglePanel(m_rightPanel, m_actInspectorPanel);
+  });
+
+  m_actTimeline = panelsMenu->addAction(QStringLiteral("Timeline"));
+  m_actTimeline->setCheckable(true);
+  m_actTimeline->setChecked(true);
+  connect(m_actTimeline, &QAction::triggered, this, [this] {
+    togglePanel(m_timelinePanel, m_actTimeline);
+  });
+
+  view->addSeparator();
+  auto *fullScreen = view->addAction(QStringLiteral("Pantalla completa"));
+  fullScreen->setShortcut(QKeySequence(Qt::Key_F11));
+  connect(fullScreen, &QAction::triggered, this, &MainWindow::toggleFullscreen);
 
   auto *help = menuBar()->addMenu(QStringLiteral("Ayuda"));
   help->addAction(QStringLiteral("Doctor (entorno)"), this, &MainWindow::onDoctor);
@@ -339,7 +374,7 @@ void MainWindow::buildMenus() {
     QMessageBox::information(
         this, QStringLiteral("Atajos"),
         QStringLiteral("Espacio reproducir · J/K/L · M marcador · V/B/A herramientas\n"
-                       "Ctrl+S guardar · Ctrl+E exportar · Esc seleccionar"));
+                       "Ctrl+S guardar · Ctrl+E exportar · F11 pantalla completa · Esc seleccionar"));
   });
 }
 
@@ -366,6 +401,20 @@ void MainWindow::setupHotkeys() {
   sc(Qt::Key_M, [this] {
     m_timeline->addMarker(m_timeline->playhead(), QStringLiteral("M"));
   });
+  sc(Qt::Key_F11, [this] { toggleFullscreen(); });
+}
+
+void MainWindow::toggleFullscreen() {
+  if (isFullScreen())
+    showNormal();
+  else
+    showFullScreen();
+}
+
+void MainWindow::togglePanel(QWidget *panel, QAction *action) {
+  if (!panel || !action)
+    return;
+  panel->setVisible(action->isChecked());
 }
 
 void MainWindow::showModule(int index) {
