@@ -93,6 +93,13 @@ void TimelineWidget::pushUndo() {
   if (m_undo.size() > 32)
     m_undo.removeFirst();
   m_redo.clear();
+  emit editStateChanged();
+}
+
+void TimelineWidget::clearEditHistory() {
+  m_undo.clear();
+  m_redo.clear();
+  emit editStateChanged();
 }
 
 void TimelineWidget::undo() {
@@ -102,6 +109,7 @@ void TimelineWidget::undo() {
   m_clips = m_undo.takeLast();
   update();
   emit clipsChanged();
+  emit editStateChanged();
 }
 
 void TimelineWidget::redo() {
@@ -111,6 +119,7 @@ void TimelineWidget::redo() {
   m_clips = m_redo.takeLast();
   update();
   emit clipsChanged();
+  emit editStateChanged();
 }
 
 double TimelineWidget::xToTime(int x) const {
@@ -159,26 +168,62 @@ int TimelineWidget::trackAtY(int y) const {
 }
 
 TimelineClip *TimelineWidget::clipAt(const QPoint &pos) {
-  const int header = vs::theme::rulerH;
-  const int trackH = vs::theme::trackRowH;
-  const int tr = trackAtY(pos.y());
-  if (tr < 0)
-    return nullptr;
-  const double t = xToTime(pos.x());
-  for (TimelineClip &c : m_clips) {
-    if (c.track != tr)
-      continue;
-    if (t >= c.start && t <= c.start + c.duration)
-      return &c;
-  }
+  TimelineClip *c = nullptr;
+  if (hitTestDetailed(pos, &c) == HitTarget::Body)
+    return c;
   return nullptr;
 }
 
+TimelineWidget::HitTarget TimelineWidget::hitTestDetailed(const QPoint &pos,
+                                                          TimelineClip **outClip) const {
+  if (outClip)
+    *outClip = nullptr;
+  const int tr = trackAtY(pos.y());
+  if (tr < 0)
+    return HitTarget::None;
+  const double t = xToTime(pos.x());
+  const int edgePx = 8;
+  for (int i = 0; i < m_clips.size(); ++i) {
+    const TimelineClip &c = m_clips[i];
+    if (c.track != tr)
+      continue;
+    if (t < c.start || t > c.start + c.duration)
+      continue;
+    const int x0 = timeToX(c.start);
+    const int x1 = timeToX(c.start + c.duration);
+    if (pos.x() - x0 <= edgePx)
+      return HitTarget::LeftEdge;
+    if (x1 - pos.x() <= edgePx)
+      return HitTarget::RightEdge;
+    if (outClip)
+      *outClip = const_cast<TimelineClip *>(&m_clips[i]);
+    return HitTarget::Body;
+  }
+  return HitTarget::None;
+}
+
+void TimelineWidget::trimClipEdges(const QString &id, double newStart, double newDuration) {
+  for (TimelineClip &c : m_clips) {
+    if (c.id == id) {
+      c.start = qMax(0.0, newStart);
+      c.duration = qMax(0.05, newDuration);
+      emit clipTrimmed(c.id, c.start, c.duration);
+      emit clipsChanged();
+      update();
+      return;
+    }
+  }
+}
+
 void TimelineWidget::selectClipAt(const QPoint &pos) {
-  if (TimelineClip *c = clipAt(pos))
+  TimelineClip *c = nullptr;
+  const HitTarget hit = hitTestDetailed(pos, &c);
+  if (hit != HitTarget::None && c) {
     m_selectedId = c->id;
-  else
+  } else {
     m_selectedId.clear();
+  }
+  emit selectedClipChanged(m_selectedId);
   update();
 }
 
@@ -229,6 +274,9 @@ void TimelineWidget::rippleDeleteSelected() {
 }
 
 void TimelineWidget::unlinkSelected() {
+  if (m_selectedId.isEmpty())
+    return;
+  pushUndo();
   for (TimelineClip &c : m_clips) {
     if (c.id == m_selectedId) {
       if (!c.linkedId.isEmpty()) {
@@ -272,7 +320,14 @@ void TimelineWidget::updateCursorFromPos(const QPoint &pos) {
     setCursor(Qt::SplitHCursor);
     return;
   }
-  setCursor(Qt::ArrowCursor);
+  TimelineClip *c = nullptr;
+  const HitTarget hit = hitTestDetailed(pos, &c);
+  if (hit == HitTarget::LeftEdge || hit == HitTarget::RightEdge)
+    setCursor(Qt::SizeHorCursor);
+  else if (hit == HitTarget::Body && m_tool == Select)
+    setCursor(Qt::OpenHandCursor);
+  else
+    setCursor(Qt::ArrowCursor);
 }
 
 static QString trackName(int tr, const QVector<TimelineTrack> &tracks) {
@@ -428,8 +483,35 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     emit razorAt(t, track);
     return;
   }
-  if (TimelineClip *hit = clipAt(event->pos())) {
+  TimelineClip *hit = nullptr;
+  const HitTarget edge = hitTestDetailed(event->pos(), &hit);
+  if (edge == HitTarget::LeftEdge && hit) {
     m_selectedId = hit->id;
+    emit selectedClipChanged(m_selectedId);
+    m_dragMode = DragMode::TrimLeft;
+    m_dragId = hit->id;
+    m_dragOrigin = t;
+    m_trimOrigStart = hit->start;
+    m_trimOrigDuration = hit->duration;
+    pushUndo();
+    update();
+    return;
+  }
+  if (edge == HitTarget::RightEdge && hit) {
+    m_selectedId = hit->id;
+    emit selectedClipChanged(m_selectedId);
+    m_dragMode = DragMode::TrimRight;
+    m_dragId = hit->id;
+    m_dragOrigin = t;
+    m_trimOrigStart = hit->start;
+    m_trimOrigDuration = hit->duration;
+    pushUndo();
+    update();
+    return;
+  }
+  if (edge == HitTarget::Body && hit) {
+    m_selectedId = hit->id;
+    emit selectedClipChanged(m_selectedId);
     m_dragMode = DragMode::ClipMove;
     m_dragId = hit->id;
     m_dragOrigin = t;
@@ -439,6 +521,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     return;
   }
   m_selectedId.clear();
+  emit selectedClipChanged(m_selectedId);
   m_dragMode = DragMode::Playhead;
   m_playhead = t;
   emit playheadChanged(m_playhead);
@@ -474,6 +557,31 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
     }
     emit clipsChanged();
     update();
+    return;
+  }
+  if (m_dragMode == DragMode::TrimLeft) {
+    for (TimelineClip &c : m_clips) {
+      if (c.id == m_dragId) {
+        const double end = m_trimOrigStart + m_trimOrigDuration;
+        const double ns = qMin(t, end - 0.05);
+        c.start = qMax(0.0, ns);
+        c.duration = qMax(0.05, end - c.start);
+        emit clipsChanged();
+        update();
+        break;
+      }
+    }
+    return;
+  }
+  if (m_dragMode == DragMode::TrimRight) {
+    for (TimelineClip &c : m_clips) {
+      if (c.id == m_dragId) {
+        c.duration = qMax(0.05, t - c.start);
+        emit clipsChanged();
+        update();
+        break;
+      }
+    }
   }
 }
 

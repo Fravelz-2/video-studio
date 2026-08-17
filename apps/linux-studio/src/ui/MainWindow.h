@@ -62,6 +62,7 @@ private slots:
   void onTextChanged(const QString &id, const QString &text);
   void onUndo();
   void onRedo();
+  void updateUndoRedoActions();
   void onDoctor();
   void onHydrateCaptions();
   void onPackReady(const QString &path);
@@ -118,6 +119,8 @@ private:
   QAction *m_actCatalog = nullptr;
   QAction *m_actInspectorPanel = nullptr;
   QAction *m_actTimeline = nullptr;
+  QAction *m_actUndo = nullptr;
+  QAction *m_actRedo = nullptr;
   QVector<RailButton *> m_railButtons;
   QPushButton *m_toolSelect = nullptr;
   QPushButton *m_toolRazor = nullptr;

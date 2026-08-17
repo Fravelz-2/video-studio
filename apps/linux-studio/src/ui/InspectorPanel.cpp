@@ -5,6 +5,7 @@
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -65,6 +66,14 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   fl->addWidget(m_effects);
   m_tabs->addTab(fxPage, QStringLiteral("FX / Máscaras"));
 
+  auto *clipPage = new QWidget(m_tabs);
+  auto *cl = new QVBoxLayout(clipPage);
+  m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular A/V"), clipPage);
+  m_unlinkBtn->setVisible(false);
+  cl->addWidget(m_unlinkBtn);
+  cl->addStretch(1);
+  m_tabs->addTab(clipPage, QStringLiteral("Clip"));
+
   auto emitXf = [this] {
     if (m_id.isEmpty())
       return;
@@ -85,6 +94,13 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   connect(m_effects, &QListWidget::itemChanged, this, [this](QListWidgetItem *it) {
     emit effectToggled(it->text(), it->checkState() == Qt::Checked);
   });
+  connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkAvRequested);
+}
+
+void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv) {
+  m_unlinkBtn->setVisible(!id.isEmpty() && linkedAv);
+  if (!id.isEmpty() && linkedAv)
+    m_tabs->setCurrentWidget(m_unlinkBtn->parentWidget());
 }
 
 void InspectorPanel::setTarget(const QString &id, const QString &kind) {

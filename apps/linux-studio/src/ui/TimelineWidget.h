@@ -53,8 +53,10 @@ public:
   void selectClipAt(const QPoint &pos);
   QString selectedClipId() const { return m_selectedId; }
   void unlinkSelected();
+  void trimClipEdges(const QString &id, double newStart, double newDuration);
   void undo();
   void redo();
+  void clearEditHistory();
   bool canUndo() const { return !m_undo.isEmpty(); }
   bool canRedo() const { return !m_redo.isEmpty(); }
 
@@ -63,6 +65,8 @@ signals:
   void clipTrimmed(const QString &id, double start, double duration);
   void razorAt(double seconds, int track);
   void clipsChanged();
+  void selectedClipChanged(const QString &id);
+  void editStateChanged();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -74,6 +78,9 @@ protected:
   void leaveEvent(QEvent *event) override;
 
 private:
+  enum class HitTarget { None, Body, LeftEdge, RightEdge };
+  enum class DragMode { None, Playhead, ClipMove, TrimLeft, TrimRight };
+
   void pushUndo();
   void updateCursorFromPos(const QPoint &pos);
   double xToTime(int x) const;
@@ -81,12 +88,13 @@ private:
   double snapTime(double t) const;
   int trackAtY(int y) const;
   TimelineClip *clipAt(const QPoint &pos);
+  HitTarget hitTestDetailed(const QPoint &pos, TimelineClip **outClip) const;
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;
   QString m_selectedId;
-  enum class DragMode { None, Playhead, ClipMove };
   DragMode m_dragMode = DragMode::None;
+  HitTarget m_lastHit = HitTarget::None;
   QVector<TimelineMarker> m_markers;
   double m_playhead = 0;
   double m_pps = 40;
@@ -98,6 +106,8 @@ private:
   QString m_dragId;
   double m_dragOrigin = 0;
   double m_dragClipStart = 0;
+  double m_trimOrigStart = 0;
+  double m_trimOrigDuration = 0;
   QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
   QVector<QVector<TimelineClip>> m_undo;
   QVector<QVector<TimelineClip>> m_redo;

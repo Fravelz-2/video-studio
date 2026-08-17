@@ -314,7 +314,35 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_dirty = true;
     m_savedOnce = false;
     updateStatus();
+    if (m_timeline) {
+      const QString id = m_timeline->selectedClipId();
+      bool linked = false;
+      for (const TimelineClip &c : m_timeline->clips()) {
+        if (c.id == id) {
+          linked = !c.linkedId.isEmpty();
+          break;
+        }
+      }
+      m_inspector->setTimelineClip(id, linked);
+    }
   });
+  connect(m_timeline, &TimelineWidget::selectedClipChanged, this, [this](const QString &id) {
+    bool linked = false;
+    if (!id.isEmpty() && m_timeline) {
+      for (const TimelineClip &c : m_timeline->clips()) {
+        if (c.id == id) {
+          linked = !c.linkedId.isEmpty();
+          break;
+        }
+      }
+    }
+    m_inspector->setTimelineClip(id, linked);
+  });
+  connect(m_inspector, &InspectorPanel::unlinkAvRequested, this, [this] {
+    if (m_timeline)
+      m_timeline->unlinkSelected();
+  });
+  connect(m_timeline, &TimelineWidget::editStateChanged, this, &MainWindow::updateUndoRedoActions);
   connect(m_scrub, &QSlider::sliderPressed, this, [this] { m_scrubbing = true; });
   connect(m_scrub, &QSlider::sliderReleased, this, [this] {
     m_scrubbing = false;
@@ -417,8 +445,13 @@ void MainWindow::buildMenus() {
   file->addAction(QStringLiteral("Salir"), this, &QWidget::close);
 
   auto *edit = menuBar()->addMenu(QStringLiteral("Editar"));
-  edit->addAction(QStringLiteral("Deshacer"), this, &MainWindow::onUndo);
-  edit->addAction(QStringLiteral("Rehacer"), this, &MainWindow::onRedo);
+  m_actUndo = edit->addAction(QStringLiteral("Deshacer"));
+  m_actUndo->setShortcut(QKeySequence::Undo);
+  connect(m_actUndo, &QAction::triggered, this, &MainWindow::onUndo);
+  m_actRedo = edit->addAction(QStringLiteral("Rehacer"));
+  m_actRedo->setShortcut(QKeySequence::Redo);
+  connect(m_actRedo, &QAction::triggered, this, &MainWindow::onRedo);
+  updateUndoRedoActions();
 
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
   view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(0); });
@@ -641,11 +674,21 @@ void MainWindow::onPackReady(const QString &path) {
 void MainWindow::onUndo() {
   if (m_timeline)
     m_timeline->undo();
+  updateUndoRedoActions();
 }
 
 void MainWindow::onRedo() {
   if (m_timeline)
     m_timeline->redo();
+  updateUndoRedoActions();
+}
+
+void MainWindow::updateUndoRedoActions() {
+  const bool hasTimeline = m_timeline != nullptr;
+  if (m_actUndo)
+    m_actUndo->setEnabled(hasTimeline && m_timeline->canUndo());
+  if (m_actRedo)
+    m_actRedo->setEnabled(hasTimeline && m_timeline->canRedo());
 }
 
 void MainWindow::onDoctor() {
@@ -1094,6 +1137,7 @@ void MainWindow::restoreTimeline(const QString &json) {
       m_timeline->setTracks(tracks);
     if (!clips.isEmpty())
       m_timeline->setClips(clips);
+    m_timeline->clearEditHistory();
   }
   restoreUiLayout(root.value(QStringLiteral("ui")).toObject());
   QVector<CanvasElement> els;
