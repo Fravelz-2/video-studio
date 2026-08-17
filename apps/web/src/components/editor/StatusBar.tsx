@@ -90,7 +90,7 @@ export function StatusBar() {
 
   return (
     <footer
-      className="mt-[var(--layout-gap)] flex h-7 shrink-0 items-center justify-between gap-4 bg-transparent px-3 text-base text-muted"
+      className="flex h-7 shrink-0 items-center justify-between gap-4 border-t border-border bg-panel px-3 text-base text-muted"
       aria-label="Estado del estudio"
     >
       <span className="flex min-w-0 shrink-0 items-center gap-2">

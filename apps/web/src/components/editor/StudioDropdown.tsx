@@ -147,21 +147,36 @@ export function StudioDropdown({
 export function DropdownItem({
   label,
   hint,
+  shortcut,
   onClick,
   danger,
   active,
+  checked,
+  submenu,
 }: {
   label: string;
   hint?: string;
+  shortcut?: string;
   onClick: () => void;
   danger?: boolean;
   active?: boolean;
+  checked?: boolean;
+  submenu?: boolean;
 }) {
+  const role =
+    checked != null
+      ? "menuitemcheckbox"
+      : active != null
+        ? "menuitemradio"
+        : "menuitem";
+  const ariaChecked = checked ?? active;
+
   return (
     <button
       type="button"
-      role={active != null ? "menuitemradio" : "menuitem"}
-      aria-checked={active != null ? active : undefined}
+      role={role}
+      aria-checked={ariaChecked}
+      aria-haspopup={submenu ? "menu" : undefined}
       onClick={onClick}
       onKeyDown={(e: ReactKeyboardEvent) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -169,17 +184,24 @@ export function DropdownItem({
           onClick();
         }
       }}
-      className={`flex w-full flex-col items-start px-3 py-2 text-left outline-none hover:bg-panel-elevated focus-visible:bg-panel-elevated ${
+      className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left outline-none hover:bg-panel-elevated focus-visible:bg-panel-elevated ${
         danger
           ? "text-danger"
-          : active
+          : active || checked
             ? "bg-accent-soft text-accent"
             : "text-foreground"
       }`}
     >
-      <span className="text-xs font-medium">{label}</span>
-      {hint ? (
-        <span className="mt-0.5 text-base text-muted">{hint}</span>
+      <span className="flex min-w-0 flex-col items-start">
+        <span className="text-xs font-medium">{label}</span>
+        {hint ? (
+          <span className="mt-0.5 text-base text-muted">{hint}</span>
+        ) : null}
+      </span>
+      {shortcut || submenu ? (
+        <span className="mt-0.5 shrink-0 font-mono text-base text-muted" aria-hidden>
+          {submenu ? "→" : shortcut}
+        </span>
       ) : null}
     </button>
   );

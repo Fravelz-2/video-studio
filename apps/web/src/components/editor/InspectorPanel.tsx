@@ -367,8 +367,9 @@ export function InspectorPanel({ variant = "dock" }: InspectorProps) {
       className={
         sheet
           ? "relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-panel p-3"
-          : "relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel p-3"
+          : "relative flex h-full min-h-0 shrink-0 flex-col overflow-hidden border-l border-border bg-panel p-3"
       }
+      data-studio-region="inspector"
       style={sheet ? undefined : { width: inspectorWidth }}
       aria-label="Inspector"
     >

@@ -64,7 +64,7 @@ test.describe("portfolio screenshots", () => {
     await shot(page, "image5-home-medios");
 
     // 5) / — projects modal
-    await page.getByRole("button", { name: /^Proyecto$/i }).click();
+    await page.getByRole("menuitem", { name: /^Proyecto$/i }).click();
     await page.getByRole("menuitem", { name: /Proyectos/i }).click();
     await expect(page.getByText(/Proyectos/i).first()).toBeVisible();
     await settle(page);

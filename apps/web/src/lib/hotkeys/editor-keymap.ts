@@ -11,4 +11,4 @@ export const EDITOR_NAVIGATE_HOTKEYS =
   "home,end,left,right,shift+left,shift+right";
 export const EDITOR_TOOL_HOTKEYS = "v,b,a";
 export const EDITOR_HELP_HOTKEYS = "shift+/,ctrl+/,command+/,?";
-export const EDITOR_UI_HOTKEYS = "esc";
+export const EDITOR_UI_HOTKEYS = "esc,f11";

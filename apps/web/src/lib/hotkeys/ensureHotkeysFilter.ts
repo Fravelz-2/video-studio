@@ -12,13 +12,13 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest('[role="dialog"]'));
 }
 
-/** Configure hotkeys-js once: block shortcuts while typing; Esc always allowed. */
+/** Configure hotkeys-js once: block shortcuts while typing; Esc and F11 always allowed. */
 export function ensureHotkeysFilter() {
   if (configured || typeof window === "undefined") return;
   configured = true;
 
   hotkeys.filter = (event) => {
-    if (event.key === "Escape") return true;
+    if (event.key === "Escape" || event.key === "F11") return true;
     return !isTypingTarget(event.target);
   };
 }

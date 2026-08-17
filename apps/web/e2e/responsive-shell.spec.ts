@@ -42,12 +42,14 @@ test.describe("responsive editor shell", () => {
     await expect(page.getByRole("dialog", { name: "IA" })).toBeVisible();
   });
 
-  test("desktop 1440: chrome CapCut con rail y status", async ({ page }) => {
+  test("desktop 1440: menubar a ras, Ver con pantalla completa", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await dismissNextOverlay(page);
     await expect(page.getByLabel("Módulos")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByLabel("Abrir menú principal")).toBeVisible();
+    await expect(page.getByLabel("Abrir menú principal")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Exportar" })).toBeVisible();
     await expect(
       page.getByRole("contentinfo", { name: "Estado del estudio" }),
@@ -59,24 +61,31 @@ test.describe("responsive editor shell", () => {
       page.getByRole("complementary", { name: "Inspector" }),
     ).toBeVisible();
 
-    await page.getByLabel("Abrir menú principal").click();
     const menubar = page.getByRole("menubar", { name: "Menú principal" });
     await expect(menubar).toBeVisible();
-    // Portaled to body — must not inflate the rail or create internal scroll.
-    await expect
-      .poll(async () =>
-        menubar.evaluate((el) => el.parentElement?.tagName ?? ""),
-      )
-      .toBe("BODY");
     const nav = page.getByLabel("Módulos");
     const sizes = await nav.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,
     }));
     expect(sizes.scrollWidth).toBeLessThanOrEqual(sizes.clientWidth + 1);
+
     await page.getByRole("menuitem", { name: "Proyecto" }).click();
     await expect(page.getByRole("menu")).toBeVisible();
-    await expect(page.getByText("Guardar nombre")).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Guardar" })).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "Ver" }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Automatizar" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Inspector" }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Paneles" })).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Pantalla completa" }),
+    ).toBeVisible();
   });
 
   test("móvil 390: menú inferior abre flyout hacia arriba", async ({
@@ -93,6 +102,8 @@ test.describe("responsive editor shell", () => {
       page.getByRole("menubar", { name: "Menú principal" }),
     ).toBeVisible();
     await page.getByRole("menuitem", { name: "Ver" }).click();
-    await expect(page.getByText("Pantalla completa (app)")).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Pantalla completa" }),
+    ).toBeVisible();
   });
 });

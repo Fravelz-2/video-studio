@@ -542,7 +542,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b border-border px-6 py-4">
+      <div className="border-b border-border pb-3">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-medium">
@@ -576,10 +576,10 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-3">
         {homeMode ? (
           <div
-            className="rounded-lg border border-dashed border-border bg-panel-elevated px-4 py-6 text-center"
+            className="border border-dashed border-border/70 bg-panel-elevated/40 px-3 py-5 text-center"
             onDragOver={(e) => {
               e.preventDefault();
             }}
@@ -635,10 +635,10 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
               <button
                 type="button"
                 onClick={() => setPresetId(preset.id)}
-                className={`w-full rounded-lg border px-3 py-2.5 text-left ${
+                className={`w-full px-3 py-2.5 text-left ${
                   presetId === preset.id
-                    ? "border-accent bg-accent-soft"
-                    : "border-border bg-panel-elevated hover:border-muted"
+                    ? "bg-accent-soft"
+                    : "hover:bg-panel-elevated"
                 }`}
               >
                 <p className="text-xs font-medium">{preset.name}</p>

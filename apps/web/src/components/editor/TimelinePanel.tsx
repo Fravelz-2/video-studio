@@ -233,7 +233,8 @@ export function TimelinePanel() {
 
   return (
     <div
-      className="relative flex max-h-[35dvh] shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel lg:max-h-none"
+      className="relative flex max-h-[35dvh] shrink-0 flex-col overflow-hidden border-t border-border bg-panel lg:max-h-none"
+      data-studio-region="timeline"
       style={{ height: timelineHeight }}
     >
       <div
@@ -246,7 +247,7 @@ export function TimelinePanel() {
       >
         <span className="pointer-events-none h-0.5 w-10 rounded-full bg-border" aria-hidden />
       </div>
-      <div className="mb-[var(--layout-gap)] mt-1 flex h-11 shrink-0 items-center gap-1 overflow-x-auto rounded-t-[var(--panel-radius)] bg-panel-elevated px-2 lg:h-9 lg:gap-1.5 lg:overflow-visible">
+      <div className="flex h-11 shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-panel-elevated px-2 lg:h-9 lg:gap-1.5 lg:overflow-visible">
         <button
           type="button"
           title="Deshacer"

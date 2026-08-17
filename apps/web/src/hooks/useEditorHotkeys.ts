@@ -12,6 +12,7 @@ import {
   EDITOR_TRANSPORT_HOTKEYS,
   EDITOR_UI_HOTKEYS,
 } from "@/lib/hotkeys/editor-keymap";
+import { toggleAppFullscreen } from "@/lib/toggle-app-fullscreen";
 import { useProjectStore } from "@/stores/project-store";
 
 type Options = { enabled?: boolean };
@@ -169,6 +170,12 @@ export function useEditorHotkeys(options: Options = {}) {
   useHotkeys(
     EDITOR_UI_HOTKEYS,
     (event) => {
+      const key = event.key.toLowerCase();
+      if (key === "f11") {
+        event.preventDefault();
+        void toggleAppFullscreen();
+        return;
+      }
       event.preventDefault();
       const store = useProjectStore.getState();
       if (store.shortcutsHelpOpen) {
@@ -185,7 +192,7 @@ export function useEditorHotkeys(options: Options = {}) {
       }
       store.clearSelection();
     },
-    { enabled: active },
-    [active],
+    { enabled },
+    [enabled],
   );
 }

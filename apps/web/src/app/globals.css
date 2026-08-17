@@ -16,9 +16,9 @@
   --audio-soft: #14532d;
   --danger: #f07178;
   --ok: #7fd962;
-  /* Separación visual entre bloques del layout (se ve el body) */
-  --layout-gap: 10px;
-  --panel-radius: 12px;
+  /* Shell NLE a ras: sin gutters entre regiones del editor */
+  --layout-gap: 0px;
+  --panel-radius: 8px;
   --chrome-pad-x: 1.25rem;
   --chrome-pad-y: 0.75rem;
 }
@@ -199,4 +199,14 @@ input:disabled {
   overflow: visible;
   clip: auto;
   white-space: normal;
+}
+
+/* Editor shell — superficie continua, regiones separadas solo por 1px */
+.studio-shell {
+  background: var(--panel);
+}
+
+.studio-shell [data-studio-region] {
+  border-radius: 0;
+  box-shadow: none;
 }

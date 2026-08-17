@@ -226,7 +226,8 @@ export function ModuleNav({ variant = "rail", onExport }: Props) {
   return (
     <>
       <nav
-        className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-visible rounded-[var(--panel-radius)] bg-panel px-1.5 py-4"
+        className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-visible border-r border-border bg-panel px-1.5 py-3"
+        data-studio-region="rail"
         aria-label="Módulos"
       >
         <Link
@@ -257,7 +258,6 @@ export function ModuleNav({ variant = "rail", onExport }: Props) {
           ))}
         </div>
         <div className="mt-auto flex shrink-0 flex-col gap-1 overflow-visible pt-2">
-          <StudioMenus onExport={onExport} variant="rail" />
           <ExportButton onExport={onExport} />
           {FOOTER_MODULES.map((m) => (
             <ModuleButton
