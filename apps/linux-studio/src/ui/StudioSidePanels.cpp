@@ -75,3 +75,7 @@ void StudioSidePanels::setCaptionsText(const QString &srt) {
   if (m_captions)
     m_captions->setPlainText(srt);
 }
+
+QString StudioSidePanels::captionsText() const {
+  return m_captions ? m_captions->toPlainText() : QString();
+}

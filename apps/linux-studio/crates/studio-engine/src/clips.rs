@@ -33,8 +33,29 @@ pub fn export_clip(
     output: &Path,
 ) -> Result<(), EngineError> {
     let dur = (end - start).max(0.1);
-    let status = Command::new(ffmpeg())
-        .args([
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-ss",
+        &format!("{start:.3}"),
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-t",
+        &format!("{dur:.3}"),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        let mut cmd2 = crate::proc::command(ffmpeg());
+        cmd2.args([
             "-y",
             "-ss",
             &format!("{start:.3}"),
@@ -42,35 +63,11 @@ pub fn export_clip(
             input.to_str().unwrap_or(""),
             "-t",
             &format!("{dur:.3}"),
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
             "-c:a",
             "aac",
             output.to_str().unwrap_or(""),
-        ])
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
-    if !status.success() {
-        // audio-only fallback
-        let status2 = Command::new(ffmpeg())
-            .args([
-                "-y",
-                "-ss",
-                &format!("{start:.3}"),
-                "-i",
-                input.to_str().unwrap_or(""),
-                "-t",
-                &format!("{dur:.3}"),
-                "-c:a",
-                "aac",
-                output.to_str().unwrap_or(""),
-            ])
-            .status()
-            .map_err(|e| EngineError::Msg(e.to_string()))?;
+        ]);
+        let status2 = crate::proc::run_status(cmd2)?;
         if !status2.success() {
             return Err(EngineError::Msg("clip export failed".into()));
         }
@@ -79,19 +76,18 @@ pub fn export_clip(
 }
 
 pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(), EngineError> {
-    let status = Command::new(ffmpeg())
-        .args([
-            "-y",
-            "-ss",
-            &format!("{at_sec:.3}"),
-            "-i",
-            input.to_str().unwrap_or(""),
-            "-frames:v",
-            "1",
-            output.to_str().unwrap_or(""),
-        ])
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-ss",
+        &format!("{at_sec:.3}"),
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-frames:v",
+        "1",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
     if !status.success() {
         return Err(EngineError::Msg("thumbnail failed".into()));
     }
@@ -111,23 +107,22 @@ pub fn mix_bed_music(
     let filter = format!(
         "[1:a]volume={music_db}dB[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=2[a]"
     );
-    let status = Command::new(ffmpeg())
-        .args([
-            "-y",
-            "-i",
-            voice.to_str().unwrap_or(""),
-            "-i",
-            music.to_str().unwrap_or(""),
-            "-filter_complex",
-            &filter,
-            "-map",
-            "[a]",
-            "-c:a",
-            "aac",
-            output.to_str().unwrap_or(""),
-        ])
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-i",
+        voice.to_str().unwrap_or(""),
+        "-i",
+        music.to_str().unwrap_or(""),
+        "-filter_complex",
+        &filter,
+        "-map",
+        "[a]",
+        "-c:a",
+        "aac",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
     if !status.success() {
         std::fs::copy(voice, output)?;
     }
@@ -135,25 +130,24 @@ pub fn mix_bed_music(
 }
 
 pub fn fit_vertical(input: &Path, output: &Path) -> Result<(), EngineError> {
-    let status = Command::new(ffmpeg())
-        .args([
-            "-y",
-            "-i",
-            input.to_str().unwrap_or(""),
-            "-vf",
-            "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "23",
-            "-c:a",
-            "copy",
-            output.to_str().unwrap_or(""),
-        ])
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-vf",
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "copy",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
     if !status.success() {
         std::fs::copy(input, output)?;
     }
@@ -179,23 +173,171 @@ pub fn zip_pack(files: &[PathBuf], zip_path: &Path) -> Result<(), EngineError> {
     Ok(())
 }
 
+pub fn has_video(input: &Path) -> bool {
+    crate::steps::probe(input)
+        .ok()
+        .and_then(|p| p.get("streams").and_then(|s| s.as_array()).cloned())
+        .map(|a| {
+            a.iter()
+                .any(|st| st.get("codec_type") == Some(&serde_json::json!("video")))
+        })
+        .unwrap_or(false)
+}
+
+pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<(), EngineError> {
+    if !srt.is_file() || !has_video(input) {
+        std::fs::copy(input, output)?;
+        return Ok(());
+    }
+    let srt_esc = srt
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace(':', "\\:")
+        .replace('\'', "\\'");
+    let vf = format!("subtitles='{srt_esc}'");
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-vf",
+        &vf,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "copy",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        std::fs::copy(input, output)?;
+    }
+    Ok(())
+}
+
+pub fn noise_reduce(input: &Path, output: &Path) -> Result<(), EngineError> {
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args(["-y", "-i", input.to_str().unwrap_or("")]);
+    if has_video(input) {
+        cmd.args(["-af", "afftdn=nr=8", "-c:v", "copy", "-c:a", "aac"]);
+    } else {
+        cmd.args(["-af", "afftdn=nr=8", "-c:a", "aac"]);
+    }
+    cmd.arg(output.to_str().unwrap_or(""));
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        std::fs::copy(input, output)?;
+    }
+    Ok(())
+}
+
+/// Cheap 6% punch-in (honest auto-zoom, not face tracking).
+pub fn light_zoom(input: &Path, output: &Path) -> Result<(), EngineError> {
+    if !has_video(input) {
+        std::fs::copy(input, output)?;
+        return Ok(());
+    }
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-vf",
+        "scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "copy",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        std::fs::copy(input, output)?;
+    }
+    Ok(())
+}
+
+pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> {
+    let v: serde_json::Value =
+        serde_json::from_str(words_json).unwrap_or_else(|_| serde_json::json!({"words":[]}));
+    let words = v
+        .get("words")
+        .and_then(|w| w.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let text: String = words
+        .iter()
+        .filter_map(|w| w.get("text").and_then(|t| t.as_str()))
+        .take(24)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let title = text
+        .split_whitespace()
+        .take(8)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let copy = serde_json::json!({
+        "title": if title.is_empty() { "Talking Head" } else { title.as_str() },
+        "description": text,
+        "source": "heuristic",
+    });
+    std::fs::write(out, serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()))?;
+    Ok(())
+}
+
 pub fn write_srt_stub(words_json: &str, out: &Path) -> Result<(), EngineError> {
     let v: serde_json::Value =
         serde_json::from_str(words_json).unwrap_or_else(|_| serde_json::json!({"words":[]}));
     let words = v.get("words").and_then(|w| w.as_array()).cloned().unwrap_or_default();
     let mut srt = String::new();
-    for (i, w) in words.iter().enumerate() {
-        let start = w.get("start").and_then(|x| x.as_f64()).unwrap_or(0.0);
-        let end = w.get("end").and_then(|x| x.as_f64()).unwrap_or(start + 0.4);
-        let text = w.get("text").and_then(|x| x.as_str()).unwrap_or("");
+    let mut cue = 0usize;
+    let mut buf: Vec<String> = Vec::new();
+    let mut cue_start = 0.0_f64;
+    let mut cue_end = 0.0_f64;
+    let flush = |cue: &mut usize,
+                 buf: &mut Vec<String>,
+                 start: f64,
+                 end: f64,
+                 srt: &mut String| {
+        if buf.is_empty() {
+            return;
+        }
+        *cue += 1;
         srt.push_str(&format!(
             "{}\n{} --> {}\n{}\n\n",
-            i + 1,
+            *cue,
             ts(start),
-            ts(end),
-            text.trim()
+            ts(end.max(start + 0.3)),
+            buf.join(" ").trim()
         ));
+        buf.clear();
+    };
+    for w in &words {
+        let start = w.get("start").and_then(|x| x.as_f64()).unwrap_or(cue_end);
+        let end = w.get("end").and_then(|x| x.as_f64()).unwrap_or(start + 0.4);
+        let text = w.get("text").and_then(|x| x.as_str()).unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        if buf.is_empty() {
+            cue_start = start;
+        }
+        if !buf.is_empty() && (end - cue_start >= 3.0 || buf.len() >= 8) {
+            flush(&mut cue, &mut buf, cue_start, cue_end, &mut srt);
+            cue_start = start;
+        }
+        buf.push(text.to_string());
+        cue_end = end;
     }
+    flush(&mut cue, &mut buf, cue_start, cue_end, &mut srt);
     if srt.is_empty() {
         srt.push_str("1\n00:00:00,000 --> 00:00:01,000\n\n");
     }

@@ -22,4 +22,13 @@ public:
   static bool cancelJob(const QString &jobId);
   static QString listJobsJson();
   static QString jobStatusJson(const QString &jobId);
+  static bool retryJob(const QString &jobId);
+  static QString resumeJob(const QString &jobId, const QString &clipsJson);
+  static bool saveProject(const QString &timelineJson);
+  static QString loadProject();
+  static QString exportTimeline(const QString &timelineJson, int height,
+                                const QString &captionsSrt);
+  static QString doctorJson();
+  static QString latestCaptions();
+  static bool openProject(const QString &projectId);
 };

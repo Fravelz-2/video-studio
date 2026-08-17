@@ -8,8 +8,11 @@
 
 PhotoPanel::PhotoPanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
-  m_preview = new QLabel(QStringLiteral("Photo"), this);
+  m_preview = new QLabel(
+      QStringLiteral("Photo es satélite: no se expande en este ciclo.\nEl foco es Automate A/C."),
+      this);
   m_preview->setAlignment(Qt::AlignCenter);
+  m_preview->setWordWrap(true);
   m_preview->setMinimumHeight(180);
   m_preview->setStyleSheet(QStringLiteral("background:#111;"));
   m_grade = new QSlider(Qt::Horizontal, this);

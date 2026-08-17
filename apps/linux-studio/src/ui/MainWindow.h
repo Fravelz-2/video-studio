@@ -30,6 +30,7 @@ protected:
   void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
   void resizeEvent(QResizeEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
   void onImport();
@@ -51,6 +52,11 @@ private slots:
   void onCanvasSelection(const QString &id);
   void onTransform(const QString &id, double x, double y, double w, double h, double rot);
   void onTextChanged(const QString &id, const QString &text);
+  void onUndo();
+  void onRedo();
+  void onDoctor();
+  void onHydrateCaptions();
+  void onPackReady(const QString &path);
 
 private:
   void refreshAssets();
@@ -59,11 +65,15 @@ private:
   void setupHotkeys();
   void setRailActive(int index);
   QWidget *wrapPanel(QWidget *inner);
+  QString timelineJson() const;
+  void restoreTimeline(const QString &json);
+  void importPaths(const QStringList &files);
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
   QListWidget *m_assets = nullptr;
   QLabel *m_mediaEmpty = nullptr;
+  QLabel *m_previewEmpty = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
   QWidget *m_previewHost = nullptr;

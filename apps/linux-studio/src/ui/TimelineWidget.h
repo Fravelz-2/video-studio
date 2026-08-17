@@ -7,6 +7,7 @@
 struct TimelineClip {
   QString id;
   QString label;
+  QString path;
   int track = 0;
   double start = 0;
   double duration = 1;
@@ -37,11 +38,16 @@ public:
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
   void applyRazor(double seconds, int track);
+  void undo();
+  void redo();
+  bool canUndo() const { return !m_undo.isEmpty(); }
+  bool canRedo() const { return !m_redo.isEmpty(); }
 
 signals:
   void playheadChanged(double seconds);
   void clipTrimmed(const QString &id, double start, double duration);
   void razorAt(double seconds, int track);
+  void clipsChanged();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -68,4 +74,6 @@ private:
   QString m_dragId;
   double m_dragOrigin = 0;
   QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
+  QVector<QVector<TimelineClip>> m_undo;
+  QVector<QVector<TimelineClip>> m_redo;
 };

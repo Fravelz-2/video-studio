@@ -18,7 +18,17 @@ chmod +x scripts/build-release.sh
 ```
 
 Data: `~/.local/share/video-studio/`  
-Logs: `~/.local/state/video-studio/` (Phase 9+)
+Logs: `~/.local/state/video-studio/jobs.jsonl`
+
+## Doctor y smokes
+
+```bash
+./scripts/doctor.sh
+./scripts/smoke-talking-head.sh   # Automate A
+./scripts/smoke-long-clips.sh     # Automate C (review + resume)
+```
+
+Ayuda → Doctor (entorno) inside the app shows the same checks.
 
 ## Performance SLA
 

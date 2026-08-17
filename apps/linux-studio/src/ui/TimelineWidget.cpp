@@ -43,6 +43,8 @@ void TimelineWidget::setEmptyHint(const QString &text) {
 }
 
 void TimelineWidget::applyRazor(double seconds, int track) {
+  m_undo.push_back(m_clips);
+  m_redo.clear();
   QVector<TimelineClip> next;
   for (const TimelineClip &c : m_clips) {
     if (c.track != track || seconds <= c.start + 0.05 || seconds >= c.start + c.duration - 0.05) {
@@ -59,6 +61,25 @@ void TimelineWidget::applyRazor(double seconds, int track) {
     next.push_back(right);
   }
   m_clips = next;
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::undo() {
+  if (m_undo.isEmpty())
+    return;
+  m_redo.push_back(m_clips);
+  m_clips = m_undo.takeLast();
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::redo() {
+  if (m_redo.isEmpty())
+    return;
+  m_undo.push_back(m_clips);
+  m_clips = m_redo.takeLast();
+  emit clipsChanged();
   update();
 }
 
@@ -87,7 +108,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
 
   if (m_clips.isEmpty()) {
     p.setPen(QColor(139, 139, 150));
-    p.drawText(rect(), Qt::AlignCenter, m_emptyHint);
+    p.drawText(rect().adjusted(16, header + 8, -16, -8), Qt::AlignCenter,
+               m_emptyHint);
   }
 
   // Ruler

@@ -75,3 +75,40 @@ QString EngineBridge::jobStatusJson(const QString &jobId) {
   const QByteArray id = jobId.toUtf8();
   return takeCString(studio_engine_job_status(id.constData()));
 }
+
+bool EngineBridge::retryJob(const QString &jobId) {
+  const QByteArray id = jobId.toUtf8();
+  return studio_engine_retry_job(id.constData()) == 0;
+}
+
+QString EngineBridge::resumeJob(const QString &jobId, const QString &clipsJson) {
+  const QByteArray id = jobId.toUtf8();
+  const QByteArray clips = clipsJson.toUtf8();
+  return takeCString(studio_engine_resume_job(id.constData(), clips.constData()));
+}
+
+bool EngineBridge::saveProject(const QString &timelineJson) {
+  const QByteArray json = timelineJson.toUtf8();
+  return studio_engine_save_project(json.constData()) == 0;
+}
+
+QString EngineBridge::loadProject() { return takeCString(studio_engine_load_project()); }
+
+QString EngineBridge::exportTimeline(const QString &timelineJson, int height,
+                                     const QString &captionsSrt) {
+  const QByteArray json = timelineJson.toUtf8();
+  const QByteArray srt = captionsSrt.toUtf8();
+  return takeCString(
+      studio_engine_export_timeline(json.constData(), height, srt.constData()));
+}
+
+QString EngineBridge::doctorJson() { return takeCString(studio_engine_doctor_json()); }
+
+QString EngineBridge::latestCaptions() {
+  return takeCString(studio_engine_latest_captions());
+}
+
+bool EngineBridge::openProject(const QString &projectId) {
+  const QByteArray id = projectId.toUtf8();
+  return studio_engine_open_project(id.constData()) == 0;
+}

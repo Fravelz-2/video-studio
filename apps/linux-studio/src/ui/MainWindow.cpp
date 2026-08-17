@@ -15,6 +15,9 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -28,6 +31,7 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QShortcut>
@@ -55,11 +59,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle(QStringLiteral("Video Studio"));
   resize(1600, 960);
 
-  m_projectId = EngineBridge::createProject(m_projectName);
+  m_projectId = EngineBridge::currentProject();
   if (m_projectId.isEmpty()) {
-    QMessageBox::critical(this, QStringLiteral("Video Studio"),
-                          QStringLiteral("No se pudo crear proyecto:\n%1")
-                              .arg(EngineBridge::lastError()));
+    m_projectId = EngineBridge::createProject(m_projectName);
+    if (m_projectId.isEmpty()) {
+      QMessageBox::critical(this, QStringLiteral("Video Studio"),
+                            QStringLiteral("No se pudo crear proyecto:\n%1")
+                                .arg(EngineBridge::lastError()));
+    }
+  } else {
+    m_projectName = QStringLiteral("Proyecto local");
   }
 
   auto *central = new QWidget(this);
@@ -86,8 +95,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       {QStringLiteral("Editar"), QStringLiteral("Inspector")},
       {QStringLiteral("Medios"), QStringLiteral("Subtítulos / Elementos")},
       {QStringLiteral("Captura"), QStringLiteral("Grabación pantalla")},
-      {QStringLiteral("Foto"), QStringLiteral("Photo")},
-      {QStringLiteral("Mock"), QStringLiteral("Mockups 2D")},
+      {QStringLiteral("Foto"), QStringLiteral("Satélite — sin expansión en este ciclo")},
+      {QStringLiteral("Mock"), QStringLiteral("Satélite — sin expansión en este ciclo")},
   };
   for (int i = 0; i < modules.size(); ++i) {
     auto *b = new QPushButton(modules[i].label, rail);
@@ -95,6 +104,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     b->setToolTip(modules[i].tip);
     b->setFixedHeight(48);
     b->setProperty("active", i == 0);
+    if (i >= 4) {
+      b->setEnabled(false);
+      b->setToolTip(QStringLiteral("Satélite — sin expansión en este ciclo (foco Automate)"));
+    }
     connect(b, &QPushButton::clicked, this, [this, i] { showModule(i); });
     railLay->addWidget(b);
     m_railButtons.push_back(b);
@@ -118,9 +131,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *importBtn = new QPushButton(QStringLiteral("Importar…"), mediaInner);
   importBtn->setObjectName(QStringLiteral("AccentButton"));
   m_assets = new QListWidget(mediaInner);
-  m_mediaEmpty = new QLabel(QStringLiteral("Suelta vídeo o pulsa Importar"), mediaInner);
+  m_mediaEmpty = new QLabel(
+      QStringLiteral("Suelta un vídeo aquí\no pulsa Importar para empezar"), mediaInner);
   m_mediaEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_mediaEmpty->setWordWrap(true);
+  mediaInner->setAcceptDrops(true);
+  mediaInner->installEventFilter(this);
+  m_assets->setAcceptDrops(true);
+  m_assets->installEventFilter(this);
   mediaLay->addWidget(importBtn);
   mediaLay->addWidget(m_mediaEmpty);
   mediaLay->addWidget(m_assets, 1);
@@ -135,9 +153,17 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   hostLay->setContentsMargins(0, 0, 0, 0);
   m_preview = new MpvWidget(m_previewHost);
   hostLay->addWidget(m_preview, 1);
+  m_previewEmpty = new QLabel(QStringLiteral("Sin media en el playhead\nImporta un vídeo o procesa un preset"),
+                              m_previewHost);
+  m_previewEmpty->setObjectName(QStringLiteral("EmptyHint"));
+  m_previewEmpty->setWordWrap(true);
+  m_previewEmpty->setAlignment(Qt::AlignCenter);
+  m_previewEmpty->raise();
   m_canvas = new CanvasOverlay(m_previewHost);
   m_canvas->setAttribute(Qt::WA_TransparentForMouseEvents, false);
   m_canvas->raise();
+  if (m_previewEmpty)
+    m_previewEmpty->raise();
 
   m_scrub = new QSlider(Qt::Horizontal, previewInner);
   m_scrub->setRange(0, 1000);
@@ -193,7 +219,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlTools->addWidget(zoomOut);
   tlTools->addWidget(zoomIn);
   m_timeline = new TimelineWidget(tlWrap);
-  m_timeline->setEmptyHint(QStringLiteral("Importa un clip para la timeline"));
+  m_timeline->setEmptyHint(
+      QStringLiteral("Importa un clip o aprueba un pack Automate\npara ver la timeline"));
   tlLay->addLayout(tlTools);
   tlLay->addWidget(m_timeline, 1);
   mainLay->addWidget(wrapPanel(tlWrap));
@@ -212,6 +239,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m_preview->loadFile(p);
   });
   connect(m_automate, &AutomatePanel::addResultToTimeline, this, &MainWindow::onAddResultPath);
+  connect(m_automate, &AutomatePanel::packReady, this, &MainWindow::onPackReady);
+  connect(m_automate, &AutomatePanel::hydrateCaptions, this, &MainWindow::onHydrateCaptions);
+  connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
+    m_dirty = true;
+    m_savedOnce = false;
+    updateStatus();
+  });
   connect(m_assets, &QListWidget::itemSelectionChanged, this, &MainWindow::onAssetActivated);
   connect(m_scrub, &QSlider::sliderPressed, this, [this] { m_scrubbing = true; });
   connect(m_scrub, &QSlider::sliderReleased, this, [this] {
@@ -263,6 +297,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   QTimer::singleShot(0, this, [this] {
     if (m_canvas && m_previewHost)
       m_canvas->setGeometry(m_preview->geometry());
+    if (m_previewEmpty && m_preview)
+      m_previewEmpty->setGeometry(m_preview->geometry());
+    restoreTimeline(EngineBridge::loadProject());
+    refreshAssets();
+    onHydrateCaptions();
   });
 
   updateStatus();
@@ -286,8 +325,8 @@ void MainWindow::buildMenus() {
   file->addAction(QStringLiteral("Salir"), this, &QWidget::close);
 
   auto *edit = menuBar()->addMenu(QStringLiteral("Editar"));
-  edit->addAction(QStringLiteral("Deshacer"), [] {});
-  edit->addAction(QStringLiteral("Rehacer"), [] {});
+  edit->addAction(QStringLiteral("Deshacer"), this, &MainWindow::onUndo);
+  edit->addAction(QStringLiteral("Rehacer"), this, &MainWindow::onRedo);
 
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
   view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(0); });
@@ -295,6 +334,7 @@ void MainWindow::buildMenus() {
   view->addAction(QStringLiteral("Paneles"), this, [this] { showModule(2); });
 
   auto *help = menuBar()->addMenu(QStringLiteral("Ayuda"));
+  help->addAction(QStringLiteral("Doctor (entorno)"), this, &MainWindow::onDoctor);
   help->addAction(QStringLiteral("Atajos (?)"), this, [this] {
     QMessageBox::information(
         this, QStringLiteral("Atajos"),
@@ -315,6 +355,8 @@ void MainWindow::setupHotkeys() {
     if (m_preview)
       m_preview->seek(qMax(0.0, m_preview->position() - 1.0));
   });
+  sc(QKeySequence::Undo, [this] { onUndo(); });
+  sc(QKeySequence::Redo, [this] { onRedo(); });
   sc(QKeySequence::Save, [this] { onSave(); });
   sc(QKeySequence(Qt::CTRL | Qt::Key_E), [this] { onExport(); });
   sc(Qt::Key_Escape, [this] { m_timeline->setTool(TimelineWidget::Select); });
@@ -346,6 +388,10 @@ void MainWindow::onProjects() {
 }
 
 void MainWindow::onSave() {
+  if (!EngineBridge::saveProject(timelineJson())) {
+    QMessageBox::warning(this, QStringLiteral("Guardar"), EngineBridge::lastError());
+    return;
+  }
   m_dirty = false;
   m_savedOnce = true;
   statusBar()->showMessage(QStringLiteral("Proyecto guardado (SQLite local)"), 2500);
@@ -355,13 +401,22 @@ void MainWindow::onSave() {
 void MainWindow::onExport() {
   ExportDialog dlg(EngineBridge::hwEncoder(), this);
   connect(&dlg, &ExportDialog::exportRequested, this, [this](int h) {
-    statusBar()->showMessage(
-        QStringLiteral("Export %1p · encoder %2 — usa Automatizar o jobs listos")
-            .arg(h)
-            .arg(EngineBridge::hwEncoder()),
-        6000);
-    QDesktopServices::openUrl(
-        QUrl::fromLocalFile(EngineBridge::dataRoot() + QStringLiteral("/exports")));
+    const QString path =
+        EngineBridge::exportTimeline(timelineJson(), h, m_side ? m_side->captionsText() : QString());
+    if (path.isEmpty()) {
+      QMessageBox::warning(this, QStringLiteral("Exportar"),
+                           EngineBridge::lastError().isEmpty()
+                               ? QStringLiteral("Timeline vacía o sin rutas de media.")
+                               : EngineBridge::lastError());
+      return;
+    }
+    statusBar()->showMessage(QStringLiteral("Export Studio listo: %1").arg(path), 6000);
+    if (m_preview) {
+      m_preview->loadFile(path);
+      if (m_previewEmpty)
+        m_previewEmpty->hide();
+    }
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
   });
   dlg.exec();
 }
@@ -378,12 +433,15 @@ void MainWindow::onAddResultPath(const QString &path) {
   TimelineClip c;
   c.id = QFileInfo(path).baseName();
   c.label = QFileInfo(path).fileName();
+  c.path = path;
   c.track = 0;
   c.start = 0;
   c.duration = m_preview->duration() > 0 ? m_preview->duration() : 10;
   auto clips = m_timeline->clips();
   clips.push_back(c);
   m_timeline->setClips(clips);
+  if (m_previewEmpty)
+    m_previewEmpty->hide();
   m_dirty = true;
   m_savedOnce = false;
 }
@@ -391,17 +449,54 @@ void MainWindow::onAddResultPath(const QString &path) {
 void MainWindow::onAutoCaptions(const QString &payload) {
   if (payload != QLatin1String("__auto_asr__"))
     return;
-  // Pick newest .srt under exports
-  QDir dir(EngineBridge::dataRoot() + QStringLiteral("/exports"));
-  const auto files = dir.entryList({QStringLiteral("*.srt")}, QDir::Files, QDir::Time);
-  if (files.isEmpty()) {
+  onHydrateCaptions();
+}
+
+void MainWindow::onHydrateCaptions() {
+  if (!m_side)
+    return;
+  const QString srt = EngineBridge::latestCaptions();
+  if (srt.trimmed().isEmpty()) {
     m_side->setCaptionsText(
-        QStringLiteral("1\n00:00:00,000 --> 00:00:02,000\n(Sin SRT aún — ejecuta Solo subtítulos)\n"));
+        QStringLiteral("1\n00:00:00,000 --> 00:00:02,000\n(Sin SRT aún — ejecuta Solo subtítulos o Talking Head)\n"));
     return;
   }
-  QFile f(dir.filePath(files.first()));
-  if (f.open(QIODevice::ReadOnly | QIODevice::Text))
-    m_side->setCaptionsText(QString::fromUtf8(f.readAll()));
+  m_side->setCaptionsText(srt);
+}
+
+void MainWindow::onPackReady(const QString &path) {
+  if (path.isEmpty() || !m_preview)
+    return;
+  m_preview->loadFile(path);
+  if (m_previewEmpty)
+    m_previewEmpty->hide();
+}
+
+void MainWindow::onUndo() {
+  if (m_timeline)
+    m_timeline->undo();
+}
+
+void MainWindow::onRedo() {
+  if (m_timeline)
+    m_timeline->redo();
+}
+
+void MainWindow::onDoctor() {
+  const QJsonObject o = QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
+  const auto yn = [](bool v) { return v ? QStringLiteral("ok") : QStringLiteral("falta"); };
+  QMessageBox::information(
+      this, QStringLiteral("Doctor"),
+      QStringLiteral("FFmpeg: %1\nFFprobe: %2\nWhisper: %3\nOpenCV/face: %4\nMúsica: %5\n"
+                     "Encoder: %6\nDatos: %7\nLogs: %8")
+          .arg(yn(o.value(QStringLiteral("ffmpeg")).toBool()),
+               yn(o.value(QStringLiteral("ffprobe")).toBool()),
+               yn(o.value(QStringLiteral("whisper")).toBool()),
+               yn(o.value(QStringLiteral("face")).toBool()),
+               yn(o.value(QStringLiteral("music")).toBool()),
+               o.value(QStringLiteral("encoder")).toString(),
+               o.value(QStringLiteral("data_root")).toString(),
+               o.value(QStringLiteral("state_dir")).toString()));
 }
 
 void MainWindow::onMixChanged(double voice, double /*music*/) {
@@ -451,6 +546,32 @@ void MainWindow::resizeEvent(QResizeEvent *event) {
   QMainWindow::resizeEvent(event);
   if (m_canvas && m_preview)
     m_canvas->setGeometry(m_preview->geometry());
+  if (m_previewEmpty && m_preview)
+    m_previewEmpty->setGeometry(m_preview->geometry());
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+  if (event->type() == QEvent::DragEnter) {
+    auto *e = static_cast<QDragEnterEvent *>(event);
+    if (e->mimeData()->hasUrls()) {
+      e->acceptProposedAction();
+      return true;
+    }
+  }
+  if (event->type() == QEvent::Drop) {
+    auto *e = static_cast<QDropEvent *>(event);
+    QStringList files;
+    for (const QUrl &u : e->mimeData()->urls()) {
+      if (u.isLocalFile())
+        files << u.toLocalFile();
+    }
+    if (!files.isEmpty()) {
+      importPaths(files);
+      e->acceptProposedAction();
+      return true;
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
@@ -470,6 +591,12 @@ void MainWindow::onImport() {
   const QStringList files = QFileDialog::getOpenFileNames(
       this, QStringLiteral("Importar medios"), QString(),
       QStringLiteral("Vídeo (*.mp4 *.mkv *.mov *.webm *.avi *.m4a);;Todos (*)"));
+  if (files.isEmpty())
+    return;
+  importPaths(files);
+}
+
+void MainWindow::importPaths(const QStringList &files) {
   if (files.isEmpty())
     return;
 
@@ -533,6 +660,8 @@ void MainWindow::onAssetActivated() {
   if (path.isEmpty())
     return;
   m_preview->loadFile(path);
+  if (m_previewEmpty)
+    m_previewEmpty->hide();
   if (m_canvas && m_preview)
     m_canvas->setGeometry(m_preview->geometry());
 }
@@ -577,6 +706,8 @@ void MainWindow::pollProxies() {
   }
   if (m_canvas && m_preview)
     m_canvas->setGeometry(m_preview->geometry());
+  if (m_previewEmpty && m_preview)
+    m_previewEmpty->setGeometry(m_preview->geometry());
 }
 
 void MainWindow::onPosition(double s) {
@@ -600,11 +731,14 @@ void MainWindow::onDuration(double s) {
   auto *item = m_assets->currentItem();
   if (!item || s <= 0)
     return;
+  if (m_timeline && !m_timeline->clips().isEmpty())
+    return;
   const QString id = item->data(Qt::UserRole).toString();
   QVector<TimelineClip> clips;
   TimelineClip c;
   c.id = id;
   c.label = item->text();
+  c.path = EngineBridge::scrubPath(id);
   c.track = 0;
   c.start = 0;
   c.duration = s;
@@ -620,4 +754,75 @@ void MainWindow::updateStatus() {
           .arg(m_projectName, EngineBridge::version(), EngineBridge::hwEncoder())
           .arg(EngineBridge::proxyPendingCount())
           .arg(save, job));
+}
+
+QString MainWindow::timelineJson() const {
+  QJsonArray clips;
+  if (m_timeline) {
+    for (const TimelineClip &c : m_timeline->clips()) {
+      QJsonObject o;
+      o.insert(QStringLiteral("id"), c.id);
+      o.insert(QStringLiteral("label"), c.label);
+      o.insert(QStringLiteral("path"), c.path);
+      o.insert(QStringLiteral("track"), c.track);
+      o.insert(QStringLiteral("start"), c.start);
+      o.insert(QStringLiteral("duration"), c.duration);
+      clips.append(o);
+    }
+  }
+  QJsonArray els;
+  if (m_canvas) {
+    for (const CanvasElement &el : m_canvas->elements()) {
+      QJsonObject o;
+      o.insert(QStringLiteral("id"), el.id);
+      o.insert(QStringLiteral("kind"), el.kind);
+      o.insert(QStringLiteral("text"), el.text);
+      o.insert(QStringLiteral("x"), el.rect.x());
+      o.insert(QStringLiteral("y"), el.rect.y());
+      o.insert(QStringLiteral("w"), el.rect.width());
+      o.insert(QStringLiteral("h"), el.rect.height());
+      els.append(o);
+    }
+  }
+  QJsonObject root;
+  root.insert(QStringLiteral("clips"), clips);
+  root.insert(QStringLiteral("canvas"), els);
+  root.insert(QStringLiteral("captions"), m_side ? m_side->captionsText() : QString());
+  return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+void MainWindow::restoreTimeline(const QString &json) {
+  if (json.trimmed().isEmpty() || json.trimmed() == QLatin1String("{}"))
+    return;
+  const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+  QVector<TimelineClip> clips;
+  for (const QJsonValue &v : root.value(QStringLiteral("clips")).toArray()) {
+    const QJsonObject o = v.toObject();
+    TimelineClip c;
+    c.id = o.value(QStringLiteral("id")).toString();
+    c.label = o.value(QStringLiteral("label")).toString();
+    c.path = o.value(QStringLiteral("path")).toString();
+    c.track = o.value(QStringLiteral("track")).toInt();
+    c.start = o.value(QStringLiteral("start")).toDouble();
+    c.duration = o.value(QStringLiteral("duration")).toDouble();
+    clips.push_back(c);
+  }
+  if (m_timeline && !clips.isEmpty())
+    m_timeline->setClips(clips);
+  QVector<CanvasElement> els;
+  for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
+    const QJsonObject o = v.toObject();
+    CanvasElement el;
+    el.id = o.value(QStringLiteral("id")).toString();
+    el.kind = o.value(QStringLiteral("kind")).toString();
+    el.text = o.value(QStringLiteral("text")).toString();
+    el.rect = QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
+                     o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
+    els.push_back(el);
+  }
+  if (m_canvas && !els.isEmpty())
+    m_canvas->setElements(els);
+  const QString caps = root.value(QStringLiteral("captions")).toString();
+  if (m_side && !caps.isEmpty())
+    m_side->setCaptionsText(caps);
 }

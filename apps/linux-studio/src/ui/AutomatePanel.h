@@ -2,6 +2,7 @@
 
 #include <QWidget>
 #include <QString>
+#include <QJsonArray>
 
 class QComboBox;
 class QListWidget;
@@ -9,6 +10,7 @@ class QLineEdit;
 class QLabel;
 class QPushButton;
 class QProgressBar;
+class QDoubleSpinBox;
 
 class AutomatePanel : public QWidget {
   Q_OBJECT
@@ -26,20 +28,29 @@ signals:
   void previewResult(const QString &path);
   void addResultToTimeline(const QString &path);
   void jobActivity(const QString &summary);
+  void packReady(const QString &outputPath);
+  void hydrateCaptions();
 
 private slots:
   void onProcess();
   void onCancel();
+  void onRetry();
   void onOpenExports();
   void onJobActivated();
-  void onApproveReview();
+  void onExportSelected();
+  void onKeepToggle();
+  void onDiscard();
 
 private:
   void updateEmptyState();
+  QJsonArray selectedClipsJson() const;
+  void applySpinToCurrent();
 
   QString m_assetId;
   QLabel *m_assetLabel = nullptr;
   QLabel *m_empty = nullptr;
+  QLabel *m_jobsEmpty = nullptr;
+  QLabel *m_reviewEmpty = nullptr;
   QComboBox *m_preset = nullptr;
   QLineEdit *m_language = nullptr;
   QLineEdit *m_bedMusic = nullptr;
@@ -47,5 +58,12 @@ private:
   QListWidget *m_reviewClips = nullptr;
   QProgressBar *m_activeProgress = nullptr;
   QLabel *m_activeLabel = nullptr;
+  QLabel *m_stepLabel = nullptr;
   QPushButton *m_processBtn = nullptr;
+  QPushButton *m_retryBtn = nullptr;
+  QPushButton *m_exportSelectedBtn = nullptr;
+  QPushButton *m_keepBtn = nullptr;
+  QPushButton *m_discardBtn = nullptr;
+  QDoubleSpinBox *m_inSpin = nullptr;
+  QDoubleSpinBox *m_outSpin = nullptr;
 };

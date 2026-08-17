@@ -194,6 +194,39 @@ impl StudioDb {
         Ok(rows.next().transpose()?)
     }
 
+    pub fn latest_project_id(&self) -> Result<Option<(String, String)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name FROM projects ORDER BY updated_at DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.next().transpose()?)
+    }
+
+    pub fn save_timeline(&self, project_id: &str, timeline_json: &str) -> Result<(), DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        self.conn.execute(
+            "UPDATE projects SET timeline_json = ?1, updated_at = ?2 WHERE id = ?3",
+            params![timeline_json, now, project_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn load_timeline(&self, project_id: &str) -> Result<String, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT timeline_json FROM projects WHERE id = ?1")?;
+        let mut rows = stmt.query_map(params![project_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.next().transpose()?.unwrap_or_else(|| "{}".into()))
+    }
+
+    pub fn latest_transcript(&self, project_id: &str) -> Result<Option<String>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT words_json FROM transcripts WHERE project_id = ?1 ORDER BY rowid DESC LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![project_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.next().transpose()?)
+    }
+
     pub fn insert_job(
         &self,
         id: &str,
@@ -208,6 +241,88 @@ impl StudioDb {
             params![id, project_id, preset, payload_json, now],
         )?;
         Ok(())
+    }
+
+    pub fn insert_job_steps(&self, job_id: &str, keys: &[&str]) -> Result<(), DbError> {
+        for key in keys {
+            let sid = format!("{job_id}:{key}");
+            self.conn.execute(
+                "INSERT OR REPLACE INTO job_steps (id, job_id, key, status, progress, error)
+                 VALUES (?1, ?2, ?3, 'queued', 0, NULL)",
+                params![sid, job_id, *key],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn update_job_step(
+        &self,
+        job_id: &str,
+        key: &str,
+        status: &str,
+        error: Option<&str>,
+    ) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE job_steps SET status = ?1, error = ?2 WHERE job_id = ?3 AND key = ?4",
+            params![status, error, job_id, key],
+        )?;
+        Ok(())
+    }
+
+    pub fn job_steps_json(&self, job_id: &str) -> Result<String, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT key, status, error FROM job_steps WHERE job_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![job_id], |r| {
+            Ok(serde_json::json!({
+                "key": r.get::<_, String>(0)?,
+                "status": r.get::<_, String>(1)?,
+                "error": r.get::<_, Option<String>>(2)?,
+            }))
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+    }
+
+    pub fn get_job(
+        &self,
+        id: &str,
+    ) -> Result<Option<(String, String, String, String, f64, String, Option<String>)>, DbError>
+    {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_id, preset, status, progress, payload_json, result_json FROM jobs WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query_map(params![id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                r.get::<_, String>(3)?,
+                r.get::<_, f64>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+            ))
+        })?;
+        Ok(rows.next().transpose()?)
+    }
+
+    pub fn retry_job(&self, id: &str) -> Result<bool, DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let n = self.conn.execute(
+            "UPDATE jobs SET status = 'queued', progress = 0, result_json = NULL, updated_at = ?1
+             WHERE id = ?2 AND status IN ('failed','cancelled')",
+            params![now, id],
+        )?;
+        if n > 0 {
+            self.conn.execute(
+                "UPDATE job_steps SET status = 'queued', progress = 0, error = NULL WHERE job_id = ?1",
+                params![id],
+            )?;
+        }
+        Ok(n > 0)
     }
 
     pub fn claim_next_job(&self) -> Result<Option<(String, String, String, String)>, DbError> {
@@ -266,17 +381,48 @@ impl StudioDb {
             "SELECT id, preset, status, progress, result_json FROM jobs WHERE project_id = ?1 ORDER BY created_at DESC LIMIT 50",
         )?;
         let rows = stmt.query_map(params![project_id], |r| {
-            Ok(serde_json::json!({
-                "id": r.get::<_, String>(0)?,
-                "preset": r.get::<_, Option<String>>(1)?,
-                "status": r.get::<_, String>(2)?,
-                "progress": r.get::<_, f64>(3)?,
-                "result_json": r.get::<_, Option<String>>(4)?,
-            }))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, f64>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
         })?;
         let mut items = Vec::new();
         for row in rows {
-            items.push(row?);
+            let (id, preset, status, progress, result_json) = row?;
+            let steps: serde_json::Value =
+                serde_json::from_str(&self.job_steps_json(&id).unwrap_or_else(|_| "[]".into()))
+                    .unwrap_or(serde_json::json!([]));
+            let step = steps
+                .as_array()
+                .and_then(|a| {
+                    a.iter()
+                        .find(|s| s.get("status") == Some(&serde_json::json!("running")))
+                        .or_else(|| {
+                            a.iter()
+                                .rev()
+                                .find(|s| s.get("status") == Some(&serde_json::json!("done")))
+                        })
+                })
+                .and_then(|s| s.get("key").and_then(|k| k.as_str()))
+                .unwrap_or("")
+                .to_string();
+            let error = result_json
+                .as_ref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()));
+            items.push(serde_json::json!({
+                "id": id,
+                "preset": preset,
+                "status": status,
+                "progress": progress,
+                "result_json": result_json,
+                "step": step,
+                "steps": steps,
+                "error": error,
+            }));
         }
         Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
     }

@@ -33,6 +33,16 @@ cd apps/linux-studio && ./scripts/build-release.sh
 
 See `resources/flatpak/com.videostudio.LinuxStudio.yml`. Runtime includes Qt; app links Qt dynamically (LGPL).
 
+## Doctor / smokes
+
+```bash
+./scripts/doctor.sh
+./scripts/smoke-talking-head.sh
+./scripts/smoke-long-clips.sh
+```
+
+Logs: `~/.local/state/video-studio/jobs.jsonl`
+
 ## LGPL Qt compliance
 
 - Binary links `libQt6*.so` (dynamic).

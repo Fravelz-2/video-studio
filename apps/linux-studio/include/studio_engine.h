@@ -22,6 +22,15 @@ char *studio_engine_enqueue_job(const char *asset_id, const char *preset,
 int studio_engine_cancel_job(const char *job_id);
 char *studio_engine_list_jobs_json(void);
 char *studio_engine_job_status(const char *job_id);
+int studio_engine_retry_job(const char *job_id);
+char *studio_engine_resume_job(const char *job_id, const char *clips_json);
+int studio_engine_save_project(const char *timeline_json);
+char *studio_engine_load_project(void);
+char *studio_engine_export_timeline(const char *timeline_json, int height,
+                                    const char *captions_srt);
+char *studio_engine_doctor_json(void);
+char *studio_engine_latest_captions(void);
+int studio_engine_open_project(const char *project_id);
 
 #ifdef __cplusplus
 }

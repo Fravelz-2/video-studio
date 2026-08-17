@@ -17,12 +17,19 @@ else()
   set(STUDIO_CARGO_FLAGS)
 endif()
 
+file(GLOB_RECURSE STUDIO_RUST_SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/crates/*.rs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/crates/*/Cargo.toml"
+)
+
 add_custom_command(
   OUTPUT "${STUDIO_ENGINE_SO}"
   COMMAND ${CMAKE_COMMAND} -E env
           CARGO_TARGET_DIR=${STUDIO_RUST_TARGET_DIR}
           cargo build --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
           -p studio-engine ${STUDIO_CARGO_FLAGS}
+  DEPENDS ${STUDIO_RUST_SOURCES}
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
   COMMENT "Building studio-engine (${STUDIO_CARGO_PROFILE})"
   VERBATIM

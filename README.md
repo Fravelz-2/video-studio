@@ -98,6 +98,7 @@ APIs (`/api/*`) require a **Supabase session** or `Authorization: Bearer ${STUDI
 | `apps/web` | `@video-studio/web` | Next.js UI + API |
 | `apps/worker` | `@video-studio/worker` | Job runner |
 | `apps/mcp` | `@video-studio/mcp` | MCP stdio + localhost HTTP (wraps `/api/*`) |
+| `apps/linux-studio` | Qt 6 + Rust | Desktop offline (Automate A/C, sin worker HTTP) |
 | `packages/core` | `@video-studio/core` | Types, presets, mutators |
 | `packages/media` | `@video-studio/media` | FFmpeg wrappers |
 | `packages/db` | `@video-studio/db` | Prisma + storage paths |
@@ -112,4 +113,6 @@ P0–P1 scaffold done. **MVP Automate (P2–P4)** and timeline editor (P5–P7) 
 - **P9 (partial):** Postgres + Google accounts + Gratis/Pro (invite + cost caps, not Stripe) + R2 user media + Railway worker. Redis/proxies still later.
 
 Home `/` is Automate-first (Studio `homeMode` / módulo IA + dropzone); full editor lives at `/edit/[id]`. See [`docs/roadmap/phases.md`](docs/roadmap/phases.md) and [`docs/roadmap/desired-automation-features.md`](docs/roadmap/desired-automation-features.md).
+
+**Linux desktop (offline):** [`apps/linux-studio`](apps/linux-studio) — Qt 6 + Rust engine, no Next.js worker. Build/install: [`docs/stack/linux-native.md`](docs/stack/linux-native.md). `./scripts/doctor.sh` + `./scripts/smoke-talking-head.sh` / `smoke-long-clips.sh`.
 

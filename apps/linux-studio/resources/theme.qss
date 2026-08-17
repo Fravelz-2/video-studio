@@ -37,10 +37,29 @@ QFrame#StudioPanel, QWidget#StudioPanel {
   border-radius: 12px;
 }
 
+QPushButton:disabled {
+  background-color: #16161a;
+  color: #5c5c66;
+  border-color: #2a2a30;
+}
+QPushButton#AccentButton:disabled {
+  background-color: #4c2a6a;
+  color: #c4b5d4;
+}
+
 QLabel#MutedLabel { color: #8b8b96; }
 QLabel#EmptyHint {
   color: #8b8b96;
-  padding: 24px;
+  padding: 28px 16px;
+  qproperty-alignment: AlignCenter;
+  border: 1px dashed #3a3a42;
+  border-radius: 12px;
+  background: #0e0e12;
+}
+QLabel#EmptyTitle {
+  color: #f2f2f5;
+  font-weight: 700;
+  font-size: 15px;
   qproperty-alignment: AlignCenter;
 }
 
