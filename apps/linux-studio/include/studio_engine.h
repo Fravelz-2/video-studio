@@ -16,6 +16,7 @@ char *studio_engine_import_file(const char *path, int prefer_copy);
 char *studio_engine_list_assets_json(void);
 char *studio_engine_scrub_path(const char *asset_id);
 int studio_engine_proxy_pending_count(void);
+char *studio_engine_proxy_pending_json(void);
 long long studio_engine_free_space_bytes(void);
 char *studio_engine_enqueue_job(const char *asset_id, const char *preset,
                                 const char *language);

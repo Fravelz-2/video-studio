@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
 
 namespace {
@@ -47,6 +48,50 @@ QString LibraryScanner::resourcesRoot() {
   }
   return QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
       .filePath(QStringLiteral("Videos/recursos"));
+}
+
+QString LibraryScanner::userMediaRoot() {
+  QSettings s;
+  const QString configured = s.value(QStringLiteral("library/scanRoot")).toString().trimmed();
+  if (!configured.isEmpty() && QDir(configured).exists())
+    return QDir(configured).absolutePath();
+  const QString movies = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+  if (!movies.isEmpty() && QDir(movies).exists())
+    return QDir(movies).absolutePath();
+  return QDir(QStandardPaths::writableLocation(QStandardPaths::HomeLocation))
+      .filePath(QStringLiteral("Videos"));
+}
+
+QVector<LibraryItem> LibraryScanner::scanUserMedia() {
+  QVector<LibraryItem> out;
+  const QString root = userMediaRoot();
+  const QDir rootDir(root);
+  if (!rootDir.exists())
+    return out;
+
+  QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories);
+  while (it.hasNext()) {
+    const QString abs = it.next();
+    const QFileInfo fi(abs);
+    const QString kind =
+        kindFromExtension(fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix());
+    if (kind != QLatin1String("video") && kind != QLatin1String("audio"))
+      continue;
+    if (abs.contains(QStringLiteral("/recursos/"), Qt::CaseInsensitive))
+      continue;
+
+    LibraryItem item;
+    item.absolutePath = abs;
+    item.relPath = rootDir.relativeFilePath(abs);
+    item.name = fi.fileName();
+    item.category = QStringLiteral("Biblioteca");
+    item.kind = kind;
+    item.bytes = fi.size();
+    out.push_back(item);
+    if (out.size() >= 200)
+      break;
+  }
+  return out;
 }
 
 QString LibraryScanner::kindFromExtension(const QString &ext) {

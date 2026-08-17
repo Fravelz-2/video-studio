@@ -13,7 +13,7 @@ public:
   void setSaveStatus(const QString &text, const QString &colorClass = {});
   void setJobStatus(const QString &text);
   void setEncoder(const QString &enc);
-  void setProxyCount(int n);
+  void setProxyCount(int n, const QString &tooltip = {});
   void setNotice(const QString &text);
 
 signals:

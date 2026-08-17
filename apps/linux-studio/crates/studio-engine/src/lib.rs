@@ -1442,6 +1442,33 @@ pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
         .unwrap_or(0)
 }
 
+#[no_mangle]
+pub extern "C" fn studio_engine_proxy_pending_json() -> *mut c_char {
+    let ids = PROXY_QUEUE
+        .lock()
+        .map(|q| q.clone())
+        .unwrap_or_default();
+    let names: Vec<String> = with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        let json = eng.list_assets_json(&pid)?;
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap_or(serde_json::json!([]));
+        let mut out = Vec::new();
+        for id in &ids {
+            let label = v
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter().find(|a| a.get("id").and_then(|x| x.as_str()) == Some(id.as_str()))
+                })
+                .and_then(|a| a.get("original_name").and_then(|n| n.as_str()))
+                .unwrap_or(id.as_str());
+            out.push(format!("{label} ({id})"));
+        }
+        Ok(out)
+    })
+    .unwrap_or_else(|| ids.clone());
+    to_cstring(serde_json::json!({"count": ids.len(), "items": names}).to_string())
+}
+
 /// Estimate free space on data volume (bytes). Negative on error.
 #[no_mangle]
 pub extern "C" fn studio_engine_free_space_bytes() -> i64 {

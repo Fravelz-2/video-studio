@@ -39,6 +39,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -1067,7 +1068,20 @@ void MainWindow::updateStatus() {
       job = job.left(45) + QStringLiteral("…");
     m_studioStatus->setJobStatus(job);
     m_studioStatus->setEncoder(EngineBridge::hwEncoder());
-    m_studioStatus->setProxyCount(EngineBridge::proxyPendingCount());
+    const int proxyN = EngineBridge::proxyPendingCount();
+    QString proxyTip;
+    if (proxyN > 0) {
+      const QJsonObject o =
+          QJsonDocument::fromJson(EngineBridge::proxyPendingJson().toUtf8()).object();
+      const QJsonArray items = o.value(QStringLiteral("items")).toArray();
+      QStringList lines;
+      for (const QJsonValue &v : items)
+        lines.append(v.toString());
+      proxyTip = lines.isEmpty()
+                     ? QStringLiteral("Generando proxies…")
+                     : QStringLiteral("Pendientes:\n%1").arg(lines.join(QStringLiteral("\n")));
+    }
+    m_studioStatus->setProxyCount(proxyN, proxyTip);
   }
 }
 

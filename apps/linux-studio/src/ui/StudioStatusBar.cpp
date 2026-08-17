@@ -63,8 +63,12 @@ void StudioStatusBar::setJobStatus(const QString &text) { m_job->setText(text); 
 
 void StudioStatusBar::setEncoder(const QString &enc) { m_encoder->setText(enc); }
 
-void StudioStatusBar::setProxyCount(int n) {
+void StudioStatusBar::setProxyCount(int n, const QString &tooltip) {
   m_proxies->setText(QStringLiteral("%1 proxies").arg(n));
+  if (tooltip.isEmpty())
+    m_proxies->setToolTip(n > 0 ? QStringLiteral("Generando proxies…") : QString());
+  else
+    m_proxies->setToolTip(tooltip);
 }
 
 void StudioStatusBar::setNotice(const QString &text) { m_notice->setText(text); }

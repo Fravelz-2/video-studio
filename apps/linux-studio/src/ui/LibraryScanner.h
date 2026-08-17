@@ -29,7 +29,9 @@ struct LibraryScanResult {
 class LibraryScanner {
 public:
   static QString resourcesRoot();
+  static QString userMediaRoot();
   static LibraryScanResult scan();
+  static QVector<LibraryItem> scanUserMedia();
   static QString kindFromExtension(const QString &ext);
   static QString formatBytes(qint64 bytes);
 };

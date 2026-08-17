@@ -16,6 +16,7 @@ public:
   static QString listAssetsJson();
   static QString scrubPath(const QString &assetId);
   static int proxyPendingCount();
+  static QString proxyPendingJson();
   static qint64 freeSpaceBytes();
   static QString enqueueJob(const QString &assetId, const QString &preset,
                             const QString &language);

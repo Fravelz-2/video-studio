@@ -61,6 +61,8 @@ add_executable(video-studio
   src/ui/MediaAssetRowWidget.h
   src/ui/ResourcesTab.cpp
   src/ui/ResourcesTab.h
+  src/ui/UserMediaTab.cpp
+  src/ui/UserMediaTab.h
   src/ui/LibraryScanner.cpp
   src/ui/LibraryScanner.h
   src/ui/SectionFrame.cpp

@@ -4,6 +4,7 @@
 #include "ui/MediaAssetRowWidget.h"
 #include "ui/PanelHeader.h"
 #include "ui/ResourcesTab.h"
+#include "ui/UserMediaTab.h"
 #include "engine/EngineBridge.h"
 
 #include <QDragEnterEvent>
@@ -59,6 +60,13 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
 
   m_resources = new ResourcesTab(this);
   m_tabs->addTab(m_resources, QStringLiteral("Recursos"));
+
+  m_userMedia = new UserMediaTab(this);
+  m_tabs->addTab(m_userMedia, QStringLiteral("Disco"));
+  connect(m_userMedia, &UserMediaTab::importRequested, this, [this](const QString &path) {
+    emit importPaths({path});
+    switchToProjectTab();
+  });
 
   m_capture = new CapturePanel(this);
   m_tabs->addTab(m_capture, QStringLiteral("Grabar"));

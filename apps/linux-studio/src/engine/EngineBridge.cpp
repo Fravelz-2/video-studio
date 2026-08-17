@@ -49,6 +49,10 @@ QString EngineBridge::scrubPath(const QString &assetId) {
 
 int EngineBridge::proxyPendingCount() { return studio_engine_proxy_pending_count(); }
 
+QString EngineBridge::proxyPendingJson() {
+  return takeCString(studio_engine_proxy_pending_json());
+}
+
 qint64 EngineBridge::freeSpaceBytes() {
   return static_cast<qint64>(studio_engine_free_space_bytes());
 }

@@ -11,6 +11,7 @@ class QListWidgetItem;
 class QStackedWidget;
 class QTabWidget;
 class ResourcesTab;
+class UserMediaTab;
 
 class MediaLibraryPanel : public QWidget {
   Q_OBJECT
@@ -52,6 +53,7 @@ private:
   QListWidget *m_assets = nullptr;
   DropZoneWidget *m_dropZone = nullptr;
   ResourcesTab *m_resources = nullptr;
+  UserMediaTab *m_userMedia = nullptr;
   CapturePanel *m_capture = nullptr;
   QString m_filter;
   int m_proxyPending = 0;
