@@ -480,6 +480,24 @@ void MainWindow::setupHotkeys() {
   sc(Qt::Key_Escape, [this] { m_timeline->setTool(TimelineWidget::Select); });
   sc(Qt::Key_V, [this] { m_timeline->setTool(TimelineWidget::Select); });
   sc(Qt::Key_B, [this] { m_timeline->setTool(TimelineWidget::Razor); });
+  sc(Qt::Key_S, [this] {
+    if (m_timeline)
+      m_timeline->splitAtPlayhead();
+  });
+  auto showShortcuts = [this] {
+    QMessageBox::information(
+        this, QStringLiteral("Atajos"),
+        QStringLiteral(
+            "Espacio — play/pause\n"
+            "J/K/L — retroceder / pausa / adelante\n"
+            "V — seleccionar · B — cuchilla · S — split en playhead\n"
+            "Supr — ripple delete del clip seleccionado\n"
+            "M — marcador · Ctrl+S guardar · Ctrl+E exportar\n"
+            "Ctrl+Z / Ctrl+Y — deshacer / rehacer\n"
+            "Ctrl+rueda — zoom timeline"));
+  };
+  sc(QKeySequence(Qt::Key_Question), showShortcuts);
+  sc(QKeySequence(Qt::CTRL | Qt::Key_Slash), showShortcuts);
   sc(Qt::Key_A, [this] { m_timeline->setTool(TimelineWidget::Multi); });
   sc(Qt::Key_M, [this] {
     m_timeline->addMarker(m_timeline->playhead(), QStringLiteral("M"));
@@ -681,8 +699,11 @@ void MainWindow::onTextChanged(const QString &id, const QString &text) {
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Delete && m_timeline) {
+    m_timeline->rippleDeleteSelected();
     m_dirty = true;
     m_savedOnce = false;
+    event->accept();
+    return;
   }
   QMainWindow::keyPressEvent(event);
 }
@@ -833,15 +854,33 @@ void MainWindow::addPathToTimeline(const QString &path, const QString &label) {
   if (path.isEmpty() || !m_preview || !m_timeline)
     return;
   loadPreview(path);
+  const QString baseId = QFileInfo(path).baseName();
+  const bool isAudio = path.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
+                       path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
+                       path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
   TimelineClip c;
-  c.id = QFileInfo(path).baseName();
+  c.id = baseId;
   c.label = label.isEmpty() ? QFileInfo(path).fileName() : label;
   c.path = path;
-  c.track = 0;
+  c.track = isAudio ? 2 : 0;
   c.start = m_timeline->playhead();
   c.duration = m_preview->duration() > 0 ? m_preview->duration() : 10;
   auto clips = m_timeline->clips();
-  clips.push_back(c);
+  if (!isAudio) {
+    TimelineClip audio;
+    audio.id = baseId + QStringLiteral("_a");
+    audio.label = c.label + QStringLiteral(" (audio)");
+    audio.path = path;
+    audio.track = 2;
+    audio.start = c.start;
+    audio.duration = c.duration;
+    audio.linkedId = c.id;
+    c.linkedId = audio.id;
+    clips.push_back(c);
+    clips.push_back(audio);
+  } else {
+    clips.push_back(c);
+  }
   m_timeline->setClips(clips);
   setPreviewEmptyVisible(false);
   m_dirty = true;
@@ -979,7 +1018,20 @@ QString MainWindow::timelineJson() const {
       o.insert(QStringLiteral("track"), c.track);
       o.insert(QStringLiteral("start"), c.start);
       o.insert(QStringLiteral("duration"), c.duration);
+      if (!c.linkedId.isEmpty())
+        o.insert(QStringLiteral("linkedId"), c.linkedId);
       clips.append(o);
+    }
+  }
+  QJsonArray trackArr;
+  if (m_timeline) {
+    for (const TimelineTrack &tr : m_timeline->tracks()) {
+      QJsonObject o;
+      o.insert(QStringLiteral("id"), tr.id);
+      o.insert(QStringLiteral("type"), tr.type);
+      o.insert(QStringLiteral("muted"), tr.muted);
+      o.insert(QStringLiteral("locked"), tr.locked);
+      trackArr.append(o);
     }
   }
   QJsonArray els;
@@ -998,6 +1050,7 @@ QString MainWindow::timelineJson() const {
   }
   QJsonObject root;
   root.insert(QStringLiteral("clips"), clips);
+  root.insert(QStringLiteral("tracks"), trackArr);
   root.insert(QStringLiteral("canvas"), els);
   root.insert(QStringLiteral("captions"), m_side ? m_side->captionsText() : QString());
   root.insert(QStringLiteral("ui"), uiLayoutJson());
@@ -1008,6 +1061,16 @@ void MainWindow::restoreTimeline(const QString &json) {
   if (json.trimmed().isEmpty() || json.trimmed() == QLatin1String("{}"))
     return;
   const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+  QVector<TimelineTrack> tracks;
+  for (const QJsonValue &v : root.value(QStringLiteral("tracks")).toArray()) {
+    const QJsonObject o = v.toObject();
+    TimelineTrack tr;
+    tr.id = o.value(QStringLiteral("id")).toInt(tracks.size());
+    tr.type = o.value(QStringLiteral("type")).toString(QStringLiteral("video"));
+    tr.muted = o.value(QStringLiteral("muted")).toBool(false);
+    tr.locked = o.value(QStringLiteral("locked")).toBool(false);
+    tracks.push_back(tr);
+  }
   QVector<TimelineClip> clips;
   for (const QJsonValue &v : root.value(QStringLiteral("clips")).toArray()) {
     const QJsonObject o = v.toObject();
@@ -1018,10 +1081,15 @@ void MainWindow::restoreTimeline(const QString &json) {
     c.track = o.value(QStringLiteral("track")).toInt();
     c.start = o.value(QStringLiteral("start")).toDouble();
     c.duration = o.value(QStringLiteral("duration")).toDouble();
+    c.linkedId = o.value(QStringLiteral("linkedId")).toString();
     clips.push_back(c);
   }
-  if (m_timeline && !clips.isEmpty())
-    m_timeline->setClips(clips);
+  if (m_timeline) {
+    if (!tracks.isEmpty())
+      m_timeline->setTracks(tracks);
+    if (!clips.isEmpty())
+      m_timeline->setClips(clips);
+  }
   restoreUiLayout(root.value(QStringLiteral("ui")).toObject());
   QVector<CanvasElement> els;
   for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {

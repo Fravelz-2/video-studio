@@ -4,6 +4,13 @@
 #include <QVector>
 #include <QString>
 
+struct TimelineTrack {
+  int id = 0;
+  QString type = QStringLiteral("video"); // video | overlay | audio | music
+  bool muted = false;
+  bool locked = false;
+};
+
 struct TimelineClip {
   QString id;
   QString label;
@@ -11,6 +18,7 @@ struct TimelineClip {
   int track = 0;
   double start = 0;
   double duration = 1;
+  QString linkedId; // paired A/V clip id
 };
 
 struct TimelineMarker {
@@ -27,6 +35,8 @@ public:
   explicit TimelineWidget(QWidget *parent = nullptr);
 
   void setClips(const QVector<TimelineClip> &clips);
+  void setTracks(const QVector<TimelineTrack> &tracks);
+  QVector<TimelineTrack> tracks() const { return m_tracks; }
   void setPlayhead(double seconds);
   double playhead() const { return m_playhead; }
   void setPixelsPerSecond(double pps);
@@ -38,6 +48,11 @@ public:
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
   void applyRazor(double seconds, int track);
+  void splitAtPlayhead();
+  void rippleDeleteSelected();
+  void selectClipAt(const QPoint &pos);
+  QString selectedClipId() const { return m_selectedId; }
+  void unlinkSelected();
   void undo();
   void redo();
   bool canUndo() const { return !m_undo.isEmpty(); }
@@ -55,6 +70,7 @@ protected:
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void wheelEvent(QWheelEvent *event) override;
+  void keyPressEvent(QKeyEvent *event) override;
   void leaveEvent(QEvent *event) override;
 
 private:
@@ -63,8 +79,14 @@ private:
   double xToTime(int x) const;
   int timeToX(double t) const;
   double snapTime(double t) const;
+  int trackAtY(int y) const;
+  TimelineClip *clipAt(const QPoint &pos);
 
   QVector<TimelineClip> m_clips;
+  QVector<TimelineTrack> m_tracks;
+  QString m_selectedId;
+  enum class DragMode { None, Playhead, ClipMove };
+  DragMode m_dragMode = DragMode::None;
   QVector<TimelineMarker> m_markers;
   double m_playhead = 0;
   double m_pps = 40;
@@ -73,9 +95,9 @@ private:
   double m_workB = -1;
   Tool m_tool = Select;
   bool m_snap = true;
-  bool m_dragging = false;
   QString m_dragId;
   double m_dragOrigin = 0;
+  double m_dragClipStart = 0;
   QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
   QVector<QVector<TimelineClip>> m_undo;
   QVector<QVector<TimelineClip>> m_redo;
