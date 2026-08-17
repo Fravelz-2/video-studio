@@ -7,6 +7,8 @@
 
 ## Git
 
+- **`main`**: frozen web stack (`apps/web`); no further web work unless explicitly requested.
+- **`feat/linux-native-studio`**: active branch for native Qt studio (`apps/linux-studio`).
 - Conventional Commits: `feat|fix|docs|refactor|chore|test|perf|ci|style(scope): message`
 - Use `/auto-commit` skill: `git commit -F` message file; **no** Cursor co-author trailers.
 - No force-push to `main`; no `--no-verify` unless explicitly requested.
