@@ -30,11 +30,21 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
           this, &CapturePanel::onProcFinished);
 }
 
-enum class CaptureBackend { WfRecorder, GpuScreenRecorder, PipeWireFfmpeg };
+enum class CaptureBackend { WfRecorderPortal, WfRecorder, GpuScreenRecorder, PipeWireFfmpeg };
 
-static CaptureBackend detectBackend(QString *program) {
+static bool portalLikelyAvailable() {
+  return !QStandardPaths::findExecutable(QStringLiteral("xdg-desktop-portal")).isEmpty() ||
+         qEnvironmentVariable("XDG_SESSION_TYPE") == QLatin1String("wayland");
+}
+
+static CaptureBackend detectBackend(QString *program, bool *usePortal) {
+  *usePortal = false;
   if (!QStandardPaths::findExecutable(QStringLiteral("wf-recorder")).isEmpty()) {
     *program = QStringLiteral("wf-recorder");
+    if (portalLikelyAvailable()) {
+      *usePortal = true;
+      return CaptureBackend::WfRecorderPortal;
+    }
     return CaptureBackend::WfRecorder;
   }
   if (!QStandardPaths::findExecutable(QStringLiteral("gpu-screen-recorder")).isEmpty()) {
@@ -55,7 +65,8 @@ void CapturePanel::startCapture() {
     return;
 
   QString program;
-  const CaptureBackend backend = detectBackend(&program);
+  bool usePortal = false;
+  const CaptureBackend backend = detectBackend(&program, &usePortal);
   if (program.isEmpty()) {
     QMessageBox::warning(
         this, QStringLiteral("Capture"),
@@ -74,6 +85,9 @@ void CapturePanel::startCapture() {
   m_backend = program;
 
   switch (backend) {
+  case CaptureBackend::WfRecorderPortal:
+    m_proc->start(program, {QStringLiteral("-p"), QStringLiteral("-f"), m_path});
+    break;
   case CaptureBackend::WfRecorder:
     m_proc->start(program, {QStringLiteral("-f"), m_path});
     break;

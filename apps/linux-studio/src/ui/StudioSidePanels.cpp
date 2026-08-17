@@ -1,13 +1,20 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/PanelHeader.h"
+#include "engine/EngineBridge.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -67,11 +74,35 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auLay->addWidget(m_voice);
   auLay->addWidget(new QLabel(QStringLiteral("Música (mezcla jobs)"), au));
   auLay->addWidget(m_music);
+  auto *bedRow = new QHBoxLayout;
+  auto *bedBtn = new QPushButton(QStringLiteral("Elegir bed music…"), au);
+  bedRow->addWidget(bedBtn);
+  bedRow->addStretch();
+  auLay->addLayout(bedRow);
   auLay->addStretch();
   addTab(au, QStringLiteral("Audio"));
   auto emitMix = [this] { emit mixChanged(m_voice->value(), m_music->value()); };
   connect(m_voice, &QSlider::valueChanged, this, emitMix);
   connect(m_music, &QSlider::valueChanged, this, emitMix);
+  connect(bedBtn, &QPushButton::clicked, this, [this] {
+    const QString src = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Bed music"),
+        QStandardPaths::writableLocation(QStandardPaths::MusicLocation),
+        QStringLiteral("Audio (*.mp3 *.wav *.m4a *.ogg)"));
+    if (src.isEmpty())
+      return;
+    const QString dest = EngineBridge::dataRoot() + QStringLiteral("/music/bed.mp3");
+    QDir().mkpath(QFileInfo(dest).absolutePath());
+    if (QFile::exists(dest))
+      QFile::remove(dest);
+    if (!QFile::copy(src, dest)) {
+      QMessageBox::warning(this, QStringLiteral("Música"),
+                           QStringLiteral("No se pudo copiar a %1").arg(dest));
+      return;
+    }
+    QMessageBox::information(this, QStringLiteral("Música"),
+                           QStringLiteral("Bed music guardado en %1").arg(dest));
+  });
 }
 
 void StudioSidePanels::setCaptionsText(const QString &srt) {
