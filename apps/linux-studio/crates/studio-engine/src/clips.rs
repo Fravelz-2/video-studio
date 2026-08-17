@@ -31,6 +31,7 @@ pub fn export_clip(
     start: f64,
     end: f64,
     output: &Path,
+    extra_vf: Option<&str>,
 ) -> Result<(), EngineError> {
     let dur = (end - start).max(0.1);
     let mut cmd = crate::proc::command(ffmpeg());
@@ -42,6 +43,13 @@ pub fn export_clip(
         input.to_str().unwrap_or(""),
         "-t",
         &format!("{dur:.3}"),
+    ]);
+    if let Some(vf) = extra_vf {
+        if !vf.is_empty() {
+            cmd.args(["-vf", vf]);
+        }
+    }
+    cmd.args([
         "-c:v",
         "libx264",
         "-preset",
@@ -71,6 +79,72 @@ pub fn export_clip(
         if !status2.success() {
             return Err(EngineError::Msg("clip export failed".into()));
         }
+    }
+    Ok(())
+}
+
+/// Mix main timeline audio with extra audio/music clips positioned on the timeline.
+pub fn mix_timeline_audio(
+    main_video: &Path,
+    extras: &[(PathBuf, f64, f64, f64)], // path, timeline_start, clip_start, duration
+    voice_pct: f64,
+    music_pct: f64,
+    output: &Path,
+) -> Result<(), EngineError> {
+    let voice_vol = (voice_pct / 100.0).clamp(0.0, 1.5);
+    let music_vol = (music_pct / 100.0).clamp(0.0, 1.5);
+
+    if extras.is_empty() && (voice_vol - 1.0).abs() < 0.01 {
+        std::fs::copy(main_video, output)?;
+        return Ok(());
+    }
+
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.arg("-y").arg("-i").arg(main_video);
+    for (path, _, _, _) in extras {
+        cmd.arg("-i").arg(path);
+    }
+
+    let mut filter = format!("[0:a]volume={voice_vol:.3}[a0]");
+    let mut labels = vec!["[a0]".to_string()];
+    for (i, (_, timeline_start, clip_start, dur)) in extras.iter().enumerate() {
+        let delay_ms = (timeline_start.max(0.0) * 1000.0) as i64;
+        let lbl = format!("[a{}]", i + 1);
+        filter.push_str(&format!(
+            ";[{idx}:a]atrim=start={clip_start:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},volume={music_vol:.3}{lbl}",
+            idx = i + 1,
+            clip_start = clip_start,
+            dur = dur,
+            delay_ms = delay_ms,
+            music_vol = music_vol,
+            lbl = lbl
+        ));
+        labels.push(lbl);
+    }
+    let inputs = labels.len();
+    filter.push_str(&format!(
+        ";{}amix=inputs={inputs}:duration=longest:dropout_transition=2[aout]",
+        labels.join("")
+    ));
+
+    cmd.args([
+        "-filter_complex",
+        &filter,
+        "-map",
+        "0:v",
+        "-map",
+        "[aout]",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        std::fs::copy(main_video, output)?;
     }
     Ok(())
 }

@@ -131,4 +131,7 @@ private:
   bool m_dirty = false;
   bool m_savedOnce = true;
   bool m_exportBusy = false;
+  double m_lookBrightness = 0.0;
+  double m_lookContrast = 1.0;
+  double m_lookSaturation = 1.0;
 };

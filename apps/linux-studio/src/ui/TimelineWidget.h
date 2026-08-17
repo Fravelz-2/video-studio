@@ -19,6 +19,7 @@ struct TimelineClip {
   double start = 0;
   double duration = 1;
   QString linkedId; // paired A/V clip id
+  QStringList effects;
 };
 
 struct TimelineMarker {
@@ -54,6 +55,8 @@ public:
   QString selectedClipId() const { return m_selectedId; }
   void unlinkSelected();
   void trimClipEdges(const QString &id, double newStart, double newDuration);
+  void toggleClipEffect(const QString &effect, bool on);
+  QStringList selectedClipEffects() const;
   void undo();
   void redo();
   void clearEditHistory();

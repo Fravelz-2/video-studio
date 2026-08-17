@@ -53,6 +53,52 @@ pub fn combine_vf(scale: &str, extra: Option<&str>) -> String {
     }
 }
 
+/// Chain multiple optional filter segments (scale, look, effects, text).
+pub fn chain_vf(parts: &[Option<String>]) -> String {
+    parts
+        .iter()
+        .filter_map(|p| p.as_ref())
+        .map(|s| s.as_str())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Composition look: brightness (-1..1), contrast (0..2), saturation (0..2).
+pub fn look_vf(look: &Value) -> Option<String> {
+    let b = look.get("brightness").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let c = look.get("contrast").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    let s = look.get("saturation").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    if b.abs() < 0.01 && (c - 1.0).abs() < 0.01 && (s - 1.0).abs() < 0.01 {
+        return None;
+    }
+    Some(format!("eq=brightness={b:.3}:contrast={c:.3}:saturation={s:.3}"))
+}
+
+/// Subset of clip effects (Inspector FX toggles).
+pub fn clip_effects_vf(effects: &[Value]) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for e in effects {
+        let name = e.as_str().unwrap_or("");
+        match name {
+            "Desenfoque" => parts.push("boxblur=4:1".into()),
+            "Viñeta" => parts.push("vignette=PI/4".into()),
+            "Nitidez" => parts.push("unsharp=3:3:0.8".into()),
+            "Contraste" => parts.push("eq=contrast=1.25".into()),
+            "Brillo" => parts.push("eq=brightness=0.06".into()),
+            n if n.eq_ignore_ascii_case("B/N") || n.contains("B/N") => {
+                parts.push("hue=s=0".into())
+            }
+            _ => {}
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(","))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +120,19 @@ mod tests {
         let vf = canvas_text_vf(&canvas).unwrap();
         assert!(vf.contains("drawtext"));
         assert!(vf.contains("Hola"));
+    }
+
+    #[test]
+    fn look_vf_eq() {
+        let look = serde_json::json!({"brightness": 0.1, "contrast": 1.2, "saturation": 0.9});
+        let vf = look_vf(&look).unwrap();
+        assert!(vf.contains("eq="));
+    }
+
+    #[test]
+    fn clip_blur_effect() {
+        let fx = vec![serde_json::json!("Desenfoque")];
+        let vf = clip_effects_vf(&fx).unwrap();
+        assert!(vf.contains("boxblur"));
     }
 }

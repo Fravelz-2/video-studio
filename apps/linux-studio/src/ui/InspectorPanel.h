@@ -15,6 +15,8 @@ public:
   explicit InspectorPanel(QWidget *parent = nullptr);
   void setTarget(const QString &id, const QString &kind);
   void setTimelineClip(const QString &id, bool linkedAv);
+  void setClipEffects(const QStringList &effects);
+  void setLook(double brightness, double contrast, double saturation);
 
 signals:
   void transformChanged(const QString &id, double x, double y, double w, double h,
@@ -23,6 +25,7 @@ signals:
   void gainChanged(double db);
   void effectToggled(const QString &effect, bool on);
   void unlinkAvRequested();
+  void lookChanged(double brightness, double contrast, double saturation);
 
 private:
   QString m_id;
@@ -36,4 +39,8 @@ private:
   QDoubleSpinBox *m_gain = nullptr;
   QListWidget *m_effects = nullptr;
   QPushButton *m_unlinkBtn = nullptr;
+  QDoubleSpinBox *m_brightness = nullptr;
+  QDoubleSpinBox *m_contrast = nullptr;
+  QDoubleSpinBox *m_saturation = nullptr;
+  bool m_blockLook = false;
 };

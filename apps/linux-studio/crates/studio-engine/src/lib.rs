@@ -472,7 +472,7 @@ impl Engine {
                         let mut clip_meta = Vec::new();
                         for (i, (a, b)) in wins.iter().enumerate() {
                             let out = clip_dir.join(format!("clip_{i}.mp4"));
-                            clips::export_clip(&current, *a, *b, &out)?;
+                            clips::export_clip(&current, *a, *b, &out, None)?;
                             clip_meta.push(serde_json::json!({
                                 "path": out.to_string_lossy(),
                                 "start": a,
@@ -781,7 +781,7 @@ impl Engine {
             let start = c.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0);
             let end = c.get("end").and_then(|v| v.as_f64()).unwrap_or(start + 1.0);
             let out = out_dir.join(format!("clip-{n}.mp4"));
-            clips::export_clip(Path::new(&source), start, end, &out)?;
+            clips::export_clip(Path::new(&source), start, end, &out, None)?;
             pack_files.push(out);
             n += 1;
         }
@@ -892,6 +892,32 @@ impl Engine {
         let work = data_root.join("tmp").join(format!("studio-export-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&work)?;
 
+        let canvas = v
+            .get("canvas")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let look = v
+            .get("composition")
+            .and_then(|c| c.get("look"))
+            .cloned()
+            .unwrap_or(serde_json::json!({}));
+        let canvas_refs: Vec<serde_json::Value> = canvas;
+        let mix = v.get("mix").cloned().unwrap_or(serde_json::json!({"voice": 100, "music": 30}));
+        let voice_pct = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
+        let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(30.0);
+
+        let muted_tracks: std::collections::HashSet<i64> = v
+            .get("tracks")
+            .and_then(|t| t.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|tr| tr.get("muted").and_then(|m| m.as_bool()).unwrap_or(false))
+                    .filter_map(|tr| tr.get("id").and_then(|id| id.as_i64()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
         for (i, c) in video_clips.iter().enumerate() {
             let path = c.get("path").and_then(|p| p.as_str()).unwrap_or("");
             if path.is_empty() || !Path::new(path).is_file() {
@@ -899,8 +925,15 @@ impl Engine {
             }
             let start = c.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0);
             let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
+            let effects = c
+                .get("effects")
+                .and_then(|e| e.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let effects_refs: Vec<serde_json::Value> = effects;
+            let clip_vf = composite::clip_effects_vf(&effects_refs);
             let seg = work.join(format!("s{i}.mp4"));
-            clips::export_clip(Path::new(path), start, start + dur, &seg)?;
+            clips::export_clip(Path::new(path), start, start + dur, &seg, clip_vf.as_deref())?;
             files.push(seg);
         }
         if files.is_empty() {
@@ -914,15 +947,13 @@ impl Engine {
         }
         std::fs::write(&list, lines)?;
 
-        let canvas = v
-            .get("canvas")
-            .and_then(|c| c.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let canvas_refs: Vec<serde_json::Value> = canvas;
-        let scale_vf = composite::aspect_scale_vf(aspect, export_h);
-        let text_vf = composite::canvas_text_vf(&canvas_refs);
-        let vf = composite::combine_vf(&scale_vf, text_vf.as_deref());
+        let canvas_refs_dup = canvas_refs.clone();
+        let text_vf_dup = composite::canvas_text_vf(&canvas_refs_dup);
+        let vf_final = composite::chain_vf(&[
+            Some(composite::aspect_scale_vf(aspect, export_h)),
+            composite::look_vf(&look),
+            text_vf_dup,
+        ]);
 
         let concat_out = work.join("concat.mp4");
         let enc = self.detect_hw_encoder();
@@ -936,7 +967,7 @@ impl Engine {
             "-i",
             list.to_str().unwrap_or(""),
         ]);
-        for arg in encode::video_encode_args(&enc, Some(&vf)) {
+        for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
             cmd.arg(arg);
         }
         cmd.args(["-c:a", "aac", "-b:a", "128k", concat_out.to_str().unwrap_or("")]);
@@ -944,6 +975,43 @@ impl Engine {
         if !status.success() {
             return Err(EngineError::Msg("export studio concat failed".into()));
         }
+
+        let mut audio_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
+        let mut audio_clips: Vec<&serde_json::Value> = clips_v
+            .iter()
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                (tr == 2 || tr == 3) && !muted_tracks.contains(&tr)
+            })
+            .collect();
+        audio_clips.sort_by(|a, b| {
+            a.get("start")
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0)
+                .partial_cmp(&b.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for (i, c) in audio_clips.iter().enumerate() {
+            let path = c.get("path").and_then(|p| p.as_str()).unwrap_or("");
+            if path.is_empty() || !Path::new(path).is_file() {
+                continue;
+            }
+            let timeline_start = c.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0);
+            let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
+            let clip_start = c.get("in").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            audio_extras.push((PathBuf::from(path), timeline_start, clip_start, dur));
+            let _ = i;
+        }
+
+        let mixed = work.join("mixed.mp4");
+        clips::mix_timeline_audio(
+            &concat_out,
+            &audio_extras,
+            voice_pct,
+            music_pct,
+            &mixed,
+        )?;
+        let video_for_burn = mixed;
 
         let out_dir = data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
@@ -965,9 +1033,9 @@ impl Engine {
         if !srt_body.trim().is_empty() {
             let srt = work.join("burn.srt");
             std::fs::write(&srt, &srt_body)?;
-            clips::burn_captions(&concat_out, &srt, &out)?;
+            clips::burn_captions(&video_for_burn, &srt, &out)?;
         } else {
-            std::fs::copy(&concat_out, &out)?;
+            std::fs::copy(&video_for_burn, &out)?;
         }
 
         let _ = std::fs::remove_dir_all(&work);

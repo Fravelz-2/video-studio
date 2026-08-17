@@ -328,20 +328,36 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(m_timeline, &TimelineWidget::selectedClipChanged, this, [this](const QString &id) {
     bool linked = false;
+    QStringList fx;
     if (!id.isEmpty() && m_timeline) {
       for (const TimelineClip &c : m_timeline->clips()) {
         if (c.id == id) {
           linked = !c.linkedId.isEmpty();
+          fx = c.effects;
           break;
         }
       }
     }
     m_inspector->setTimelineClip(id, linked);
+    m_inspector->setClipEffects(fx);
   });
   connect(m_inspector, &InspectorPanel::unlinkAvRequested, this, [this] {
     if (m_timeline)
       m_timeline->unlinkSelected();
   });
+  connect(m_inspector, &InspectorPanel::lookChanged, this,
+          [this](double b, double c, double s) {
+            m_lookBrightness = b;
+            m_lookContrast = c;
+            m_lookSaturation = s;
+            m_dirty = true;
+            m_savedOnce = false;
+          });
+  connect(m_inspector, &InspectorPanel::effectToggled, this,
+          [this](const QString &effect, bool on) {
+            if (m_timeline && !m_timeline->selectedClipId().isEmpty())
+              m_timeline->toggleClipEffect(effect, on);
+          });
   connect(m_timeline, &TimelineWidget::editStateChanged, this, &MainWindow::updateUndoRedoActions);
   connect(m_scrub, &QSlider::sliderPressed, this, [this] { m_scrubbing = true; });
   connect(m_scrub, &QSlider::sliderReleased, this, [this] {
@@ -1068,6 +1084,12 @@ QString MainWindow::timelineJson() const {
       o.insert(QStringLiteral("duration"), c.duration);
       if (!c.linkedId.isEmpty())
         o.insert(QStringLiteral("linkedId"), c.linkedId);
+      if (!c.effects.isEmpty()) {
+        QJsonArray fx;
+        for (const QString &e : c.effects)
+          fx.append(e);
+        o.insert(QStringLiteral("effects"), fx);
+      }
       clips.append(o);
     }
   }
@@ -1101,6 +1123,19 @@ QString MainWindow::timelineJson() const {
   root.insert(QStringLiteral("tracks"), trackArr);
   root.insert(QStringLiteral("canvas"), els);
   root.insert(QStringLiteral("captions"), m_side ? m_side->captionsText() : QString());
+  if (m_side) {
+    QJsonObject mix;
+    mix.insert(QStringLiteral("voice"), m_side->voiceMix());
+    mix.insert(QStringLiteral("music"), m_side->musicMix());
+    root.insert(QStringLiteral("mix"), mix);
+  }
+  QJsonObject look;
+  look.insert(QStringLiteral("brightness"), m_lookBrightness);
+  look.insert(QStringLiteral("contrast"), m_lookContrast);
+  look.insert(QStringLiteral("saturation"), m_lookSaturation);
+  QJsonObject composition;
+  composition.insert(QStringLiteral("look"), look);
+  root.insert(QStringLiteral("composition"), composition);
   root.insert(QStringLiteral("ui"), uiLayoutJson());
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
@@ -1130,7 +1165,18 @@ void MainWindow::restoreTimeline(const QString &json) {
     c.start = o.value(QStringLiteral("start")).toDouble();
     c.duration = o.value(QStringLiteral("duration")).toDouble();
     c.linkedId = o.value(QStringLiteral("linkedId")).toString();
+    for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
+      c.effects.append(ev.toString());
     clips.push_back(c);
+  }
+  const QJsonObject look =
+      root.value(QStringLiteral("composition")).toObject().value(QStringLiteral("look")).toObject();
+  if (!look.isEmpty()) {
+    m_lookBrightness = look.value(QStringLiteral("brightness")).toDouble(0.0);
+    m_lookContrast = look.value(QStringLiteral("contrast")).toDouble(1.0);
+    m_lookSaturation = look.value(QStringLiteral("saturation")).toDouble(1.0);
+    if (m_inspector)
+      m_inspector->setLook(m_lookBrightness, m_lookContrast, m_lookSaturation);
   }
   if (m_timeline) {
     if (!tracks.isEmpty())

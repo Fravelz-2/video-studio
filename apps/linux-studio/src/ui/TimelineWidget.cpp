@@ -293,6 +293,33 @@ void TimelineWidget::unlinkSelected() {
   emit clipsChanged();
 }
 
+QStringList TimelineWidget::selectedClipEffects() const {
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == m_selectedId)
+      return c.effects;
+  }
+  return {};
+}
+
+void TimelineWidget::toggleClipEffect(const QString &effect, bool on) {
+  if (m_selectedId.isEmpty())
+    return;
+  pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    if (on) {
+      if (!c.effects.contains(effect))
+        c.effects.append(effect);
+    } else {
+      c.effects.removeAll(effect);
+    }
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
 void TimelineWidget::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
     rippleDeleteSelected();

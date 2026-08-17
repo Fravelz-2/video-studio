@@ -66,6 +66,23 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   fl->addWidget(m_effects);
   m_tabs->addTab(fxPage, QStringLiteral("FX / Máscaras"));
 
+  auto *colorPage = new QWidget(m_tabs);
+  auto *cf = new QFormLayout(colorPage);
+  auto colorSpin = [&](QDoubleSpinBox *&s, double a, double b, double v) {
+    s = new QDoubleSpinBox(colorPage);
+    s->setRange(a, b);
+    s->setDecimals(2);
+    s->setSingleStep(0.05);
+    s->setValue(v);
+  };
+  colorSpin(m_brightness, -1.0, 1.0, 0.0);
+  colorSpin(m_contrast, 0.25, 2.0, 1.0);
+  colorSpin(m_saturation, 0.0, 2.0, 1.0);
+  cf->addRow(QStringLiteral("Brillo"), m_brightness);
+  cf->addRow(QStringLiteral("Contraste"), m_contrast);
+  cf->addRow(QStringLiteral("Saturación"), m_saturation);
+  m_tabs->addTab(colorPage, QStringLiteral("Color"));
+
   auto *clipPage = new QWidget(m_tabs);
   auto *cl = new QVBoxLayout(clipPage);
   m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular A/V"), clipPage);
@@ -95,6 +112,34 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
     emit effectToggled(it->text(), it->checkState() == Qt::Checked);
   });
   connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkAvRequested);
+  auto emitLook = [this] {
+    if (m_blockLook)
+      return;
+    emit lookChanged(m_brightness->value(), m_contrast->value(), m_saturation->value());
+  };
+  connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
+  connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
+  connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
+}
+
+void InspectorPanel::setClipEffects(const QStringList &effects) {
+  if (!m_effects)
+    return;
+  for (int i = 0; i < m_effects->count(); ++i) {
+    QListWidgetItem *it = m_effects->item(i);
+    it->setCheckState(effects.contains(it->text()) ? Qt::Checked : Qt::Unchecked);
+  }
+}
+
+void InspectorPanel::setLook(double brightness, double contrast, double saturation) {
+  m_blockLook = true;
+  if (m_brightness)
+    m_brightness->setValue(brightness);
+  if (m_contrast)
+    m_contrast->setValue(contrast);
+  if (m_saturation)
+    m_saturation->setValue(saturation);
+  m_blockLook = false;
 }
 
 void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv) {

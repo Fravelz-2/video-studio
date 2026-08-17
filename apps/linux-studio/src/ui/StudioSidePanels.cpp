@@ -82,3 +82,7 @@ void StudioSidePanels::setCaptionsText(const QString &srt) {
 QString StudioSidePanels::captionsText() const {
   return m_captions ? m_captions->toPlainText() : QString();
 }
+
+int StudioSidePanels::voiceMix() const { return m_voice ? m_voice->value() : 100; }
+
+int StudioSidePanels::musicMix() const { return m_music ? m_music->value() : 30; }

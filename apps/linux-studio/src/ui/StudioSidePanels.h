@@ -13,6 +13,8 @@ public:
   explicit StudioSidePanels(QWidget *parent = nullptr);
   void setCaptionsText(const QString &srt);
   QString captionsText() const;
+  int voiceMix() const;
+  int musicMix() const;
 
 signals:
   void captionsChanged(const QString &srt);
