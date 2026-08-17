@@ -22,6 +22,13 @@ class StudioSidePanels;
 class CapturePanel;
 class PhotoPanel;
 class MockupPanel;
+class PreviewHost;
+class TransportBar;
+class StudioStatusBar;
+class MediaLibraryPanel;
+class RailButton;
+class IconButton;
+class PanelHeader;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -31,12 +38,11 @@ public:
 protected:
   void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
-  void resizeEvent(QResizeEvent *event) override;
-  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
   void onImport();
-  void onAssetActivated();
+  void onAssetActivated(const QString &id);
+  void onAssetDoubleClicked(const QString &id);
   void onScrub(int value);
   void onPlayPause();
   void pollProxies();
@@ -60,6 +66,9 @@ private slots:
   void onHydrateCaptions();
   void onPackReady(const QString &path);
   void toggleFullscreen();
+  void onLayoutChanged();
+  void onSkipBack();
+  void onSkipForward();
 
 private:
   void refreshAssets();
@@ -67,22 +76,30 @@ private:
   void buildMenus();
   void setupHotkeys();
   void setRailActive(int index);
+  void updatePlayIcon(bool playing);
   QWidget *wrapRegion(QWidget *inner, const char *edge = "none");
   void togglePanel(QWidget *panel, QAction *action);
   QString timelineJson() const;
   void restoreTimeline(const QString &json);
   void importPaths(const QStringList &files);
+  void applyDefaultLayout();
+  void restoreUiLayout(const QJsonObject &ui);
+  QJsonObject uiLayoutJson() const;
+  void setPreviewEmptyVisible(bool on);
+  void addPathToTimeline(const QString &path, const QString &label);
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
-  QListWidget *m_assets = nullptr;
-  QLabel *m_mediaEmpty = nullptr;
-  QLabel *m_previewEmpty = nullptr;
+  void loadPreview(const QString &path, bool preserveTransport = false);
+
+  MediaLibraryPanel *m_mediaLibrary = nullptr;
+  PreviewHost *m_previewHost = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
-  QWidget *m_previewHost = nullptr;
+  TransportBar *m_transport = nullptr;
   QSlider *m_scrub = nullptr;
   QLabel *m_timeLabel = nullptr;
+  IconButton *m_playBtn = nullptr;
   QTimer *m_proxyTimer = nullptr;
   AutomatePanel *m_automate = nullptr;
   TimelineWidget *m_timeline = nullptr;
@@ -93,15 +110,22 @@ private:
   MockupPanel *m_mockups = nullptr;
   QStackedWidget *m_rightStack = nullptr;
   QSplitter *m_centerSplit = nullptr;
+  QSplitter *m_verticalSplit = nullptr;
   QWidget *m_mediaPanel = nullptr;
   QWidget *m_rightPanel = nullptr;
   QWidget *m_timelinePanel = nullptr;
+  StudioStatusBar *m_studioStatus = nullptr;
   QAction *m_actCatalog = nullptr;
   QAction *m_actInspectorPanel = nullptr;
   QAction *m_actTimeline = nullptr;
-  QVector<QPushButton *> m_railButtons;
+  QVector<RailButton *> m_railButtons;
+  QPushButton *m_toolSelect = nullptr;
+  QPushButton *m_toolRazor = nullptr;
+  QPushButton *m_toolMulti = nullptr;
   QString m_jobStatusText;
   bool m_scrubbing = false;
+  QString m_previewPath;
   bool m_dirty = false;
   bool m_savedOnce = true;
+  bool m_exportBusy = false;
 };

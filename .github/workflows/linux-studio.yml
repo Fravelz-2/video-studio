@@ -1,0 +1,59 @@
+name: Linux Studio
+
+on:
+  push:
+    paths:
+      - 'apps/linux-studio/**'
+      - '.github/workflows/linux-studio.yml'
+  pull_request:
+    paths:
+      - 'apps/linux-studio/**'
+      - '.github/workflows/linux-studio.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: linux-studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qt6-base-dev libqt6svg6-dev libmpv-dev cmake ninja-build pkg-config ffmpeg \
+            build-essential
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust target
+        uses: actions/cache@v4
+        with:
+          path: apps/linux-studio/target
+          key: linux-studio-rust-${{ runner.os }}-${{ hashFiles('apps/linux-studio/Cargo.lock') }}
+          restore-keys: |
+            linux-studio-rust-${{ runner.os }}-
+
+      - name: Build release
+        working-directory: apps/linux-studio
+        run: ./scripts/build-release.sh
+
+      - name: Smoke tests
+        working-directory: apps/linux-studio
+        run: |
+          chmod +x scripts/ci-smoke.sh
+          ./scripts/ci-smoke.sh
+
+      - name: Verify binary
+        run: test -x apps/linux-studio/build-release/video-studio
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-studio-linux
+          path: apps/linux-studio/build-release/video-studio
+          retention-days: 7

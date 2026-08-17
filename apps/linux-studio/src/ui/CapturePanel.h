@@ -23,4 +23,5 @@ private slots:
 private:
   QProcess *m_proc = nullptr;
   QString m_path;
+  QString m_backend;
 };

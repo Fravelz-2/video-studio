@@ -7,3 +7,4 @@ Icon=video-studio
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;
 StartupNotify=true
+StartupWMClass=video-studio

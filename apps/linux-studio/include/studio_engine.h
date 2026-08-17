@@ -31,6 +31,7 @@ char *studio_engine_export_timeline(const char *timeline_json, int height,
 char *studio_engine_doctor_json(void);
 char *studio_engine_latest_captions(void);
 int studio_engine_open_project(const char *project_id);
+char *studio_engine_list_projects_json(void);
 
 #ifdef __cplusplus
 }

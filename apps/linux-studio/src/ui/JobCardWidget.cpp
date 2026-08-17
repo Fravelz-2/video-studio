@@ -1,0 +1,44 @@
+#include "ui/JobCardWidget.h"
+#include "ui/Theme.h"
+
+#include <QLabel>
+#include <QProgressBar>
+#include <QVBoxLayout>
+
+JobCardWidget::JobCardWidget(QWidget *parent) : QFrame(parent) {
+  setObjectName(QStringLiteral("JobCard"));
+  auto *lay = new QVBoxLayout(this);
+  lay->setContentsMargins(10, 8, 10, 8);
+  lay->setSpacing(4);
+  m_title = new QLabel(this);
+  m_title->setObjectName(QStringLiteral("EmptyTitle"));
+  m_status = new QLabel(this);
+  m_status->setObjectName(QStringLiteral("MutedLabel"));
+  m_step = new QLabel(this);
+  m_step->setObjectName(QStringLiteral("MonoLabel"));
+  m_step->setWordWrap(true);
+  m_progress = new QProgressBar(this);
+  m_progress->setRange(0, 100);
+  lay->addWidget(m_title);
+  lay->addWidget(m_status);
+  lay->addWidget(m_step);
+  lay->addWidget(m_progress);
+}
+
+void JobCardWidget::setJob(const QString &preset, const QString &status, int progress,
+                           const QString &step, const QString &error) {
+  m_title->setText(preset);
+  m_status->setText(status);
+  m_step->setText(step);
+  m_progress->setValue(progress);
+  if (status.contains(QStringLiteral("falló")) || status.contains(QStringLiteral("failed"))) {
+    m_status->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::danger().name()));
+  } else if (status.contains(QStringLiteral("listo")) || status.contains(QStringLiteral("done"))) {
+    m_status->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::ok().name()));
+  } else {
+    m_status->setObjectName(QStringLiteral("MutedLabel"));
+    m_status->setStyleSheet({});
+  }
+  if (!error.isEmpty())
+    setToolTip(error);
+}

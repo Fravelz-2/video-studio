@@ -4,8 +4,18 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFont>
+#include <QFontDatabase>
 #include <QMessageBox>
 #include <clocale>
+
+static void loadFonts(QApplication &app) {
+  QFont f(QStringLiteral("Inter"));
+  if (!QFontDatabase().hasFamily(QStringLiteral("Inter")))
+    f = QFont(QStringLiteral("Segoe UI"));
+  f.setPointSize(10);
+  app.setFont(f);
+}
 
 static void loadTheme(QApplication &app) {
   QFile f(QStringLiteral(":/theme.qss"));
@@ -35,6 +45,7 @@ int main(int argc, char *argv[]) {
   QApplication::setApplicationName(QStringLiteral("Video Studio"));
   QApplication::setOrganizationName(QStringLiteral("VideoStudio"));
   QApplication::setApplicationVersion(QStringLiteral("0.2.0"));
+  loadFonts(app);
   loadTheme(app);
 
   if (!EngineBridge::init()) {

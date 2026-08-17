@@ -1,4 +1,5 @@
 #include "ui/StudioSidePanels.h"
+#include "ui/PanelHeader.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -13,6 +14,9 @@
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
+  cl->setContentsMargins(8, 8, 8, 8);
+  cl->addWidget(new PanelHeader(QStringLiteral("Subtítulos"),
+                                QStringLiteral("SRT manual o generado por ASR")));
   m_captions = new QPlainTextEdit(cap);
   m_captions->setPlaceholderText(QStringLiteral("Subtítulos SRT…"));
   auto *autoCap = new QPushButton(QStringLiteral("Auto desde ASR"), cap);

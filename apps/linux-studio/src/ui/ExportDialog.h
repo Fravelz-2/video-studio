@@ -17,4 +17,5 @@ signals:
 
 private:
   QComboBox *m_res = nullptr;
+  QProgressBar *m_progress = nullptr;
 };

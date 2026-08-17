@@ -1,13 +1,14 @@
 #pragma once
 
-#include <QTabWidget>
+#include <QWidget>
 #include <QString>
 
 class QLineEdit;
 class QDoubleSpinBox;
 class QListWidget;
+class QTabWidget;
 
-class InspectorPanel : public QTabWidget {
+class InspectorPanel : public QWidget {
   Q_OBJECT
 public:
   explicit InspectorPanel(QWidget *parent = nullptr);
@@ -22,6 +23,7 @@ signals:
 
 private:
   QString m_id;
+  QTabWidget *m_tabs = nullptr;
   QLineEdit *m_text = nullptr;
   QDoubleSpinBox *m_x = nullptr;
   QDoubleSpinBox *m_y = nullptr;

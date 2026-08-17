@@ -1,5 +1,6 @@
 //! FFmpeg / sidecar pipeline steps.
 
+use crate::encode;
 use crate::EngineError;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -256,29 +257,10 @@ pub fn export_media(
         "-i".into(),
         input.to_string_lossy().into_owned(),
     ];
-    match encoder {
-        "h264_nvenc" => {
-            args.extend([
-                "-c:v".into(),
-                "h264_nvenc".into(),
-                "-preset".into(),
-                "p4".into(),
-            ]);
-        }
-        "h264_vaapi" => {
-            args.extend([
-                "-c:v".into(),
-                "libx264".into(),
-                "-preset".into(),
-                "veryfast".into(),
-                "-crf".into(),
-                "23".into(),
-            ]);
-        }
-        _ => {
-            // audio-only friendly: let ffmpeg decide; force aac if no video
-            args.extend(["-c".into(), "copy".into()]);
-        }
+    if encoder == "libx264" || encoder == "h264_nvenc" || encoder == "h264_vaapi" {
+        encode::push_video_encode_args(&mut args, encoder);
+    } else {
+        args.extend(["-c".into(), "copy".into()]);
     }
     // If copy fails on audio-only, fallback below.
     args.push(output.to_string_lossy().into_owned());

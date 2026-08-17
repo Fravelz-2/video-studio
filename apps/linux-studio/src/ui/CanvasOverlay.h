@@ -4,6 +4,7 @@
 #include <QVector>
 #include <QRectF>
 #include <QString>
+#include <QEvent>
 
 struct CanvasElement {
   QString id;
@@ -32,8 +33,15 @@ protected:
   void mousePressEvent(QMouseEvent *e) override;
   void mouseMoveEvent(QMouseEvent *e) override;
   void mouseReleaseEvent(QMouseEvent *e) override;
+  void leaveEvent(QEvent *e) override;
 
 private:
+  enum class HitTarget { None, Body, HandleNW, HandleNE, HandleSW, HandleSE };
+
+  QRect elementRect(const CanvasElement &el) const;
+  HitTarget hitTest(const QPoint &pos) const;
+  void updateCursorFromHit(HitTarget hit);
+
   QVector<CanvasElement> m_elements;
   QString m_selected;
   bool m_dragging = false;

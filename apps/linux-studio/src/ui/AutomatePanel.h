@@ -11,6 +11,8 @@ class QLabel;
 class QPushButton;
 class QProgressBar;
 class QDoubleSpinBox;
+class DropZoneWidget;
+class JobCardWidget;
 
 class AutomatePanel : public QWidget {
   Q_OBJECT
@@ -47,6 +49,7 @@ private:
   void applySpinToCurrent();
 
   QString m_assetId;
+  DropZoneWidget *m_dropZone = nullptr;
   QLabel *m_assetLabel = nullptr;
   QLabel *m_empty = nullptr;
   QLabel *m_jobsEmpty = nullptr;
@@ -57,6 +60,7 @@ private:
   QListWidget *m_jobs = nullptr;
   QListWidget *m_reviewClips = nullptr;
   QProgressBar *m_activeProgress = nullptr;
+  JobCardWidget *m_jobCard = nullptr;
   QLabel *m_activeLabel = nullptr;
   QLabel *m_stepLabel = nullptr;
   QPushButton *m_processBtn = nullptr;

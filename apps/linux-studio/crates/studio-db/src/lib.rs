@@ -427,6 +427,24 @@ impl StudioDb {
         Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
     }
 
+    pub fn list_projects_json(&self) -> Result<String, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(serde_json::json!({
+                "id": r.get::<_, String>(0)?,
+                "name": r.get::<_, String>(1)?,
+                "updated_at": r.get::<_, String>(2)?,
+            }))
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            items.push(row?);
+        }
+        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+    }
+
     pub fn job_status(&self, id: &str) -> Result<Option<(String, f64)>, DbError> {
         let mut stmt = self
             .conn

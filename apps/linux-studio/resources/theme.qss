@@ -1,6 +1,7 @@
 /* Video Studio — flat NLE shell (aligned with web tokens) */
 * {
   font-size: 14px;
+  font-family: "Geist Sans", "Inter", "Segoe UI", system-ui, sans-serif;
 }
 
 QMainWindow, QDialog, QWidget {
@@ -57,6 +58,13 @@ QFrame#StudioRail {
   border-right: 1px solid #2a2a30;
   border-radius: 0;
 }
+QScrollArea#RailModulesScroll {
+  background: transparent;
+  border: none;
+}
+QScrollArea#RailModulesScroll > QWidget > QWidget {
+  background: transparent;
+}
 
 QPushButton:disabled {
   background-color: #16161a;
@@ -101,19 +109,37 @@ QPushButton#AccentButton {
   font-weight: 600;
 }
 QPushButton#AccentButton:hover { background-color: #9333ea; }
-QPushButton#RailButton {
+QPushButton#RailButton, QToolButton#RailButton {
   background: transparent;
   border: none;
   border-radius: 6px;
-  padding: 10px 4px;
+  padding: 8px 4px;
   color: #8b8b96;
   font-size: 11px;
+  font-weight: 500;
+  text-align: center;
 }
-QPushButton#RailButton:hover { background: #1a1a1e; color: #f2f2f5; }
-QPushButton#RailButton[active="true"] {
+QPushButton#RailButton:hover, QToolButton#RailButton:hover { background: #1a1a1e; color: #f2f2f5; }
+QPushButton#RailButton[active="true"], QToolButton#RailButton[active="true"] {
   background: #3b1f5c;
-  color: #f2f2f5;
+  color: #a855f7;
 }
+QPushButton#RailButton[satellite="true"]:disabled, QToolButton#RailButton[satellite="true"]:disabled {
+  color: #5c5c66;
+  background: transparent;
+}
+QPushButton#RailExportButton, QToolButton#RailExportButton {
+  background-color: #a855f7;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+QPushButton#RailExportButton:hover, QToolButton#RailExportButton:hover { background-color: #9333ea; }
+QPushButton#RailExportButton:pressed, QToolButton#RailExportButton:pressed { background-color: #7e22ce; }
 
 QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {
   background-color: #1a1a1e;
@@ -234,3 +260,105 @@ QCheckBox::indicator {
   background: #1a1a1e;
 }
 QCheckBox::indicator:checked { background: #a855f7; border-color: #a855f7; }
+
+QLabel#MonoLabel {
+  color: #8b8b96;
+  font-family: "JetBrains Mono", "Geist Mono", "Consolas", monospace;
+  font-size: 12px;
+}
+QLabel#SectionTitle {
+  color: #8b8b96;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+QFrame#DropZone {
+  border: 1px dashed #2a2a30;
+  border-radius: 8px;
+  background: rgba(26, 26, 30, 0.4);
+}
+QFrame#DropZone[empty="true"] {
+  min-height: 140px;
+}
+QFrame#DropZone[empty="true"][hover="true"] {
+  border-color: #a855f7;
+  background: #3b1f5c;
+  color: #a855f7;
+}
+QFrame#DropZone[compact="true"] {
+  min-height: 40px;
+  max-height: 48px;
+}
+QFrame#DropZone[compact="true"][hover="true"] {
+  border-color: #a855f7;
+  color: #a855f7;
+}
+QFrame#MediaAssetRow {
+  background: #1a1a1e;
+  border: 1px solid #2a2a30;
+  border-radius: 6px;
+}
+QFrame#MediaAssetRow[selected="true"] {
+  background: #3b1f5c;
+  border-color: #a855f7;
+}
+QLabel#MediaAssetThumb {
+  background: rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+}
+QFrame#DropZone[hover="true"] {
+  border-color: #a855f7;
+}
+QFrame#JobCard {
+  background: #1a1a1e;
+  border: 1px solid #2a2a30;
+  border-radius: 6px;
+}
+QWidget#TransportBar {
+  background: #1a1a1e;
+  border-top: 1px solid #2a2a30;
+}
+QPushButton#LinkButton {
+  background: transparent;
+  border: none;
+  color: #a855f7;
+  padding: 2px 4px;
+  text-align: left;
+}
+QPushButton#LinkButton:hover { color: #9333ea; }
+QPushButton#ToolToggle[active="true"] {
+  background: #3b1f5c;
+  color: #f2f2f5;
+  border-color: #3b1f5c;
+}
+/* Interactive cursors (aligned with web globals.css) */
+QPushButton,
+QToolButton,
+QTabBar::tab,
+QComboBox,
+QCheckBox,
+QSlider,
+QMenuBar::item,
+QMenu::item,
+QListWidget::item,
+QTreeWidget::item,
+QTableWidget::item,
+QDialogButtonBox QPushButton,
+QFrame#DropZone {
+  cursor: pointing-hand;
+}
+
+QPushButton:disabled,
+QToolButton:disabled,
+QComboBox:disabled,
+QCheckBox:disabled,
+QSlider:disabled,
+QTabBar::tab:disabled {
+  cursor: forbidden;
+}
+
+QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QPlainTextEdit:focus, QSlider:focus {
+  outline: 2px solid #a855f7;
+  outline-offset: 2px;
+}

@@ -15,13 +15,17 @@ public:
   void seek(double seconds);
   void setPaused(bool paused);
   void togglePause();
+  void setLoop(bool on);
   void setVolume(double percent); // 0–100
+  void setSpeed(double rate);
   double duration() const { return m_duration; }
   double position() const { return m_position; }
+  bool paused() const { return m_paused; }
 
 signals:
   void positionChanged(double seconds);
   void durationChanged(double seconds);
+  void pauseChanged(bool paused);
 
 protected:
   void initializeGL() override;
@@ -39,5 +43,6 @@ private:
   mpv_render_context *m_mpvGl = nullptr;
   double m_duration = 0;
   double m_position = 0;
+  bool m_paused = true;
   QString m_error;
 };

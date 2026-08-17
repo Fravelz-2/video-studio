@@ -129,14 +129,32 @@ pub fn mix_bed_music(
     Ok(())
 }
 
-pub fn fit_vertical(input: &Path, output: &Path) -> Result<(), EngineError> {
+pub fn fit_vertical(
+    input: &Path,
+    output: &Path,
+    face_meta: Option<&Path>,
+) -> Result<f64, EngineError> {
+    if !has_video(input) {
+        std::fs::copy(input, output)?;
+        write_face_meta(face_meta, 0.5)?;
+        return Ok(0.5);
+    }
+
+    let face_x = detect_face_x(input).unwrap_or(0.5);
+    write_face_meta(face_meta, face_x)?;
+
+    // Scale to 9:16 height, crop 1080 wide centered on detected face (fallback: center).
+    let vf = format!(
+        "scale=1080:1920:force_original_aspect_ratio=increase,\
+         crop=1080:1920:min(max(iw*{face_x:.6}-540\\,0)\\,iw-1080):0"
+    );
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args([
         "-y",
         "-i",
         input.to_str().unwrap_or(""),
         "-vf",
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+        &vf,
         "-c:v",
         "libx264",
         "-preset",
@@ -151,7 +169,7 @@ pub fn fit_vertical(input: &Path, output: &Path) -> Result<(), EngineError> {
     if !status.success() {
         std::fs::copy(input, output)?;
     }
-    Ok(())
+    Ok(face_x)
 }
 
 /// Zip outputs with `zip` CLI (optional).
@@ -235,19 +253,27 @@ pub fn noise_reduce(input: &Path, output: &Path) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Cheap 6% punch-in (honest auto-zoom, not face tracking).
-pub fn light_zoom(input: &Path, output: &Path) -> Result<(), EngineError> {
+/// Cheap punch-in; prefers `face_meta` from fit-vertical, else OpenCV sidecar.
+pub fn light_zoom(
+    input: &Path,
+    output: &Path,
+    face_meta: Option<&Path>,
+) -> Result<(), EngineError> {
     if !has_video(input) {
         std::fs::copy(input, output)?;
         return Ok(());
     }
+    let face_x = read_face_meta(face_meta).unwrap_or_else(|| detect_face_x(input).unwrap_or(0.5));
+    let shift = ((face_x - 0.5) * 0.12).clamp(-0.06, 0.06);
+    let crop_x = format!("(iw-iw/1.06)/2+iw*{shift:.4}");
+    let vf = format!("scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06:{crop_x}:0");
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args([
         "-y",
         "-i",
         input.to_str().unwrap_or(""),
         "-vf",
-        "scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06",
+        &vf,
         "-c:v",
         "libx264",
         "-preset",
@@ -263,6 +289,67 @@ pub fn light_zoom(input: &Path, output: &Path) -> Result<(), EngineError> {
         std::fs::copy(input, output)?;
     }
     Ok(())
+}
+
+fn write_face_meta(path: Option<&Path>, face_x: f64) -> Result<(), EngineError> {
+    let Some(path) = path else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let body = serde_json::json!({ "faceX": face_x });
+    std::fs::write(path, body.to_string()).map_err(|e| EngineError::Msg(e.to_string()))?;
+    Ok(())
+}
+
+fn read_face_meta(path: Option<&Path>) -> Option<f64> {
+    let path = path?;
+    let raw = std::fs::read_to_string(path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    v.get("faceX").and_then(|x| x.as_f64())
+}
+
+fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
+    let tmp = std::env::temp_dir().join(format!(
+        "studio-face-{}.jpg",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    extract_thumbnail(input, 1.0, &tmp)?;
+    let script = face_sidecar_path();
+    let py = std::env::var("PYTHON_BIN").unwrap_or_else(|_| "python3".into());
+    let out = Command::new(py)
+        .arg(&script)
+        .arg(&tmp)
+        .output()
+        .map_err(|e| EngineError::Msg(format!("face sidecar: {e}")))?;
+    let _ = std::fs::remove_file(&tmp);
+    if !out.status.success() {
+        return Err(EngineError::Msg("face detect failed".into()));
+    }
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| EngineError::Msg(e.to_string()))?;
+    Ok(v.get("faceX").and_then(|x| x.as_f64()).unwrap_or(0.5))
+}
+
+fn face_sidecar_path() -> PathBuf {
+    if let Ok(p) = std::env::var("STUDIO_FACE_PY") {
+        return PathBuf::from(p);
+    }
+    let candidates = [
+        PathBuf::from("python/detect_face.py"),
+        PathBuf::from("apps/linux-studio/python/detect_face.py"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/detect_face.py"),
+    ];
+    for c in candidates {
+        if c.is_file() {
+            return c;
+        }
+    }
+    PathBuf::from("python/detect_face.py")
 }
 
 pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> {
@@ -293,7 +380,7 @@ pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> 
     Ok(())
 }
 
-pub fn write_srt_stub(words_json: &str, out: &Path) -> Result<(), EngineError> {
+pub fn words_to_srt(words_json: &str, out: &Path) -> Result<(), EngineError> {
     let v: serde_json::Value =
         serde_json::from_str(words_json).unwrap_or_else(|_| serde_json::json!({"words":[]}));
     let words = v.get("words").and_then(|w| w.as_array()).cloned().unwrap_or_default();

@@ -1,0 +1,140 @@
+#include "ui/DropZoneWidget.h"
+#include "ui/IconHelper.h"
+#include "ui/Theme.h"
+
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QMimeData>
+#include <QStyle>
+#include <QVBoxLayout>
+
+DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
+  setObjectName(QStringLiteral("DropZone"));
+  setAcceptDrops(true);
+  setCursor(Qt::PointingHandCursor);
+
+  auto *outer = new QVBoxLayout(this);
+  outer->setContentsMargins(12, 12, 12, 12);
+  outer->setSpacing(6);
+
+  m_icon = new QLabel(this);
+  m_icon->setAlignment(Qt::AlignCenter);
+  m_icon->setPixmap(
+      IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 32));
+
+  m_hint = new QLabel(QStringLiteral("Arrastra media aquí"), this);
+  m_hint->setObjectName(QStringLiteral("EmptyTitle"));
+  m_hint->setAlignment(Qt::AlignCenter);
+  m_hint->setWordWrap(true);
+
+  m_subtitle = new QLabel(
+      QStringLiteral("Video, audio o imagen · varios a la vez · o haz clic"), this);
+  m_subtitle->setObjectName(QStringLiteral("MutedLabel"));
+  m_subtitle->setAlignment(Qt::AlignCenter);
+  m_subtitle->setWordWrap(true);
+
+  m_asset = new QLabel(this);
+  m_asset->setObjectName(QStringLiteral("MonoLabel"));
+  m_asset->setAlignment(Qt::AlignCenter);
+  m_asset->setWordWrap(true);
+  m_asset->hide();
+
+  outer->addWidget(m_icon, 0, Qt::AlignHCenter);
+  outer->addWidget(m_hint);
+  outer->addWidget(m_subtitle);
+  outer->addWidget(m_asset);
+
+  applyMode();
+}
+
+void DropZoneWidget::setHint(const QString &text) { m_hint->setText(text); }
+
+void DropZoneWidget::setSubtitle(const QString &text) {
+  m_subtitle->setText(text);
+  m_subtitle->setVisible(!text.isEmpty());
+}
+
+void DropZoneWidget::setMode(Mode mode) {
+  if (m_mode == mode)
+    return;
+  m_mode = mode;
+  applyMode();
+}
+
+void DropZoneWidget::applyMode() {
+  const bool compact = m_mode == Mode::CompactFooter;
+  setProperty("compact", compact);
+  setProperty("empty", !compact);
+  if (compact) {
+    setMinimumHeight(40);
+    setMaximumHeight(48);
+    m_icon->setPixmap(
+        IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 16));
+    m_hint->setText(QStringLiteral("Importar"));
+    m_hint->setObjectName(QStringLiteral("MutedLabel"));
+    m_subtitle->hide();
+    m_icon->show();
+    if (!m_hasAsset)
+      m_hint->show();
+  } else {
+    setMinimumHeight(140);
+    setMaximumHeight(QWIDGETSIZE_MAX);
+    m_icon->setPixmap(
+        IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 32));
+    m_hint->setText(QStringLiteral("Arrastra media aquí"));
+    m_hint->setObjectName(QStringLiteral("EmptyTitle"));
+    m_subtitle->setVisible(!m_hasAsset && !m_subtitle->text().isEmpty());
+    m_icon->show();
+  }
+  style()->unpolish(this);
+  style()->polish(this);
+  update();
+}
+
+void DropZoneWidget::setAssetName(const QString &name) {
+  m_hasAsset = !name.isEmpty();
+  m_asset->setText(name);
+  m_asset->setVisible(m_hasAsset);
+  m_hint->setVisible(!m_hasAsset);
+  m_subtitle->setVisible(!m_hasAsset && m_mode == Mode::EmptyProminent && !m_subtitle->text().isEmpty());
+  m_icon->setVisible(!m_hasAsset);
+}
+
+void DropZoneWidget::clearAsset() { setAssetName({}); }
+
+void DropZoneWidget::setHover(bool on) {
+  setProperty("hover", on);
+  style()->unpolish(this);
+  style()->polish(this);
+}
+
+void DropZoneWidget::mousePressEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton)
+    emit importClicked();
+  QFrame::mousePressEvent(event);
+}
+
+void DropZoneWidget::dragEnterEvent(QDragEnterEvent *event) {
+  if (event->mimeData()->hasUrls()) {
+    event->acceptProposedAction();
+    setHover(true);
+  }
+}
+
+void DropZoneWidget::dragLeaveEvent(QDragLeaveEvent *) { setHover(false); }
+
+void DropZoneWidget::dropEvent(QDropEvent *event) {
+  setHover(false);
+  QStringList paths;
+  for (const QUrl &u : event->mimeData()->urls()) {
+    if (u.isLocalFile())
+      paths << u.toLocalFile();
+  }
+  if (!paths.isEmpty()) {
+    emit filesDropped(paths);
+    event->acceptProposedAction();
+  }
+}

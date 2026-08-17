@@ -1,5 +1,9 @@
 #include "ui/AutomatePanel.h"
 #include "engine/EngineBridge.h"
+#include "ui/DropZoneWidget.h"
+#include "ui/JobCardWidget.h"
+#include "ui/PanelHeader.h"
+#include "ui/SectionFrame.h"
 
 #include <QComboBox>
 #include <QDesktopServices>
@@ -7,6 +11,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,107 +22,124 @@
 #include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QUrl>
 #include <QVBoxLayout>
 
 AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
-  auto *lay = new QVBoxLayout(this);
+  auto *scroll = new QScrollArea(this);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  auto *content = new QWidget(scroll);
+  auto *lay = new QVBoxLayout(content);
   lay->setContentsMargins(8, 8, 8, 8);
-  lay->setSpacing(10);
+  lay->setSpacing(4);
 
-  auto *title = new QLabel(QStringLiteral("Automatizar"), this);
-  title->setStyleSheet(QStringLiteral("font-size:18px;font-weight:700;"));
-  auto *sub = new QLabel(
-      QStringLiteral("Importa un vídeo, elige preset y procesa. Los jobs corren en segundo plano."),
-      this);
-  sub->setObjectName(QStringLiteral("MutedLabel"));
-  sub->setWordWrap(true);
-  lay->addWidget(title);
-  lay->addWidget(sub);
+  lay->addWidget(new PanelHeader(
+      QStringLiteral("Automatizar"),
+      QStringLiteral("Importa un vídeo, elige preset y procesa. Los jobs corren en segundo plano.")));
 
-  m_empty = new QLabel(
-      QStringLiteral("Suelta un vídeo a la izquierda o pulsa Importar.\nLuego elige preset y Procesar."),
-      this);
-  m_empty->setObjectName(QStringLiteral("EmptyHint"));
-  m_empty->setWordWrap(true);
-
-  auto *importBtn = new QPushButton(QStringLiteral("Importar vídeo…"), this);
-  importBtn->setObjectName(QStringLiteral("AccentButton"));
-  m_assetLabel = new QLabel(QStringLiteral("Ningún asset seleccionado"), this);
+  // Sección Asset
+  auto *assetSec = new SectionFrame(QStringLiteral("Asset"), content);
+  auto *assetLay = new QVBoxLayout;
+  m_dropZone = new DropZoneWidget;
+  m_dropZone->setHint(QStringLiteral("Suelta un vídeo aquí\nLuego elige preset y Procesar."));
+  m_assetLabel = new QLabel(QStringLiteral("Ningún asset seleccionado"));
   m_assetLabel->setObjectName(QStringLiteral("MutedLabel"));
   m_assetLabel->setWordWrap(true);
-  lay->addWidget(importBtn);
-  lay->addWidget(m_assetLabel);
-  lay->addWidget(m_empty);
+  m_empty = new QLabel(
+      QStringLiteral("Selecciona un vídeo importado en el catálogo\no importa uno nuevo."));
+  m_empty->setObjectName(QStringLiteral("EmptyHint"));
+  m_empty->setWordWrap(true);
+  assetLay->addWidget(m_dropZone);
+  assetLay->addWidget(m_assetLabel);
+  assetLay->addWidget(m_empty);
+  assetSec->setContentLayout(assetLay);
+  lay->addWidget(assetSec);
 
-  lay->addWidget(new QLabel(QStringLiteral("Preset"), this));
-  m_preset = new QComboBox(this);
+  // Sección Preset
+  auto *presetSec = new SectionFrame(QStringLiteral("Preset"), content);
+  auto *presetLay = new QVBoxLayout;
+  m_preset = new QComboBox;
   m_preset->addItem(QStringLiteral("Talking Head (MVP)"), QStringLiteral("talking-head-short-mvp"));
   m_preset->addItem(QStringLiteral("Talking Head"), QStringLiteral("talking-head-short"));
   m_preset->addItem(QStringLiteral("Solo silencio"), QStringLiteral("silence-only"));
   m_preset->addItem(QStringLiteral("Solo subtítulos"), QStringLiteral("captions-only"));
   m_preset->addItem(QStringLiteral("Clips de podcast"), QStringLiteral("podcast-clips"));
   m_preset->addItem(QStringLiteral("Highlights largos"), QStringLiteral("long-highlights"));
-  lay->addWidget(m_preset);
-
-  m_language = new QLineEdit(QStringLiteral("auto"), this);
+  presetLay->addWidget(new QLabel(QStringLiteral("Preset")));
+  presetLay->addWidget(m_preset);
+  m_language = new QLineEdit(QStringLiteral("auto"));
   m_language->setPlaceholderText(QStringLiteral("Idioma ASR (auto / es / en)"));
-  lay->addWidget(m_language);
-
-  auto *bedRow = new QHBoxLayout();
-  m_bedMusic = new QLineEdit(this);
+  presetLay->addWidget(new QLabel(QStringLiteral("Idioma ASR")));
+  presetLay->addWidget(m_language);
+  auto *bedRow = new QHBoxLayout;
+  m_bedMusic = new QLineEdit;
   m_bedMusic->setPlaceholderText(QStringLiteral("Música de fondo (opcional)"));
-  auto *bedBtn = new QPushButton(QStringLiteral("…"), this);
+  auto *bedBtn = new QPushButton(QStringLiteral("…"));
   bedBtn->setFixedWidth(36);
   bedRow->addWidget(m_bedMusic, 1);
   bedRow->addWidget(bedBtn);
-  lay->addLayout(bedRow);
-
-  m_processBtn = new QPushButton(QStringLiteral("Procesar con preset"), this);
+  presetLay->addWidget(new QLabel(QStringLiteral("Música de fondo")));
+  presetLay->addLayout(bedRow);
+  m_processBtn = new QPushButton(QStringLiteral("Procesar con preset"));
   m_processBtn->setObjectName(QStringLiteral("AccentButton"));
-  auto *cancelBtn = new QPushButton(QStringLiteral("Cancelar job"), this);
-  m_retryBtn = new QPushButton(QStringLiteral("Reintentar"), this);
-  m_retryBtn->setEnabled(false);
-  auto *exportsBtn = new QPushButton(QStringLiteral("Abrir carpeta exports"), this);
-  lay->addWidget(m_processBtn);
-  auto *row = new QHBoxLayout();
-  row->addWidget(cancelBtn);
-  row->addWidget(m_retryBtn);
-  lay->addLayout(row);
-  lay->addWidget(exportsBtn);
+  presetLay->addWidget(m_processBtn);
+  presetSec->setContentLayout(presetLay);
+  lay->addWidget(presetSec);
 
-  m_activeLabel = new QLabel(QStringLiteral("Sin jobs activos"), this);
+  // Sección Job activo
+  auto *jobSec = new SectionFrame(QStringLiteral("Job activo"), content);
+  auto *jobLay = new QVBoxLayout;
+  m_jobCard = new JobCardWidget;
+  m_activeLabel = new QLabel(QStringLiteral("Sin jobs activos"));
   m_activeLabel->setObjectName(QStringLiteral("MutedLabel"));
-  m_stepLabel = new QLabel(QStringLiteral(""), this);
-  m_stepLabel->setObjectName(QStringLiteral("MutedLabel"));
+  m_stepLabel = new QLabel;
+  m_stepLabel->setObjectName(QStringLiteral("MonoLabel"));
   m_stepLabel->setWordWrap(true);
-  m_activeProgress = new QProgressBar(this);
+  m_activeProgress = new QProgressBar;
   m_activeProgress->setRange(0, 100);
   m_activeProgress->setValue(0);
-  lay->addWidget(m_activeLabel);
-  lay->addWidget(m_stepLabel);
-  lay->addWidget(m_activeProgress);
+  auto *cancelBtn = new QPushButton(QStringLiteral("Cancelar job"));
+  m_retryBtn = new QPushButton(QStringLiteral("Reintentar"));
+  m_retryBtn->setEnabled(false);
+  auto *jobBtnRow = new QHBoxLayout;
+  jobBtnRow->addWidget(cancelBtn);
+  jobBtnRow->addWidget(m_retryBtn);
+  jobLay->addWidget(m_jobCard);
+  jobLay->addWidget(m_activeLabel);
+  jobLay->addWidget(m_stepLabel);
+  jobLay->addWidget(m_activeProgress);
+  jobLay->addLayout(jobBtnRow);
+  jobSec->setContentLayout(jobLay);
+  lay->addWidget(jobSec);
 
-  lay->addWidget(new QLabel(QStringLiteral("Cola de jobs"), this));
-  m_jobsEmpty = new QLabel(QStringLiteral("La cola está vacía.\nProcesa un preset para ver el progreso aquí."),
-                           this);
+  // Cola
+  auto *queueSec = new SectionFrame(QStringLiteral("Cola de jobs"), content);
+  auto *queueLay = new QVBoxLayout;
+  m_jobsEmpty = new QLabel(
+      QStringLiteral("La cola está vacía.\nProcesa un preset para ver el progreso aquí."));
   m_jobsEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_jobsEmpty->setWordWrap(true);
-  m_jobs = new QListWidget(this);
-  lay->addWidget(m_jobsEmpty);
-  lay->addWidget(m_jobs, 1);
+  m_jobs = new QListWidget;
+  m_jobs->setMinimumHeight(80);
+  queueLay->addWidget(m_jobsEmpty);
+  queueLay->addWidget(m_jobs, 1);
+  queueSec->setContentLayout(queueLay);
+  lay->addWidget(queueSec);
 
-  lay->addWidget(new QLabel(QStringLiteral("Revisión de clips"), this));
+  // Revisión
+  auto *reviewSec = new SectionFrame(QStringLiteral("Revisión de clips"), content);
+  auto *reviewLay = new QVBoxLayout;
   m_reviewEmpty = new QLabel(
-      QStringLiteral("Cuando un job C (podcast / highlights) pida revisión, los clips aparecen aquí."),
-      this);
+      QStringLiteral("Cuando un job C (podcast / highlights) pida revisión, los clips aparecen aquí."));
   m_reviewEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_reviewEmpty->setWordWrap(true);
-  m_reviewClips = new QListWidget(this);
+  m_reviewClips = new QListWidget;
   m_reviewClips->setMaximumHeight(140);
-  auto *ioRow = new QHBoxLayout();
-  m_inSpin = new QDoubleSpinBox(this);
-  m_outSpin = new QDoubleSpinBox(this);
+  auto *ioRow = new QHBoxLayout;
+  m_inSpin = new QDoubleSpinBox;
+  m_outSpin = new QDoubleSpinBox;
   m_inSpin->setDecimals(2);
   m_outSpin->setDecimals(2);
   m_inSpin->setRange(0, 36000);
@@ -126,21 +148,35 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_outSpin->setPrefix(QStringLiteral("out "));
   ioRow->addWidget(m_inSpin);
   ioRow->addWidget(m_outSpin);
-  auto *selRow = new QHBoxLayout();
-  m_keepBtn = new QPushButton(QStringLiteral("Keep"), this);
-  m_discardBtn = new QPushButton(QStringLiteral("Discard"), this);
+  auto *selRow = new QHBoxLayout;
+  m_keepBtn = new QPushButton(QStringLiteral("Keep"));
+  m_discardBtn = new QPushButton(QStringLiteral("Discard"));
   selRow->addWidget(m_keepBtn);
   selRow->addWidget(m_discardBtn);
-  m_exportSelectedBtn = new QPushButton(QStringLiteral("Exportar seleccionados"), this);
+  m_exportSelectedBtn = new QPushButton(QStringLiteral("Exportar seleccionados"));
   m_exportSelectedBtn->setObjectName(QStringLiteral("AccentButton"));
   m_exportSelectedBtn->setEnabled(false);
-  lay->addWidget(m_reviewEmpty);
-  lay->addWidget(m_reviewClips);
-  lay->addLayout(ioRow);
-  lay->addLayout(selRow);
-  lay->addWidget(m_exportSelectedBtn);
+  reviewLay->addWidget(m_reviewEmpty);
+  reviewLay->addWidget(m_reviewClips);
+  reviewLay->addLayout(ioRow);
+  reviewLay->addLayout(selRow);
+  reviewLay->addWidget(m_exportSelectedBtn);
+  reviewSec->setContentLayout(reviewLay);
+  lay->addWidget(reviewSec);
 
-  connect(importBtn, &QPushButton::clicked, this, &AutomatePanel::importRequested);
+  auto *exportsBtn = new QPushButton(QStringLiteral("Abrir carpeta exports"));
+  exportsBtn->setObjectName(QStringLiteral("LinkButton"));
+  lay->addWidget(exportsBtn);
+  lay->addStretch();
+
+  scroll->setWidget(content);
+  auto *root = new QVBoxLayout(this);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->addWidget(scroll);
+
+  connect(m_dropZone, &DropZoneWidget::importClicked, this, &AutomatePanel::importRequested);
+  connect(m_dropZone, &DropZoneWidget::filesDropped, this,
+          [this](const QStringList &) { emit importRequested(); });
   connect(m_processBtn, &QPushButton::clicked, this, &AutomatePanel::onProcess);
   connect(cancelBtn, &QPushButton::clicked, this, &AutomatePanel::onCancel);
   connect(m_retryBtn, &QPushButton::clicked, this, &AutomatePanel::onRetry);
@@ -175,10 +211,15 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
 void AutomatePanel::setSelectedAssetId(const QString &assetId) {
   m_assetId = assetId;
-  if (assetId.isEmpty())
+  if (assetId.isEmpty()) {
     m_assetLabel->setText(QStringLiteral("Ningún asset seleccionado"));
-  else
-    m_assetLabel->setText(QStringLiteral("Asset: %1").arg(assetId.left(8) + QStringLiteral("…")));
+    if (m_dropZone)
+      m_dropZone->clearAsset();
+  } else {
+    m_assetLabel->setText(QStringLiteral("Asset: %1").arg(assetId.left(12) + QStringLiteral("…")));
+    if (m_dropZone)
+      m_dropZone->setAssetName(m_assetLabel->text());
+  }
   updateEmptyState();
 }
 
@@ -202,12 +243,32 @@ void AutomatePanel::onProcess() {
     emit importRequested();
     return;
   }
+  const QString preset = m_preset->currentData().toString();
+  const QJsonObject doc =
+      QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
+  const bool needsAsr = preset == QLatin1String("captions-only") ||
+                        preset == QLatin1String("talking-head-short") ||
+                        preset == QLatin1String("talking-head-short-mvp") ||
+                        preset == QLatin1String("podcast-clips") ||
+                        preset == QLatin1String("long-highlights");
+  if (needsAsr && !doc.value(QStringLiteral("whisper")).toBool()) {
+    QMessageBox::warning(
+        this, QStringLiteral("Whisper no instalado"),
+        QStringLiteral("Este preset requiere faster-whisper.\n\n"
+                       "pip install -r apps/linux-studio/python/requirements.txt\n"
+                       "o ejecuta: ./scripts/setup-sidecars.sh"));
+    return;
+  }
   if (!m_bedMusic->text().trimmed().isEmpty()) {
     const QString dest = EngineBridge::dataRoot() + QStringLiteral("/music/bed.mp3");
+    QDir().mkpath(QFileInfo(dest).absolutePath());
     QFile::remove(dest);
-    QFile::copy(m_bedMusic->text().trimmed(), dest);
+    if (!QFile::copy(m_bedMusic->text().trimmed(), dest)) {
+      QMessageBox::warning(this, QStringLiteral("Automatizar"),
+                           QStringLiteral("No se pudo copiar la música de fondo a %1").arg(dest));
+      return;
+    }
   }
-  const QString preset = m_preset->currentData().toString();
   const QString job =
       EngineBridge::enqueueJob(m_assetId, preset, m_language->text().trimmed());
   if (job.isEmpty()) {
@@ -377,6 +438,8 @@ void AutomatePanel::refreshJobs() {
   int activePct = 0;
   QString activeText = QStringLiteral("Sin jobs activos");
   QString stepText;
+  QString activePreset;
+  QString activeStatusEs;
   for (const QJsonValue &v : arr) {
     const QJsonObject o = v.toObject();
     const QString id = o.value(QStringLiteral("id")).toString();
@@ -415,6 +478,8 @@ void AutomatePanel::refreshJobs() {
         status == QLatin1String("awaiting_review")) {
       activePct = pct;
       activeText = line;
+      activePreset = preset;
+      activeStatusEs = statusEs;
       if (!step.isEmpty())
         stepText = QStringLiteral("Paso: %1").arg(step);
     }
@@ -423,13 +488,24 @@ void AutomatePanel::refreshJobs() {
     if (status == QLatin1String("done") && !result.isEmpty()) {
       const QJsonObject ro = QJsonDocument::fromJson(result.toUtf8()).object();
       const QString out = ro.value(QStringLiteral("output")).toString();
-      if (!out.isEmpty())
-        item->setToolTip(out);
+      const QJsonObject stats = ro.value(QStringLiteral("stats")).toObject();
+      const double ttfps = stats.value(QStringLiteral("ttfpsSec")).toDouble();
+      QString tip = out;
+      if (ttfps > 0.0)
+        tip += QStringLiteral("\nTTFPS: %1 s").arg(ttfps, 0, 'f', 1);
+      if (!tip.isEmpty())
+        item->setToolTip(tip);
     }
   }
   m_activeProgress->setValue(activePct);
   m_activeLabel->setText(activeText);
   m_stepLabel->setText(stepText);
+  if (m_jobCard) {
+    if (activePreset.isEmpty())
+      m_jobCard->setJob(QStringLiteral("—"), activeText, activePct, stepText);
+    else
+      m_jobCard->setJob(activePreset, activeStatusEs, activePct, stepText);
+  }
   emit jobActivity(activeText);
   if (m_jobs->currentItem())
     onJobActivated();

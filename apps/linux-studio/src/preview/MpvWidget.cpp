@@ -1,4 +1,5 @@
 #include "preview/MpvWidget.h"
+#include "ui/Theme.h"
 
 #include <QOpenGLContext>
 #include <QMetaObject>
@@ -35,6 +36,7 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_set_option_string(m_mpv, "hwdec", "auto");
   mpv_set_option_string(m_mpv, "vo", "libmpv");
   mpv_set_option_string(m_mpv, "ao", "pipewire,pulse,alsa");
+  mpv_set_option_string(m_mpv, "pause", "yes");
   if (mpv_initialize(m_mpv) < 0) {
     mpv_terminate_destroy(m_mpv);
     m_mpv = nullptr;
@@ -43,6 +45,7 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   }
   mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv, 0, "duration", MPV_FORMAT_DOUBLE);
+  mpv_observe_property(m_mpv, 0, "pause", MPV_FORMAT_FLAG);
   mpv_set_wakeup_callback(m_mpv, onMpvEvents, this);
 }
 
@@ -74,7 +77,8 @@ void MpvWidget::initializeGL() {
 
 void MpvWidget::paintGL() {
   if (!m_mpvGl) {
-    glClearColor(0.08f, 0.08f, 0.1f, 1.f);
+    const QColor bg = vs::theme::background();
+    glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
     return;
   }
@@ -92,7 +96,9 @@ void MpvWidget::handleMpvEvents() {
     mpv_event *event = mpv_wait_event(m_mpv, 0);
     if (event->event_id == MPV_EVENT_NONE)
       break;
-    if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+    if (event->event_id == MPV_EVENT_FILE_LOADED) {
+      setPaused(true);
+    } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       auto *prop = static_cast<mpv_event_property *>(event->data);
       if (prop->format == MPV_FORMAT_DOUBLE) {
         const double v = *static_cast<double *>(prop->data);
@@ -102,6 +108,12 @@ void MpvWidget::handleMpvEvents() {
         } else if (strcmp(prop->name, "duration") == 0) {
           m_duration = v;
           emit durationChanged(v);
+        }
+      } else if (prop->format == MPV_FORMAT_FLAG) {
+        const int v = *static_cast<int *>(prop->data);
+        if (strcmp(prop->name, "pause") == 0) {
+          m_paused = v != 0;
+          emit pauseChanged(m_paused);
         }
       }
     }
@@ -138,6 +150,13 @@ void MpvWidget::togglePause() {
   mpv_command_async(m_mpv, 0, cmd);
 }
 
+void MpvWidget::setLoop(bool on) {
+  if (!m_mpv)
+    return;
+  const char *v = on ? "inf" : "no";
+  mpv_set_property_async(m_mpv, 0, "loop-file", MPV_FORMAT_STRING, &v);
+}
+
 void MpvWidget::setVolume(double percent) {
   if (!m_mpv)
     return;
@@ -147,4 +166,11 @@ void MpvWidget::setVolume(double percent) {
   if (v > 150)
     v = 150;
   mpv_set_property_async(m_mpv, 0, "volume", MPV_FORMAT_DOUBLE, &v);
+}
+
+void MpvWidget::setSpeed(double rate) {
+  if (!m_mpv)
+    return;
+  double r = qBound(0.25, rate, 4.0);
+  mpv_set_property_async(m_mpv, 0, "speed", MPV_FORMAT_DOUBLE, &r);
 }

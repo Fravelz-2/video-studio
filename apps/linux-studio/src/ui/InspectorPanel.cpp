@@ -1,21 +1,31 @@
 #include "ui/InspectorPanel.h"
+#include "ui/PanelHeader.h"
 
-#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTabWidget>
 #include <QVBoxLayout>
-#include <QWidget>
 
-InspectorPanel::InspectorPanel(QWidget *parent) : QTabWidget(parent) {
-  auto *textPage = new QWidget(this);
+InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
+  auto *lay = new QVBoxLayout(this);
+  lay->setContentsMargins(8, 8, 8, 8);
+  lay->setSpacing(6);
+  lay->addWidget(new PanelHeader(
+      QStringLiteral("Inspector"),
+      QStringLiteral("Propiedades del elemento seleccionado en el canvas")));
+
+  m_tabs = new QTabWidget(this);
+  lay->addWidget(m_tabs, 1);
+
+  auto *textPage = new QWidget(m_tabs);
   auto *tf = new QFormLayout(textPage);
   m_text = new QLineEdit(textPage);
   tf->addRow(QStringLiteral("Texto"), m_text);
-  addTab(textPage, QStringLiteral("Texto"));
+  m_tabs->addTab(textPage, QStringLiteral("Texto"));
 
-  auto *xfPage = new QWidget(this);
+  auto *xfPage = new QWidget(m_tabs);
   auto *xf = new QFormLayout(xfPage);
   auto spin = [&](QDoubleSpinBox *&s, double a, double b) {
     s = new QDoubleSpinBox(xfPage);
@@ -33,17 +43,17 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QTabWidget(parent) {
   xf->addRow(QStringLiteral("W"), m_w);
   xf->addRow(QStringLiteral("H"), m_h);
   xf->addRow(QStringLiteral("Rot"), m_rot);
-  addTab(xfPage, QStringLiteral("Transformar"));
+  m_tabs->addTab(xfPage, QStringLiteral("Transformar"));
 
-  auto *audioPage = new QWidget(this);
+  auto *audioPage = new QWidget(m_tabs);
   auto *af = new QFormLayout(audioPage);
   m_gain = new QDoubleSpinBox(audioPage);
   m_gain->setRange(-60, 24);
   m_gain->setSuffix(QStringLiteral(" dB"));
   af->addRow(QStringLiteral("Ganancia"), m_gain);
-  addTab(audioPage, QStringLiteral("Audio"));
+  m_tabs->addTab(audioPage, QStringLiteral("Audio"));
 
-  auto *fxPage = new QWidget(this);
+  auto *fxPage = new QWidget(m_tabs);
   auto *fl = new QVBoxLayout(fxPage);
   m_effects = new QListWidget(fxPage);
   for (const char *e : {"Brillo", "Contraste", "Desenfoque", "Nitidez", "Viñeta",
@@ -53,7 +63,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QTabWidget(parent) {
     item->setCheckState(Qt::Unchecked);
   }
   fl->addWidget(m_effects);
-  addTab(fxPage, QStringLiteral("FX / Máscaras"));
+  m_tabs->addTab(fxPage, QStringLiteral("FX / Máscaras"));
 
   auto emitXf = [this] {
     if (m_id.isEmpty())

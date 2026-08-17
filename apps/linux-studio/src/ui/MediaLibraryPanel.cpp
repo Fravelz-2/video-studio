@@ -1,0 +1,232 @@
+#include "ui/MediaLibraryPanel.h"
+#include "ui/CapturePanel.h"
+#include "ui/DropZoneWidget.h"
+#include "ui/MediaAssetRowWidget.h"
+#include "ui/PanelHeader.h"
+#include "ui/ResourcesTab.h"
+#include "engine/EngineBridge.h"
+
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QListWidgetItem>
+#include <QMimeData>
+#include <QSignalBlocker>
+#include <QTabWidget>
+#include <QVBoxLayout>
+
+MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
+  setAcceptDrops(true);
+
+  auto *lay = new QVBoxLayout(this);
+  lay->setContentsMargins(4, 4, 4, 4);
+  lay->setSpacing(8);
+
+  m_header = new PanelHeader(QStringLiteral("Biblioteca"),
+                             QStringLiteral("0 medios"), this);
+  lay->addWidget(m_header);
+
+  m_search = new QLineEdit(this);
+  m_search->setPlaceholderText(QStringLiteral("Buscar…"));
+  m_search->setClearButtonEnabled(true);
+  lay->addWidget(m_search);
+
+  m_tabs = new QTabWidget(this);
+  m_tabs->setDocumentMode(true);
+  lay->addWidget(m_tabs, 1);
+
+  m_projectPage = new QWidget(this);
+  auto *projectLay = new QVBoxLayout(m_projectPage);
+  projectLay->setContentsMargins(0, 0, 0, 0);
+  projectLay->setSpacing(8);
+
+  m_assets = new QListWidget(m_projectPage);
+  m_assets->setSpacing(4);
+  m_assets->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  projectLay->addWidget(m_assets, 1);
+
+  m_dropZone = new DropZoneWidget(m_projectPage);
+  connect(m_dropZone, &DropZoneWidget::importClicked, this, &MediaLibraryPanel::importRequested);
+  connect(m_dropZone, &DropZoneWidget::filesDropped, this, &MediaLibraryPanel::importPaths);
+  projectLay->addWidget(m_dropZone);
+
+  m_tabs->addTab(m_projectPage, QStringLiteral("Proyecto"));
+
+  m_resources = new ResourcesTab(this);
+  m_tabs->addTab(m_resources, QStringLiteral("Recursos"));
+
+  m_capture = new CapturePanel(this);
+  m_tabs->addTab(m_capture, QStringLiteral("Grabar"));
+
+  connect(m_search, &QLineEdit::textChanged, this, &MediaLibraryPanel::onSearchChanged);
+  connect(m_assets, &QListWidget::itemSelectionChanged, this,
+          &MediaLibraryPanel::onAssetSelectionChanged);
+  connect(m_assets, &QListWidget::itemDoubleClicked, this,
+          &MediaLibraryPanel::onAssetDoubleClicked);
+  connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
+    emit importPaths({path});
+    switchToProjectTab();
+  });
+  connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
+    emit recordingFinished(path);
+    switchToProjectTab();
+  });
+  connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
+    const QWidget *page = m_tabs->widget(idx);
+    m_search->setVisible(page == m_projectPage || page == m_resources);
+    if (page == m_resources) {
+      m_resources->setSearchQuery(m_filter);
+      m_resources->reload();
+    }
+  });
+  m_search->setVisible(true);
+
+  updateDropZoneMode();
+}
+
+QString MediaLibraryPanel::currentAssetId() const {
+  auto *item = m_assets->currentItem();
+  return item ? item->data(Qt::UserRole).toString() : QString();
+}
+
+void MediaLibraryPanel::switchToProjectTab() { m_tabs->setCurrentWidget(m_projectPage); }
+
+void MediaLibraryPanel::setProxyPendingCount(int n) {
+  if (m_proxyPending == n)
+    return;
+  m_proxyPending = n;
+  refreshAssets();
+}
+
+QString MediaLibraryPanel::kindFromName(const QString &name) {
+  const QString ext = QFileInfo(name).suffix().toLower();
+  if (ext == QLatin1String("wav") || ext == QLatin1String("mp3") || ext == QLatin1String("m4a") ||
+      ext == QLatin1String("aac"))
+    return QStringLiteral("audio");
+  if (ext == QLatin1String("png") || ext == QLatin1String("jpg") || ext == QLatin1String("jpeg") ||
+      ext == QLatin1String("webp"))
+    return QStringLiteral("image");
+  return QStringLiteral("video");
+}
+
+QString MediaLibraryPanel::formatBytes(qint64 bytes) {
+  if (bytes < 1024)
+    return QStringLiteral("%1 B").arg(bytes);
+  if (bytes < 1024 * 1024)
+    return QStringLiteral("%1 KB").arg(bytes / 1024);
+  return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024), 0, 'f', 1);
+}
+
+void MediaLibraryPanel::refreshAssets() {
+  const QString json = EngineBridge::listAssetsJson();
+  const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
+  const QString cur = currentAssetId();
+  const QString q = m_filter.trimmed().toLower();
+
+  QSignalBlocker blocker(m_assets);
+  m_assets->clear();
+
+  int visibleCount = 0;
+  for (const QJsonValue &v : arr) {
+    const QJsonObject o = v.toObject();
+    const QString id = o.value(QStringLiteral("id")).toString();
+    const QString name = o.value(QStringLiteral("original_name")).toString();
+    if (!q.isEmpty() && !name.toLower().contains(q))
+      continue;
+
+    ++visibleCount;
+    const bool hasProxy = !o.value(QStringLiteral("proxy_path")).toString().isEmpty();
+    const qint64 bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
+    const QString kind = kindFromName(name);
+
+    QString meta = formatBytes(bytes);
+    if (!hasProxy && m_proxyPending > 0)
+      meta = QStringLiteral("Preparando preview…");
+
+    auto *item = new QListWidgetItem(m_assets);
+    item->setData(Qt::UserRole, id);
+    item->setSizeHint(QSize(0, 56));
+
+    auto *row = new MediaAssetRowWidget(m_assets);
+    row->setAsset(name, kind, meta);
+    m_assets->setItemWidget(item, row);
+
+    if (id == cur)
+      m_assets->setCurrentItem(item);
+  }
+
+  const int total = arr.size();
+  if (m_filter.trimmed().isEmpty())
+    m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(total == 1 ? QStringLiteral("medio")
+                                                                             : QStringLiteral("medios")));
+  else
+    m_header->setSubtitle(QStringLiteral("%1 de %2 medios").arg(visibleCount).arg(total));
+
+  updateDropZoneMode();
+  updateRowSelection();
+
+  if (m_assets->count() > 0 && !m_assets->currentItem())
+    m_assets->setCurrentRow(0);
+}
+
+void MediaLibraryPanel::updateDropZoneMode() {
+  const bool empty = m_assets->count() == 0 && m_filter.trimmed().isEmpty();
+  m_dropZone->setMode(empty ? DropZoneWidget::Mode::EmptyProminent
+                            : DropZoneWidget::Mode::CompactFooter);
+}
+
+void MediaLibraryPanel::updateRowSelection() {
+  const QString cur = currentAssetId();
+  for (int i = 0; i < m_assets->count(); ++i) {
+    auto *item = m_assets->item(i);
+    auto *row = qobject_cast<MediaAssetRowWidget *>(m_assets->itemWidget(item));
+    if (row)
+      row->setSelected(item->data(Qt::UserRole).toString() == cur);
+  }
+}
+
+void MediaLibraryPanel::onSearchChanged(const QString &text) {
+  m_filter = text;
+  refreshAssets();
+  if (m_tabs->currentWidget() == m_resources)
+    m_resources->setSearchQuery(text);
+}
+
+void MediaLibraryPanel::onAssetSelectionChanged() {
+  updateRowSelection();
+  const QString id = currentAssetId();
+  if (!id.isEmpty())
+    emit assetSelected(id);
+}
+
+void MediaLibraryPanel::onAssetDoubleClicked(QListWidgetItem *item) {
+  if (!item)
+    return;
+  emit assetDoubleClicked(item->data(Qt::UserRole).toString());
+}
+
+void MediaLibraryPanel::dragEnterEvent(QDragEnterEvent *event) {
+  if (event->mimeData()->hasUrls())
+    event->acceptProposedAction();
+}
+
+void MediaLibraryPanel::dragLeaveEvent(QDragLeaveEvent *event) {
+  QWidget::dragLeaveEvent(event);
+}
+
+void MediaLibraryPanel::dropEvent(QDropEvent *event) {
+  QStringList paths;
+  for (const QUrl &u : event->mimeData()->urls()) {
+    if (u.isLocalFile())
+      paths << u.toLocalFile();
+  }
+  if (!paths.isEmpty()) {
+    emit importPaths(paths);
+    event->acceptProposedAction();
+  }
+}

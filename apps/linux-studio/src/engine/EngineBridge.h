@@ -31,4 +31,5 @@ public:
   static QString doctorJson();
   static QString latestCaptions();
   static bool openProject(const QString &projectId);
+  static QString listProjectsJson();
 };

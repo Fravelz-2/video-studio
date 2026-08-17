@@ -55,8 +55,11 @@ protected:
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
   void wheelEvent(QWheelEvent *event) override;
+  void leaveEvent(QEvent *event) override;
 
 private:
+  void pushUndo();
+  void updateCursorFromPos(const QPoint &pos);
   double xToTime(int x) const;
   int timeToX(double t) const;
   double snapTime(double t) const;

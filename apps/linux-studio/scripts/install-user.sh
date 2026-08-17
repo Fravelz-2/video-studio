@@ -28,6 +28,11 @@ exec "${BIN_SRC}" "\$@"
 EOF
 chmod +x "${WRAPPER}"
 
+SHARE="${HOME}/.local/share/video-studio"
+mkdir -p "${SHARE}/python"
+install -Dm644 "${ROOT}/python/transcribe.py" "${SHARE}/python/transcribe.py"
+install -Dm644 "${ROOT}/python/detect_face.py" "${SHARE}/python/detect_face.py"
+
 install -Dm644 "${ROOT}/resources/icons/video-studio.svg" "${ICONS}/video-studio.svg"
 
 cat > "${APPS}/video-studio.desktop" <<EOF

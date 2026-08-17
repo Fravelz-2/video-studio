@@ -11,7 +11,6 @@ finish-args:
   - --device=dri
   - --filesystem=xdg-videos:rw
   - --filesystem=xdg-download:rw
-  - --filesystem=home
 modules:
   - name: video-studio
     buildsystem: simple
@@ -19,6 +18,10 @@ modules:
       - ./scripts/build-release.sh
       - install -Dm755 build-release/video-studio /app/bin/video-studio
       - install -Dm644 resources/video-studio.desktop /app/share/applications/com.videostudio.LinuxStudio.desktop
+      - install -Dm644 resources/icons/video-studio.svg /app/share/icons/hicolor/scalable/apps/com.videostudio.LinuxStudio.svg
+      - mkdir -p /app/share/video-studio/python
+      - install -Dm644 python/transcribe.py /app/share/video-studio/python/transcribe.py
+      - install -Dm644 python/detect_face.py /app/share/video-studio/python/detect_face.py
     sources:
       - type: dir
         path: .

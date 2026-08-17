@@ -11,6 +11,8 @@ class ProjectsDialog : public QDialog {
 public:
   explicit ProjectsDialog(QWidget *parent = nullptr);
   QString selectedTemplate() const;
+  QString openedProjectId() const;
+  bool isOpenExisting() const;
 
 signals:
   void openProjectRequested(const QString &name);
@@ -19,4 +21,7 @@ signals:
 private:
   QLineEdit *m_name = nullptr;
   QListWidget *m_templates = nullptr;
+  QListWidget *m_existing = nullptr;
+  QString m_openExistingId;
+  QString m_openExistingName;
 };

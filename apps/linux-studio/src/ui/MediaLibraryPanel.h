@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QWidget>
+
+class CapturePanel;
+class DropZoneWidget;
+class PanelHeader;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+class QStackedWidget;
+class QTabWidget;
+class ResourcesTab;
+
+class MediaLibraryPanel : public QWidget {
+  Q_OBJECT
+public:
+  explicit MediaLibraryPanel(QWidget *parent = nullptr);
+
+  void refreshAssets();
+  void setProxyPendingCount(int n);
+  void switchToProjectTab();
+  QString currentAssetId() const;
+
+signals:
+  void importRequested();
+  void importPaths(const QStringList &paths);
+  void assetSelected(const QString &id);
+  void assetDoubleClicked(const QString &id);
+  void recordingFinished(const QString &path);
+
+protected:
+  void dragEnterEvent(QDragEnterEvent *event) override;
+  void dragLeaveEvent(QDragLeaveEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
+
+private slots:
+  void onSearchChanged(const QString &text);
+  void onAssetSelectionChanged();
+  void onAssetDoubleClicked(QListWidgetItem *item);
+
+private:
+  void updateDropZoneMode();
+  void updateRowSelection();
+  static QString kindFromName(const QString &name);
+  static QString formatBytes(qint64 bytes);
+
+  PanelHeader *m_header = nullptr;
+  QTabWidget *m_tabs = nullptr;
+  QWidget *m_projectPage = nullptr;
+  QLineEdit *m_search = nullptr;
+  QListWidget *m_assets = nullptr;
+  DropZoneWidget *m_dropZone = nullptr;
+  ResourcesTab *m_resources = nullptr;
+  CapturePanel *m_capture = nullptr;
+  QString m_filter;
+  int m_proxyPending = 0;
+};

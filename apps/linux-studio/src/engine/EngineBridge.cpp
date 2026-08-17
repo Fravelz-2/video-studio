@@ -112,3 +112,7 @@ bool EngineBridge::openProject(const QString &projectId) {
   const QByteArray id = projectId.toUtf8();
   return studio_engine_open_project(id.constData()) == 0;
 }
+
+QString EngineBridge::listProjectsJson() {
+  return takeCString(studio_engine_list_projects_json());
+}

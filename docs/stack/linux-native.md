@@ -6,9 +6,9 @@ Offline desktop app: **Qt 6 C++** UI + **Rust** engine. Not the Next.js web app.
 
 Dependencies (examples):
 
-- Arch: `qt6-base qt6-tools cmake ninja rust ffmpeg`
-- Fedora: `qt6-qtbase-devel cmake ninja-build rust cargo ffmpeg`
-- Debian/Ubuntu: `qt6-base-dev cmake ninja-build cargo ffmpeg`
+- Arch: `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg`
+- Fedora: `qt6-qtbase-devel qt6-qtsvg-devel cmake ninja-build rust cargo ffmpeg`
+- Debian/Ubuntu: `qt6-base-dev libqt6svg6-dev cmake ninja-build cargo ffmpeg`
 
 ```bash
 cd apps/linux-studio
@@ -24,9 +24,13 @@ Logs: `~/.local/state/video-studio/jobs.jsonl`
 
 ```bash
 ./scripts/doctor.sh
+./scripts/setup-sidecars.sh   # pip: faster-whisper + opencv
 ./scripts/smoke-talking-head.sh   # Automate A
 ./scripts/smoke-long-clips.sh     # Automate C (review + resume)
 ```
+
+Sidecars Python (opcional): `apps/linux-studio/python/requirements.txt` o `setup-sidecars.sh`.
+Whisper es necesario para presets ASR; OpenCV mejora `auto-zoom`.
 
 Ayuda → Doctor (entorno) inside the app shows the same checks.
 
@@ -54,21 +58,62 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## Preview backend
 
-**Chosen: libmpv.** Embed via `MpvWidget`; audio PipeWire. Scrub uses proxy ~540p when ready. Theme: `resources/theme.qss`.
+**Chosen: libmpv.** Embed via `MpvWidget` inside `PreviewHost`; transport in `TransportBar`. Audio PipeWire. Scrub uses proxy ~540p when ready.
+
+## UI / design tokens
+
+Tokens alineados con `apps/web/src/app/globals.css`:
+
+| Token | Valor | Uso Qt |
+|-------|-------|--------|
+| `--panel` | `#121214` | `Theme::panel()`, QSS shell |
+| `--panel-elevated` | `#1a1a1e` | Transport bar, inputs |
+| `--accent` | `#a855f7` | Botones primarios, playhead |
+| `--accent-soft` | `#3b1f5c` | Rail activo, clips video |
+| `--audio` | `#22c55e` | Clips audio |
+| `--border` | `#2a2a30` | Separadores 1px |
+
+**Fuente:** Inter / Segoe UI / system-ui (QSS). Mono en timecodes: `QLabel#MonoLabel`.
+
+**Layout defaults** (persistidos en `timeline_json.ui` al guardar proyecto):
+
+| Región | Default | Rango |
+|--------|---------|-------|
+| Rail | 112px | fijo |
+| Catálogo | 340px | 260–520 |
+| Inspector | 300px | 240–480 |
+| Timeline altura | 360px | 180–640 |
+| Track row | 88px | fijo (paint) |
+
+**Tema:** `resources/theme.qss` + `src/ui/Theme.h` (paint timeline/canvas/mpv).
 
 ## Mapa web → Qt
 
 | Web | Qt |
 |-----|-----|
-| `StudioShell` | `MainWindow` + gaps + `StudioPanel` frames |
-| `ModuleNav` | Rail botones ES + Export accent |
-| `AutomatePanel` | `AutomatePanel` (presets, jobs, review) |
-| `TimelinePanel` | `TimelineWidget` + toolbar |
-| `PreviewPlayer` / `VideoCanvas` | `MpvWidget` + `CanvasOverlay` |
-| `InspectorPanel` | `InspectorPanel` |
-| Captions / Elements / … | `StudioSidePanels` |
-| `StatusBar` | `QStatusBar` (encoder, dirty, job) |
-| Tokens `globals.css` | `resources/theme.qss` |
+| `StudioShell` | `MainWindow` + `QSplitter` horizontal/vertical |
+| `ModuleNav` | `RailButton` + iconos SVG + Export accent |
+| `AutomatePanel` | `AutomatePanel` + `SectionFrame` / `JobCardWidget` |
+| `TimelinePanel` | `TimelineWidget` (labels sticky 144px) + toolbar toggle |
+| `PreviewPlayer` | `PreviewHost` + `TransportBar` + `MpvWidget` + `CanvasOverlay` |
+| `InspectorPanel` | `PanelHeader` + `InspectorPanel` |
+| Captions / Elementos / … | `StudioSidePanels` |
+| `StatusBar` | `StudioStatusBar` en `QStatusBar` |
+| Tokens `globals.css` | `Theme.h` + `resources/theme.qss` |
+
+## Checklist paridad visual (Qt)
+
+- [x] Rail 112px con iconos Lucide-style + logo SVG
+- [x] Tokens purple en timeline (clips, playhead diamante)
+- [x] Transport bar con play/pause circular, skip ±5s, loop, velocidad
+- [x] Automate en 5 secciones (Asset, Preset, Job, Cola, Revisión)
+- [x] Drop zone dashed en catálogo y Automate
+- [x] Splitters redimensionables con persistencia en proyecto
+- [x] Status bar segmentada (proyecto, guardado, jobs, encoder, proxies)
+- [x] Focus outline accent en controles
+- [ ] Tema claro (defer)
+- [ ] Thumbnails reales en catálogo (icono por proxy/master por ahora)
+- [ ] Geist embebido (Inter fallback)
 
 ## Instalación usuario
 
@@ -78,4 +123,4 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## CI / Release
 
-`scripts/build-release.sh` runs `cargo test --release` and CMake Release. Use the same script in branch CI.
+`scripts/build-release.sh` runs `cargo test --release` and CMake Release. GitHub Actions: `.github/workflows/linux-studio.yml`.

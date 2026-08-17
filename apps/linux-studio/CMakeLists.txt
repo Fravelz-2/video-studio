@@ -36,7 +36,7 @@ add_custom_command(
 )
 add_custom_target(studio_engine_rust DEPENDS "${STUDIO_ENGINE_SO}")
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
 
@@ -44,6 +44,35 @@ add_executable(video-studio
   src/main.cpp
   src/ui/MainWindow.cpp
   src/ui/MainWindow.h
+  src/ui/Theme.h
+  src/ui/IconHelper.cpp
+  src/ui/IconHelper.h
+  src/ui/IconButton.cpp
+  src/ui/IconButton.h
+  src/ui/RailButton.cpp
+  src/ui/RailButton.h
+  src/ui/PanelHeader.cpp
+  src/ui/PanelHeader.h
+  src/ui/DropZoneWidget.cpp
+  src/ui/DropZoneWidget.h
+  src/ui/MediaLibraryPanel.cpp
+  src/ui/MediaLibraryPanel.h
+  src/ui/MediaAssetRowWidget.cpp
+  src/ui/MediaAssetRowWidget.h
+  src/ui/ResourcesTab.cpp
+  src/ui/ResourcesTab.h
+  src/ui/LibraryScanner.cpp
+  src/ui/LibraryScanner.h
+  src/ui/SectionFrame.cpp
+  src/ui/SectionFrame.h
+  src/ui/JobCardWidget.cpp
+  src/ui/JobCardWidget.h
+  src/ui/PreviewHost.cpp
+  src/ui/PreviewHost.h
+  src/ui/TransportBar.cpp
+  src/ui/TransportBar.h
+  src/ui/StudioStatusBar.cpp
+  src/ui/StudioStatusBar.h
   src/engine/EngineBridge.cpp
   src/engine/EngineBridge.h
   src/preview/MpvWidget.cpp
@@ -68,6 +97,8 @@ add_executable(video-studio
   src/ui/ProjectsDialog.h
   src/ui/ExportDialog.cpp
   src/ui/ExportDialog.h
+  src/ui/ExportWorker.cpp
+  src/ui/ExportWorker.h
   resources/resources.qrc
 )
 
@@ -82,6 +113,8 @@ target_include_directories(video-studio PRIVATE
 target_link_libraries(video-studio PRIVATE
   Qt6::Widgets
   Qt6::OpenGLWidgets
+  Qt6::Svg
+  Qt6::SvgWidgets
   ${MPV_LIBRARIES}
   "${STUDIO_ENGINE_SO}"
   dl

@@ -1,8 +1,10 @@
 //! Pipeline engine + C ABI for Qt shell.
 
-mod steps;
 mod clips;
+mod encode;
+mod paths;
 mod proc;
+mod steps;
 
 use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, PresetId, ProjectMeta};
@@ -10,7 +12,7 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use thiserror::Error;
 use uuid::Uuid;
@@ -45,7 +47,8 @@ impl ImportMode {
 }
 
 pub struct Engine {
-    db: StudioDb,
+    db: Arc<Mutex<StudioDb>>,
+    data_root: PathBuf,
 }
 
 impl Engine {
@@ -57,23 +60,43 @@ impl Engine {
             let _ = std::fs::remove_dir_all(&tmp);
             let _ = std::fs::create_dir_all(&tmp);
         }
-        Ok(Self {
-            db: StudioDb::open(root)?,
-        })
+        Self::open(root)
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, EngineError> {
+        let db = StudioDb::open(path)?;
+        let data_root = db.root().to_path_buf();
         Ok(Self {
-            db: StudioDb::open(path)?,
+            db: Arc::new(Mutex::new(db)),
+            data_root,
         })
     }
 
+    pub fn from_db(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) -> Self {
+        Self { db, data_root }
+    }
+
+    pub fn db_arc(&self) -> Arc<Mutex<StudioDb>> {
+        self.db.clone()
+    }
+
+    fn with_db<T>(
+        &self,
+        f: impl FnOnce(&StudioDb) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let guard = self
+            .db
+            .lock()
+            .map_err(|_| EngineError::Msg("db lock poisoned".into()))?;
+        f(&guard)
+    }
+
     pub fn data_root(&self) -> &Path {
-        self.db.root()
+        &self.data_root
     }
 
     pub fn latest_project(&self) -> Result<Option<(String, String)>, EngineError> {
-        Ok(self.db.latest_project_id()?)
+        self.with_db(|db| Ok(db.latest_project_id()?))
     }
 
     pub fn create_project(&self, name: &str) -> Result<ProjectMeta, EngineError> {
@@ -81,13 +104,16 @@ impl Engine {
         if !name.trim().is_empty() {
             meta.name = name.trim().to_string();
         }
-        self.db.insert_project(
-            &meta.id,
-            &meta.name,
-            meta.width,
-            meta.height,
-            meta.fps,
-        )?;
+        self.with_db(|db| {
+            db.insert_project(
+                &meta.id,
+                &meta.name,
+                meta.width,
+                meta.height,
+                meta.fps,
+            )?;
+            Ok(())
+        })?;
         Ok(meta)
     }
 
@@ -111,7 +137,7 @@ impl Engine {
             .unwrap_or("media.bin")
             .to_string();
         let id = Uuid::new_v4().to_string();
-        let dest_dir = self.db.root().join("uploads").join(project_id);
+        let dest_dir = self.data_root.join("uploads").join(project_id);
         std::fs::create_dir_all(&dest_dir)?;
         let dest = dest_dir.join(format!("{id}_{original_name}"));
 
@@ -144,24 +170,30 @@ impl Engine {
             proxy_path: None,
             bytes: meta.len(),
         };
-        self.db.insert_asset(
-            &asset.id,
-            project_id,
-            &asset.original_name,
-            &asset.master_path,
-            None,
-            asset.bytes,
-        )?;
+        self.with_db(|db| {
+            db.insert_asset(
+                &asset.id,
+                project_id,
+                &asset.original_name,
+                &asset.master_path,
+                None,
+                asset.bytes,
+            )?;
+            Ok(())
+        })?;
         Ok((asset, mode))
     }
 
-    /// Generate ~540p H.264 proxy with ffmpeg.
+    /// Generate ~540p H.264 proxy with ffmpeg (DB lock only for metadata).
     pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
-        let Some((_, _, master, _, _)) = self.db.get_asset(asset_id)? else {
-            return Err(EngineError::Msg("asset not found".into()));
-        };
+        let master = self.with_db(|db| {
+            let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
+                return Err(EngineError::Msg("asset not found".into()));
+            };
+            Ok(master)
+        })?;
         let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
-        let out_dir = self.db.root().join("proxies");
+        let out_dir = self.data_root.join("proxies");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{asset_id}.mp4"));
         let status = Command::new(&ffmpeg)
@@ -185,54 +217,46 @@ impl Engine {
         if !status.success() {
             return Err(EngineError::Msg(format!("ffmpeg proxy failed: {status}")));
         }
-        self.db
-            .set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+        self.with_db(|db| {
+            db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+            Ok(())
+        })?;
         Ok(out)
     }
 
     pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
-        let Some((_, _, master, proxy, _)) = self.db.get_asset(asset_id)? else {
-            return Err(EngineError::Msg("asset not found".into()));
-        };
-        if let Some(p) = proxy {
-            return Ok(PathBuf::from(p));
-        }
-        Ok(PathBuf::from(master))
+        self.with_db(|db| {
+            let Some((_, _, master, proxy, _)) = db.get_asset(asset_id)? else {
+                return Err(EngineError::Msg("asset not found".into()));
+            };
+            if let Some(p) = proxy {
+                return Ok(PathBuf::from(p));
+            }
+            Ok(PathBuf::from(master))
+        })
     }
 
     pub fn list_assets_json(&self, project_id: &str) -> Result<String, EngineError> {
-        let rows = self.db.list_assets(project_id)?;
-        let items: Vec<_> = rows
-            .into_iter()
-            .map(|(id, name, master, proxy, bytes)| {
-                serde_json::json!({
-                    "id": id,
-                    "original_name": name,
-                    "master_path": master,
-                    "proxy_path": proxy,
-                    "bytes": bytes,
+        self.with_db(|db| {
+            let rows = db.list_assets(project_id)?;
+            let items: Vec<_> = rows
+                .into_iter()
+                .map(|(id, name, master, proxy, bytes)| {
+                    serde_json::json!({
+                        "id": id,
+                        "original_name": name,
+                        "master_path": master,
+                        "proxy_path": proxy,
+                        "bytes": bytes,
+                    })
                 })
-            })
-            .collect();
-        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+                .collect();
+            Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+        })
     }
 
     pub fn detect_hw_encoder(&self) -> String {
-        let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
-        let out = Command::new(&ffmpeg)
-            .args(["-hide_banner", "-encoders"])
-            .output();
-        let Ok(out) = out else {
-            return "libx264".into();
-        };
-        let text = String::from_utf8_lossy(&out.stdout);
-        if text.contains("h264_nvenc") {
-            "h264_nvenc".into()
-        } else if text.contains("h264_vaapi") {
-            "h264_vaapi".into()
-        } else {
-            "libx264".into()
-        }
+        encode::detect_hw_encoder()
     }
 
     pub fn run_preset_mvp(
@@ -244,31 +268,12 @@ impl Engine {
         let _ = project_id;
         let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
         let encoder = self.detect_hw_encoder();
-        let out_dir = self.db.root().join("exports");
+        let out_dir = self.data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{}_{}.mp4", preset.as_str(), asset.id));
 
         let mut args: Vec<String> = vec!["-y".into(), "-i".into(), asset.master_path.clone()];
-        match encoder.as_str() {
-            "h264_nvenc" => {
-                args.extend([
-                    "-c:v".into(),
-                    "h264_nvenc".into(),
-                    "-preset".into(),
-                    "p4".into(),
-                ]);
-            }
-            _ => {
-                args.extend([
-                    "-c:v".into(),
-                    "libx264".into(),
-                    "-preset".into(),
-                    "veryfast".into(),
-                    "-crf".into(),
-                    "23".into(),
-                ]);
-            }
-        }
+        encode::push_video_encode_args(&mut args, &encoder);
         args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
         args.push(out.to_string_lossy().into_owned());
 
@@ -299,20 +304,26 @@ impl Engine {
             "language": language,
             "steps": preset.steps(),
         });
-        self.db.insert_job(
-            &id,
-            project_id,
-            preset.as_str(),
-            &payload.to_string(),
-        )?;
-        self.db.insert_job_steps(&id, preset.steps())?;
+        self.with_db(|db| {
+            db.insert_job(
+                &id,
+                project_id,
+                preset.as_str(),
+                &payload.to_string(),
+            )?;
+            db.insert_job_steps(&id, preset.steps())?;
+            Ok(())
+        })?;
         Ok(id)
     }
 
     pub fn process_one_job(&self) -> Result<Option<String>, EngineError> {
-        let Some((job_id, project_id, preset, payload)) = self.db.claim_next_job()? else {
+        let Some((job_id, project_id, preset, payload)) =
+            self.with_db(|db| Ok(db.claim_next_job()?))?
+        else {
             return Ok(None);
         };
+        let data_root = self.data_root.clone();
         let t0 = std::time::Instant::now();
         let payload: serde_json::Value =
             serde_json::from_str(&payload).unwrap_or_else(|_| serde_json::json!({}));
@@ -328,11 +339,14 @@ impl Engine {
             .to_string();
 
         let result = (|| -> Result<serde_json::Value, EngineError> {
-            let Some((_, _, master, _, _)) = self.db.get_asset(&asset_id)? else {
-                return Err(EngineError::Msg("asset missing".into()));
-            };
+            let master = self.with_db(|db| {
+                let Some((_, _, master, _, _)) = db.get_asset(&asset_id)? else {
+                    return Err(EngineError::Msg("asset missing".into()));
+                };
+                Ok(master)
+            })?;
             let master = PathBuf::from(master);
-            let work = self.db.root().join("tmp").join(&job_id);
+            let work = data_root.join("tmp").join(&job_id);
             std::fs::create_dir_all(&work)?;
             let mut current = master.clone();
             let step_keys: Vec<String> = payload
@@ -347,15 +361,15 @@ impl Engine {
 
             let n = step_keys.len().max(1) as f64;
             for (i, step) in step_keys.iter().enumerate() {
-                // cancel check
-                if let Some((st, _)) = self.db.job_status(&job_id)? {
-                    if st == "cancelled" {
-                        return Err(EngineError::Msg("cancelled".into()));
-                    }
+                if self.job_status(&job_id)?.as_ref().map(|(s, _)| s.as_str()) == Some("cancelled")
+                {
+                    return Err(EngineError::Msg("cancelled".into()));
                 }
-                self.db
-                    .update_job(&job_id, "running", (i as f64) / n, None)?;
-                let _ = self.db.update_job_step(&job_id, step, "running", None);
+                self.with_db(|db| {
+                    db.update_job(&job_id, "running", (i as f64) / n, None)?;
+                    let _ = db.update_job_step(&job_id, step, "running", None);
+                    Ok(())
+                })?;
 
                 match step.as_str() {
                     "probe" => {
@@ -385,14 +399,17 @@ impl Engine {
                     "transcribe" => {
                         let script = sidecar_transcribe_path();
                         let words = steps::transcribe_sidecar(&current, &language, &script)?;
-                        let _ = project_id;
                         let tid = Uuid::new_v4().to_string();
-                        self.db.connection().execute(
-                            "INSERT INTO transcripts (id, project_id, asset_id, words_json) VALUES (?1, ?2, ?3, ?4)",
-                            rusqlite::params![tid, project_id, asset_id, words.to_string()],
-                        ).map_err(|e| EngineError::Msg(e.to_string()))?;
+                        let words_s = words.to_string();
+                        self.with_db(|db| {
+                            db.connection().execute(
+                                "INSERT INTO transcripts (id, project_id, asset_id, words_json) VALUES (?1, ?2, ?3, ?4)",
+                                rusqlite::params![tid, project_id, asset_id, words_s],
+                            ).map_err(|e| EngineError::Msg(e.to_string()))?;
+                            Ok(())
+                        })?;
                         std::fs::write(work.join("words.json"), words.to_string())?;
-                        clips::write_srt_stub(&words.to_string(), &work.join("captions.srt"))?;
+                        clips::words_to_srt(&words.to_string(), &work.join("captions.srt"))?;
                     }
                     "burn-captions" => {
                         let srt = work.join("captions.srt");
@@ -433,33 +450,37 @@ impl Engine {
                             "source": current.to_string_lossy(),
                             "work": work.to_string_lossy(),
                         });
-                        let _ = self.db.update_job_step(&job_id, step, "done", None);
-                        self.db.update_job(
-                            &job_id,
-                            "awaiting_review",
-                            (i as f64 + 0.5) / n,
-                            Some(&pack.to_string()),
-                        )?;
+                        let _ = self.with_db(|db| {
+                            db.update_job_step(&job_id, step, "done", None)?;
+                            db.update_job(
+                                &job_id,
+                                "awaiting_review",
+                                (i as f64 + 0.5) / n,
+                                Some(&pack.to_string()),
+                            )?;
+                            Ok(())
+                        })?;
                         return Ok(pack);
                     }
                     "fit-vertical" => {
                         let out = work.join("vertical.mp4");
-                        clips::fit_vertical(&current, &out)?;
+                        let face_meta = work.join("face.json");
+                        let _ = clips::fit_vertical(&current, &out, Some(&face_meta))?;
                         if out.is_file() {
                             current = out;
                         }
                     }
                     "thumbnail" => {
-                        let out = self.db.root().join("thumbs").join(format!("{job_id}.jpg"));
-                        let _ = std::fs::create_dir_all(out.parent().unwrap_or(self.db.root()));
+                        let out = data_root.join("thumbs").join(format!("{job_id}.jpg"));
+                        let _ = std::fs::create_dir_all(out.parent().unwrap_or(&data_root));
                         if clips::extract_thumbnail(&current, 1.0, &out).is_ok() {
-                            let dest = self.db.root().join("exports").join(format!("{preset}_{job_id}.jpg"));
-                            let _ = std::fs::create_dir_all(dest.parent().unwrap_or(self.db.root()));
+                            let dest = data_root.join("exports").join(format!("{preset}_{job_id}.jpg"));
+                            let _ = std::fs::create_dir_all(dest.parent().unwrap_or(&data_root));
                             let _ = std::fs::copy(&out, &dest);
                         }
                     }
                     "bed-music" => {
-                        let music = self.db.root().join("music").join("bed.mp3");
+                        let music = data_root.join("music").join("bed.mp3");
                         let out = work.join("with_bed.m4a");
                         clips::mix_bed_music(&current, &music, &out, -18.0)?;
                         if out.is_file() {
@@ -471,8 +492,8 @@ impl Engine {
                             .unwrap_or_else(|_| r#"{"words":[]}"#.into());
                         let copy_path = work.join("copy.json");
                         clips::write_copy_json(&words, &copy_path)?;
-                        let dest = self.db.root().join("exports").join(format!("{preset}_{job_id}_copy.json"));
-                        let _ = std::fs::create_dir_all(dest.parent().unwrap_or(self.db.root()));
+                        let dest = data_root.join("exports").join(format!("{preset}_{job_id}_copy.json"));
+                        let _ = std::fs::create_dir_all(dest.parent().unwrap_or(&data_root));
                         let _ = std::fs::copy(&copy_path, &dest);
                     }
                     "noise-reduce" => {
@@ -484,14 +505,15 @@ impl Engine {
                     }
                     "auto-zoom" => {
                         let out = work.join("zoomed.mp4");
-                        clips::light_zoom(&current, &out)?;
+                        let face_meta = work.join("face.json");
+                        clips::light_zoom(&current, &out, Some(&face_meta))?;
                         if out.is_file() {
                             current = out;
                         }
                     }
                     "export" => {
                         let enc = self.detect_hw_encoder();
-                        let out_dir = self.db.root().join("exports");
+                        let out_dir = data_root.join("exports");
                         std::fs::create_dir_all(&out_dir)?;
                         let mut out = out_dir.join(format!("{preset}_{job_id}.mp4"));
                         if current.extension().and_then(|e| e.to_str()) == Some("m4a") {
@@ -515,65 +537,86 @@ impl Engine {
                         }
                         let zip = out_dir.join(format!("{preset}_{job_id}.zip"));
                         let _ = clips::zip_pack(&pack_files, &zip);
-                        let _ = self.db.update_job_step(&job_id, step, "done", None);
+                        let ttfps_sec = t0.elapsed().as_secs_f64();
+                        let _ = self.with_db(|db| {
+                            db.update_job_step(&job_id, step, "done", None)?;
+                            Ok(())
+                        })?;
                         return Ok(serde_json::json!({
                             "output": out.to_string_lossy(),
                             "encoder": enc,
                             "zip": zip.to_string_lossy(),
+                            "stats": { "ttfpsSec": ttfps_sec },
                         }));
                     }
                     _ => {
                         // Unknown step: skip honestly (not a fake .done).
                     }
                 }
-                let _ = self.db.update_job_step(&job_id, step, "done", None);
+                let _ = self.with_db(|db| {
+                    db.update_job_step(&job_id, step, "done", None)?;
+                    Ok(())
+                })?;
             }
             Ok(serde_json::json!({"ok": true, "working": current.to_string_lossy()}))
         })();
 
         match result {
             Ok(v) => {
-                if let Some((st, _)) = self.db.job_status(&job_id)? {
-                    if st == "awaiting_review" {
-                        return Ok(Some(job_id));
-                    }
+                if self.job_status(&job_id)?.as_ref().map(|(s, _)| s.as_str())
+                    == Some("awaiting_review")
+                {
+                    return Ok(Some(job_id));
                 }
-                self.db
-                    .update_job(&job_id, "done", 1.0, Some(&v.to_string()))?;
+                self.with_db(|db| {
+                    let mut result = v;
+                    if result.get("stats").is_none() {
+                        if let Some(obj) = result.as_object_mut() {
+                            obj.insert(
+                                "stats".into(),
+                                serde_json::json!({ "ttfpsSec": t0.elapsed().as_secs_f64() }),
+                            );
+                        }
+                    }
+                    db.update_job(&job_id, "done", 1.0, Some(&result.to_string()))?;
+                    Ok(())
+                })?;
                 append_job_log(serde_json::json!({
                     "job_id": job_id,
                     "preset": preset,
                     "status": "done",
+                    "ttfpsSec": t0.elapsed().as_secs_f64(),
                     "ttps_ms": t0.elapsed().as_millis(),
                 }));
-                let _ = std::fs::remove_dir_all(self.db.root().join("tmp").join(&job_id));
+                let _ = std::fs::remove_dir_all(data_root.join("tmp").join(&job_id));
                 Ok(Some(job_id))
             }
-            Err(e) if e.to_string() == "cancelled" => {
-                Ok(Some(job_id))
-            }
+            Err(e) if e.to_string() == "cancelled" => Ok(Some(job_id)),
             Err(e) => {
-                if let Ok(Some((st, _))) = self.db.job_status(&job_id) {
-                    if st == "cancelled" {
-                        return Ok(Some(job_id));
-                    }
+                if self.job_status(&job_id)?.as_ref().map(|(s, _)| s.as_str())
+                    == Some("cancelled")
+                {
+                    return Ok(Some(job_id));
                 }
                 let err_s = e.to_string();
-                let _ = self.db.connection().execute(
-                    "UPDATE job_steps SET status = 'failed', error = ?1 WHERE job_id = ?2 AND status = 'running'",
-                    rusqlite::params![err_s, job_id],
-                );
+                self.with_db(|db| {
+                    let _ = db.connection().execute(
+                        "UPDATE job_steps SET status = 'failed', error = ?1 WHERE job_id = ?2 AND status = 'running'",
+                        rusqlite::params![err_s, job_id],
+                    );
+                    db.update_job(
+                        &job_id,
+                        "failed",
+                        1.0,
+                        Some(&serde_json::json!({"error": err_s}).to_string()),
+                    )?;
+                    Ok(())
+                })?;
                 append_job_log(serde_json::json!({
                     "job_id": job_id,
                     "status": "failed",
                     "error": err_s,
                 }));
-                self.db.update_job(
-                    &job_id,
-                    "failed",
-                    1.0,
-                    Some(&serde_json::json!({"error": err_s}).to_string()),
-                )?;
                 Ok(Some(job_id))
             }
         }
@@ -618,7 +661,7 @@ impl Engine {
             if !status.success() {
                 return Err(EngineError::Msg("segment trim failed".into()));
             }
-            lines.push_str(&format!("file '{}'\n", seg.display()));
+            lines.push_str(&paths::concat_file_line(&seg));
         }
         std::fs::write(&list, lines)?;
         let status = crate::proc::run_status({
@@ -645,21 +688,28 @@ impl Engine {
 
     pub fn cancel_job(&self, id: &str) -> Result<(), EngineError> {
         crate::proc::kill_tracked();
-        self.db.cancel_job(id)?;
+        self.with_db(|db| {
+            db.cancel_job(id)?;
+            Ok(())
+        })?;
         Ok(())
     }
 
     pub fn retry_job(&self, id: &str) -> Result<(), EngineError> {
-        if !self.db.retry_job(id)? {
+        let ok = self.with_db(|db| Ok(db.retry_job(id)?))?;
+        if !ok {
             return Err(EngineError::Msg("job no se puede reintentar".into()));
         }
         Ok(())
     }
 
     pub fn resume_review(&self, job_id: &str, clips_json: &str) -> Result<String, EngineError> {
-        let Some((_, _, preset, status, _, _, result_json)) = self.db.get_job(job_id)? else {
-            return Err(EngineError::Msg("job not found".into()));
-        };
+        let (preset, status, result_json) = self.with_db(|db| {
+            let Some((_, _, preset, status, _, _, result_json)) = db.get_job(job_id)? else {
+                return Err(EngineError::Msg("job not found".into()));
+            };
+            Ok((preset, status, result_json))
+        })?;
         if status != "awaiting_review" {
             return Err(EngineError::Msg("job no está en revisión".into()));
         }
@@ -677,7 +727,7 @@ impl Engine {
         }
         let selected: Vec<serde_json::Value> = serde_json::from_str(clips_json)
             .map_err(|e| EngineError::Msg(e.to_string()))?;
-        let out_dir = self.db.root().join("exports");
+        let out_dir = self.data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
         let mut pack_files = Vec::new();
         let mut n = 0usize;
@@ -703,9 +753,11 @@ impl Engine {
             "zip": zip.to_string_lossy(),
             "output": pack_files.first().map(|p| p.to_string_lossy()).unwrap_or_default(),
         });
-        self.db
-            .update_job(job_id, "done", 1.0, Some(&pack.to_string()))?;
-        let _ = std::fs::remove_dir_all(self.db.root().join("tmp").join(job_id));
+        self.with_db(|db| {
+            db.update_job(job_id, "done", 1.0, Some(&pack.to_string()))?;
+            Ok(())
+        })?;
+        let _ = std::fs::remove_dir_all(self.data_root.join("tmp").join(job_id));
         append_job_log(serde_json::json!({
             "job_id": job_id,
             "status": "done",
@@ -716,22 +768,25 @@ impl Engine {
     }
 
     pub fn save_project(&self, project_id: &str, timeline_json: &str) -> Result<(), EngineError> {
-        self.db.save_timeline(project_id, timeline_json)?;
+        self.with_db(|db| {
+            db.save_timeline(project_id, timeline_json)?;
+            Ok(())
+        })?;
         Ok(())
     }
 
     pub fn load_project(&self, project_id: &str) -> Result<String, EngineError> {
-        Ok(self.db.load_timeline(project_id)?)
+        self.with_db(|db| Ok(db.load_timeline(project_id)?))
     }
 
     pub fn latest_captions(&self, project_id: &str) -> Result<String, EngineError> {
-        if let Some(words) = self.db.latest_transcript(project_id)? {
-            let tmp = self.db.root().join("tmp").join("latest.srt");
-            let _ = std::fs::create_dir_all(tmp.parent().unwrap_or(self.db.root()));
-            clips::write_srt_stub(&words, &tmp)?;
+        if let Some(words) = self.with_db(|db| Ok(db.latest_transcript(project_id)?))? {
+            let tmp = self.data_root.join("tmp").join("latest.srt");
+            let _ = std::fs::create_dir_all(tmp.parent().unwrap_or(&self.data_root));
+            clips::words_to_srt(&words, &tmp)?;
             return Ok(std::fs::read_to_string(tmp).unwrap_or_default());
         }
-        let dir = self.db.root().join("exports");
+        let dir = self.data_root.join("exports");
         let mut srts: Vec<_> = std::fs::read_dir(&dir)
             .ok()
             .into_iter()
@@ -757,7 +812,8 @@ impl Engine {
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
         let clips_v = v.get("clips").and_then(|c| c.as_array()).cloned().unwrap_or_default();
         let mut files: Vec<PathBuf> = Vec::new();
-        let work = self.db.root().join("tmp").join(format!("studio-export-{}", Uuid::new_v4()));
+        let data_root = self.data_root.clone();
+        let work = data_root.join("tmp").join(format!("studio-export-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&work)?;
         for (i, c) in clips_v.iter().enumerate() {
             let track = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
@@ -780,10 +836,10 @@ impl Engine {
         let list = work.join("list.txt");
         let mut lines = String::new();
         for f in &files {
-            lines.push_str(&format!("file '{}'\n", f.display()));
+            lines.push_str(&paths::concat_file_line(f));
         }
         std::fs::write(&list, lines)?;
-        let out_dir = self.db.root().join("exports");
+        let out_dir = data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
         let enc = self.detect_hw_encoder();
@@ -798,16 +854,9 @@ impl Engine {
             "0",
             "-i",
             list.to_str().unwrap_or(""),
-            "-vf",
-            &vf,
         ]);
-        match enc.as_str() {
-            "h264_nvenc" => {
-                cmd.args(["-c:v", "h264_nvenc", "-preset", "p4"]);
-            }
-            _ => {
-                cmd.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]);
-            }
+        for arg in encode::video_encode_args(&enc, Some(&vf)) {
+            cmd.arg(arg);
         }
         cmd.args(["-c:a", "aac", "-b:a", "128k"]);
         if !captions_srt.trim().is_empty() {
@@ -852,7 +901,7 @@ impl Engine {
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
-        let music_dir = self.db.root().join("music");
+        let music_dir = self.data_root.join("music");
         let music = std::fs::read_dir(&music_dir)
             .ok()
             .map(|d| {
@@ -872,61 +921,69 @@ impl Engine {
             "face": face,
             "music": music,
             "encoder": self.detect_hw_encoder(),
-            "data_root": self.db.root().to_string_lossy(),
+            "data_root": self.data_root.to_string_lossy(),
             "state_dir": state_dir().to_string_lossy(),
         })
         .to_string()
     }
 
     pub fn job_status(&self, id: &str) -> Result<Option<(String, f64)>, EngineError> {
-        Ok(self.db.job_status(id)?)
+        self.with_db(|db| Ok(db.job_status(id)?))
     }
 
     pub fn job_detail_json(&self, id: &str) -> Result<serde_json::Value, EngineError> {
-        let Some((_, _, _, status, progress, _, result_json)) = self.db.get_job(id)? else {
-            return Err(EngineError::Msg("job not found".into()));
-        };
-        let steps: serde_json::Value =
-            serde_json::from_str(&self.db.job_steps_json(id)?).unwrap_or(serde_json::json!([]));
-        let parsed = result_json
-            .as_deref()
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-            .unwrap_or(serde_json::Value::Null);
-        let step = steps
-            .as_array()
-            .and_then(|a| {
-                a.iter()
-                    .find(|s| s.get("status") == Some(&serde_json::json!("running")))
-                    .or_else(|| {
-                        a.iter()
-                            .rev()
-                            .find(|s| s.get("status") == Some(&serde_json::json!("done")))
-                    })
-            })
-            .and_then(|s| s.get("key").cloned())
-            .unwrap_or(serde_json::json!(""));
-        let error = parsed.get("error").cloned().unwrap_or(serde_json::Value::Null);
-        Ok(serde_json::json!({
-            "status": status,
-            "progress": progress,
-            "step": step,
-            "steps": steps,
-            "error": error,
-            "result": parsed,
-        }))
+        self.with_db(|db| {
+            let Some((_, _, _, status, progress, _, result_json)) = db.get_job(id)? else {
+                return Err(EngineError::Msg("job not found".into()));
+            };
+            let steps: serde_json::Value =
+                serde_json::from_str(&db.job_steps_json(id)?).unwrap_or(serde_json::json!([]));
+            let parsed = result_json
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                .unwrap_or(serde_json::Value::Null);
+            let step = steps
+                .as_array()
+                .and_then(|a| {
+                    a.iter()
+                        .find(|s| s.get("status") == Some(&serde_json::json!("running")))
+                        .or_else(|| {
+                            a.iter()
+                                .rev()
+                                .find(|s| s.get("status") == Some(&serde_json::json!("done")))
+                        })
+                })
+                .and_then(|s| s.get("key").cloned())
+                .unwrap_or(serde_json::json!(""));
+            let error = parsed.get("error").cloned().unwrap_or(serde_json::Value::Null);
+            Ok(serde_json::json!({
+                "status": status,
+                "progress": progress,
+                "step": step,
+                "steps": steps,
+                "error": error,
+                "result": parsed,
+            }))
+        })
     }
 
     pub fn list_jobs_json(&self, project_id: &str) -> Result<String, EngineError> {
-        Ok(self.db.list_jobs_json(project_id)?)
+        self.with_db(|db| Ok(db.list_jobs_json(project_id)?))
     }
 
-    pub fn start_job_worker_background() {
-        thread::spawn(|| loop {
-            let did = with_engine(|st| st.engine.process_one_job());
-            match did {
-                Some(Some(_)) => {}
-                Some(None) => thread::sleep(std::time::Duration::from_millis(400)),
-                None => thread::sleep(std::time::Duration::from_millis(800)),
+    pub fn list_projects_json(&self) -> Result<String, EngineError> {
+        self.with_db(|db| Ok(db.list_projects_json()?))
+    }
+
+    pub fn start_job_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+        thread::spawn(move || {
+            let engine = Engine::from_db(db, data_root);
+            loop {
+                match engine.process_one_job() {
+                    Ok(Some(_)) => {}
+                    Ok(None) => thread::sleep(std::time::Duration::from_millis(400)),
+                    Err(_) => thread::sleep(std::time::Duration::from_millis(800)),
+                }
             }
         });
     }
@@ -936,12 +993,20 @@ fn sidecar_transcribe_path() -> PathBuf {
     if let Ok(p) = std::env::var("STUDIO_TRANSCRIBE_PY") {
         return PathBuf::from(p);
     }
-    // Relative to data root sibling: apps/linux-studio/python/transcribe.py when running from repo
     let candidates = [
         PathBuf::from("python/transcribe.py"),
         PathBuf::from("apps/linux-studio/python/transcribe.py"),
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/transcribe.py"),
+        PathBuf::from("/usr/local/share/video-studio/python/transcribe.py"),
+        PathBuf::from("/usr/share/video-studio/python/transcribe.py"),
     ];
+    if let Ok(home) = std::env::var("HOME") {
+        let user = PathBuf::from(home)
+            .join(".local/share/video-studio/python/transcribe.py");
+        if user.is_file() {
+            return user;
+        }
+    }
     for c in candidates {
         if c.is_file() {
             return c;
@@ -981,12 +1046,13 @@ fn append_job_log(event: serde_json::Value) {
 
 // --- C ABI for Qt -----------------------------------------------------------
 
-struct EngineState {
-    engine: Engine,
-    current_project: Option<String>,
+struct GlobalState {
+    db: Arc<Mutex<StudioDb>>,
+    data_root: PathBuf,
 }
 
-static STATE: Mutex<Option<EngineState>> = Mutex::new(None);
+static STATE: Mutex<Option<GlobalState>> = Mutex::new(None);
+static CURRENT_PROJECT: Mutex<Option<String>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static PROXY_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -996,10 +1062,29 @@ fn set_last_error(msg: impl Into<String>) {
     }
 }
 
-fn with_engine<T>(f: impl FnOnce(&mut EngineState) -> Result<T, EngineError>) -> Option<T> {
-    let mut g = STATE.lock().ok()?;
-    let st = g.as_mut()?;
-    match f(st) {
+fn global_db() -> Option<(Arc<Mutex<StudioDb>>, PathBuf)> {
+    let g = STATE.lock().ok()?;
+    let st = g.as_ref()?;
+    Some((st.db.clone(), st.data_root.clone()))
+}
+
+fn engine_from_global() -> Option<Engine> {
+    global_db().map(|(db, root)| Engine::from_db(db, root))
+}
+
+fn current_project_id() -> Option<String> {
+    CURRENT_PROJECT.lock().ok()?.clone()
+}
+
+fn set_current_project(id: Option<String>) {
+    if let Ok(mut g) = CURRENT_PROJECT.lock() {
+        *g = id;
+    }
+}
+
+fn with_engine<T>(f: impl FnOnce(&Engine) -> Result<T, EngineError>) -> Option<T> {
+    let engine = engine_from_global()?;
+    match f(&engine) {
         Ok(v) => Some(v),
         Err(e) => {
             set_last_error(e.to_string());
@@ -1016,7 +1101,7 @@ fn to_cstring(s: impl AsRef<str>) -> *mut c_char {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_version() -> *const c_char {
-    static V: &str = "0.1.0\0";
+    static V: &str = "0.2.0\0";
     V.as_ptr() as *const c_char
 }
 
@@ -1045,13 +1130,13 @@ pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
 pub extern "C" fn studio_engine_init() -> i32 {
     match Engine::open_default() {
         Ok(eng) => {
+            let db = eng.db_arc();
+            let data_root = eng.data_root().to_path_buf();
+            let current_project = eng.latest_project().ok().flatten().map(|(id, _)| id);
+            set_current_project(current_project);
             if let Ok(mut g) = STATE.lock() {
-                let current_project = eng.latest_project().ok().flatten().map(|(id, _)| id);
-                *g = Some(EngineState {
-                    engine: eng,
-                    current_project,
-                });
-                Engine::start_job_worker_background();
+                *g = Some(GlobalState { db: db.clone(), data_root: data_root.clone() });
+                Engine::start_job_worker_background(db, data_root);
                 0
             } else {
                 set_last_error("engine lock poisoned");
@@ -1067,14 +1152,14 @@ pub extern "C" fn studio_engine_init() -> i32 {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_hw_encoder() -> *mut c_char {
-    with_engine(|st| Ok(st.engine.detect_hw_encoder()))
+    with_engine(|eng| Ok(eng.detect_hw_encoder()))
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
 pub extern "C" fn studio_engine_data_root() -> *mut c_char {
-    with_engine(|st| Ok(st.engine.data_root().to_string_lossy().into_owned()))
+    with_engine(|eng| Ok(eng.data_root().to_string_lossy().into_owned()))
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
@@ -1088,9 +1173,9 @@ pub extern "C" fn studio_engine_create_project(name: *const c_char) -> *mut c_ch
             CStr::from_ptr(name).to_str().unwrap_or("")
         }
     };
-    with_engine(|st| {
-        let p = st.engine.create_project(name)?;
-        st.current_project = Some(p.id.clone());
+    with_engine(|eng| {
+        let p = eng.create_project(name)?;
+        set_current_project(Some(p.id.clone()));
         Ok(p.id)
     })
     .map(to_cstring)
@@ -1099,12 +1184,7 @@ pub extern "C" fn studio_engine_create_project(name: *const c_char) -> *mut c_ch
 
 #[no_mangle]
 pub extern "C" fn studio_engine_current_project() -> *mut c_char {
-    with_engine(|st| {
-        Ok(st
-            .current_project
-            .clone()
-            .unwrap_or_default())
-    })
+    with_engine(|_| Ok(current_project_id().unwrap_or_default()))
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
 }
@@ -1122,14 +1202,9 @@ pub extern "C" fn studio_engine_import_file(
         }
         CStr::from_ptr(path).to_str().unwrap_or("")
     };
-    let result = with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        let (asset, mode) =
-            st.engine
-                .import_master(&pid, Path::new(path), prefer_copy != 0)?;
+    let result = with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        let (asset, mode) = eng.import_master(&pid, Path::new(path), prefer_copy != 0)?;
         let asset_id = asset.id.clone();
         Ok((asset_id, mode.as_str().to_string()))
     });
@@ -1137,17 +1212,14 @@ pub extern "C" fn studio_engine_import_file(
         return std::ptr::null_mut();
     };
 
-    // Queue proxy on background thread (never block UI).
-    {
-        if let Ok(mut q) = PROXY_QUEUE.lock() {
-            q.push(asset_id.clone());
-        }
-        let id = asset_id.clone();
+    if let Ok(mut q) = PROXY_QUEUE.lock() {
+        q.push(asset_id.clone());
+    }
+    let id = asset_id.clone();
+    if let Some((db, data_root)) = global_db() {
         thread::spawn(move || {
-            let _ = with_engine(|st| {
-                st.engine.generate_proxy(&id)?;
-                Ok(())
-            });
+            let engine = Engine::from_db(db, data_root);
+            let _ = engine.generate_proxy(&id);
             if let Ok(mut q) = PROXY_QUEUE.lock() {
                 q.retain(|x| x != &id);
             }
@@ -1166,12 +1238,9 @@ pub extern "C" fn studio_engine_import_file(
 
 #[no_mangle]
 pub extern "C" fn studio_engine_list_assets_json() -> *mut c_char {
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.list_assets_json(&pid)
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.list_assets_json(&pid)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1186,9 +1255,8 @@ pub extern "C" fn studio_engine_scrub_path(asset_id: *const c_char) -> *mut c_ch
         }
         CStr::from_ptr(asset_id).to_str().unwrap_or("")
     };
-    with_engine(|st| {
-        Ok(st
-            .engine
+    with_engine(|eng| {
+        Ok(eng
             .scrub_path(id)?
             .to_string_lossy()
             .into_owned())
@@ -1208,8 +1276,8 @@ pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
 /// Estimate free space on data volume (bytes). Negative on error.
 #[no_mangle]
 pub extern "C" fn studio_engine_free_space_bytes() -> i64 {
-    with_engine(|st| {
-        let root = st.engine.data_root();
+    with_engine(|eng| {
+        let root = eng.data_root();
         let out = Command::new("df")
             .args(["-B1", "--output=avail", root.to_str().unwrap_or(".")])
             .output()
@@ -1255,12 +1323,9 @@ pub extern "C" fn studio_engine_enqueue_job(
         set_last_error(format!("unknown preset: {preset}"));
         return std::ptr::null_mut();
     };
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.enqueue_job(&pid, asset_id, preset_id, language)
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.enqueue_job(&pid, asset_id, preset_id, language)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1274,8 +1339,8 @@ pub extern "C" fn studio_engine_cancel_job(job_id: *const c_char) -> i32 {
         }
         CStr::from_ptr(job_id).to_str().unwrap_or("")
     };
-    with_engine(|st| {
-        st.engine.cancel_job(id)?;
+    with_engine(|eng| {
+        eng.cancel_job(id)?;
         Ok(())
     })
     .map(|_| 0)
@@ -1284,12 +1349,9 @@ pub extern "C" fn studio_engine_cancel_job(job_id: *const c_char) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_list_jobs_json() -> *mut c_char {
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.list_jobs_json(&pid)
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.list_jobs_json(&pid)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1303,9 +1365,7 @@ pub extern "C" fn studio_engine_job_status(job_id: *const c_char) -> *mut c_char
         }
         CStr::from_ptr(job_id).to_str().unwrap_or("")
     };
-    with_engine(|st| {
-        Ok(st.engine.job_detail_json(id)?.to_string())
-    })
+    with_engine(|eng| Ok(eng.job_detail_json(id)?.to_string()))
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
 }
@@ -1323,8 +1383,8 @@ pub extern "C" fn studio_engine_retry_job(job_id: *const c_char) -> i32 {
     if id.is_empty() {
         return 1;
     }
-    with_engine(|st| {
-        st.engine.retry_job(&id)?;
+    with_engine(|eng| {
+        eng.retry_job(&id)?;
         Ok(())
     })
     .map(|_| 0)
@@ -1338,7 +1398,7 @@ pub extern "C" fn studio_engine_resume_job(
 ) -> *mut c_char {
     let id = cstr_owned(job_id, "");
     let clips = cstr_owned(clips_json, "[]");
-    with_engine(|st| st.engine.resume_review(&id, &clips))
+    with_engine(|eng| eng.resume_review(&id, &clips))
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
@@ -1346,12 +1406,9 @@ pub extern "C" fn studio_engine_resume_job(
 #[no_mangle]
 pub extern "C" fn studio_engine_save_project(timeline_json: *const c_char) -> i32 {
     let json = cstr_owned(timeline_json, "{}");
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.save_project(&pid, &json)?;
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.save_project(&pid, &json)?;
         Ok(())
     })
     .map(|_| 0)
@@ -1360,12 +1417,9 @@ pub extern "C" fn studio_engine_save_project(timeline_json: *const c_char) -> i3
 
 #[no_mangle]
 pub extern "C" fn studio_engine_load_project() -> *mut c_char {
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.load_project(&pid)
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.load_project(&pid)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1379,9 +1433,8 @@ pub extern "C" fn studio_engine_export_timeline(
 ) -> *mut c_char {
     let json = cstr_owned(timeline_json, "{}");
     let srt = cstr_owned(captions_srt, "");
-    with_engine(|st| {
-        Ok(st
-            .engine
+    with_engine(|eng| {
+        Ok(eng
             .export_timeline(&json, height, &srt)?
             .to_string_lossy()
             .into_owned())
@@ -1392,19 +1445,16 @@ pub extern "C" fn studio_engine_export_timeline(
 
 #[no_mangle]
 pub extern "C" fn studio_engine_doctor_json() -> *mut c_char {
-    with_engine(|st| Ok(st.engine.doctor_json()))
+    with_engine(|eng| Ok(eng.doctor_json()))
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
 pub extern "C" fn studio_engine_latest_captions() -> *mut c_char {
-    with_engine(|st| {
-        let pid = st
-            .current_project
-            .clone()
-            .ok_or_else(|| EngineError::Msg("no project".into()))?;
-        st.engine.latest_captions(&pid)
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.latest_captions(&pid)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1416,12 +1466,15 @@ pub extern "C" fn studio_engine_open_project(project_id: *const c_char) -> i32 {
     if id.is_empty() {
         return 1;
     }
-    with_engine(|st| {
-        st.current_project = Some(id);
-        Ok(())
-    })
-    .map(|_| 0)
-    .unwrap_or(1)
+    set_current_project(Some(id));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_projects_json() -> *mut c_char {
+    with_engine(|eng| eng.list_projects_json())
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(test)]
@@ -1494,9 +1547,11 @@ mod tests {
         let job = eng
             .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto")
             .unwrap();
-        eng.db
-            .update_job(&job, "failed", 1.0, Some(r#"{"error":"boom"}"#))
-            .unwrap();
+        eng.with_db(|db| {
+            db.update_job(&job, "failed", 1.0, Some(r#"{"error":"boom"}"#))?;
+            Ok(())
+        })
+        .unwrap();
         eng.retry_job(&job).unwrap();
         let (status, progress) = eng.job_status(&job).unwrap().unwrap();
         assert_eq!(status, "queued");
@@ -1566,6 +1621,63 @@ mod tests {
             .unwrap();
         let s = std::fs::read_to_string(&out).unwrap();
         assert!(s.contains("Hola"));
+    }
+
+    #[test]
+    fn words_to_srt_cues() {
+        let dir = std::env::temp_dir().join("studio-srt");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("out.srt");
+        let words = r#"{"words":[
+            {"text":"Hola","start":0.0,"end":0.5},
+            {"text":"mundo","start":0.5,"end":1.0}
+        ]}"#;
+        clips::words_to_srt(words, &out).unwrap();
+        let s = std::fs::read_to_string(&out).unwrap();
+        assert!(s.contains("-->"));
+        assert!(s.contains("Hola"));
+        assert!(s.contains("mundo"));
+    }
+
+    #[test]
+    fn list_projects_json_nonempty_after_create() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-list-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("listed").unwrap();
+        let json = eng.list_projects_json().unwrap();
+        assert!(json.contains(&p.id));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn concurrent_list_assets_during_job_claim() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-conc-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("c").unwrap();
+        let src = dir.join("x.bin");
+        std::fs::write(&src, b"x").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
+        let _ = eng.enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto");
+        let db = eng.db_arc();
+        let data_root = eng.data_root().to_path_buf();
+        let eng2 = Engine::from_db(db, data_root);
+        let handle = thread::spawn(move || {
+            for _ in 0..20 {
+                let _ = eng2.list_assets_json(&p.id);
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+        let _ = eng.process_one_job();
+        handle.join().expect("join");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
