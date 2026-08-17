@@ -15,7 +15,8 @@
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel(
-      QStringLiteral("Captura Wayland (wf-recorder / gpu-screen-recorder / PipeWire)"),
+      QStringLiteral("Captura Wayland: xdg-desktop-portal (si está activo) → wf-recorder → "
+                     "gpu-screen-recorder → PipeWire/ffmpeg"),
       this));
   auto *start = new QPushButton(QStringLiteral("Grabar pantalla"), this);
   auto *stop = new QPushButton(QStringLiteral("Detener"), this);

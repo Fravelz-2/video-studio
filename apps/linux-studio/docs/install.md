@@ -56,11 +56,12 @@ Presets con transcripción (`captions-only`, `talking-head-*`, `podcast-clips`) 
 
 Backends soportados (en orden):
 
-1. `wf-recorder` — `-f <path>`
-2. `gpu-screen-recorder` — `-o <path>`
-3. `ffmpeg -f pipewire` — solo con `XDG_SESSION_TYPE=wayland`
+1. **xdg-desktop-portal** — requiere `xdg-desktop-portal` + backend de escritorio (`xdg-desktop-portal-gnome`, `-kde` o `-wlr`)
+2. `wf-recorder` — `-f <path>`
+3. `gpu-screen-recorder` — `-o <path>`
+4. `ffmpeg -f pipewire` — solo con `XDG_SESSION_TYPE=wayland`
 
-Arch: `sudo pacman -S wf-recorder` · Fedora: `wf-recorder` en COPR o build manual.
+Arch: `sudo pacman -S xdg-desktop-portal wf-recorder` · Fedora: portal desde repos; `wf-recorder` en COPR o build manual.
 
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 

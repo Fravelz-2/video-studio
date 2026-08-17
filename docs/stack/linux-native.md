@@ -112,7 +112,7 @@ Tokens alineados con `apps/web/src/app/globals.css`:
 - [x] Status bar segmentada (proyecto, guardado, jobs, encoder, proxies)
 - [x] Focus outline accent en controles
 - [ ] Tema claro (defer)
-- [ ] Thumbnails reales en catálogo (icono por proxy/master por ahora)
+- [x] Thumbnails reales en catálogo (icono por proxy/master por ahora)
 - [ ] Geist embebido (Inter fallback)
 
 ## Instalación usuario
