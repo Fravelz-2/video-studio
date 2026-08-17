@@ -2,8 +2,9 @@
 #include "ui/IconHelper.h"
 #include "ui/Theme.h"
 
-#include <QHBoxLayout>
+#include <QFileInfo>
 #include <QLabel>
+#include <QPixmap>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -48,6 +49,16 @@ void MediaAssetRowWidget::setAsset(const QString &name, const QString &kindLabel
     iconColor = vs::theme::muted();
   }
   m_thumb->setPixmap(IconHelper::tintedPixmap(icon, iconColor, 18));
+}
+
+void MediaAssetRowWidget::setThumbPath(const QString &path) {
+  if (path.isEmpty() || !QFileInfo::exists(path))
+    return;
+  QPixmap px(path);
+  if (px.isNull())
+    return;
+  m_thumb->setPixmap(px.scaled(48, 36, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+  m_thumb->setScaledContents(false);
 }
 
 void MediaAssetRowWidget::setSelected(bool on) {

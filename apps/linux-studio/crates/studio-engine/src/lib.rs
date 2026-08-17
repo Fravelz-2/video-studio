@@ -193,6 +193,8 @@ impl Engine {
             };
             Ok(master)
         })?;
+        let master_path = PathBuf::from(&master);
+        let _ = self.generate_asset_thumb(asset_id, &master_path);
         let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
         let out_dir = self.data_root.join("proxies");
         std::fs::create_dir_all(&out_dir)?;
@@ -225,6 +227,33 @@ impl Engine {
         Ok(out)
     }
 
+    /// JPEG thumbnail for catalog rows (~160×90 source frame).
+    pub fn generate_asset_thumb(
+        &self,
+        asset_id: &str,
+        master: &Path,
+    ) -> Result<Option<PathBuf>, EngineError> {
+        let out = self.data_root.join("thumbs").join(format!("{asset_id}.jpg"));
+        if let Some(parent) = out.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if clips::has_video(master) {
+            if clips::extract_thumbnail(master, 0.5, &out).is_ok() && out.is_file() {
+                return Ok(Some(out));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn thumb_path(&self, asset_id: &str) -> Option<PathBuf> {
+        let p = self.data_root.join("thumbs").join(format!("{asset_id}.jpg"));
+        if p.is_file() {
+            Some(p)
+        } else {
+            None
+        }
+    }
+
     pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
         self.with_db(|db| {
             let Some((_, _, master, proxy, _)) = db.get_asset(asset_id)? else {
@@ -238,16 +267,22 @@ impl Engine {
     }
 
     pub fn list_assets_json(&self, project_id: &str) -> Result<String, EngineError> {
+        let data_root = self.data_root.clone();
         self.with_db(|db| {
             let rows = db.list_assets(project_id)?;
             let items: Vec<_> = rows
                 .into_iter()
                 .map(|(id, name, master, proxy, bytes)| {
+                    let thumb = data_root.join("thumbs").join(format!("{id}.jpg"));
+                    let thumb_path = thumb
+                        .is_file()
+                        .then(|| thumb.to_string_lossy().into_owned());
                     serde_json::json!({
                         "id": id,
                         "original_name": name,
                         "master_path": master,
                         "proxy_path": proxy,
+                        "thumb_path": thumb_path,
                         "bytes": bytes,
                     })
                 })
@@ -1272,7 +1307,14 @@ pub extern "C" fn studio_engine_import_file(
     if let Some((db, data_root)) = global_db() {
         thread::spawn(move || {
             let engine = Engine::from_db(db, data_root);
-            let _ = engine.generate_proxy(&id);
+            for attempt in 0..3 {
+                if engine.generate_proxy(&id).is_ok() {
+                    break;
+                }
+                if attempt < 2 {
+                    thread::sleep(std::time::Duration::from_millis(400 * (attempt as u64 + 1)));
+                }
+            }
             if let Ok(mut q) = PROXY_QUEUE.lock() {
                 q.retain(|x| x != &id);
             }

@@ -11,6 +11,7 @@ public:
   explicit MediaAssetRowWidget(QWidget *parent = nullptr);
 
   void setAsset(const QString &name, const QString &kindLabel, const QString &metaLabel);
+  void setThumbPath(const QString &path);
   void setSelected(bool on);
 
 private:

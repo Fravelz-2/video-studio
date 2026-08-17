@@ -154,6 +154,9 @@ void MediaLibraryPanel::refreshAssets() {
 
     auto *row = new MediaAssetRowWidget(m_assets);
     row->setAsset(name, kind, meta);
+    const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
+    if (!thumb.isEmpty())
+      row->setThumbPath(thumb);
     m_assets->setItemWidget(item, row);
 
     if (id == cur)
