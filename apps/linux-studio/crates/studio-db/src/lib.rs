@@ -212,6 +212,14 @@ impl StudioDb {
         Ok(rows.next().transpose()?)
     }
 
+    pub fn project_name(&self, id: &str) -> Result<Option<String>, DbError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name FROM projects WHERE id = ?1")?;
+        let mut rows = stmt.query_map(params![id], |r| r.get::<_, String>(0))?;
+        Ok(rows.next().transpose()?)
+    }
+
     pub fn latest_project_id(&self) -> Result<Option<(String, String)>, DbError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name FROM projects ORDER BY updated_at DESC LIMIT 1",

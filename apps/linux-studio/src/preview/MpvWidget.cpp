@@ -134,6 +134,15 @@ void MpvWidget::loadFile(const QString &path) {
   mpv_command_async(m_mpv, 0, cmd);
 }
 
+void MpvWidget::stopPlayback() {
+  if (!m_mpv)
+    return;
+  const char *cmd[] = {"stop", nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+  m_duration = 0;
+  m_position = 0;
+}
+
 void MpvWidget::seek(double seconds) {
   if (!m_mpv)
     return;

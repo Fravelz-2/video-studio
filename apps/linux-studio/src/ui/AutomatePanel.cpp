@@ -30,6 +30,38 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+namespace {
+QString stepLabelEs(const QString &step) {
+  if (step == QLatin1String("probe"))
+    return QStringLiteral("Analizar");
+  if (step == QLatin1String("silence-cut"))
+    return QStringLiteral("Cortar silencios");
+  if (step == QLatin1String("transcribe"))
+    return QStringLiteral("Transcribir");
+  if (step == QLatin1String("fit-vertical"))
+    return QStringLiteral("Ajustar vertical");
+  if (step == QLatin1String("burn-captions"))
+    return QStringLiteral("Quemar subtítulos");
+  if (step == QLatin1String("thumbnail"))
+    return QStringLiteral("Miniatura");
+  if (step == QLatin1String("export"))
+    return QStringLiteral("Exportar");
+  if (step == QLatin1String("noise-reduce"))
+    return QStringLiteral("Reducir ruido");
+  if (step == QLatin1String("auto-zoom"))
+    return QStringLiteral("Zoom automático");
+  if (step == QLatin1String("bed-music"))
+    return QStringLiteral("Cama de música");
+  if (step == QLatin1String("copywriting"))
+    return QStringLiteral("Copy");
+  if (step == QLatin1String("highlight-detect"))
+    return QStringLiteral("Detectar highlights");
+  if (step == QLatin1String("clip-batch"))
+    return QStringLiteral("Recortar clips");
+  return step;
+}
+} // namespace
+
 AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *scroll = new QScrollArea(this);
   scroll->setWidgetResizable(true);
@@ -41,7 +73,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
   lay->addWidget(new PanelHeader(
       QStringLiteral("Automatizar"),
-      QStringLiteral("Importa un vídeo, elige preset y procesa. Los jobs corren en segundo plano.")));
+      QStringLiteral("Importa un vídeo, elige preset y procesa. Las tareas corren en segundo plano.")));
 
   // Sección Asset
   auto *assetSec = new SectionFrame(QStringLiteral("Recurso"), content);
@@ -56,7 +88,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_assetLabel->setObjectName(QStringLiteral("MutedLabel"));
   m_assetLabel->setWordWrap(true);
   m_empty = new QLabel(
-      QStringLiteral("Selecciona un vídeo importado en el catálogo\no importa uno nuevo."));
+      QStringLiteral("Selecciona un vídeo importado en la biblioteca\no importa uno nuevo."));
   m_empty->setObjectName(QStringLiteral("EmptyHint"));
   m_empty->setWordWrap(true);
   assetLay->addWidget(m_dropZone);
@@ -111,6 +143,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *jobLay = new QVBoxLayout;
   m_jobCard = new JobCardWidget;
   auto *cancelBtn = new QPushButton(QStringLiteral("Cancelar tarea"));
+  m_cancelBtn = cancelBtn;
+  m_cancelBtn->setEnabled(false);
   m_retryBtn = new QPushButton(QStringLiteral("Reintentar"));
   m_retryBtn->setEnabled(false);
   m_openEditorBtn = new QPushButton(QStringLiteral("Abrir en editor"));
@@ -124,11 +158,11 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   jobSec->setContentLayout(jobLay);
   lay->addWidget(jobSec);
 
-  // Cola
-  auto *queueSec = new SectionFrame(QStringLiteral("Cola de tareas"), content);
+  // Historial
+  auto *queueSec = new SectionFrame(QStringLiteral("Historial"), content);
   auto *queueLay = new QVBoxLayout;
   m_jobsEmpty = new QLabel(
-      QStringLiteral("La cola está vacía.\nEl progreso de la tarea activa está arriba."));
+      QStringLiteral("No hay tareas todavía.\nEl progreso de la tarea activa está arriba."));
   m_jobsEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_jobsEmpty->setWordWrap(true);
   m_jobs = new QListWidget;
@@ -285,11 +319,13 @@ void AutomatePanel::updateBedVisibility() {
 }
 
 bool AutomatePanel::hasAwaitingReview() const {
-  if (!m_jobs)
+  const QString id = activeJobId();
+  if (id.isEmpty() || !m_jobs)
     return false;
   for (int i = 0; i < m_jobs->count(); ++i) {
-    if (m_jobs->item(i)->data(Qt::UserRole + 2).toString() == QLatin1String("awaiting_review"))
-      return true;
+    auto *it = m_jobs->item(i);
+    if (it->data(Qt::UserRole).toString() == id)
+      return it->data(Qt::UserRole + 2).toString() == QLatin1String("awaiting_review");
   }
   return false;
 }
@@ -402,7 +438,18 @@ void AutomatePanel::persistReview() {
 }
 
 void AutomatePanel::onOpenInEditor() {
-  auto *item = m_jobs->currentItem();
+  QString jobId = m_jobCard ? m_jobCard->jobId() : QString();
+  QListWidgetItem *item = nullptr;
+  if (!jobId.isEmpty() && m_jobs) {
+    for (int i = 0; i < m_jobs->count(); ++i) {
+      if (m_jobs->item(i)->data(Qt::UserRole).toString() == jobId) {
+        item = m_jobs->item(i);
+        break;
+      }
+    }
+  }
+  if (!item)
+    item = m_jobs->currentItem();
   if (!item && !m_activeJobId.isEmpty()) {
     for (int i = 0; i < m_jobs->count(); ++i) {
       if (m_jobs->item(i)->data(Qt::UserRole).toString() == m_activeJobId) {
@@ -417,7 +464,7 @@ void AutomatePanel::onOpenInEditor() {
       QJsonDocument::fromJson(item->data(Qt::UserRole + 1).toString().toUtf8()).object();
   const QString out = o.value(QStringLiteral("output")).toString();
   const QString srt = o.value(QStringLiteral("srt")).toString();
-  const QString jobId = item->data(Qt::UserRole).toString();
+  jobId = item->data(Qt::UserRole).toString();
   const QString preset = item->data(Qt::UserRole + 3).toString();
   if (out.isEmpty()) {
     QMessageBox::information(this, QStringLiteral("Editor"),
@@ -437,6 +484,9 @@ void AutomatePanel::onJobActivated() {
   const QJsonObject o = QJsonDocument::fromJson(result.toUtf8()).object();
   m_retryBtn->setEnabled(status == QLatin1String("failed") ||
                          status == QLatin1String("cancelled"));
+  if (m_cancelBtn)
+    m_cancelBtn->setEnabled(status == QLatin1String("running") ||
+                            status == QLatin1String("queued"));
   m_openEditorBtn->setEnabled(status == QLatin1String("done") &&
                               !o.value(QStringLiteral("output")).toString().isEmpty());
   m_reviewClips->clear();
@@ -575,9 +625,10 @@ void AutomatePanel::refreshJobs() {
     else if (status == QLatin1String("cancelled"))
       statusEs = QStringLiteral("cancelado");
 
+    const QString stepEs = stepLabelEs(step);
     QString line = QStringLiteral("%1 · %2").arg(preset, statusEs);
-    if (!step.isEmpty() && (status == QLatin1String("running") || status == QLatin1String("failed")))
-      line += QStringLiteral(" · %1").arg(step);
+    if (!stepEs.isEmpty() && (status == QLatin1String("running") || status == QLatin1String("failed")))
+      line += QStringLiteral(" · %1").arg(stepEs);
     auto *item = new QListWidgetItem(line, m_jobs);
     item->setData(Qt::UserRole, id);
     item->setData(Qt::UserRole + 1, result);
@@ -598,10 +649,10 @@ void AutomatePanel::refreshJobs() {
       activePreset = preset;
       activeStatusEs = statusEs;
       cardJobId = id;
-      if (!step.isEmpty())
-        stepText = QStringLiteral("Paso: %1").arg(step);
+      if (!stepEs.isEmpty())
+        stepText = QStringLiteral("Paso: %1").arg(stepEs);
       if (status == QLatin1String("failed") && !error.isEmpty()) {
-        stepText = QStringLiteral("Error en %1: %2").arg(step, error);
+        stepText = QStringLiteral("Error en %1: %2").arg(stepEs.isEmpty() ? step : stepEs, error);
         activeError = error;
       }
     }
@@ -612,7 +663,7 @@ void AutomatePanel::refreshJobs() {
       const double ttfps = stats.value(QStringLiteral("ttfpsSec")).toDouble();
       QString tip = out;
       if (ttfps > 0.0) {
-        tip += QStringLiteral("\nTTFPS: %1 s").arg(ttfps, 0, 'f', 1);
+        tip += QStringLiteral("\nÚltimo Auto: %1 s").arg(ttfps, 0, 'f', 1);
         emit ttfpsUpdated(ttfps);
       }
       if (!tip.isEmpty())
@@ -633,6 +684,15 @@ void AutomatePanel::refreshJobs() {
     else
       m_jobCard->setJob(cardJobId, activePreset, activeStatusEs, activePct, stepText, activeError);
   }
+  const QString activeStatus =
+      m_jobs->currentItem() ? m_jobs->currentItem()->data(Qt::UserRole + 2).toString() : QString();
+  if (m_cancelBtn)
+    m_cancelBtn->setEnabled(activeStatus == QLatin1String("running") ||
+                            activeStatus == QLatin1String("queued"));
+  if (m_retryBtn && !m_jobs->currentItem())
+    m_retryBtn->setEnabled(false);
+  if (m_openEditorBtn && !m_jobs->currentItem())
+    m_openEditorBtn->setEnabled(false);
   const QString fp =
       m_jobs->currentItem()
           ? m_jobs->currentItem()->data(Qt::UserRole).toString() +

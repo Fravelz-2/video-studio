@@ -11,6 +11,7 @@ public:
   static QString hwEncoder();
   static QString createProject(const QString &name);
   static QString currentProject();
+  static QString currentProjectName();
   /// Returns JSON {id,mode,proxy_queued} or empty on error.
   static QString importFile(const QString &path, bool preferCopy = false);
   static QString listAssetsJson();
@@ -29,6 +30,7 @@ public:
   static QString loadProject();
   static QString exportTimeline(const QString &timelineJson, int height,
                                 const QString &captionsSrt);
+  static bool cancelExport();
   static QString doctorJson();
   static QString latestCaptions();
   static QString jobCaptions(const QString &jobId, const QString &preset);

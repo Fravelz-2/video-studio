@@ -33,5 +33,6 @@ public:
   static LibraryScanResult scan();
   static QVector<LibraryItem> scanUserMedia();
   static QString kindFromExtension(const QString &ext);
+  static QString kindLabel(const QString &kind);
   static QString formatBytes(qint64 bytes);
 };

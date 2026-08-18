@@ -94,7 +94,8 @@ void ResourcesTab::rebuild() {
       auto *name = new QLabel(item.name, row);
       name->setObjectName(QStringLiteral("EmptyTitle"));
       auto *meta = new QLabel(
-          QStringLiteral("%1 · %2").arg(item.kind, LibraryScanner::formatBytes(item.bytes)), row);
+          QStringLiteral("%1 · %2").arg(LibraryScanner::kindLabel(item.kind),
+                                        LibraryScanner::formatBytes(item.bytes)), row);
       meta->setObjectName(QStringLiteral("MutedLabel"));
       info->addWidget(name);
       info->addWidget(meta);

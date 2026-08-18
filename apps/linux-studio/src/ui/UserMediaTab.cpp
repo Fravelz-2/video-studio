@@ -76,6 +76,10 @@ void UserMediaTab::rebuild() {
   }
 
   m_tip->hide();
+  if (items.size() >= 200) {
+    m_tip->setVisible(true);
+    m_tip->setText(QStringLiteral("Mostrando los primeros 200 archivos."));
+  }
   for (const LibraryItem &item : items) {
     auto *row = new QFrame(m_body);
     row->setObjectName(QStringLiteral("MediaAssetRow"));
@@ -86,7 +90,8 @@ void UserMediaTab::rebuild() {
     auto *name = new QLabel(item.name, row);
     name->setObjectName(QStringLiteral("EmptyTitle"));
     auto *meta = new QLabel(
-        QStringLiteral("%1 · %2").arg(item.kind, LibraryScanner::formatBytes(item.bytes)), row);
+        QStringLiteral("%1 · %2").arg(LibraryScanner::kindLabel(item.kind),
+                                      LibraryScanner::formatBytes(item.bytes)), row);
     meta->setObjectName(QStringLiteral("MutedLabel"));
     info->addWidget(name);
     info->addWidget(meta);

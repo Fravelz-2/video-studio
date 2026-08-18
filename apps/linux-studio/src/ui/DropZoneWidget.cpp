@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QMimeData>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -15,6 +16,8 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   setObjectName(QStringLiteral("DropZone"));
   setAcceptDrops(true);
   setCursor(Qt::PointingHandCursor);
+  setFocusPolicy(Qt::StrongFocus);
+  setAccessibleName(QStringLiteral("Zona para importar vídeo o audio"));
 
   auto *outer = new QVBoxLayout(this);
   outer->setContentsMargins(12, 12, 12, 12);
@@ -25,13 +28,13 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   m_icon->setPixmap(
       IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 32));
 
-  m_hint = new QLabel(QStringLiteral("Arrastra media aquí"), this);
+  m_hint = new QLabel(QStringLiteral("Arrastra vídeo o audio aquí"), this);
   m_hint->setObjectName(QStringLiteral("EmptyTitle"));
   m_hint->setAlignment(Qt::AlignCenter);
   m_hint->setWordWrap(true);
 
   m_subtitle = new QLabel(
-      QStringLiteral("Vídeo, audio o imagen · varios a la vez · o haz clic"), this);
+      QStringLiteral("Vídeo o audio · varios a la vez · o pulsa Enter"), this);
   m_subtitle->setObjectName(QStringLiteral("MutedLabel"));
   m_subtitle->setAlignment(Qt::AlignCenter);
   m_subtitle->setWordWrap(true);
@@ -84,7 +87,7 @@ void DropZoneWidget::applyMode() {
     setMaximumHeight(QWIDGETSIZE_MAX);
     m_icon->setPixmap(
         IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 32));
-    m_hint->setText(QStringLiteral("Arrastra media aquí"));
+    m_hint->setText(QStringLiteral("Arrastra vídeo o audio aquí"));
     m_hint->setObjectName(QStringLiteral("EmptyTitle"));
     m_subtitle->setVisible(!m_hasAsset && !m_subtitle->text().isEmpty());
     m_icon->show();
@@ -115,6 +118,16 @@ void DropZoneWidget::mousePressEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton)
     emit importClicked();
   QFrame::mousePressEvent(event);
+}
+
+void DropZoneWidget::keyPressEvent(QKeyEvent *event) {
+  if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter ||
+      event->key() == Qt::Key_Space) {
+    emit importClicked();
+    event->accept();
+    return;
+  }
+  QFrame::keyPressEvent(event);
 }
 
 void DropZoneWidget::dragEnterEvent(QDragEnterEvent *event) {

@@ -5,6 +5,7 @@
 class CapturePanel;
 class DropZoneWidget;
 class PanelHeader;
+class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
@@ -52,6 +53,7 @@ private:
   QTabWidget *m_tabs = nullptr;
   QWidget *m_projectPage = nullptr;
   QLineEdit *m_search = nullptr;
+  QLabel *m_searchEmpty = nullptr;
   QListWidget *m_assets = nullptr;
   DropZoneWidget *m_dropZone = nullptr;
   ResourcesTab *m_resources = nullptr;

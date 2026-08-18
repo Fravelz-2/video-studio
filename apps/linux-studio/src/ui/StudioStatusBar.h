@@ -28,4 +28,9 @@ private:
   QLabel *m_proxies = nullptr;
   QLabel *m_ttfps = nullptr;
   QLabel *m_notice = nullptr;
+  QLabel *m_saveDot = nullptr;
+  QLabel *m_jobDot = nullptr;
+  QLabel *m_encDot = nullptr;
+  QLabel *m_proxyDot = nullptr;
+  QLabel *m_ttfpsDot = nullptr;
 };

@@ -10,8 +10,8 @@ Una affordance = un comportamiento del engine. Preview = un archivo mpv. Export 
 
 | Lo que se ve | Lo que es |
 | --- | --- |
-| Preview | Un archivo en libmpv (proxy o master) |
-| Export | Concat track 0, look, texto canvas, SRT opcional |
+| Preview | Un archivo en libmpv (proxy o master): el clip bajo el cabezal |
+| Export | Concat track 0, look, texto canvas, SRT opcional. Huecos no se exportan |
 | Timeline | Recorte lineal con A/V vinculado; no compositor |
 
 ## KEEP / DROP / DEFER
@@ -20,20 +20,35 @@ Una affordance = un comportamiento del engine. Preview = un archivo mpv. Export 
 - **DROP (ocultar):** pistas Superposición y Música vacías; elementos canvas forma/imagen/lower-third/máscara; tab Inspector FX (no WYSIWYG); Rot sin apply; slider mezcla música huérfano; Photo/Mock en el binario; plantillas de proyecto que no cambian resolución.
 - **DEFER:** compositor multi-clip, preview de secuencia, FX en mpv, tema claro, Geist, mockups 3D, keyframes, LUTs, `QTranslator`.
 
+## Tokens / chrome
+
+Zinc `#0b0b0e` / `#141418` / `#1c1c22`. Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. Rail 72 px. Timeline por defecto 240 px. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`.
+
+## Source-follow (preview)
+
+La vista previa **no** es la secuencia concatenada. libmpv carga **un** archivo: el clip de pista 0 (o audio si no hay vídeo) bajo el cabezal.
+
+- Tiempo de fuente = `sourceIn + (playhead − start)`. Reloj **Fuente** = posición en el archivo; reloj **Corte** = tiempo concatenado de pista 0 (sin huecos).
+- Hueco (hatch + overlay «Hueco — no se exporta»): pause; al pulsar Play se salta al siguiente clip. En reproducción se saltan huecos.
+- IDs de clip: UUID al añadir y al partir (mismo archivo dos veces = dos ids).
+- `pollProxies` no pisa el preview si hay clips en la línea de tiempo o `m_followingTimeline`.
+- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = archivo fuente.
+
 ## Timeline
 
 Dos filas visibles: **Vídeo** (id 0) y **Audio** (id 2). Los clips siguen usando esos ids para no romper JSON ni el mix de extras en export (tracks 2/3). Overlay/music no se pintan. Al cargar un proyecto, se fuerzan esas dos pistas.
 
-Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-vincula `Va↔Aa` y `Vb↔Ab`.
+Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-vincula `Va↔Aa` y `Vb↔Ab`. Drop en X = `start` en ese tiempo. Mix `music` por defecto 0.
 
 ## Automate
 
-- JobCard guarda `jobId`; Cancelar / Reintentar / Abrir usan esa id.
-- Cola = historial (preset + estado), sin `%` duplicado.
-- Revisión visible solo si el job activo está `awaiting_review`.
+- JobCard guarda `jobId`; Cancelar / Reintentar / Abrir usan esa id. Sin job: botones deshabilitados.
+- Historial (preset + estado), sin `%` duplicado. Pasos en español (`probe` → Analizar).
+- Revisión visible solo si el **job activo** está `awaiting_review`.
 - Checkbox cama solo en `talking-head-short`. Desmarcado omite el step `bed-music` (`enqueue_job(..., skip_bed)`).
-- `pollProxies` no recarga preview si `previewLocked`, `exportBusy` o hay `awaiting_review`.
+- `pollProxies` no recarga preview si `previewLocked`, `exportBusy`, hay clips en timeline o hay `awaiting_review`.
 - Tras captura: import + `selectAsset` + Automate. Salir del rail Captura restaura pestaña Proyecto.
+- SRT: `jobCaptions(jobId, preset)`; no caer al SRT lexicográfico de `exports/` si el job no tiene.
 
 ## Inspector / canvas
 
@@ -46,11 +61,13 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-
 - Drop con duración placeholder 10 s se corrige cuando llega `durationChanged` del mismo path.
 - `sub-remove` antes de `sub-add`; SRT vacío quita subs.
 - Post-export: Sí/No en español; default No; Sí llama `lockPreview`.
+- Archivo: Nuevo/Abrir proyecto vs Importar (Ctrl+O). 1–4 = Auto / Editar / Subs / Captura.
+- Salir: Guardar / Descartar / Cancelar. Export: Cancelar no cierra el diálogo (aborta FFmpeg). Quemar SRT desmarcado por defecto.
 
 ## Copy ES
 
-Línea de tiempo, Sin tareas, N previews, Exportación lista/falló, Vídeo en drop zone, Superposiciones (categoría disco, no pista), Cargar SRT del job.
+Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Cargar SRT del job, Doctor «correcto»/«falta».
 
 ## Verificación
 
-Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; export default no cambia el archivo.
+Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; export default no cambia el archivo; cabezal en hueco muestra overlay; Play salta al siguiente clip.

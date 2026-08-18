@@ -3,8 +3,8 @@
 
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QLabel>
 #include <QLineEdit>
-#include <QPushButton>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -12,26 +12,28 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(6);
-  lay->addWidget(new PanelHeader(
-      QStringLiteral("Inspector"),
-      QStringLiteral("Propiedades del elemento seleccionado")));
+  m_header = new PanelHeader(QStringLiteral("Inspector"),
+                             QStringLiteral("Look del export y propiedades del título"), this);
+  lay->addWidget(m_header);
 
   m_tabs = new QTabWidget(this);
   lay->addWidget(m_tabs, 1);
 
-  auto *textPage = new QWidget(m_tabs);
-  auto *tf = new QFormLayout(textPage);
-  m_text = new QLineEdit(textPage);
+  m_textPage = new QWidget(m_tabs);
+  auto *tf = new QFormLayout(m_textPage);
+  m_text = new QLineEdit(m_textPage);
   tf->addRow(QStringLiteral("Texto"), m_text);
-  m_tabs->addTab(textPage, QStringLiteral("Texto"));
+  m_tabs->addTab(m_textPage, QStringLiteral("Texto"));
 
-  auto *xfPage = new QWidget(m_tabs);
-  auto *xf = new QFormLayout(xfPage);
+  m_xfPage = new QWidget(m_tabs);
+  auto *xf = new QFormLayout(m_xfPage);
   auto spin = [&](QDoubleSpinBox *&s, double a, double b) {
-    s = new QDoubleSpinBox(xfPage);
+    s = new QDoubleSpinBox(m_xfPage);
     s->setRange(a, b);
     s->setDecimals(3);
     s->setSingleStep(0.01);
+    s->setSuffix(QStringLiteral(" fr"));
+    s->setToolTip(QStringLiteral("Fracción del fotograma (0–1)"));
   };
   spin(m_x, -2, 2);
   spin(m_y, -2, 2);
@@ -41,12 +43,16 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   xf->addRow(QStringLiteral("Y"), m_y);
   xf->addRow(QStringLiteral("W"), m_w);
   xf->addRow(QStringLiteral("H"), m_h);
-  m_tabs->addTab(xfPage, QStringLiteral("Transformar"));
+  auto *unitHint = new QLabel(QStringLiteral("Unidades: fracción del fotograma"), m_xfPage);
+  unitHint->setObjectName(QStringLiteral("MutedLabel"));
+  unitHint->setWordWrap(true);
+  xf->addRow(unitHint);
+  m_tabs->addTab(m_xfPage, QStringLiteral("Transformar"));
 
-  auto *colorPage = new QWidget(m_tabs);
-  auto *cf = new QFormLayout(colorPage);
+  m_colorPage = new QWidget(m_tabs);
+  auto *cf = new QFormLayout(m_colorPage);
   auto colorSpin = [&](QDoubleSpinBox *&s, double a, double b, double v) {
-    s = new QDoubleSpinBox(colorPage);
+    s = new QDoubleSpinBox(m_colorPage);
     s->setRange(a, b);
     s->setDecimals(2);
     s->setSingleStep(0.05);
@@ -58,15 +64,20 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cf->addRow(QStringLiteral("Brillo"), m_brightness);
   cf->addRow(QStringLiteral("Contraste"), m_contrast);
   cf->addRow(QStringLiteral("Saturación"), m_saturation);
-  m_tabs->addTab(colorPage, QStringLiteral("Color"));
+  auto *lookHint = new QLabel(QStringLiteral("Look global del export (no es por clip)."), m_colorPage);
+  lookHint->setObjectName(QStringLiteral("MutedLabel"));
+  lookHint->setWordWrap(true);
+  cf->addRow(lookHint);
+  m_tabs->addTab(m_colorPage, QStringLiteral("Color"));
 
-  auto *clipPage = new QWidget(m_tabs);
-  auto *cl = new QVBoxLayout(clipPage);
-  m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular A/V"), clipPage);
-  m_unlinkBtn->setVisible(false);
-  cl->addWidget(m_unlinkBtn);
+  m_clipPage = new QWidget(m_tabs);
+  auto *cl = new QVBoxLayout(m_clipPage);
+  m_clipMeta = new QLabel(QStringLiteral("Ningún clip seleccionado"), m_clipPage);
+  m_clipMeta->setObjectName(QStringLiteral("MutedLabel"));
+  m_clipMeta->setWordWrap(true);
+  cl->addWidget(m_clipMeta);
   cl->addStretch(1);
-  m_tabs->addTab(clipPage, QStringLiteral("Clip"));
+  m_tabs->addTab(m_clipPage, QStringLiteral("Clip"));
 
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
@@ -81,7 +92,6 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
     if (!m_id.isEmpty() && !m_blockXf)
       emit textChanged(m_id, t);
   });
-  connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkAvRequested);
   auto emitLook = [this] {
     if (m_blockLook)
       return;
@@ -90,6 +100,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
   connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
   connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
+  syncEnabled();
 }
 
 void InspectorPanel::setLook(double brightness, double contrast, double saturation) {
@@ -103,10 +114,27 @@ void InspectorPanel::setLook(double brightness, double contrast, double saturati
   m_blockLook = false;
 }
 
-void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv) {
-  m_unlinkBtn->setVisible(!id.isEmpty() && linkedAv);
-  if (!id.isEmpty() && linkedAv)
-    m_tabs->setCurrentWidget(m_unlinkBtn->parentWidget());
+void InspectorPanel::setContextTitle(const QString &title, const QString &subtitle) {
+  if (m_header) {
+    m_header->setTitle(title);
+    m_header->setSubtitle(subtitle);
+  }
+}
+
+void InspectorPanel::setTimelineClip(const QString &id, bool /*linkedAv*/, double start,
+                                     double sourceIn, double duration) {
+  if (m_clipMeta) {
+    if (id.isEmpty())
+      m_clipMeta->setText(QStringLiteral("Ningún clip seleccionado"));
+    else
+      m_clipMeta->setText(
+          QStringLiteral("Inicio %1 s · In de fuente %2 s · Duración %3 s")
+              .arg(start, 0, 'f', 2)
+              .arg(sourceIn, 0, 'f', 2)
+              .arg(duration, 0, 'f', 2));
+  }
+  if (!id.isEmpty() && m_tabs && m_clipPage)
+    m_tabs->setCurrentWidget(m_clipPage);
 }
 
 void InspectorPanel::setTarget(const QString &id, const QString &kind, const QString &text,
@@ -127,4 +155,17 @@ void InspectorPanel::setTarget(const QString &id, const QString &kind, const QSt
       m_h->setValue(rect.height());
   }
   m_blockXf = false;
+  syncEnabled();
+  if (!id.isEmpty() && m_tabs && m_textPage)
+    m_tabs->setCurrentWidget(m_textPage);
+}
+
+void InspectorPanel::syncEnabled() {
+  const bool on = !m_id.isEmpty();
+  if (m_text)
+    m_text->setEnabled(on);
+  for (QDoubleSpinBox *s : {m_x, m_y, m_w, m_h}) {
+    if (s)
+      s->setEnabled(on);
+  }
 }

@@ -19,5 +19,6 @@ private:
   QLabel *m_title = nullptr;
   QLabel *m_status = nullptr;
   QLabel *m_step = nullptr;
+  QLabel *m_error = nullptr;
   QProgressBar *m_progress = nullptr;
 };

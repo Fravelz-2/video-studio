@@ -1,6 +1,7 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/DropZoneWidget.h"
+#include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
 #include "ui/PanelHeader.h"
 #include "ui/ResourcesTab.h"
@@ -13,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
@@ -51,6 +53,11 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   m_search->setPlaceholderText(QStringLiteral("Buscar…"));
   m_search->setClearButtonEnabled(true);
   lay->addWidget(m_search);
+  m_searchEmpty = new QLabel(this);
+  m_searchEmpty->setObjectName(QStringLiteral("EmptyHint"));
+  m_searchEmpty->setWordWrap(true);
+  m_searchEmpty->hide();
+  lay->addWidget(m_searchEmpty);
 
   m_tabs = new QTabWidget(this);
   m_tabs->setDocumentMode(true);
@@ -183,7 +190,13 @@ void MediaLibraryPanel::refreshAssets() {
     ++visibleCount;
     const bool hasProxy = !o.value(QStringLiteral("proxy_path")).toString().isEmpty();
     const qint64 bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
-    const QString kind = kindFromName(name);
+    const QString rawKind = kindFromName(name);
+    QString kindKey = rawKind;
+    if (rawKind == QLatin1String("vídeo"))
+      kindKey = QStringLiteral("video");
+    else if (rawKind == QLatin1String("imagen"))
+      kindKey = QStringLiteral("image");
+    const QString kind = LibraryScanner::kindLabel(kindKey);
 
     QString meta = formatBytes(bytes);
     if (!hasProxy && m_proxyPending > 0)
@@ -210,6 +223,14 @@ void MediaLibraryPanel::refreshAssets() {
                                                                              : QStringLiteral("medios")));
   else
     m_header->setSubtitle(QStringLiteral("%1 de %2 medios").arg(visibleCount).arg(total));
+
+  if (m_searchEmpty) {
+    const bool noHits = !q.isEmpty() && visibleCount == 0;
+    m_searchEmpty->setVisible(noHits);
+    m_searchEmpty->setText(
+        noHits ? QStringLiteral("Ningún medio coincide con «%1».").arg(m_filter.trimmed())
+               : QString());
+  }
 
   updateDropZoneMode();
   updateRowSelection();

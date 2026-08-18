@@ -17,7 +17,7 @@ MediaAssetRowWidget::MediaAssetRowWidget(QWidget *parent) : QFrame(parent) {
 
   m_thumb = new QLabel(this);
   m_thumb->setObjectName(QStringLiteral("MediaAssetThumb"));
-  m_thumb->setFixedSize(48, 36);
+  m_thumb->setFixedSize(80, 45);
   m_thumb->setAlignment(Qt::AlignCenter);
   m_thumb->setPixmap(
       IconHelper::tintedPixmap(QStringLiteral(":/icons/clapperboard.svg"), vs::theme::accent(), 18));
@@ -58,7 +58,7 @@ void MediaAssetRowWidget::setThumbPath(const QString &path) {
   QPixmap px(path);
   if (px.isNull())
     return;
-  m_thumb->setPixmap(px.scaled(48, 36, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+  m_thumb->setPixmap(px.scaled(80, 45, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
   m_thumb->setScaledContents(false);
 }
 

@@ -39,11 +39,12 @@ pub fn canvas_text_vf(canvas: &[Value]) -> Option<String> {
         }
         let x = el.get("x").and_then(|v| v.as_f64()).unwrap_or(0.2);
         let y = el.get("y").and_then(|v| v.as_f64()).unwrap_or(0.2);
+        let rw = el.get("w").and_then(|v| v.as_f64()).unwrap_or(0.6);
         let rh = el.get("h").and_then(|v| v.as_f64()).unwrap_or(0.08);
         let fontsize = ((rh * 1080.0).round() as i32).clamp(18, 120);
         let esc = esc_drawtext(text);
         parts.push(format!(
-            "drawtext=text='{esc}':x=w*{x:.4}:y=h*{y:.4}:fontsize={fontsize}:fontcolor=white:box=1:boxcolor=0x00000099:boxborderw=8"
+            "drawtext=text='{esc}':x=w*{x:.4}+(w*{rw:.4}-text_w)/2:y=h*{y:.4}+(h*{rh:.4}-text_h)/2:fontsize={fontsize}:fontcolor=white:box=1:boxcolor=0x00000099:boxborderw=8"
         ));
     }
     if parts.is_empty() {
@@ -127,6 +128,7 @@ mod tests {
         let vf = canvas_text_vf(&canvas).unwrap();
         assert!(vf.contains("drawtext"));
         assert!(vf.contains("Hola"));
+        assert!(vf.contains("text_w"));
     }
 
     #[test]

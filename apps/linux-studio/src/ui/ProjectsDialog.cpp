@@ -15,10 +15,10 @@
 #include <QJsonObject>
 
 ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
-  setWindowTitle(QStringLiteral("Proyectos / Plantillas"));
+  setWindowTitle(QStringLiteral("Proyectos"));
   resize(480, 400);
   auto *lay = new QVBoxLayout(this);
-  auto *tabs = new QTabWidget(this);
+  m_tabs = new QTabWidget(this);
 
   auto *openTab = new QWidget;
   auto *openLay = new QVBoxLayout(openTab);
@@ -33,30 +33,16 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
     item->setData(Qt::UserRole, id);
   }
   if (m_existing->count() == 0) {
-    m_existing->addItem(QStringLiteral("(sin proyectos guardados)"));
-    m_existing->item(0)->setFlags(Qt::NoItemFlags);
+    auto *empty = new QListWidgetItem(QStringLiteral("No hay proyectos guardados."), m_existing);
+    empty->setFlags(Qt::NoItemFlags);
   }
-  auto *openBtn = new QPushButton(QStringLiteral("Abrir seleccionado"), openTab);
-  openBtn->setObjectName(QStringLiteral("AccentButton"));
-  connect(openBtn, &QPushButton::clicked, this, [this] {
-    auto *item = m_existing->currentItem();
-    if (!item || !(item->flags() & Qt::ItemIsSelectable))
-      return;
-    const QString id = item->data(Qt::UserRole).toString();
-    if (id.isEmpty())
-      return;
-    if (!EngineBridge::openProject(id)) {
-      QMessageBox::warning(this, QStringLiteral("Proyectos"), EngineBridge::lastError());
-      return;
-    }
-    m_openExistingId = id;
-    m_openExistingName = item->text();
-    accept();
-  });
   openLay->addWidget(new QLabel(QStringLiteral("Proyectos en SQLite local"), openTab));
   openLay->addWidget(m_existing, 1);
-  openLay->addWidget(openBtn);
-  tabs->addTab(openTab, QStringLiteral("Abrir"));
+  m_tabs->addTab(openTab, QStringLiteral("Abrir"));
+  connect(m_existing, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+    if (item && (item->flags() & Qt::ItemIsSelectable))
+      acceptOpen();
+  });
 
   auto *newTab = new QWidget;
   auto *newLay = new QVBoxLayout(newTab);
@@ -67,25 +53,50 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   newLay->addWidget(m_name);
   newLay->addWidget(new QLabel(
       QStringLiteral("El proyecto se crea en 1080p. El aspecto se elige al exportar."), newTab));
-  tabs->addTab(newTab, QStringLiteral("Nuevo"));
+  m_tabs->addTab(newTab, QStringLiteral("Nuevo"));
 
-  lay->addWidget(tabs, 1);
-  auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-  box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Crear"));
-  lay->addWidget(box);
-  connect(box, &QDialogButtonBox::accepted, this, [this, tabs] {
-    if (tabs->currentIndex() == 0) {
-      if (!m_openExistingId.isEmpty())
-        accept();
-      else
-        QMessageBox::information(this, QStringLiteral("Proyectos"),
-                                 QStringLiteral("Selecciona un proyecto existente o usa la pestaña Nuevo."));
-      return;
-    }
-    emit newFromTemplate(selectedTemplate());
-    accept();
+  lay->addWidget(m_tabs, 1);
+  m_box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+  m_box->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("Cancelar"));
+  lay->addWidget(m_box);
+  connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) { syncOkLabel(); });
+  connect(m_box, &QDialogButtonBox::accepted, this, [this] {
+    if (m_tabs->currentIndex() == 0)
+      acceptOpen();
+    else
+      accept();
   });
-  connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(m_box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  syncOkLabel();
+}
+
+void ProjectsDialog::syncOkLabel() {
+  if (!m_box)
+    return;
+  auto *ok = m_box->button(QDialogButtonBox::Ok);
+  if (!ok)
+    return;
+  ok->setText(m_tabs && m_tabs->currentIndex() == 0 ? QStringLiteral("Abrir")
+                                                    : QStringLiteral("Crear"));
+}
+
+void ProjectsDialog::acceptOpen() {
+  auto *item = m_existing->currentItem();
+  if (!item || !(item->flags() & Qt::ItemIsSelectable)) {
+    QMessageBox::information(this, QStringLiteral("Proyectos"),
+                             QStringLiteral("Selecciona un proyecto existente o usa la pestaña Nuevo."));
+    return;
+  }
+  const QString id = item->data(Qt::UserRole).toString();
+  if (id.isEmpty())
+    return;
+  if (!EngineBridge::openProject(id)) {
+    QMessageBox::warning(this, QStringLiteral("Proyectos"), EngineBridge::lastError());
+    return;
+  }
+  m_openExistingId = id;
+  m_openExistingName = item->text();
+  accept();
 }
 
 QString ProjectsDialog::selectedTemplate() const {

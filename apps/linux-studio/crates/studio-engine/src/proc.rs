@@ -3,9 +3,11 @@
 use crate::EngineError;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 static LIVE_PIDS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
 
 pub fn command(bin: impl AsRef<str>) -> Command {
     let mut cmd = Command::new(bin.as_ref());
@@ -46,6 +48,23 @@ pub fn kill_tracked() {
     }
 }
 
+pub fn request_cancel() {
+    EXPORT_CANCEL.store(true, Ordering::SeqCst);
+    kill_tracked();
+}
+
+pub fn clear_cancel() {
+    EXPORT_CANCEL.store(false, Ordering::SeqCst);
+}
+
+pub fn is_cancelled() -> bool {
+    EXPORT_CANCEL.load(Ordering::SeqCst)
+}
+
+pub fn cancelled_error() -> EngineError {
+    EngineError::Msg("exportación cancelada".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,5 +72,11 @@ mod tests {
     #[test]
     fn kill_tracked_is_noop_when_idle() {
         kill_tracked();
+        clear_cancel();
+        assert!(!is_cancelled());
+        request_cancel();
+        assert!(is_cancelled());
+        clear_cancel();
+        assert!(!is_cancelled());
     }
 }

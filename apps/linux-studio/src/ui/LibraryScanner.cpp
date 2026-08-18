@@ -103,6 +103,16 @@ QString LibraryScanner::kindFromExtension(const QString &ext) {
   return {};
 }
 
+QString LibraryScanner::kindLabel(const QString &kind) {
+  if (kind == QLatin1String("audio"))
+    return QStringLiteral("audio");
+  if (kind == QLatin1String("image"))
+    return QStringLiteral("imagen");
+  if (kind == QLatin1String("video"))
+    return QStringLiteral("vídeo");
+  return kind;
+}
+
 QString LibraryScanner::formatBytes(qint64 bytes) {
   if (bytes < 1024)
     return QStringLiteral("%1 B").arg(bytes);

@@ -4,6 +4,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygon>
 #include <QWheelEvent>
 #include <QEvent>
@@ -13,16 +14,29 @@
 #include <QMimeData>
 #include <QSet>
 #include <QtMath>
+#include <algorithm>
+#include <cmath>
+#include <QUuid>
+#include <QScrollBar>
+#include <QResizeEvent>
+#include <QSignalBlocker>
+#include <QStyleOption>
 
 TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
-  setMinimumHeight(120);
+  setMinimumHeight(vs::theme::timelineMin);
   setMouseTracking(true);
   setFocusPolicy(Qt::StrongFocus);
   setAcceptDrops(true);
+  setAccessibleName(QStringLiteral("Línea de tiempo"));
   m_tracks = {
       {0, QStringLiteral("video"), false, false},
       {2, QStringLiteral("audio"), false, false},
   };
+  m_hScroll = new QScrollBar(Qt::Horizontal, this);
+  connect(m_hScroll, &QScrollBar::valueChanged, this, [this](int v) {
+    m_scroll = v;
+    update();
+  });
 }
 
 void TimelineWidget::setTracks(const QVector<TimelineTrack> &tracks) {
@@ -92,6 +106,8 @@ void TimelineWidget::applyRazor(double seconds, int track) {
       break;
     }
   }
+  QString newRightA = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  QString newRightB = QUuid::createUuid().toString(QUuid::WithoutBraces);
   QVector<TimelineClip> next;
   for (TimelineClip c : m_clips) {
     const bool splitThis =
@@ -103,7 +119,9 @@ void TimelineWidget::applyRazor(double seconds, int track) {
     const double splitOffset = seconds - c.start;
     TimelineClip a = c;
     TimelineClip b = c;
-    b.id = c.id + QStringLiteral("_b");
+    const bool isHit = c.id == hitId;
+    b.id = isHit ? newRightA : newRightB;
+    b.linkedId = linkedId.isEmpty() ? QString() : (isHit ? newRightB : newRightA);
     a.duration = splitOffset;
     b.start = seconds;
     b.sourceIn = c.sourceIn + splitOffset;
@@ -112,17 +130,6 @@ void TimelineWidget::applyRazor(double seconds, int track) {
       next.push_back(a);
     if (b.duration > 0.01)
       next.push_back(b);
-  }
-  QHash<QString, QString> linkedOf;
-  for (const TimelineClip &c : next)
-    linkedOf.insert(c.id, c.linkedId);
-  for (TimelineClip &c : next) {
-    if (!c.id.endsWith(QLatin1String("_b")))
-      continue;
-    const QString aId = c.id.chopped(2);
-    const QString aLinked = linkedOf.value(aId);
-    if (!aLinked.isEmpty())
-      c.linkedId = aLinked + QStringLiteral("_b");
   }
   m_clips = next;
   update();
@@ -174,18 +181,19 @@ int TimelineWidget::timeToX(double t) const {
 double TimelineWidget::snapTime(double t) const {
   if (!m_snap)
     return t;
+  const double thresh = vs::theme::snapPx / qMax(1.0, m_pps);
   const double grid = 0.1;
   double best = qRound(t / grid) * grid;
   double bestDist = qAbs(t - best);
   const double playDist = qAbs(t - m_playhead);
-  if (playDist < 0.05 && playDist < bestDist) {
+  if (playDist < thresh && playDist < bestDist) {
     best = m_playhead;
     bestDist = playDist;
   }
   for (const TimelineClip &c : m_clips) {
     for (double edge : {c.start, c.start + c.duration}) {
       const double d = qAbs(t - edge);
-      if (d < 0.05 && d < bestDist) {
+      if (d < thresh && d < bestDist) {
         best = edge;
         bestDist = d;
       }
@@ -193,7 +201,7 @@ double TimelineWidget::snapTime(double t) const {
   }
   for (const TimelineMarker &m : m_markers) {
     const double d = qAbs(t - m.time);
-    if (d < 0.05 && d < bestDist) {
+    if (d < thresh && d < bestDist) {
       best = m.time;
       bestDist = d;
     }
@@ -445,13 +453,13 @@ static QString trackName(int tr, const QVector<TimelineTrack> &tracks) {
 static QColor clipColor(int track) {
   if (track != 0)
     return vs::theme::audioSoft();
-  return vs::theme::accentSoft();
+  return vs::theme::videoClip();
 }
 
 static QColor clipBorder(int track) {
   if (track != 0)
     return vs::theme::audio();
-  return vs::theme::accent();
+  return vs::theme::videoClipBorder();
 }
 
 void TimelineWidget::paintEvent(QPaintEvent *) {
@@ -462,40 +470,30 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
   const int header = vs::theme::rulerH;
   const int tracks = qMax(1, m_tracks.size());
   const int labelW = vs::theme::trackLabelW;
+  const int scrollH = m_hScroll ? m_hScroll->sizeHint().height() : 0;
 
-  // Label column background
   p.fillRect(0, 0, labelW, height(), vs::theme::panelElevated());
   p.setPen(vs::theme::border());
   p.drawLine(labelW, 0, labelW, height());
 
-  // Ruler labels corner
   p.setPen(vs::theme::muted());
   p.drawText(QRect(8, 0, labelW - 8, header), Qt::AlignVCenter | Qt::AlignLeft,
              QStringLiteral("Tiempo"));
 
-  // Ruler ticks
-  p.setPen(vs::theme::rulerTick());
   QFont mono = font();
   mono.setFamily(QStringLiteral("JetBrains Mono"));
-  mono.setPointSize(9);
+  mono.setPixelSize(11);
   p.setFont(mono);
-  for (int x = labelW; x < width(); x += int(m_pps)) {
+  const int minLabelPx = 48;
+  const int tickStep = qMax(1, int(std::ceil(minLabelPx / qMax(1.0, m_pps))));
+  for (int x = labelW; x < width(); x += int(qMax(1.0, m_pps))) {
     const double t = xToTime(x);
+    p.setPen(vs::theme::rulerTick());
     p.drawLine(x, 0, x, header);
-    if (int(t * 10) % 10 == 0)
-      p.drawText(x + 2, 14, QString::number(t, 'f', 0) + QStringLiteral("s"));
+    if (int(t + 0.001) % tickStep == 0)
+      p.drawText(x + 2, 14, QString::number(int(t)) + QStringLiteral("s"));
   }
 
-  // Work area
-  if (m_workB > m_workA) {
-    QColor wa = vs::theme::accent();
-    wa.setAlpha(38);
-    p.fillRect(QRect(timeToX(m_workA), header, timeToX(m_workB) - timeToX(m_workA),
-                      height() - header),
-                wa);
-  }
-
-  // Tracks + labels
   for (int tr = 0; tr < tracks; ++tr) {
     const int y = header + tr * trackH;
     p.fillRect(labelW, y, width() - labelW, trackH - 2, vs::theme::trackBg());
@@ -503,7 +501,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.drawLine(labelW, y + trackH - 2, width(), y + trackH - 2);
     p.setPen(vs::theme::muted());
     QFont lf = font();
-    lf.setPointSize(10);
+    lf.setPixelSize(11);
     p.setFont(lf);
     p.drawText(QRect(8, y, labelW - 12, trackH), Qt::AlignVCenter | Qt::AlignLeft,
                trackName(tr, m_tracks));
@@ -511,54 +509,92 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
 
   if (m_clips.isEmpty()) {
     p.setPen(vs::theme::muted());
-    QFont hintFont = font();
-    hintFont.setPointSize(10);
-    p.setFont(hintFont);
-    p.drawText(rect().adjusted(labelW + 16, header, -16, -8), Qt::AlignCenter, m_emptyHint);
+    p.drawText(rect().adjusted(labelW + 16, header, -16, -8 - scrollH), Qt::AlignCenter,
+               m_emptyHint);
+  } else {
+    // Hatch gaps on video track
+    QVector<TimelineClip> video;
+    for (const TimelineClip &c : m_clips) {
+      if (c.track == 0)
+        video.push_back(c);
+    }
+    std::sort(video.begin(), video.end(),
+              [](const TimelineClip &a, const TimelineClip &b) { return a.start < b.start; });
+    double cursor = 0;
+    QColor hatch = vs::theme::gapHatch();
+    for (const TimelineClip &c : video) {
+      if (c.start > cursor + 0.02) {
+        const int x0 = qMax(labelW, timeToX(cursor));
+        const int x1 = timeToX(c.start);
+        const int y = header + vs::theme::clipPadTop;
+        const int h = vs::theme::clipBodyH;
+        p.fillRect(x0, y, qMax(0, x1 - x0), h, hatch);
+        p.setPen(vs::theme::muted());
+        p.drawText(QRect(x0 + 4, y, qMax(0, x1 - x0 - 8), h), Qt::AlignVCenter,
+                   QStringLiteral("no se exporta"));
+      }
+      cursor = qMax(cursor, c.start + c.duration);
+    }
   }
 
-  // Clips
+  p.setClipRect(labelW, 0, width() - labelW, height());
   for (const TimelineClip &c : m_clips) {
     const int row = trackRow(c.track);
     if (row < 0)
       continue;
-    const int x = timeToX(c.start);
-    const int w = qMax(4, int(c.duration * m_pps));
-    if (x + w < labelW || x > width())
+    const int x = qMax(labelW, timeToX(c.start));
+    const int xEnd = timeToX(c.start + c.duration);
+    const int w = qMax(4, xEnd - x);
+    if (xEnd < labelW || x > width())
       continue;
     const int y = header + row * trackH + vs::theme::clipPadTop;
     const int h = vs::theme::clipBodyH;
     const bool selected = c.id == m_selectedId;
     p.fillRect(x, y, w, h, clipColor(c.track));
-    p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(c.track),
-                    selected ? 2 : 1));
-    p.drawRect(x, y, w, h);
+    if (c.track == 0) {
+      const QPixmap thumb = m_thumbs.value(c.path);
+      if (!thumb.isNull() && w > 24)
+        p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
+    }
+    p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(c.track), selected ? 2 : 1));
+    p.drawRoundedRect(x, y, w, h, 4, 4);
+    if (selected || m_hoverId == c.id) {
+      p.fillRect(x, y, vs::theme::trimHandlePx, h, vs::theme::foreground());
+      p.fillRect(x + w - vs::theme::trimHandlePx, y, vs::theme::trimHandlePx, h,
+                 vs::theme::foreground());
+    }
     if (!c.linkedId.isEmpty()) {
       p.setPen(vs::theme::accent());
-      p.drawLine(x + 3, y + 3, x + 10, y + 3);
+      p.drawLine(x + 4, y + 4, x + 14, y + 4);
     }
     p.setPen(vs::theme::foreground());
-    p.drawText(QRect(x + 6, y, w - 12, h), Qt::AlignVCenter | Qt::AlignLeft, c.label);
+    p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
+               p.fontMetrics().elidedText(c.label, Qt::ElideRight, w - 16));
   }
+  p.setClipping(false);
 
-  // Markers
   p.setPen(QColor(220, 180, 60));
   for (const TimelineMarker &m : m_markers) {
     const int x = timeToX(m.time);
     if (x < labelW || x > width())
       continue;
-    p.drawLine(x, header, x, height());
+    p.drawLine(x, header, x, height() - scrollH);
   }
 
-  // Playhead (hidden when empty)
+  if (m_snapGuide >= 0) {
+    const int gx = timeToX(m_snapGuide);
+    p.setPen(QPen(vs::theme::accent(), 1, Qt::DashLine));
+    p.drawLine(gx, 0, gx, height());
+  }
+
   if (!m_clips.isEmpty()) {
     const int px = timeToX(m_playhead);
     p.setPen(QPen(vs::theme::accent(), 2));
-    p.drawLine(px, 0, px, height());
+    p.drawLine(px, 0, px, height() - scrollH);
     const int d = 6;
     QPolygon diamond;
-    diamond << QPoint(px, header - d) << QPoint(px + d, header)
-            << QPoint(px, header + d) << QPoint(px - d, header);
+    diamond << QPoint(px, header - d) << QPoint(px + d, header) << QPoint(px, header + d)
+            << QPoint(px - d, header);
     p.setBrush(vs::theme::accent());
     p.drawPolygon(diamond);
   }
@@ -611,7 +647,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     m_dragId = hit->id;
     m_dragOrigin = t;
     m_dragClipStart = hit->start;
-    pushUndo();
+    m_dragMoved = false;
     update();
     return;
   }
@@ -625,9 +661,17 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
 
 void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
   updateCursorFromPos(event->pos());
-  if (m_dragMode == DragMode::None || event->pos().x() < vs::theme::trackLabelW)
+  TimelineClip *hover = nullptr;
+  hitTestDetailed(event->pos(), &hover);
+  m_hoverId = hover ? hover->id : QString();
+  if (m_dragMode == DragMode::None) {
+    update();
+    return;
+  }
+  if (event->pos().x() < vs::theme::trackLabelW)
     return;
   const double t = snapTime(xToTime(event->pos().x()));
+  m_snapGuide = t;
   if (m_dragMode == DragMode::Playhead) {
     m_playhead = t;
     emit playheadChanged(m_playhead);
@@ -635,6 +679,10 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
     return;
   }
   if (m_dragMode == DragMode::ClipMove) {
+    if (!m_dragMoved) {
+      pushUndo();
+      m_dragMoved = true;
+    }
     const double newStart = qMax(0.0, m_dragClipStart + (t - m_dragOrigin));
     QString linked;
     for (TimelineClip &c : m_clips) {
@@ -657,9 +705,13 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
   if (m_dragMode == DragMode::TrimLeft) {
     const double end = m_trimOrigStart + m_trimOrigDuration;
     const double delta = t - m_dragOrigin;
-    const double ns = qMin(m_trimOrigStart + delta, end - 0.05);
-    const double start = qMax(0.0, ns);
-    const double sourceIn = qMax(0.0, m_trimOrigSourceIn + delta);
+    double ns = qMin(m_trimOrigStart + delta, end - 0.05);
+    double start = qMax(0.0, ns);
+    double sourceIn = m_trimOrigSourceIn + (start - m_trimOrigStart);
+    if (sourceIn < 0) {
+      start -= sourceIn;
+      sourceIn = 0;
+    }
     const double duration = qMax(0.05, end - start);
     for (TimelineClip &c : m_clips) {
       if (c.id == m_dragId || (!m_trimLinkedId.isEmpty() && c.id == m_trimLinkedId)) {
@@ -668,17 +720,22 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
         c.duration = duration;
       }
     }
+    m_snapGuide = start;
     emit clipsChanged();
     update();
     return;
   }
   if (m_dragMode == DragMode::TrimRight) {
-    const double duration = qMax(0.05, t - m_trimOrigStart);
+    double duration = qMax(0.05, t - m_trimOrigStart);
     for (TimelineClip &c : m_clips) {
       if (c.id == m_dragId || (!m_trimLinkedId.isEmpty() && c.id == m_trimLinkedId)) {
-        c.duration = duration;
+        double maxDur = duration;
+        if (c.mediaDuration > 0.05)
+          maxDur = qMin(duration, qMax(0.05, c.mediaDuration - c.sourceIn));
+        c.duration = maxDur;
       }
     }
+    m_snapGuide = m_trimOrigStart + duration;
     emit clipsChanged();
     update();
   }
@@ -687,6 +744,9 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
 void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
   m_dragMode = DragMode::None;
   m_dragId.clear();
+  m_snapGuide = -1;
+  m_dragMoved = false;
+  update();
 }
 
 void TimelineWidget::leaveEvent(QEvent *) { setCursor(Qt::ArrowCursor); }
@@ -700,16 +760,129 @@ void TimelineWidget::dropEvent(QDropEvent *event) {
   const QByteArray id = event->mimeData()->data(QStringLiteral("application/x-studio-asset"));
   if (id.isEmpty())
     return;
-  emit assetDropped(QString::fromUtf8(id));
+  emit assetDropped(QString::fromUtf8(id), dropTimeAt(event->position().toPoint()));
   event->acceptProposedAction();
 }
 
 void TimelineWidget::wheelEvent(QWheelEvent *event) {
   if (event->modifiers() & Qt::ControlModifier) {
     const double f = event->angleDelta().y() > 0 ? 1.15 : 1.0 / 1.15;
+    const double t = xToTime(int(event->position().x()));
     setPixelsPerSecond(m_pps * f);
+    m_scroll = qMax(0.0, t * m_pps - (event->position().x() - vs::theme::trackLabelW));
+    if (m_hScroll)
+      m_hScroll->setValue(int(m_scroll));
+    update();
   } else {
     m_scroll = qMax(0.0, m_scroll - event->angleDelta().y());
+    if (m_hScroll)
+      m_hScroll->setValue(int(m_scroll));
     update();
   }
 }
+
+const TimelineClip *TimelineWidget::clipAtTime(double t, int trackId) const {
+  const TimelineClip *best = nullptr;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track != trackId)
+      continue;
+    if (t + 1e-4 >= c.start && t < c.start + c.duration) {
+      if (!best || c.start < best->start)
+        best = &c;
+    }
+  }
+  return best;
+}
+
+bool TimelineWidget::playheadInGap(double t, int trackId) const {
+  if (m_clips.isEmpty())
+    return true;
+  return clipAtTime(t, trackId) == nullptr;
+}
+
+double TimelineWidget::mappedSourceTime(double t, int trackId) const {
+  const TimelineClip *c = clipAtTime(t, trackId);
+  if (!c)
+    return 0;
+  return qMax(0.0, c->sourceIn + (t - c->start));
+}
+
+double TimelineWidget::concatDuration() const {
+  double sum = 0;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track == 0)
+      sum += qMax(0.0, c.duration);
+  }
+  return sum;
+}
+
+double TimelineWidget::concatTimeAt(double t) const {
+  QVector<TimelineClip> video;
+  for (const TimelineClip &c : m_clips)
+    if (c.track == 0)
+      video.push_back(c);
+  std::sort(video.begin(), video.end(),
+            [](const TimelineClip &a, const TimelineClip &b) { return a.start < b.start; });
+  double acc = 0;
+  for (const TimelineClip &c : video) {
+    if (t < c.start)
+      return acc;
+    if (t < c.start + c.duration)
+      return acc + (t - c.start);
+    acc += c.duration;
+  }
+  return acc;
+}
+
+double TimelineWidget::nextClipStart(double t, int trackId) const {
+  double best = -1;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track != trackId)
+      continue;
+    if (c.start > t + 1e-3 && (best < 0 || c.start < best))
+      best = c.start;
+  }
+  return best;
+}
+
+double TimelineWidget::dropTimeAt(const QPoint &pos) const {
+  return snapTime(qMax(0.0, xToTime(pos.x())));
+}
+
+void TimelineWidget::ensurePlayheadVisible() {
+  const int x = timeToX(m_playhead);
+  const int left = vs::theme::trackLabelW + 8;
+  const int right = width() - 24;
+  if (x < left)
+    m_scroll = qMax(0.0, m_playhead * m_pps - 8);
+  else if (x > right)
+    m_scroll = m_playhead * m_pps - (right - vs::theme::trackLabelW);
+  if (m_hScroll) {
+    QSignalBlocker b(m_hScroll);
+    m_hScroll->setValue(int(m_scroll));
+  }
+  update();
+}
+
+void TimelineWidget::setClipThumb(const QString &path, const QPixmap &px) {
+  if (path.isEmpty() || px.isNull())
+    return;
+  m_thumbs.insert(path, px.scaled(80, vs::theme::clipBodyH - 2, Qt::KeepAspectRatioByExpanding,
+                                  Qt::SmoothTransformation));
+  update();
+}
+
+void TimelineWidget::resizeEvent(QResizeEvent *event) {
+  QWidget::resizeEvent(event);
+  if (!m_hScroll)
+    return;
+  const int h = m_hScroll->sizeHint().height();
+  m_hScroll->setGeometry(vs::theme::trackLabelW, height() - h, width() - vs::theme::trackLabelW, h);
+  double maxT = 8;
+  for (const TimelineClip &c : m_clips)
+    maxT = qMax(maxT, c.start + c.duration);
+  const int maxScroll = qMax(0, int(maxT * m_pps) - (width() - vs::theme::trackLabelW));
+  m_hScroll->setRange(0, maxScroll);
+  m_hScroll->setPageStep(qMax(1, width() - vs::theme::trackLabelW));
+}
+

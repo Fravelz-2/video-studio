@@ -2,7 +2,10 @@
 
 #include <QWidget>
 #include <QVector>
-#include <QString>
+#include <QPixmap>
+#include <QHash>
+
+class QScrollBar;
 
 class QDragEnterEvent;
 class QDropEvent;
@@ -23,6 +26,7 @@ struct TimelineClip {
   double start = 0;       // timeline position (seconds)
   double sourceIn = 0;    // in-point in source media
   double duration = 1;
+  double mediaDuration = 0; // 0 = unknown
   QString linkedId;
   QStringList effects;
 };
@@ -59,6 +63,15 @@ public:
   void selectClipAt(const QPoint &pos);
   QString selectedClipId() const { return m_selectedId; }
   void unlinkSelected();
+  const TimelineClip *clipAtTime(double t, int trackId) const;
+  bool playheadInGap(double t, int trackId = 0) const;
+  double mappedSourceTime(double t, int trackId = 0) const;
+  double concatDuration() const;
+  double concatTimeAt(double t) const;
+  double nextClipStart(double t, int trackId = 0) const;
+  double dropTimeAt(const QPoint &pos) const;
+  void ensurePlayheadVisible();
+  void setClipThumb(const QString &path, const QPixmap &px);
   void trimClipEdges(const QString &id, double newStart, double newDuration);
   void toggleClipEffect(const QString &effect, bool on);
   QStringList selectedClipEffects() const;
@@ -75,7 +88,7 @@ signals:
   void clipsChanged();
   void selectedClipChanged(const QString &id);
   void editStateChanged();
-  void assetDropped(const QString &assetId);
+  void assetDropped(const QString &assetId, double time);
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -87,6 +100,8 @@ protected:
   void leaveEvent(QEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dropEvent(QDropEvent *event) override;
+
+  void resizeEvent(QResizeEvent *event) override;
 
 private:
   enum class HitTarget { None, Body, LeftEdge, RightEdge };
@@ -125,4 +140,9 @@ private:
   QString m_trimLinkedId;
   QVector<QVector<TimelineClip>> m_undo;
   QVector<QVector<TimelineClip>> m_redo;
+  QString m_hoverId;
+  double m_snapGuide = -1;
+  bool m_dragMoved = false;
+  QScrollBar *m_hScroll = nullptr;
+  QHash<QString, QPixmap> m_thumbs;
 };

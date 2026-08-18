@@ -18,6 +18,9 @@ public:
   QComboBox *speedCombo() const { return m_speed; }
 
   void setFileCaption(const QString &name);
+  void setSourceClock(const QString &text);
+  void setCutClock(const QString &text);
+  void setProxyBadge(const QString &text);
 
 signals:
   void playPauseClicked();
@@ -28,6 +31,8 @@ signals:
 private:
   QSlider *m_scrub = nullptr;
   QLabel *m_timeLabel = nullptr;
+  QLabel *m_cutLabel = nullptr;
+  QLabel *m_badge = nullptr;
   IconButton *m_play = nullptr;
   IconButton *m_loop = nullptr;
   QComboBox *m_speed = nullptr;

@@ -12,6 +12,7 @@ char *studio_engine_hw_encoder(void);
 char *studio_engine_data_root(void);
 char *studio_engine_create_project(const char *name);
 char *studio_engine_current_project(void);
+char *studio_engine_current_project_name(void);
 char *studio_engine_import_file(const char *path, int prefer_copy);
 char *studio_engine_list_assets_json(void);
 char *studio_engine_scrub_path(const char *asset_id);
@@ -29,6 +30,7 @@ int studio_engine_save_project(const char *timeline_json);
 char *studio_engine_load_project(void);
 char *studio_engine_export_timeline(const char *timeline_json, int height,
                                     const char *captions_srt);
+int studio_engine_cancel_export(void);
 char *studio_engine_doctor_json(void);
 char *studio_engine_latest_captions(void);
 char *studio_engine_job_captions(const char *job_id, const char *preset);

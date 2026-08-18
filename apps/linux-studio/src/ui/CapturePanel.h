@@ -6,6 +6,7 @@
 
 class QLabel;
 class QTimer;
+class QPushButton;
 
 /// PipeWire / XDG Desktop Portal screen capture via ffmpeg (growing file).
 class CapturePanel : public QWidget {
@@ -28,6 +29,8 @@ private:
   QString m_path;
   QString m_backend;
   QLabel *m_status = nullptr;
+  QPushButton *m_start = nullptr;
+  QPushButton *m_stop = nullptr;
   QTimer *m_timer = nullptr;
   int m_elapsed = 0;
 };

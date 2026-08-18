@@ -1,50 +1,78 @@
 #pragma once
 
 #include <QColor>
+#include <QHash>
+#include <QString>
 
 namespace vs::theme {
 
-inline QColor background() { return QColor("#050505"); }
-inline QColor panel() { return QColor("#121214"); }
-inline QColor panelElevated() { return QColor("#1a1a1e"); }
-inline QColor foreground() { return QColor("#f2f2f5"); }
-inline QColor muted() { return QColor("#8b8b96"); }
-inline QColor border() { return QColor("#2a2a30"); }
+inline QColor background() { return QColor("#0b0b0e"); }
+inline QColor panel() { return QColor("#141418"); }
+inline QColor panelElevated() { return QColor("#1c1c22"); }
+inline QColor foreground() { return QColor("#f4f4f7"); }
+inline QColor muted() { return QColor("#9a9aa6"); }
+inline QColor border() { return QColor("#2a2a32"); }
 inline QColor accent() { return QColor("#a855f7"); }
 inline QColor accentHover() { return QColor("#9333ea"); }
-inline QColor accentSoft() { return QColor("#3b1f5c"); }
-inline QColor audio() { return QColor("#22c55e"); }
-inline QColor audioSoft() { return QColor("#14532d"); }
+inline QColor accentSoft() { return QColor("#2a1840"); }
+inline QColor videoClip() { return QColor("#3d4a7a"); }
+inline QColor videoClipBorder() { return QColor("#8b9cff"); }
+inline QColor audio() { return QColor("#2dd4a0"); }
+inline QColor audioSoft() { return QColor("#0f3d32"); }
 inline QColor danger() { return QColor("#f07178"); }
 inline QColor ok() { return QColor("#7fd962"); }
 inline QColor disabledBg() { return QColor("#16161a"); }
 inline QColor disabledText() { return QColor("#5c5c66"); }
-inline QColor trackBg() { return QColor("#1a1a1e"); }
+inline QColor trackBg() { return QColor("#1c1c22"); }
 inline QColor rulerTick() { return QColor("#5a5a66"); }
+inline QColor gapHatch() { return QColor("#2a2a32"); }
 
 constexpr int regionPad = 8;
-constexpr int chromePadX = 20;
-constexpr int chromePadY = 12;
-constexpr int railWidth = 112;
-constexpr int railItemH = 52;
+constexpr int chromePadX = 16;
+constexpr int chromePadY = 10;
+constexpr int railWidth = 72;
+constexpr int railItemH = 56;
 constexpr int railIconSz = 20;
 constexpr int railPad = 6;
-constexpr int railLogoSz = 32;
-constexpr int catalogDefault = 340;
-constexpr int catalogMin = 260;
-constexpr int catalogMax = 520;
-constexpr int inspectorDefault = 300;
+constexpr int railLogoSz = 28;
+constexpr int catalogDefault = 280;
+constexpr int catalogMin = 240;
+constexpr int catalogMax = 480;
+constexpr int inspectorDefault = 320;
 constexpr int inspectorMin = 240;
 constexpr int inspectorMax = 480;
-constexpr int timelineDefault = 360;
+constexpr int timelineDefault = 240;
 constexpr int timelineMin = 180;
 constexpr int timelineMax = 640;
-constexpr int trackRowH = 88;
-constexpr int clipBodyH = 76;
+constexpr int trackRowH = 72;
+constexpr int clipBodyH = 60;
 constexpr int clipPadTop = 6;
-constexpr int trackLabelW = 144;
-constexpr int rulerH = 22;
+constexpr int trackLabelW = 88;
+constexpr int rulerH = 24;
 constexpr int toolbarH = 36;
-constexpr int statusBarH = 28;
+constexpr int statusBarH = 32;
+constexpr int trimHandlePx = 6;
+constexpr int snapPx = 8;
+
+inline QString applyTokens(QString qss) {
+  const QHash<QString, QString> tokens = {
+      {QStringLiteral("{{bg}}"), background().name()},
+      {QStringLiteral("{{panel}}"), panel().name()},
+      {QStringLiteral("{{elevated}}"), panelElevated().name()},
+      {QStringLiteral("{{fg}}"), foreground().name()},
+      {QStringLiteral("{{muted}}"), muted().name()},
+      {QStringLiteral("{{border}}"), border().name()},
+      {QStringLiteral("{{accent}}"), accent().name()},
+      {QStringLiteral("{{accentHover}}"), accentHover().name()},
+      {QStringLiteral("{{accentSoft}}"), accentSoft().name()},
+      {QStringLiteral("{{danger}}"), danger().name()},
+      {QStringLiteral("{{ok}}"), ok().name()},
+      {QStringLiteral("{{disabledBg}}"), disabledBg().name()},
+      {QStringLiteral("{{disabledText}}"), disabledText().name()},
+  };
+  for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
+    qss.replace(it.key(), it.value());
+  return qss;
+}
 
 } // namespace vs::theme

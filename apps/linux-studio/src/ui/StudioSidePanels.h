@@ -3,8 +3,8 @@
 #include <QTabWidget>
 
 class QPlainTextEdit;
-class QListWidget;
 class QSlider;
+class QLabel;
 
 /// Subtítulos, títulos de canvas y volumen de preview.
 class StudioSidePanels : public QTabWidget {
@@ -12,6 +12,7 @@ class StudioSidePanels : public QTabWidget {
 public:
   explicit StudioSidePanels(QWidget *parent = nullptr);
   void setCaptionsText(const QString &srt);
+  void setCaptionsError(const QString &err);
   QString captionsText() const;
   int voiceMix() const;
 
@@ -22,6 +23,7 @@ signals:
 
 private:
   QPlainTextEdit *m_captions = nullptr;
-  QListWidget *m_elements = nullptr;
+  QLabel *m_srtError = nullptr;
   QSlider *m_voice = nullptr;
+  QLabel *m_voiceValue = nullptr;
 };

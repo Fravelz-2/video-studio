@@ -1,11 +1,8 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/PanelHeader.h"
-#include "engine/EngineBridge.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QListWidget>
-#include <QListWidgetItem>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSlider>
@@ -17,11 +14,16 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *cl = new QVBoxLayout(cap);
   cl->setContentsMargins(8, 8, 8, 8);
   cl->addWidget(new PanelHeader(QStringLiteral("Subtítulos"),
-                                QStringLiteral("SRT del job o edición manual")));
+                                QStringLiteral("SRT del job activo o edición manual")));
   m_captions = new QPlainTextEdit(cap);
   m_captions->setPlaceholderText(QStringLiteral("Subtítulos SRT…"));
+  m_srtError = new QLabel(cap);
+  m_srtError->setObjectName(QStringLiteral("MutedLabel"));
+  m_srtError->setWordWrap(true);
+  m_srtError->hide();
   auto *autoCap = new QPushButton(QStringLiteral("Cargar SRT del job"), cap);
   cl->addWidget(m_captions, 1);
+  cl->addWidget(m_srtError);
   cl->addWidget(autoCap);
   addTab(cap, QStringLiteral("Subtítulos"));
   connect(m_captions, &QPlainTextEdit::textChanged, this, [this] {
@@ -33,13 +35,12 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
 
   auto *el = new QWidget(this);
   auto *elLay = new QVBoxLayout(el);
-  m_elements = new QListWidget(el);
-  m_elements->addItems({QStringLiteral("texto")});
-  m_elements->setCurrentRow(0);
-  auto *addBtn = new QPushButton(QStringLiteral("Añadir título al canvas"), el);
-  elLay->addWidget(m_elements, 1);
+  elLay->addWidget(new PanelHeader(QStringLiteral("Título"),
+                                   QStringLiteral("Un título de texto en el canvas")));
+  auto *addBtn = new QPushButton(QStringLiteral("Añadir título"), el);
   elLay->addWidget(addBtn);
-  addTab(el, QStringLiteral("Elementos"));
+  elLay->addStretch();
+  addTab(el, QStringLiteral("Título"));
   connect(addBtn, &QPushButton::clicked, this, [this] {
     emit elementAddRequested(QStringLiteral("texto"));
   });
@@ -49,16 +50,31 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   m_voice = new QSlider(Qt::Horizontal, au);
   m_voice->setRange(0, 150);
   m_voice->setValue(100);
-  auLay->addWidget(new QLabel(QStringLiteral("Volumen de preview"), au));
+  m_voiceValue = new QLabel(QStringLiteral("100 %"), au);
+  m_voiceValue->setObjectName(QStringLiteral("MonoLabel"));
+  auLay->addWidget(new QLabel(QStringLiteral("Volumen de la vista previa (no es el mix de export)"), au));
   auLay->addWidget(m_voice);
+  auLay->addWidget(m_voiceValue);
   auLay->addStretch();
   addTab(au, QStringLiteral("Audio"));
-  connect(m_voice, &QSlider::valueChanged, this, [this](int v) { emit mixChanged(v); });
+  connect(m_voice, &QSlider::valueChanged, this, [this](int v) {
+    if (m_voiceValue)
+      m_voiceValue->setText(QStringLiteral("%1 %").arg(v));
+    emit mixChanged(v);
+  });
 }
 
 void StudioSidePanels::setCaptionsText(const QString &srt) {
   if (m_captions)
     m_captions->setPlainText(srt);
+  setCaptionsError({});
+}
+
+void StudioSidePanels::setCaptionsError(const QString &err) {
+  if (!m_srtError)
+    return;
+  m_srtError->setText(err);
+  m_srtError->setVisible(!err.isEmpty());
 }
 
 QString StudioSidePanels::captionsText() const {

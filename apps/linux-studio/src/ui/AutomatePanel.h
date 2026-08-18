@@ -79,6 +79,7 @@ private:
   QListWidget *m_reviewClips = nullptr;
   JobCardWidget *m_jobCard = nullptr;
   QPushButton *m_processBtn = nullptr;
+  QPushButton *m_cancelBtn = nullptr;
   QPushButton *m_retryBtn = nullptr;
   QPushButton *m_openEditorBtn = nullptr;
   QPushButton *m_exportSelectedBtn = nullptr;

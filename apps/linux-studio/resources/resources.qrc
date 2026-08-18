@@ -2,6 +2,9 @@
 <RCC version="1.0">
   <qresource prefix="/">
     <file>theme.qss</file>
+    <file>fonts/Inter-Regular.ttf</file>
+    <file>fonts/Inter-Medium.ttf</file>
+    <file>fonts/Inter-SemiBold.ttf</file>
     <file>icons/video-studio.svg</file>
     <file>icons/logo.svg</file>
     <file>icons/bot.svg</file>

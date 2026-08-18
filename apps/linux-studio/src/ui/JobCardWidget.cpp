@@ -17,11 +17,16 @@ JobCardWidget::JobCardWidget(QWidget *parent) : QFrame(parent) {
   m_step = new QLabel(this);
   m_step->setObjectName(QStringLiteral("MonoLabel"));
   m_step->setWordWrap(true);
+  m_error = new QLabel(this);
+  m_error->setObjectName(QStringLiteral("MutedLabel"));
+  m_error->setWordWrap(true);
+  m_error->hide();
   m_progress = new QProgressBar(this);
   m_progress->setRange(0, 100);
   lay->addWidget(m_title);
   lay->addWidget(m_status);
   lay->addWidget(m_step);
+  lay->addWidget(m_error);
   lay->addWidget(m_progress);
 }
 
@@ -40,6 +45,11 @@ void JobCardWidget::setJob(const QString &jobId, const QString &preset, const QS
     m_status->setObjectName(QStringLiteral("MutedLabel"));
     m_status->setStyleSheet({});
   }
-  if (!error.isEmpty())
-    setToolTip(error);
+  if (!error.isEmpty()) {
+    m_error->setText(error);
+    m_error->show();
+    m_error->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::danger().name()));
+  } else if (m_error) {
+    m_error->hide();
+  }
 }

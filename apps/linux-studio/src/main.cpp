@@ -1,40 +1,55 @@
 #include "ui/MainWindow.h"
 #include "engine/EngineBridge.h"
+#include "ui/Theme.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
+#include <QLocale>
 #include <QMessageBox>
 #include <clocale>
 
 static void loadFonts(QApplication &app) {
+  const QStringList embedded = {
+      QStringLiteral(":/fonts/Inter-Regular.ttf"),
+      QStringLiteral(":/fonts/Inter-Medium.ttf"),
+      QStringLiteral(":/fonts/Inter-SemiBold.ttf"),
+  };
+  for (const QString &p : embedded)
+    QFontDatabase::addApplicationFont(p);
+
   QFont f(QStringLiteral("Inter"));
   if (!QFontDatabase().hasFamily(QStringLiteral("Inter")))
-    f = QFont(QStringLiteral("Segoe UI"));
-  f.setPointSize(10);
+    f = QFont(QStringLiteral("Noto Sans"));
+  if (!QFontDatabase().hasFamily(f.family()))
+    f = QFont(QStringLiteral("sans-serif"));
+  f.setPixelSize(13);
   app.setFont(f);
 }
 
-static void loadTheme(QApplication &app) {
+static QByteArray readThemeBytes() {
   QFile f(QStringLiteral(":/theme.qss"));
-  if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    app.setStyleSheet(QString::fromUtf8(f.readAll()));
-    return;
-  }
-  // Fallback: path next to binary / source tree
+  if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+    return f.readAll();
   const QStringList candidates = {
       QStringLiteral("resources/theme.qss"),
       QCoreApplication::applicationDirPath() + QStringLiteral("/../resources/theme.qss"),
   };
   for (const QString &p : candidates) {
     QFile disk(p);
-    if (disk.open(QIODevice::ReadOnly | QIODevice::Text)) {
-      app.setStyleSheet(QString::fromUtf8(disk.readAll()));
-      return;
-    }
+    if (disk.open(QIODevice::ReadOnly | QIODevice::Text))
+      return disk.readAll();
   }
+  return {};
+}
+
+static void loadTheme(QApplication &app) {
+  const QByteArray raw = readThemeBytes();
+  if (raw.isEmpty())
+    return;
+  app.setStyleSheet(vs::theme::applyTokens(QString::fromUtf8(raw)));
 }
 
 int main(int argc, char *argv[]) {
@@ -42,6 +57,7 @@ int main(int argc, char *argv[]) {
   qputenv("LC_NUMERIC", QByteArrayLiteral("C"));
 
   QApplication app(argc, argv);
+  QLocale::setDefault(QLocale(QLocale::Spanish, QLocale::Spain));
   QApplication::setApplicationName(QStringLiteral("Video Studio"));
   QApplication::setOrganizationName(QStringLiteral("VideoStudio"));
   QApplication::setApplicationVersion(QStringLiteral("0.2.0"));

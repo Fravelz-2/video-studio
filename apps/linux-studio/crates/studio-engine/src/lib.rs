@@ -100,6 +100,12 @@ impl Engine {
         self.with_db(|db| Ok(db.latest_project_id()?))
     }
 
+    pub fn project_name(&self, id: &str) -> Result<String, EngineError> {
+        Ok(self
+            .with_db(|db| Ok(db.project_name(id)?))?
+            .unwrap_or_default())
+    }
+
     pub fn create_project(&self, name: &str) -> Result<ProjectMeta, EngineError> {
         let mut meta = ProjectMeta::new_untitled();
         if !name.trim().is_empty() {
@@ -963,19 +969,6 @@ impl Engine {
             clips::words_to_srt(&words, &tmp)?;
             return Ok(std::fs::read_to_string(tmp).unwrap_or_default());
         }
-        let dir = self.data_root.join("exports");
-        let mut srts: Vec<_> = std::fs::read_dir(&dir)
-            .ok()
-            .into_iter()
-            .flatten()
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("srt"))
-            .collect();
-        srts.sort();
-        if let Some(last) = srts.last() {
-            return Ok(std::fs::read_to_string(last).unwrap_or_default());
-        }
         Ok(String::new())
     }
 
@@ -985,6 +978,7 @@ impl Engine {
         height: i32,
         captions_srt: &str,
     ) -> Result<PathBuf, EngineError> {
+        crate::proc::clear_cancel();
         let v: serde_json::Value =
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
         let export_opts = v.get("export").and_then(|e| e.as_object());
@@ -995,7 +989,7 @@ impl Engine {
         let burn = export_opts
             .and_then(|e| e.get("burnCaptions"))
             .and_then(|b| b.as_bool())
-            .unwrap_or(true);
+            .unwrap_or(false);
         let export_h = export_opts
             .and_then(|e| e.get("height"))
             .and_then(|h| h.as_i64())
@@ -1044,9 +1038,9 @@ impl Engine {
             .cloned()
             .unwrap_or(serde_json::json!({}));
         let canvas_refs: Vec<serde_json::Value> = canvas;
-        let mix = v.get("mix").cloned().unwrap_or(serde_json::json!({"voice": 100, "music": 30}));
+        let mix = v.get("mix").cloned().unwrap_or(serde_json::json!({"voice": 100, "music": 0}));
         let voice_pct = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
-        let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(30.0);
+        let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(0.0);
 
         let muted_tracks: std::collections::HashSet<i64> = v
             .get("tracks")
@@ -1060,6 +1054,9 @@ impl Engine {
             .unwrap_or_default();
 
         for (i, c) in video_clips.iter().enumerate() {
+            if crate::proc::is_cancelled() {
+                return Err(crate::proc::cancelled_error());
+            }
             let path = c
                 .get("masterPath")
                 .or_else(|| c.get("path"))
@@ -1110,6 +1107,10 @@ impl Engine {
             text_vf_dup,
         ]);
 
+        if crate::proc::is_cancelled() {
+            return Err(crate::proc::cancelled_error());
+        }
+
         let concat_out = work.join("concat.mp4");
         let enc = self.detect_hw_encoder();
         let mut cmd = crate::proc::command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()));
@@ -1127,6 +1128,9 @@ impl Engine {
         }
         cmd.args(["-c:a", "aac", "-b:a", "128k", concat_out.to_str().unwrap_or("")]);
         let status = crate::proc::run_status(cmd)?;
+        if crate::proc::is_cancelled() {
+            return Err(crate::proc::cancelled_error());
+        }
         if !status.success() {
             return Err(EngineError::Msg("export studio concat failed".into()));
         }
@@ -1564,6 +1568,19 @@ pub extern "C" fn studio_engine_current_project() -> *mut c_char {
     .unwrap_or(std::ptr::null_mut())
 }
 
+#[no_mangle]
+pub extern "C" fn studio_engine_current_project_name() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().unwrap_or_default();
+        if pid.is_empty() {
+            return Ok(String::new());
+        }
+        eng.project_name(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
 /// Import one file. Returns JSON `{id,mode,proxy_queued}` or null.
 #[no_mangle]
 pub extern "C" fn studio_engine_import_file(
@@ -1834,6 +1851,12 @@ pub extern "C" fn studio_engine_export_timeline(
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_cancel_export() -> i32 {
+    crate::proc::request_cancel();
+    0
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_doctor_json() -> *mut c_char {
     with_engine(|eng| Ok(eng.doctor_json()))
         .map(to_cstring)
@@ -1902,6 +1925,16 @@ mod tests {
     fn version_nonempty() {
         let p = studio_engine_version();
         assert!(!p.is_null());
+    }
+
+    #[test]
+    fn cancel_export_clears() {
+        crate::proc::request_cancel();
+        assert!(crate::proc::is_cancelled());
+        crate::proc::clear_cancel();
+        assert!(!crate::proc::is_cancelled());
+        assert_eq!(studio_engine_cancel_export(), 0);
+        crate::proc::clear_cancel();
     }
 
     #[test]

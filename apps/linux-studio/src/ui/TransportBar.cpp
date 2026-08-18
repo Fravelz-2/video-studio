@@ -14,37 +14,51 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   root->setSpacing(6);
   m_scrub = new QSlider(Qt::Horizontal, this);
   m_scrub->setRange(0, 1000);
+  m_scrub->setAccessibleName(QStringLiteral("Posición de la fuente"));
   auto *row = new QHBoxLayout();
   row->setSpacing(6);
   m_play = new IconButton(QStringLiteral(":/icons/play.svg"), this);
   m_play->setVariant(IconButton::Accent);
   m_play->setCircular(true);
-  m_play->setFixedSize(36, 36);
+  m_play->setFixedSize(40, 40);
   m_play->setToolTip(QStringLiteral("Reproducir / Pausa (Espacio)"));
+  m_play->setAccessibleName(QStringLiteral("Reproducir o pausar"));
   auto *back = new IconButton(QStringLiteral(":/icons/skip-back.svg"), this);
   back->setVariant(IconButton::Muted);
   back->setToolTip(QStringLiteral("−5 s"));
+  back->setAccessibleName(QStringLiteral("Retroceder 5 segundos"));
   auto *fwd = new IconButton(QStringLiteral(":/icons/skip-forward.svg"), this);
   fwd->setVariant(IconButton::Muted);
   fwd->setToolTip(QStringLiteral("+5 s"));
+  fwd->setAccessibleName(QStringLiteral("Avanzar 5 segundos"));
   m_loop = new IconButton(QStringLiteral(":/icons/repeat.svg"), this);
   m_loop->setVariant(IconButton::Muted);
   m_loop->setCheckable(true);
-  m_loop->setToolTip(QStringLiteral("Bucle"));
+  m_loop->setToolTip(QStringLiteral("Bucle del archivo"));
+  m_loop->setAccessibleName(QStringLiteral("Bucle"));
   m_timeLabel = new QLabel(QStringLiteral("0:00 / 0:00"), this);
   m_timeLabel->setObjectName(QStringLiteral("MonoLabel"));
+  m_timeLabel->setToolTip(QStringLiteral("Reloj de la fuente (archivo en mpv)"));
+  m_cutLabel = new QLabel(QStringLiteral("Corte 0:00 / 0:00"), this);
+  m_cutLabel->setObjectName(QStringLiteral("MonoLabel"));
+  m_cutLabel->setToolTip(QStringLiteral("Duración concatenada de pista 0"));
+  m_badge = new QLabel(this);
+  m_badge->setObjectName(QStringLiteral("MutedLabel"));
   m_speed = new QComboBox(this);
   m_speed->addItem(QStringLiteral("0.5×"), 0.5);
   m_speed->addItem(QStringLiteral("1×"), 1.0);
   m_speed->addItem(QStringLiteral("1.5×"), 1.5);
   m_speed->addItem(QStringLiteral("2×"), 2.0);
   m_speed->setCurrentIndex(1);
-  m_speed->setFixedWidth(64);
+  m_speed->setFixedWidth(72);
+  m_speed->setAccessibleName(QStringLiteral("Velocidad"));
   row->addWidget(m_play);
   row->addWidget(back);
   row->addWidget(fwd);
   row->addWidget(m_loop);
   row->addWidget(m_timeLabel);
+  row->addWidget(m_cutLabel);
+  row->addWidget(m_badge);
   row->addStretch();
   row->addWidget(m_speed);
   root->addWidget(m_scrub);
@@ -67,4 +81,19 @@ void TransportBar::setFileCaption(const QString &name) {
     return;
   }
   m_fileCaption->setText(QStringLiteral("Viendo %1, no la secuencia").arg(name));
+}
+
+void TransportBar::setSourceClock(const QString &text) {
+  if (m_timeLabel)
+    m_timeLabel->setText(text);
+}
+
+void TransportBar::setCutClock(const QString &text) {
+  if (m_cutLabel)
+    m_cutLabel->setText(text);
+}
+
+void TransportBar::setProxyBadge(const QString &text) {
+  if (m_badge)
+    m_badge->setText(text);
 }

@@ -14,6 +14,7 @@ public:
   CanvasOverlay *overlay() const { return m_canvas; }
   void setEmptyVisible(bool on);
   void setEmptyText(const QString &title, const QString &hint);
+  void setGapVisible(bool on);
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
@@ -27,4 +28,6 @@ private:
   QWidget *m_emptyWrap = nullptr;
   QLabel *m_emptyTitle = nullptr;
   QLabel *m_emptyHint = nullptr;
+  QWidget *m_gapWrap = nullptr;
+  QLabel *m_gapTitle = nullptr;
 };

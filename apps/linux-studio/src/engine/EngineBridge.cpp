@@ -33,6 +33,10 @@ QString EngineBridge::currentProject() {
   return takeCString(studio_engine_current_project());
 }
 
+QString EngineBridge::currentProjectName() {
+  return takeCString(studio_engine_current_project_name());
+}
+
 QString EngineBridge::importFile(const QString &path, bool preferCopy) {
   const QByteArray utf8 = path.toUtf8();
   return takeCString(studio_engine_import_file(utf8.constData(), preferCopy ? 1 : 0));
@@ -105,6 +109,8 @@ QString EngineBridge::exportTimeline(const QString &timelineJson, int height,
   return takeCString(
       studio_engine_export_timeline(json.constData(), height, srt.constData()));
 }
+
+bool EngineBridge::cancelExport() { return studio_engine_cancel_export() == 0; }
 
 QString EngineBridge::doctorJson() { return takeCString(studio_engine_doctor_json()); }
 

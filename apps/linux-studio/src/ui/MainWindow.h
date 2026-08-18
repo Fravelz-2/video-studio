@@ -14,6 +14,7 @@ class QSplitter;
 class QPushButton;
 class QAction;
 class QWidget;
+class QProcess;
 class MpvWidget;
 class AutomatePanel;
 class TimelineWidget;
@@ -70,6 +71,8 @@ private slots:
   void onPackReady(const QString &path);
   void toggleFullscreen();
   void onLayoutChanged();
+  void onAbout();
+  void persistSplitters();
   void onSkipBack();
   void onSkipForward();
 
@@ -80,6 +83,8 @@ private:
   void setupHotkeys();
   void setRailActive(int index);
   void updatePlayIcon(bool playing);
+  void updateTransportClocks();
+  void applyClipThumb(const QString &mediaPath);
   QWidget *wrapRegion(QWidget *inner, const char *edge = "none");
   void togglePanel(QWidget *panel, QAction *action);
   QString timelineJson() const;
@@ -90,12 +95,17 @@ private:
   QJsonObject uiLayoutJson() const;
   void setPreviewEmptyVisible(bool on);
   void addPathToTimeline(const QString &previewPath, const QString &label,
-                         const QString &masterPath = QString());
+                         const QString &masterPath = QString(), double startTime = -1);
   void applyLookPreview();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);
   void lockPreview(bool on);
   QString shortcutsHelp() const;
+  void resetEditState();
+  void syncChrome();
+  void followTimelinePreview();
+  void skipTimeline(double seconds);
+  void loadSidecarsAsync();
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
@@ -138,10 +148,15 @@ private:
   bool m_savedOnce = true;
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
+  bool m_followingTimeline = false;
+  QString m_captionsJobId;
+  QString m_captionsPreset;
   QStringList m_pendingDurationIds;
   double m_lookBrightness = 0.0;
   double m_lookContrast = 1.0;
   double m_lookSaturation = 1.0;
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
+  double m_pendingSourceSeek = -1.0;
+  bool m_updatingPlayheadFromPreview = false;
 };

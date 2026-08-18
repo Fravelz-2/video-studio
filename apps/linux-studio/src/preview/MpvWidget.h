@@ -12,6 +12,7 @@ public:
   ~MpvWidget() override;
 
   void loadFile(const QString &path);
+  void stopPlayback();
   void seek(double seconds);
   void setPaused(bool paused);
   void togglePause();
