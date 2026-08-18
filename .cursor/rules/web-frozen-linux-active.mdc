@@ -22,4 +22,4 @@ alwaysApply: true
 ## Dónde tocar
 
 - UI/shell NLE, Automate, export, captura → `apps/linux-studio/`
-- Docs Linux → `docs/stack/linux-native.md`, `docs/superpowers/specs/2026-08-16-linux-native-offline-design.md`
+- Docs Linux → `docs/stack/linux-native.md`, `docs/stack/ux-honesty.md`

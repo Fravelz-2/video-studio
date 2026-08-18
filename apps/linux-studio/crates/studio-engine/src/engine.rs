@@ -1,0 +1,666 @@
+//! Engine session: import, proxies, persistencia, export.
+
+use crate::{clips, composite, encode, paths, steps, EngineError};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use studio_db::{default_data_root, StudioDb};
+use studio_domain::{AssetRef, ProjectMeta};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportMode {
+    Hardlink,
+    Symlink,
+    Copy,
+}
+
+impl ImportMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hardlink => "hardlink",
+            Self::Symlink => "symlink",
+            Self::Copy => "copy",
+        }
+    }
+}
+
+pub struct Engine {
+    pub(crate) db: Arc<Mutex<StudioDb>>,
+    pub(crate) data_root: PathBuf,
+}
+
+impl Engine {
+    pub fn open_default() -> Result<Self, EngineError> {
+        // Clean stale tmp on start (SLA #8).
+        let root = default_data_root();
+        let tmp = root.join("tmp");
+        if tmp.is_dir() {
+            let _ = std::fs::remove_dir_all(&tmp);
+            let _ = std::fs::create_dir_all(&tmp);
+        }
+        Self::open(root)
+    }
+
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, EngineError> {
+        let db = StudioDb::open(path)?;
+        let data_root = db.root().to_path_buf();
+        Ok(Self {
+            db: Arc::new(Mutex::new(db)),
+            data_root,
+        })
+    }
+
+    pub fn from_db(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) -> Self {
+        Self { db, data_root }
+    }
+
+    pub fn db_arc(&self) -> Arc<Mutex<StudioDb>> {
+        self.db.clone()
+    }
+
+    pub(crate) fn with_db<T>(
+        &self,
+        f: impl FnOnce(&StudioDb) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let guard = self
+            .db
+            .lock()
+            .map_err(|_| EngineError::Msg("db lock poisoned".into()))?;
+        f(&guard)
+    }
+
+    pub fn data_root(&self) -> &Path {
+        &self.data_root
+    }
+
+    pub fn latest_project(&self) -> Result<Option<(String, String)>, EngineError> {
+        self.with_db(|db| Ok(db.latest_project_id()?))
+    }
+
+    pub fn project_name(&self, id: &str) -> Result<String, EngineError> {
+        Ok(self
+            .with_db(|db| Ok(db.project_name(id)?))?
+            .unwrap_or_default())
+    }
+
+    pub fn create_project(&self, name: &str) -> Result<ProjectMeta, EngineError> {
+        let mut meta = ProjectMeta::new_untitled();
+        if !name.trim().is_empty() {
+            meta.name = name.trim().to_string();
+        }
+        self.with_db(|db| {
+            db.insert_project(&meta.id, &meta.name, meta.width, meta.height, meta.fps)?;
+            Ok(())
+        })?;
+        Ok(meta)
+    }
+
+    /// Import policy: hardlink → symlink → copy (never silent multi‑GB copy preferred).
+    pub fn import_master(
+        &self,
+        project_id: &str,
+        source: &Path,
+        prefer_copy: bool,
+    ) -> Result<(AssetRef, ImportMode), EngineError> {
+        if !source.is_file() {
+            return Err(EngineError::Msg(format!(
+                "not a file: {}",
+                source.display()
+            )));
+        }
+        let meta = std::fs::metadata(source)?;
+        let original_name = source
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("media.bin")
+            .to_string();
+        let id = Uuid::new_v4().to_string();
+        let dest_dir = self.data_root.join("uploads").join(project_id);
+        std::fs::create_dir_all(&dest_dir)?;
+        let dest = dest_dir.join(format!("{id}_{original_name}"));
+
+        let mode = if prefer_copy {
+            std::fs::copy(source, &dest)?;
+            ImportMode::Copy
+        } else if std::fs::hard_link(source, &dest).is_ok() {
+            ImportMode::Hardlink
+        } else {
+            #[cfg(unix)]
+            {
+                if std::os::unix::fs::symlink(source, &dest).is_ok() {
+                    ImportMode::Symlink
+                } else {
+                    std::fs::copy(source, &dest)?;
+                    ImportMode::Copy
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                std::fs::copy(source, &dest)?;
+                ImportMode::Copy
+            }
+        };
+
+        let asset = AssetRef {
+            id: id.clone(),
+            original_name,
+            master_path: dest.to_string_lossy().into_owned(),
+            proxy_path: None,
+            bytes: meta.len(),
+        };
+        self.with_db(|db| {
+            db.insert_asset(
+                &asset.id,
+                project_id,
+                &asset.original_name,
+                &asset.master_path,
+                None,
+                asset.bytes,
+            )?;
+            Ok(())
+        })?;
+        Ok((asset, mode))
+    }
+
+    /// Generate ~540p CFR H.264 proxy with ffmpeg (DB lock only for metadata).
+    pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        let master = self.with_db(|db| {
+            let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
+                return Err(EngineError::Msg("asset not found".into()));
+            };
+            Ok(master)
+        })?;
+        let master_path = PathBuf::from(&master);
+        let _ = self.generate_asset_thumb(asset_id, &master_path);
+        let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
+        let out_dir = self.data_root.join("proxies");
+        std::fs::create_dir_all(&out_dir)?;
+        let out = out_dir.join(format!("{asset_id}.mp4"));
+        let master_dur = steps::duration_sec(&master_path).unwrap_or(0.0);
+        if out.is_file() {
+            if let Ok(pd) = steps::duration_sec(&out) {
+                if encode::proxy_duration_ok(pd, master_dur) {
+                    self.with_db(|db| {
+                        db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+                        Ok(())
+                    })?;
+                    return Ok(out);
+                }
+            }
+            let _ = std::fs::remove_file(&out);
+        }
+        let mut last_err = String::from("ffmpeg proxy failed");
+        for encoder in encode::proxy_encoder_candidates() {
+            let mut args = vec!["-y".into(), "-i".into(), master.clone()];
+            args.extend(encode::video_encode_args(
+                &encoder,
+                Some(encode::proxy_vf()),
+            ));
+            args.extend([
+                "-c:a".into(),
+                "aac".into(),
+                "-b:a".into(),
+                "96k".into(),
+                "-ac".into(),
+                "2".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                out.to_string_lossy().into_owned(),
+            ]);
+            let status = Command::new(&ffmpeg)
+                .args(&args)
+                .status()
+                .map_err(|e| EngineError::Msg(format!("ffmpeg spawn: {e}")))?;
+            if !status.success() {
+                let _ = std::fs::remove_file(&out);
+                last_err = format!("ffmpeg proxy failed ({encoder}): {status}");
+                continue;
+            }
+            let proxy_dur = steps::duration_sec(&out).unwrap_or(0.0);
+            if !encode::proxy_duration_ok(proxy_dur, master_dur) {
+                let _ = std::fs::remove_file(&out);
+                last_err =
+                    format!("proxy too short ({proxy_dur:.1}s vs {master_dur:.1}s, {encoder})");
+                continue;
+            }
+            self.with_db(|db| {
+                db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+                Ok(())
+            })?;
+            return Ok(out);
+        }
+        Err(EngineError::Msg(last_err))
+    }
+
+    pub fn ids_needing_proxy(&self) -> Result<Vec<String>, EngineError> {
+        let rows = self.with_db(|db| Ok(db.list_asset_proxy_rows()?))?;
+        let mut out = Vec::new();
+        for (id, master, proxy) in rows {
+            let master_dur = steps::duration_sec(Path::new(&master)).unwrap_or(0.0);
+            let proxy_ok = proxy
+                .as_ref()
+                .map(|p| Path::new(p))
+                .filter(|p| p.is_file())
+                .and_then(|p| steps::duration_sec(p).ok())
+                .map(|d| encode::proxy_duration_ok(d, master_dur))
+                .unwrap_or(false);
+            if !proxy_ok {
+                out.push(id);
+            }
+        }
+        Ok(out)
+    }
+
+    /// JPEG thumbnail for catalog rows (~160×90 source frame).
+    pub fn generate_asset_thumb(
+        &self,
+        asset_id: &str,
+        master: &Path,
+    ) -> Result<Option<PathBuf>, EngineError> {
+        let out = self
+            .data_root
+            .join("thumbs")
+            .join(format!("{asset_id}.jpg"));
+        if let Some(parent) = out.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if clips::has_video(master) {
+            if clips::extract_thumbnail(master, 0.5, &out).is_ok() && out.is_file() {
+                return Ok(Some(out));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn thumb_path(&self, asset_id: &str) -> Option<PathBuf> {
+        let p = self
+            .data_root
+            .join("thumbs")
+            .join(format!("{asset_id}.jpg"));
+        if p.is_file() {
+            Some(p)
+        } else {
+            None
+        }
+    }
+
+    pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        self.with_db(|db| {
+            let Some((_, _, master, proxy, _)) = db.get_asset(asset_id)? else {
+                return Err(EngineError::Msg("asset not found".into()));
+            };
+            if let Some(p) = proxy {
+                return Ok(PathBuf::from(p));
+            }
+            Ok(PathBuf::from(master))
+        })
+    }
+
+    pub fn list_assets_json(&self, project_id: &str) -> Result<String, EngineError> {
+        let data_root = self.data_root.clone();
+        self.with_db(|db| {
+            let rows = db.list_assets(project_id)?;
+            let items: Vec<_> = rows
+                .into_iter()
+                .map(|(id, name, master, proxy, bytes)| {
+                    let thumb = data_root.join("thumbs").join(format!("{id}.jpg"));
+                    let thumb_path = thumb
+                        .is_file()
+                        .then(|| thumb.to_string_lossy().into_owned());
+                    serde_json::json!({
+                        "id": id,
+                        "original_name": name,
+                        "master_path": master,
+                        "proxy_path": proxy,
+                        "thumb_path": thumb_path,
+                        "bytes": bytes,
+                    })
+                })
+                .collect();
+            Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+        })
+    }
+
+    pub fn detect_hw_encoder(&self) -> String {
+        encode::detect_hw_encoder()
+    }
+    pub fn save_project(&self, project_id: &str, timeline_json: &str) -> Result<(), EngineError> {
+        self.with_db(|db| {
+            db.save_timeline(project_id, timeline_json)?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    pub fn load_project(&self, project_id: &str) -> Result<String, EngineError> {
+        self.with_db(|db| Ok(db.load_timeline(project_id)?))
+    }
+
+    pub fn export_timeline(
+        &self,
+        timeline_json: &str,
+        height: i32,
+        captions_srt: &str,
+    ) -> Result<PathBuf, EngineError> {
+        crate::proc::clear_cancel();
+        let v: serde_json::Value =
+            serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
+        let export_opts = v.get("export").and_then(|e| e.as_object());
+        let aspect = export_opts
+            .and_then(|e| e.get("aspect"))
+            .and_then(|a| a.as_str())
+            .unwrap_or("16:9");
+        let burn = export_opts
+            .and_then(|e| e.get("burnCaptions"))
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false);
+        let export_h = export_opts
+            .and_then(|e| e.get("height"))
+            .and_then(|h| h.as_i64())
+            .unwrap_or(height as i64) as i32;
+
+        let clips_v = v
+            .get("clips")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut video_clips: Vec<&serde_json::Value> = clips_v
+            .iter()
+            .filter(|c| c.get("track").and_then(|t| t.as_i64()).unwrap_or(0) <= 1)
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                tr == 0 || tr == 1
+            })
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                tr == 0
+            })
+            .collect();
+        video_clips.sort_by(|a, b| {
+            let ta = a
+                .get("timelineStart")
+                .or_else(|| a.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let tb = b
+                .get("timelineStart")
+                .or_else(|| b.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let mut files: Vec<PathBuf> = Vec::new();
+        let data_root = self.data_root.clone();
+        let work = data_root
+            .join("tmp")
+            .join(format!("studio-export-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&work)?;
+
+        let canvas = v
+            .get("canvas")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let look = v
+            .get("composition")
+            .and_then(|c| c.get("look"))
+            .cloned()
+            .unwrap_or(serde_json::json!({}));
+        let canvas_refs: Vec<serde_json::Value> = canvas;
+        let mix = v
+            .get("mix")
+            .cloned()
+            .unwrap_or(serde_json::json!({"voice": 100, "music": 0}));
+        let voice_pct = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
+        let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(0.0);
+
+        let muted_tracks: std::collections::HashSet<i64> = v
+            .get("tracks")
+            .and_then(|t| t.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|tr| tr.get("muted").and_then(|m| m.as_bool()).unwrap_or(false))
+                    .filter_map(|tr| tr.get("id").and_then(|id| id.as_i64()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        for (i, c) in video_clips.iter().enumerate() {
+            if crate::proc::is_cancelled() {
+                return Err(crate::proc::cancelled_error());
+            }
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
+            if path.is_empty() || !Path::new(path).is_file() {
+                continue;
+            }
+            let source_in = c
+                .get("sourceIn")
+                .or_else(|| c.get("in"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
+            let effects = c
+                .get("effects")
+                .and_then(|e| e.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let effects_refs: Vec<serde_json::Value> = effects;
+            let clip_vf = composite::clip_effects_vf(&effects_refs);
+            let seg = work.join(format!("s{i}.mp4"));
+            clips::export_clip(
+                Path::new(path),
+                source_in,
+                source_in + dur,
+                &seg,
+                clip_vf.as_deref(),
+            )?;
+            files.push(seg);
+        }
+        if files.is_empty() {
+            return Err(EngineError::Msg("timeline sin clips exportables".into()));
+        }
+
+        let list = work.join("list.txt");
+        let mut lines = String::new();
+        for f in &files {
+            lines.push_str(&paths::concat_file_line(f));
+        }
+        std::fs::write(&list, lines)?;
+
+        let canvas_refs_dup = canvas_refs.clone();
+        let text_vf_dup = composite::canvas_text_vf(&canvas_refs_dup);
+        let vf_final = composite::chain_vf(&[
+            Some(composite::aspect_scale_vf(aspect, export_h)),
+            composite::look_vf(&look),
+            text_vf_dup,
+        ]);
+
+        if crate::proc::is_cancelled() {
+            return Err(crate::proc::cancelled_error());
+        }
+
+        let concat_out = work.join("concat.mp4");
+        let enc = self.detect_hw_encoder();
+        let mut cmd =
+            crate::proc::command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()));
+        cmd.args([
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            list.to_str().unwrap_or(""),
+        ]);
+        for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
+            cmd.arg(arg);
+        }
+        cmd.args([
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            concat_out.to_str().unwrap_or(""),
+        ]);
+        let status = crate::proc::run_status(cmd)?;
+        if crate::proc::is_cancelled() {
+            return Err(crate::proc::cancelled_error());
+        }
+        if !status.success() {
+            return Err(EngineError::Msg("export studio concat failed".into()));
+        }
+
+        let mut audio_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
+        let mut audio_clips: Vec<&serde_json::Value> = clips_v
+            .iter()
+            .filter(|c| {
+                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                (tr == 2 || tr == 3) && !muted_tracks.contains(&tr)
+            })
+            .collect();
+        audio_clips.sort_by(|a, b| {
+            let ta = a
+                .get("timelineStart")
+                .or_else(|| a.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let tb = b
+                .get("timelineStart")
+                .or_else(|| b.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let video_paths: std::collections::HashSet<String> = video_clips
+            .iter()
+            .filter_map(|c| {
+                c.get("masterPath")
+                    .or_else(|| c.get("path"))
+                    .and_then(|p| p.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
+        for (i, c) in audio_clips.iter().enumerate() {
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
+            if path.is_empty() || !Path::new(path).is_file() {
+                continue;
+            }
+            if video_paths.contains(path) {
+                continue;
+            }
+            let timeline_start = c
+                .get("timelineStart")
+                .or_else(|| c.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
+            let clip_start = c
+                .get("sourceIn")
+                .or_else(|| c.get("in"))
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0);
+            audio_extras.push((PathBuf::from(path), timeline_start, clip_start, dur));
+            let _ = i;
+        }
+
+        let mixed = work.join("mixed.mp4");
+        clips::mix_timeline_audio(&concat_out, &audio_extras, voice_pct, music_pct, &mixed)?;
+        let video_for_burn = mixed;
+
+        let out_dir = data_root.join("exports");
+        std::fs::create_dir_all(&out_dir)?;
+        let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
+
+        let srt_body = if burn {
+            let raw = if !captions_srt.trim().is_empty() {
+                captions_srt.to_string()
+            } else {
+                v.get("captions")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            if raw.contains("(Sin SRT aún") {
+                String::new()
+            } else {
+                raw
+            }
+        } else {
+            String::new()
+        };
+
+        if !srt_body.trim().is_empty() {
+            let srt = work.join("burn.srt");
+            std::fs::write(&srt, &srt_body)?;
+            clips::burn_captions(&video_for_burn, &srt, &out)?;
+        } else {
+            std::fs::copy(&video_for_burn, &out)?;
+        }
+
+        let _ = std::fs::remove_dir_all(&work);
+        Ok(out)
+    }
+    pub fn doctor_json(&self) -> String {
+        let ffmpeg_ok = Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let ffprobe_ok = Command::new("ffprobe")
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let py = clips::python_bin();
+        let whisper = Command::new(&py)
+            .args(["-c", "import faster_whisper"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let face = Command::new(&py)
+            .args(["-c", "import cv2"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let music_dir = self.data_root.join("music");
+        let bed_mp3 = music_dir.join("bed.mp3").is_file();
+        let music = bed_mp3
+            || std::fs::read_dir(&music_dir)
+                .ok()
+                .map(|d| {
+                    d.filter_map(|e| e.ok()).any(|e| {
+                        e.path()
+                            .extension()
+                            .and_then(|x| x.to_str())
+                            .map(|ext| matches!(ext, "mp3" | "wav" | "m4a" | "ogg"))
+                            .unwrap_or(false)
+                    })
+                })
+                .unwrap_or(false);
+        serde_json::json!({
+            "ffmpeg": ffmpeg_ok,
+            "ffprobe": ffprobe_ok,
+            "whisper": whisper,
+            "face": face,
+            "music": music,
+            "bed_mp3": bed_mp3,
+            "encoder": self.detect_hw_encoder(),
+            "data_root": self.data_root.to_string_lossy(),
+            "state_dir": crate::jobs::state_dir().to_string_lossy(),
+        })
+        .to_string()
+    }
+    pub fn list_projects_json(&self) -> Result<String, EngineError> {
+        self.with_db(|db| Ok(db.list_projects_json()?))
+    }
+}

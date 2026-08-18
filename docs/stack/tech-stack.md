@@ -1,5 +1,7 @@
 # Tech stack
 
+> Stack web en `main`. Esta rama (`feat/linux-native-studio`) usa [linux-native.md](linux-native.md).
+
 ## Runtime
 
 | Layer | Choice | Why |

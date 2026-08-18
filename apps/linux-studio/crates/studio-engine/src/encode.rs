@@ -72,28 +72,19 @@ pub fn push_video_encode_args(args: &mut Vec<String>, encoder: &str) {
 }
 
 /// Build ffmpeg args for re-encoding with optional scale filter prefix.
-pub fn video_encode_args(
-    encoder: &str,
-    scale_vf: Option<&str>,
-) -> Vec<String> {
+pub fn video_encode_args(encoder: &str, scale_vf: Option<&str>) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(vf) = scale_vf {
         match encoder {
             "h264_vaapi" => {
-                args.extend([
-                    "-vf".into(),
-                    format!("{vf},format=nv12,hwupload"),
-                ]);
+                args.extend(["-vf".into(), format!("{vf},format=nv12,hwupload")]);
             }
             _ => {
                 args.extend(["-vf".into(), vf.to_string()]);
             }
         }
     } else if encoder == "h264_vaapi" {
-        args.extend([
-            "-vf".into(),
-            "format=nv12,hwupload".into(),
-        ]);
+        args.extend(["-vf".into(), "format=nv12,hwupload".into()]);
     }
     push_video_encode_args(&mut args, encoder);
     args
@@ -134,7 +125,10 @@ mod tests {
     #[test]
     fn proxy_vf_forces_cfr_before_scale() {
         let vf = proxy_vf();
-        assert!(vf.starts_with("fps=30"), "VFR masters (r_frame_rate=90000) need fps first: {vf}");
+        assert!(
+            vf.starts_with("fps=30"),
+            "VFR masters (r_frame_rate=90000) need fps first: {vf}"
+        );
         assert!(vf.contains("scale=-2:540"), "{vf}");
         let args = video_encode_args("libx264", Some(vf));
         assert!(args.windows(2).any(|w| w[0] == "-vf" && w[1] == vf));

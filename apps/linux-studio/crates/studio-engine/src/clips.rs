@@ -194,16 +194,7 @@ pub fn mix_bed_music(
         &filter,
     ]);
     if has_video(video) {
-        cmd.args([
-            "-map",
-            "0:v",
-            "-map",
-            "[a]",
-            "-c:v",
-            "copy",
-            "-c:a",
-            "aac",
-        ]);
+        cmd.args(["-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac"]);
     } else {
         cmd.args(["-map", "[a]", "-c:a", "aac"]);
     }
@@ -492,24 +483,27 @@ pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> 
         "description": text,
         "source": "heuristic",
     });
-    std::fs::write(out, serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()))?;
+    std::fs::write(
+        out,
+        serde_json::to_string_pretty(&copy).unwrap_or_else(|_| "{}".into()),
+    )?;
     Ok(())
 }
 
 pub fn words_to_srt(words_json: &str, out: &Path) -> Result<(), EngineError> {
     let v: serde_json::Value =
         serde_json::from_str(words_json).unwrap_or_else(|_| serde_json::json!({"words":[]}));
-    let words = v.get("words").and_then(|w| w.as_array()).cloned().unwrap_or_default();
+    let words = v
+        .get("words")
+        .and_then(|w| w.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut srt = String::new();
     let mut cue = 0usize;
     let mut buf: Vec<String> = Vec::new();
     let mut cue_start = 0.0_f64;
     let mut cue_end = 0.0_f64;
-    let flush = |cue: &mut usize,
-                 buf: &mut Vec<String>,
-                 start: f64,
-                 end: f64,
-                 srt: &mut String| {
+    let flush = |cue: &mut usize, buf: &mut Vec<String>, start: f64, end: f64, srt: &mut String| {
         if buf.is_empty() {
             return;
         }

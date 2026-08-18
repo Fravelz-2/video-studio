@@ -1,5 +1,7 @@
 # Conventions
 
+This branch is Qt 6 C++ + Rust (`apps/linux-studio/`). Web/TypeScript conventions live on `main`.
+
 ## Language
 
 - **Code, commits, docs:** English.
@@ -10,39 +12,32 @@
 - **`main`**: frozen web stack (`apps/web`); no further web work unless explicitly requested.
 - **`feat/linux-native-studio`**: native Qt studio only (`apps/linux-studio`). The web tree is not on this branch; do not re-add it.
 - Conventional Commits: `feat|fix|docs|refactor|chore|test|perf|ci|style(scope): message`
-- Use `/auto-commit` skill: `git commit -F` message file; **no** Cursor co-author trailers.
+- `git commit -F` message file; **no** Cursor co-author trailers.
 - No force-push to `main`; no `--no-verify` unless explicitly requested.
 - Do not commit `.env`, media binaries, or Whisper weights.
 
-## TypeScript / Next.js
+## Qt / C++
 
-These conventions apply to the web stack on `main`. This branch has no TypeScript app.
+- Widgets: `PascalCase.cpp` / `.h` under `src/ui/`, `src/engine/`, `src/preview/`.
+- ABI changes: `include/studio_engine.h` + `EngineBridge.*` + `ffi.rs` in the same change.
+- Do not call FFmpeg on the UI thread.
 
-- `strict: true`
-- Prefer explicit return types on exported functions
-- Zod at API/worker boundaries
+## Rust
 
-## React
+- Crates: `studio-domain`, `studio-db`, `studio-engine`.
+- Modules: `snake_case.rs`. Engine session in `engine.rs`, job queue in `jobs.rs`, C ABI in `ffi.rs`.
 
-- Server Components by default; client only for timeline/preview/interactives
-- Run `pnpm doctor` (react-doctor) before claiming UI work done
-- Avoid premature `useMemo`/`useCallback` unless measured or required by deps
-
-## Testing strategy
+## Testing
 
 | Layer | Tool | What |
 | --- | --- | --- |
-| core (schemas, mutators, keyframes) | `node:test` + tsx | pure transforms + Zod |
-| media helpers | `node:test` + tsx | FFmpeg escape / builders |
-| API | (manual / future) | upload/job create |
-| mcp (HTTP client + playbooks) | `node:test` + tsx | mock fetch; no live studio |
-| E2E (later) | Playwright | automate happy path |
+| engine / db / domain | `cargo test -p studio-engine` (and sibling crates) | unit + job fixtures |
+| presets (CI) | `scripts/ci-smoke.sh` | talking-head + long-clips smokes |
+| environment | `scripts/doctor.sh` | ffmpeg, whisper venv, disk |
 
-Run via root: `pnpm test` (also part of `pnpm ci:check`).
-
+No Qt unit tests. Do not claim UI work done from `cargo test` alone.
 
 ## PR hygiene (when collaborating)
 
 - One phase concern per PR when possible
-- Update docs if interfaces change
-- Link ADR when changing architecture
+- Update `docs/stack/linux-native.md` or `map.md` if interfaces change

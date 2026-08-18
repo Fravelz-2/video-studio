@@ -190,10 +190,7 @@ pub fn apply_silence_cut(
         ));
         concats.push_str(&format!("[a{i}]"));
     }
-    filter.push_str(&format!(
-        "{concats}concat=n={}:v=0:a=1[aout]",
-        keep.len()
-    ));
+    filter.push_str(&format!("{concats}concat=n={}:v=0:a=1[aout]", keep.len()));
 
     let status = Command::new(ffmpeg_bin())
         .args([
@@ -248,7 +245,11 @@ pub fn transcribe_sidecar(
     }
     let parsed: serde_json::Value =
         serde_json::from_str(stdout.trim()).map_err(|e| EngineError::Msg(e.to_string()))?;
-    if parsed.get("skipped").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if parsed
+        .get("skipped")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return Err(EngineError::Msg("Whisper sidecar skipped".into()));
     }
     let empty = parsed
@@ -262,11 +263,7 @@ pub fn transcribe_sidecar(
     Ok(parsed)
 }
 
-pub fn export_media(
-    input: &Path,
-    output: &Path,
-    encoder: &str,
-) -> Result<(), EngineError> {
+pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), EngineError> {
     let mut args: Vec<String> = vec![
         "-y".into(),
         "-i".into(),
@@ -311,8 +308,8 @@ mod tests {
 
     #[test]
     fn silence_detect_on_fixture() {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/speech_silence.m4a");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/speech_silence.m4a");
         if !fixture.is_file() {
             return;
         }

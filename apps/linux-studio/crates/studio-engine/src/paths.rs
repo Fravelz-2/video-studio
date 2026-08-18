@@ -17,10 +17,7 @@ mod tests {
     #[test]
     fn escapes_single_quotes() {
         let p = Path::new("/tmp/foo'bar/clips.mp4");
-        assert_eq!(
-            concat_file_line(p),
-            "file '/tmp/foo'\\''bar/clips.mp4'\n"
-        );
+        assert_eq!(concat_file_line(p), "file '/tmp/foo'\\''bar/clips.mp4'\n");
     }
 
     #[test]

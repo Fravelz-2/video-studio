@@ -16,7 +16,7 @@ video-studio/
       crates/
         studio-domain/
         studio-db/         # SQLite local
-        studio-engine/     # pipeline, encode, FFI
+        studio-engine/     # engine.rs (sesión), jobs.rs (cola), ffi.rs (ABI C)
       include/             # studio_engine.h (C ABI)
       resources/           # QSS, iconos, Flatpak
       python/              # sidecars Whisper / OpenCV

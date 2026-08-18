@@ -74,13 +74,21 @@ pub fn chain_vf(parts: &[Option<String>]) -> String {
 
 /// Composition look: brightness (-1..1), contrast (0..2), saturation (0..2).
 pub fn look_vf(look: &Value) -> Option<String> {
-    let b = look.get("brightness").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let b = look
+        .get("brightness")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
     let c = look.get("contrast").and_then(|v| v.as_f64()).unwrap_or(1.0);
-    let s = look.get("saturation").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    let s = look
+        .get("saturation")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.0);
     if b.abs() < 0.01 && (c - 1.0).abs() < 0.01 && (s - 1.0).abs() < 0.01 {
         return None;
     }
-    Some(format!("eq=brightness={b:.3}:contrast={c:.3}:saturation={s:.3}"))
+    Some(format!(
+        "eq=brightness={b:.3}:contrast={c:.3}:saturation={s:.3}"
+    ))
 }
 
 /// Subset of clip effects (Inspector FX toggles).
@@ -94,9 +102,7 @@ pub fn clip_effects_vf(effects: &[Value]) -> Option<String> {
             "Nitidez" => parts.push("unsharp=3:3:0.8".into()),
             "Contraste" => parts.push("eq=contrast=1.25".into()),
             "Brillo" => parts.push("eq=brightness=0.06".into()),
-            n if n.eq_ignore_ascii_case("B/N") || n.contains("B/N") => {
-                parts.push("hue=s=0".into())
-            }
+            n if n.eq_ignore_ascii_case("B/N") || n.contains("B/N") => parts.push("hue=s=0".into()),
             _ => {}
         }
     }

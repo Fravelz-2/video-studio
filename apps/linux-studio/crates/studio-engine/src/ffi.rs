@@ -1,0 +1,500 @@
+//! C ABI for the Qt shell.
+
+use crate::engine::Engine;
+use crate::jobs::{
+    enqueue_proxy, proxy_pending_count, proxy_pending_ids, start_proxy_worker_background,
+};
+use crate::EngineError;
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use studio_db::StudioDb;
+use studio_domain::PresetId;
+
+struct GlobalState {
+    db: Arc<Mutex<StudioDb>>,
+    data_root: PathBuf,
+}
+
+static STATE: Mutex<Option<GlobalState>> = Mutex::new(None);
+static CURRENT_PROJECT: Mutex<Option<String>> = Mutex::new(None);
+static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+fn set_last_error(msg: impl Into<String>) {
+    if let Ok(mut g) = LAST_ERROR.lock() {
+        *g = Some(msg.into());
+    }
+}
+
+fn global_db() -> Option<(Arc<Mutex<StudioDb>>, PathBuf)> {
+    let g = STATE.lock().ok()?;
+    let st = g.as_ref()?;
+    Some((st.db.clone(), st.data_root.clone()))
+}
+
+fn engine_from_global() -> Option<Engine> {
+    global_db().map(|(db, root)| Engine::from_db(db, root))
+}
+
+fn current_project_id() -> Option<String> {
+    CURRENT_PROJECT.lock().ok()?.clone()
+}
+
+fn set_current_project(id: Option<String>) {
+    if let Ok(mut g) = CURRENT_PROJECT.lock() {
+        *g = id;
+    }
+}
+
+fn with_engine<T>(f: impl FnOnce(&Engine) -> Result<T, EngineError>) -> Option<T> {
+    let engine = engine_from_global()?;
+    match f(&engine) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            set_last_error(e.to_string());
+            None
+        }
+    }
+}
+
+fn to_cstring(s: impl AsRef<str>) -> *mut c_char {
+    CString::new(s.as_ref())
+        .map(|c| c.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_version() -> *const c_char {
+    static V: &str = "0.2.0\0";
+    V.as_ptr() as *const c_char
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_last_error() -> *mut c_char {
+    let g = LAST_ERROR.lock().ok();
+    let Some(g) = g else {
+        return std::ptr::null_mut();
+    };
+    match g.as_ref() {
+        Some(s) => to_cstring(s),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
+    if !p.is_null() {
+        unsafe {
+            drop(CString::from_raw(p));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_init() -> i32 {
+    match Engine::open_default() {
+        Ok(eng) => {
+            let db = eng.db_arc();
+            let data_root = eng.data_root().to_path_buf();
+            let current_project = eng.latest_project().ok().flatten().map(|(id, _)| id);
+            set_current_project(current_project);
+            if let Ok(mut g) = STATE.lock() {
+                *g = Some(GlobalState {
+                    db: db.clone(),
+                    data_root: data_root.clone(),
+                });
+                Engine::start_job_worker_background(db.clone(), data_root.clone());
+                start_proxy_worker_background(db, data_root);
+                if let Ok(ids) = eng.ids_needing_proxy() {
+                    for id in ids {
+                        enqueue_proxy(id);
+                    }
+                }
+                0
+            } else {
+                set_last_error("engine lock poisoned");
+                1
+            }
+        }
+        Err(e) => {
+            set_last_error(e.to_string());
+            1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_hw_encoder() -> *mut c_char {
+    with_engine(|eng| Ok(eng.detect_hw_encoder()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_data_root() -> *mut c_char {
+    with_engine(|eng| Ok(eng.data_root().to_string_lossy().into_owned()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_create_project(name: *const c_char) -> *mut c_char {
+    let name = unsafe {
+        if name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(name).to_str().unwrap_or("")
+        }
+    };
+    with_engine(|eng| {
+        let p = eng.create_project(name)?;
+        set_current_project(Some(p.id.clone()));
+        Ok(p.id)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_current_project() -> *mut c_char {
+    with_engine(|_| Ok(current_project_id().unwrap_or_default()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_current_project_name() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().unwrap_or_default();
+        if pid.is_empty() {
+            return Ok(String::new());
+        }
+        eng.project_name(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Import one file. Returns JSON `{id,mode,proxy_queued}` or null.
+#[no_mangle]
+pub extern "C" fn studio_engine_import_file(path: *const c_char, prefer_copy: i32) -> *mut c_char {
+    let path = unsafe {
+        if path.is_null() {
+            set_last_error("null path");
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(path).to_str().unwrap_or("")
+    };
+    let result = with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        let (asset, mode) = eng.import_master(&pid, Path::new(path), prefer_copy != 0)?;
+        let asset_id = asset.id.clone();
+        Ok((asset_id, mode.as_str().to_string()))
+    });
+    let Some((asset_id, mode)) = result else {
+        return std::ptr::null_mut();
+    };
+
+    enqueue_proxy(asset_id.clone());
+    to_cstring(
+        serde_json::json!({
+            "id": asset_id,
+            "mode": mode,
+            "proxy_queued": true,
+        })
+        .to_string(),
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_assets_json() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.list_assets_json(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+/// Path used for scrub (proxy if ready, else master).
+#[no_mangle]
+pub extern "C" fn studio_engine_scrub_path(asset_id: *const c_char) -> *mut c_char {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| Ok(eng.scrub_path(id)?.to_string_lossy().into_owned()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
+    proxy_pending_count()
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_proxy_pending_json() -> *mut c_char {
+    let ids = proxy_pending_ids();
+    let names: Vec<String> = with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        let json = eng.list_assets_json(&pid)?;
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap_or(serde_json::json!([]));
+        let mut out = Vec::new();
+        for id in &ids {
+            let label = v
+                .as_array()
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|a| a.get("id").and_then(|x| x.as_str()) == Some(id.as_str()))
+                })
+                .and_then(|a| a.get("original_name").and_then(|n| n.as_str()))
+                .unwrap_or(id.as_str());
+            out.push(format!("{label} ({id})"));
+        }
+        Ok(out)
+    })
+    .unwrap_or_else(|| ids.clone());
+    to_cstring(serde_json::json!({"count": ids.len(), "items": names}).to_string())
+}
+
+/// Estimate free space on data volume (bytes). Negative on error.
+#[no_mangle]
+pub extern "C" fn studio_engine_free_space_bytes() -> i64 {
+    with_engine(|eng| {
+        let root = eng.data_root();
+        let out = Command::new("df")
+            .args(["-B1", "--output=avail", root.to_str().unwrap_or(".")])
+            .output()
+            .map_err(|e| EngineError::Msg(e.to_string()))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let avail = text
+            .lines()
+            .nth(1)
+            .and_then(|l| l.trim().parse::<i64>().ok())
+            .unwrap_or(-1);
+        Ok(avail)
+    })
+    .unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_enqueue_job(
+    asset_id: *const c_char,
+    preset: *const c_char,
+    language: *const c_char,
+    skip_bed: c_int,
+) -> *mut c_char {
+    let asset_id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    let preset = unsafe {
+        if preset.is_null() {
+            "silence-only"
+        } else {
+            CStr::from_ptr(preset).to_str().unwrap_or("silence-only")
+        }
+    };
+    let language = unsafe {
+        if language.is_null() {
+            "auto"
+        } else {
+            CStr::from_ptr(language).to_str().unwrap_or("auto")
+        }
+    };
+    let Some(preset_id) = PresetId::parse(preset) else {
+        set_last_error(format!("unknown preset: {preset}"));
+        return std::ptr::null_mut();
+    };
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.enqueue_job(&pid, asset_id, preset_id, language, skip_bed != 0)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_cancel_job(job_id: *const c_char) -> i32 {
+    let id = unsafe {
+        if job_id.is_null() {
+            return 1;
+        }
+        CStr::from_ptr(job_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| {
+        eng.cancel_job(id)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_jobs_json() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.list_jobs_json(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_job_status(job_id: *const c_char) -> *mut c_char {
+    let id = unsafe {
+        if job_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(job_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| Ok(eng.job_detail_json(id)?.to_string()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+fn cstr_owned(p: *const c_char, fallback: &str) -> String {
+    if p.is_null() {
+        return fallback.to_string();
+    }
+    unsafe { CStr::from_ptr(p).to_str().unwrap_or(fallback).to_string() }
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_retry_job(job_id: *const c_char) -> i32 {
+    let id = cstr_owned(job_id, "");
+    if id.is_empty() {
+        return 1;
+    }
+    with_engine(|eng| {
+        eng.retry_job(&id)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_resume_job(
+    job_id: *const c_char,
+    clips_json: *const c_char,
+) -> *mut c_char {
+    let id = cstr_owned(job_id, "");
+    let clips = cstr_owned(clips_json, "[]");
+    with_engine(|eng| eng.resume_review(&id, &clips))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_save_project(timeline_json: *const c_char) -> i32 {
+    let json = cstr_owned(timeline_json, "{}");
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.save_project(&pid, &json)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_load_project() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.load_project(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_export_timeline(
+    timeline_json: *const c_char,
+    height: i32,
+    captions_srt: *const c_char,
+) -> *mut c_char {
+    let json = cstr_owned(timeline_json, "{}");
+    let srt = cstr_owned(captions_srt, "");
+    with_engine(|eng| {
+        Ok(eng
+            .export_timeline(&json, height, &srt)?
+            .to_string_lossy()
+            .into_owned())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_cancel_export() -> i32 {
+    crate::proc::request_cancel();
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_doctor_json() -> *mut c_char {
+    with_engine(|eng| Ok(eng.doctor_json()))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_latest_captions() -> *mut c_char {
+    with_engine(|eng| {
+        let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
+        eng.latest_captions(&pid)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_job_captions(
+    job_id: *const c_char,
+    preset: *const c_char,
+) -> *mut c_char {
+    let id = cstr_owned(job_id, "");
+    let preset = cstr_owned(preset, "");
+    with_engine(|eng| eng.job_captions_srt(&id, &preset))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_update_job_review(
+    job_id: *const c_char,
+    clips_json: *const c_char,
+) -> i32 {
+    let id = cstr_owned(job_id, "");
+    let clips = cstr_owned(clips_json, "[]");
+    with_engine(|eng| {
+        eng.update_job_review(&id, &clips)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_open_project(project_id: *const c_char) -> i32 {
+    let id = cstr_owned(project_id, "");
+    if id.is_empty() {
+        return 1;
+    }
+    set_current_project(Some(id));
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_projects_json() -> *mut c_char {
+    with_engine(|eng| eng.list_projects_json())
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}

@@ -12,7 +12,7 @@ No crear ramas salvo que el usuario lo pida.
 1. Antes de explorar, leer `.cursor/skills/linux-studio-map/SKILL.md` y luego `map.md`.
 2. Abrir solo los archivos de esa tabla. No hacer listados recusivos del repo.
 3. No leer `docs/superpowers/` (specs/plans históricas) salvo que el usuario las cite.
-4. Stack Linux on-demand: `docs/stack/linux-native.md`. Contrato UX on-demand: `docs/superpowers/specs/2026-08-18-linux-studio-ux-honesty.md`.
+4. Stack Linux on-demand: `docs/stack/linux-native.md`. Contrato UX on-demand: `docs/stack/ux-honesty.md`.
 
 ## Puntos de entrada
 
@@ -21,7 +21,9 @@ No crear ramas salvo que el usuario lo pida.
 | Shell Qt | `apps/linux-studio/src/ui/MainWindow.cpp` |
 | ABI C | `apps/linux-studio/include/studio_engine.h` |
 | Puente | `apps/linux-studio/src/engine/EngineBridge.*` |
-| Engine | `apps/linux-studio/crates/studio-engine/src/lib.rs` |
+| FFI Rust | `apps/linux-studio/crates/studio-engine/src/ffi.rs` |
+| Engine | `apps/linux-studio/crates/studio-engine/src/engine.rs` |
+| Jobs | `apps/linux-studio/crates/studio-engine/src/jobs.rs` |
 | Datos | `~/.local/share/video-studio/` (`studio.sqlite`) |
 
-Cambio de ABI: `studio_engine.h` + `EngineBridge` + exports C en `lib.rs` juntos.
+Cambio de ABI: `studio_engine.h` + `EngineBridge` + exports C en `ffi.rs` juntos.
