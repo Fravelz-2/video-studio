@@ -9,6 +9,7 @@
 - Review C: persistencia keep/in/out, exports en `exports/{job_id}/`
 - Timeline: `sourceIn` + `masterPath`; split/ripple linked A/V
 - Preview: proxy con audio, subtítulos mpv, look eq en mpv
+- Preview fluido: proxy CFR 30 fps (corrige VFR/DTS de grabaciones móviles); no aplicar `vf=eq` en look identidad
 - Export: aspecto 9:16/1:1 por altura, drawtext por rect, skip placeholder SRT
 - Captura: wf-recorder sin `-p` falso; stop SIGTERM
 - Disco: picker de carpeta scanRoot

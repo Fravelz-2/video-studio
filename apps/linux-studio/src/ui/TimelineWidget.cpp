@@ -43,7 +43,10 @@ void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
 }
 
 void TimelineWidget::setPlayhead(double seconds) {
+  const int oldX = timeToX(m_playhead);
   m_playhead = seconds;
+  if (oldX == timeToX(m_playhead))
+    return;
   update();
 }
 

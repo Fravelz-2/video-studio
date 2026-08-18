@@ -1,5 +1,6 @@
 //! Hardware encoder helpers (VAAPI / NVENC / libx264).
 
+use std::path::Path;
 use std::process::Command;
 
 pub fn vaapi_device() -> String {
@@ -15,12 +16,26 @@ pub fn detect_hw_encoder() -> String {
         return "libx264".into();
     };
     let text = String::from_utf8_lossy(&out.stdout);
-    if text.contains("h264_nvenc") {
+    if text.contains("h264_nvenc") && has_nvidia_device() {
         "h264_nvenc".into()
     } else if text.contains("h264_vaapi") && has_vaapi_device() {
         "h264_vaapi".into()
     } else {
         "libx264".into()
+    }
+}
+
+fn has_nvidia_device() -> bool {
+    Path::new("/dev/nvidia0").exists() || Path::new("/dev/nvidiactl").exists()
+}
+
+/// Prefer HW, always keep software fallback (nvenc listed ≠ CUDA loaded).
+pub fn proxy_encoder_candidates() -> Vec<String> {
+    let hw = detect_hw_encoder();
+    if hw == "libx264" {
+        vec![hw]
+    } else {
+        vec![hw, "libx264".into()]
     }
 }
 
@@ -88,6 +103,22 @@ pub fn has_vaapi_device() -> bool {
     std::path::Path::new(&vaapi_device()).exists()
 }
 
+/// Scrub proxy: CFR 30 then 540p. `fps` first so VFR/Android timebases
+/// (`r_frame_rate=90000/1`, non-monotonic DTS) do not stall ffmpeg/mpv.
+pub fn proxy_vf() -> &'static str {
+    "fps=30,scale=-2:540"
+}
+
+pub fn proxy_duration_ok(proxy_secs: f64, master_secs: f64) -> bool {
+    if !proxy_secs.is_finite() || proxy_secs <= 0.0 {
+        return false;
+    }
+    if !master_secs.is_finite() || master_secs <= 0.5 {
+        return true;
+    }
+    proxy_secs >= master_secs * 0.95
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +129,27 @@ mod tests {
         push_video_encode_args(&mut args, "h264_vaapi");
         assert!(args.contains(&"-vaapi_device".to_string()));
         assert!(args.contains(&"h264_vaapi".to_string()));
+    }
+
+    #[test]
+    fn proxy_vf_forces_cfr_before_scale() {
+        let vf = proxy_vf();
+        assert!(vf.starts_with("fps=30"), "VFR masters (r_frame_rate=90000) need fps first: {vf}");
+        assert!(vf.contains("scale=-2:540"), "{vf}");
+        let args = video_encode_args("libx264", Some(vf));
+        assert!(args.windows(2).any(|w| w[0] == "-vf" && w[1] == vf));
+    }
+
+    #[test]
+    fn stub_proxy_is_not_complete() {
+        assert!(!proxy_duration_ok(52.1, 1534.2));
+        assert!(proxy_duration_ok(1530.0, 1534.2));
+        assert!(proxy_duration_ok(1.0, 0.4));
+    }
+
+    #[test]
+    fn proxy_candidates_end_with_software() {
+        let c = proxy_encoder_candidates();
+        assert_eq!(c.last().map(String::as_str), Some("libx264"));
     }
 }

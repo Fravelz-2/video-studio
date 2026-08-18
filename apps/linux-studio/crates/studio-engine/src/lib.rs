@@ -185,7 +185,7 @@ impl Engine {
         Ok((asset, mode))
     }
 
-    /// Generate ~540p H.264 proxy with ffmpeg (DB lock only for metadata).
+    /// Generate ~540p CFR H.264 proxy with ffmpeg (DB lock only for metadata).
     pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
         let master = self.with_db(|db| {
             let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
@@ -199,36 +199,79 @@ impl Engine {
         let out_dir = self.data_root.join("proxies");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{asset_id}.mp4"));
-        let status = Command::new(&ffmpeg)
-            .args([
-                "-y",
-                "-i",
-                &master,
-                "-vf",
-                "scale=-2:540",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "28",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-ac",
-                "2",
-                out.to_str().unwrap_or("proxy.mp4"),
-            ])
-            .status()
-            .map_err(|e| EngineError::Msg(format!("ffmpeg spawn: {e}")))?;
-        if !status.success() {
-            return Err(EngineError::Msg(format!("ffmpeg proxy failed: {status}")));
+        let master_dur = steps::duration_sec(&master_path).unwrap_or(0.0);
+        if out.is_file() {
+            if let Ok(pd) = steps::duration_sec(&out) {
+                if encode::proxy_duration_ok(pd, master_dur) {
+                    self.with_db(|db| {
+                        db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+                        Ok(())
+                    })?;
+                    return Ok(out);
+                }
+            }
+            let _ = std::fs::remove_file(&out);
         }
-        self.with_db(|db| {
-            db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
-            Ok(())
-        })?;
+        let mut last_err = String::from("ffmpeg proxy failed");
+        for encoder in encode::proxy_encoder_candidates() {
+            let mut args = vec!["-y".into(), "-i".into(), master.clone()];
+            args.extend(encode::video_encode_args(
+                &encoder,
+                Some(encode::proxy_vf()),
+            ));
+            args.extend([
+                "-c:a".into(),
+                "aac".into(),
+                "-b:a".into(),
+                "96k".into(),
+                "-ac".into(),
+                "2".into(),
+                "-movflags".into(),
+                "+faststart".into(),
+                out.to_string_lossy().into_owned(),
+            ]);
+            let status = Command::new(&ffmpeg)
+                .args(&args)
+                .status()
+                .map_err(|e| EngineError::Msg(format!("ffmpeg spawn: {e}")))?;
+            if !status.success() {
+                let _ = std::fs::remove_file(&out);
+                last_err = format!("ffmpeg proxy failed ({encoder}): {status}");
+                continue;
+            }
+            let proxy_dur = steps::duration_sec(&out).unwrap_or(0.0);
+            if !encode::proxy_duration_ok(proxy_dur, master_dur) {
+                let _ = std::fs::remove_file(&out);
+                last_err = format!(
+                    "proxy too short ({proxy_dur:.1}s vs {master_dur:.1}s, {encoder})"
+                );
+                continue;
+            }
+            self.with_db(|db| {
+                db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
+                Ok(())
+            })?;
+            return Ok(out);
+        }
+        Err(EngineError::Msg(last_err))
+    }
+
+    pub fn ids_needing_proxy(&self) -> Result<Vec<String>, EngineError> {
+        let rows = self.with_db(|db| Ok(db.list_asset_proxy_rows()?))?;
+        let mut out = Vec::new();
+        for (id, master, proxy) in rows {
+            let master_dur = steps::duration_sec(Path::new(&master)).unwrap_or(0.0);
+            let proxy_ok = proxy
+                .as_ref()
+                .map(|p| Path::new(p))
+                .filter(|p| p.is_file())
+                .and_then(|p| steps::duration_sec(p).ok())
+                .map(|d| encode::proxy_duration_ok(d, master_dur))
+                .unwrap_or(false);
+            if !proxy_ok {
+                out.push(id);
+            }
+        }
         Ok(out)
     }
 
@@ -1347,6 +1390,41 @@ static CURRENT_PROJECT: Mutex<Option<String>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 static PROXY_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+fn enqueue_proxy(id: String) {
+    if let Ok(mut q) = PROXY_QUEUE.lock() {
+        if !q.contains(&id) {
+            q.push(id);
+        }
+    }
+}
+
+fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+    thread::spawn(move || {
+        let engine = Engine::from_db(db, data_root);
+        loop {
+            let id = PROXY_QUEUE
+                .lock()
+                .ok()
+                .and_then(|q| q.first().cloned());
+            let Some(id) = id else {
+                thread::sleep(std::time::Duration::from_millis(400));
+                continue;
+            };
+            for attempt in 0..3 {
+                if engine.generate_proxy(&id).is_ok() {
+                    break;
+                }
+                if attempt < 2 {
+                    thread::sleep(std::time::Duration::from_millis(400 * (attempt as u64 + 1)));
+                }
+            }
+            if let Ok(mut q) = PROXY_QUEUE.lock() {
+                q.retain(|x| x != &id);
+            }
+        }
+    });
+}
+
 fn set_last_error(msg: impl Into<String>) {
     if let Ok(mut g) = LAST_ERROR.lock() {
         *g = Some(msg.into());
@@ -1427,7 +1505,13 @@ pub extern "C" fn studio_engine_init() -> i32 {
             set_current_project(current_project);
             if let Ok(mut g) = STATE.lock() {
                 *g = Some(GlobalState { db: db.clone(), data_root: data_root.clone() });
-                Engine::start_job_worker_background(db, data_root);
+                Engine::start_job_worker_background(db.clone(), data_root.clone());
+                start_proxy_worker_background(db, data_root);
+                if let Ok(ids) = eng.ids_needing_proxy() {
+                    for id in ids {
+                        enqueue_proxy(id);
+                    }
+                }
                 0
             } else {
                 set_last_error("engine lock poisoned");
@@ -1503,27 +1587,7 @@ pub extern "C" fn studio_engine_import_file(
         return std::ptr::null_mut();
     };
 
-    if let Ok(mut q) = PROXY_QUEUE.lock() {
-        q.push(asset_id.clone());
-    }
-    let id = asset_id.clone();
-    if let Some((db, data_root)) = global_db() {
-        thread::spawn(move || {
-            let engine = Engine::from_db(db, data_root);
-            for attempt in 0..3 {
-                if engine.generate_proxy(&id).is_ok() {
-                    break;
-                }
-                if attempt < 2 {
-                    thread::sleep(std::time::Duration::from_millis(400 * (attempt as u64 + 1)));
-                }
-            }
-            if let Ok(mut q) = PROXY_QUEUE.lock() {
-                q.retain(|x| x != &id);
-            }
-        });
-    }
-
+    enqueue_proxy(asset_id.clone());
     to_cstring(
         serde_json::json!({
             "id": asset_id,

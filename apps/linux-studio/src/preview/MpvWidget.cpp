@@ -3,6 +3,7 @@
 
 #include <QOpenGLContext>
 #include <QMetaObject>
+#include <QtMath>
 #include <cstring>
 
 static void wakeup(void *ctx) {
@@ -36,6 +37,11 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_set_option_string(m_mpv, "hwdec", "auto");
   mpv_set_option_string(m_mpv, "vo", "libmpv");
   mpv_set_option_string(m_mpv, "ao", "pipewire,pulse,alsa");
+  mpv_set_option_string(m_mpv, "framedrop", "vo");
+  mpv_set_option_string(m_mpv, "video-sync", "audio");
+  mpv_set_option_string(m_mpv, "interpolation", "no");
+  mpv_set_option_string(m_mpv, "hr-seek", "yes");
+  mpv_set_option_string(m_mpv, "demuxer-max-bytes", "268435456");
   mpv_set_option_string(m_mpv, "pause", "yes");
   if (mpv_initialize(m_mpv) < 0) {
     mpv_terminate_destroy(m_mpv);
@@ -190,6 +196,12 @@ void MpvWidget::setSubtitleFile(const QString &path) {
 void MpvWidget::setVideoEq(double brightness, double contrast, double saturation) {
   if (!m_mpv)
     return;
+  const bool identity = qAbs(brightness) < 0.001 && qAbs(contrast - 1.0) < 0.001 &&
+                        qAbs(saturation - 1.0) < 0.001;
+  if (identity) {
+    mpv_set_property_string(m_mpv, "vf", "");
+    return;
+  }
   const QString vf =
       QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
           .arg(brightness, 0, 'f', 3)

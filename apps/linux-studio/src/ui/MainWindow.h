@@ -142,4 +142,6 @@ private:
   double m_lookBrightness = 0.0;
   double m_lookContrast = 1.0;
   double m_lookSaturation = 1.0;
+  double m_lastShownPos = -1.0;
+  double m_lastShownDur = -1.0;
 };

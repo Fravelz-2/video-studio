@@ -1297,10 +1297,17 @@ void MainWindow::onPosition(double s) {
   if (m_scrubbing || !m_preview)
     return;
   const double dur = m_preview->duration();
-  if (dur > 0)
-    m_scrub->setValue(static_cast<int>((s / dur) * 1000.0));
+  if (dur > 0) {
+    const int v = static_cast<int>((s / dur) * 1000.0);
+    if (v != m_scrub->value())
+      m_scrub->setValue(v);
+  }
   if (m_timeline)
     m_timeline->setPlayhead(s);
+  if (int(s) == int(m_lastShownPos) && int(dur) == int(m_lastShownDur))
+    return;
+  m_lastShownPos = s;
+  m_lastShownDur = dur;
   auto fmt = [](double t) {
     const int m = int(t) / 60;
     const int sec = int(t) % 60;

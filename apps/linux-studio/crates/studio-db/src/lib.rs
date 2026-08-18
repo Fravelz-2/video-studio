@@ -178,6 +178,24 @@ impl StudioDb {
         Ok(out)
     }
 
+    pub fn list_asset_proxy_rows(&self) -> Result<Vec<(String, String, Option<String>)>, DbError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, master_path, proxy_path FROM assets ORDER BY original_name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
     pub fn get_asset(&self, id: &str) -> Result<Option<(String, String, String, Option<String>, u64)>, DbError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE id = ?1",
