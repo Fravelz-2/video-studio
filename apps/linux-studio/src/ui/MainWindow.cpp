@@ -106,8 +106,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *central = new QWidget(this);
   auto *root = new QHBoxLayout(central);
-  root->setContentsMargins(0, 0, 0, 0);
-  root->setSpacing(0);
+  root->setContentsMargins(vs::theme::regionGap, vs::theme::regionGap, vs::theme::regionGap,
+                           vs::theme::regionGap);
+  root->setSpacing(vs::theme::regionGap);
 
   auto *rail = new QFrame(central);
   rail->setObjectName(QStringLiteral("StudioRail"));
@@ -314,8 +315,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_verticalSplit->addWidget(m_timelinePanel);
 
   auto *mainLay = new QVBoxLayout(mainCol);
-  mainLay->setContentsMargins(vs::theme::regionGap, vs::theme::regionGap, vs::theme::regionGap,
-                              vs::theme::regionGap);
+  mainLay->setContentsMargins(0, 0, 0, 0);
   mainLay->addWidget(m_verticalSplit, 1);
 
   root->addWidget(mainCol, 1);

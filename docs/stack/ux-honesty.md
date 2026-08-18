@@ -22,7 +22,7 @@ Una affordance = un comportamiento del engine. Preview = un archivo mpv. Export 
 
 ## Tokens / chrome
 
-Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 240, zinc `#000000` / `#141418` / `#1c1c22`). Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`. Cajas `StudioRegion` con borde 1 px y gutter `regionGap` 6.
+Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 240, zinc `#000000` / `#141418` / `#1c1c22`). Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`. Cajas `StudioRegion` y `StudioRail` con borde 1 px, `regionRadius` 12 y gutter `regionGap` 12.
 
 ## Source-follow (preview)
 

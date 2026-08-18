@@ -30,7 +30,8 @@ inline QColor rulerTick() { return QColor("#5a5a66"); }
 inline QColor gapHatch() { return QColor("#2a2a32"); }
 
 constexpr int regionPad = 0;
-constexpr int regionGap = 6;
+constexpr int regionGap = 12;
+constexpr int regionRadius = 12;
 constexpr int chromePadX = 16;
 constexpr int chromePadY = 10;
 constexpr int railWidth = 72;
@@ -73,6 +74,8 @@ inline QString applyTokens(QString qss) {
       {QStringLiteral("{{ok}}"), ok().name()},
       {QStringLiteral("{{disabledBg}}"), disabledBg().name()},
       {QStringLiteral("{{disabledText}}"), disabledText().name()},
+      {QStringLiteral("{{regionGap}}"), QString::number(regionGap)},
+      {QStringLiteral("{{regionRadius}}"), QString::number(regionRadius)},
   };
   for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
     qss.replace(it.key(), it.value());

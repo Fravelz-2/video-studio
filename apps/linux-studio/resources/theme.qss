@@ -45,17 +45,10 @@ QStatusBar {
 }
 QStatusBar::item { border: none; }
 
-QFrame#StudioRegion, QWidget#StudioRegion {
+QFrame#StudioRegion, QWidget#StudioRegion, QFrame#StudioRail {
   background-color: {{panel}};
   border: 1px solid {{border}};
-  border-radius: 6px;
-}
-
-QFrame#StudioRail {
-  background-color: {{bg}};
-  border: none;
-  border-right: 1px solid {{border}};
-  border-radius: 0;
+  border-radius: {{regionRadius}}px;
 }
 QScrollArea {
   background: transparent;
@@ -257,8 +250,8 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
 QSplitter::handle { background: transparent; }
 QSplitter::handle:hover { background: {{border}}; }
-QSplitter::handle:horizontal { width: 6px; }
-QSplitter::handle:vertical { height: 6px; }
+QSplitter::handle:horizontal { width: {{regionGap}}px; }
+QSplitter::handle:vertical { height: {{regionGap}}px; }
 
 QToolTip {
   background: {{elevated}};
