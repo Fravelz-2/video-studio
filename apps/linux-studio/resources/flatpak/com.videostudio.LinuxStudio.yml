@@ -11,6 +11,9 @@ finish-args:
   - --device=dri
   - --filesystem=xdg-videos:rw
   - --filesystem=xdg-download:rw
+  - --filesystem=xdg-data/video-studio:create
+# FFmpeg, Python/pip sidecars y mpv: instalar en runtime extendido localmente.
+# CI valida el manifiesto; build completo: flatpak-builder (ver install.md).
 modules:
   - name: video-studio
     buildsystem: simple

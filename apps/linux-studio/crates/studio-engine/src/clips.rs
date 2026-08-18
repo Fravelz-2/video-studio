@@ -169,14 +169,16 @@ pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(),
 }
 
 pub fn mix_bed_music(
-    voice: &Path,
+    video: &Path,
     music: &Path,
     output: &Path,
     music_db: f64,
 ) -> Result<(), EngineError> {
     if !music.is_file() {
-        std::fs::copy(voice, output)?;
-        return Ok(());
+        return Err(EngineError::Msg(format!(
+            "bed music not found: {}",
+            music.display()
+        )));
     }
     let filter = format!(
         "[1:a]volume={music_db}dB[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=2[a]"
@@ -185,20 +187,30 @@ pub fn mix_bed_music(
     cmd.args([
         "-y",
         "-i",
-        voice.to_str().unwrap_or(""),
+        video.to_str().unwrap_or(""),
         "-i",
         music.to_str().unwrap_or(""),
         "-filter_complex",
         &filter,
-        "-map",
-        "[a]",
-        "-c:a",
-        "aac",
-        output.to_str().unwrap_or(""),
     ]);
+    if has_video(video) {
+        cmd.args([
+            "-map",
+            "0:v",
+            "-map",
+            "[a]",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+        ]);
+    } else {
+        cmd.args(["-map", "[a]", "-c:a", "aac"]);
+    }
+    cmd.arg(output.to_str().unwrap_or(""));
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        std::fs::copy(voice, output)?;
+        return Err(EngineError::Msg("bed-music mix failed".into()));
     }
     Ok(())
 }
@@ -394,7 +406,7 @@ fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
     ));
     extract_thumbnail(input, 1.0, &tmp)?;
     let script = face_sidecar_path();
-    let py = std::env::var("PYTHON_BIN").unwrap_or_else(|_| "python3".into());
+    let py = python_bin();
     let out = Command::new(py)
         .arg(&script)
         .arg(&tmp)
@@ -410,20 +422,50 @@ fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
 }
 
 fn face_sidecar_path() -> PathBuf {
-    if let Ok(p) = std::env::var("STUDIO_FACE_PY") {
+    sidecar_script_path("STUDIO_FACE_PY", "detect_face.py")
+}
+
+/// Python for sidecars: PYTHON_BIN, then venv under ~/.local/share/video-studio.
+pub fn python_bin() -> PathBuf {
+    if let Ok(p) = std::env::var("PYTHON_BIN") {
         return PathBuf::from(p);
     }
+    if let Ok(home) = std::env::var("HOME") {
+        let venv = PathBuf::from(home).join(".local/share/video-studio/venv/bin/python3");
+        if venv.is_file() {
+            return venv;
+        }
+    }
+    PathBuf::from("python3")
+}
+
+pub fn sidecar_script_path(env_key: &str, filename: &str) -> PathBuf {
+    if let Ok(p) = std::env::var(env_key) {
+        return PathBuf::from(p);
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let user = PathBuf::from(home)
+            .join(".local/share/video-studio/python")
+            .join(filename);
+        if user.is_file() {
+            return user;
+        }
+    }
     let candidates = [
-        PathBuf::from("python/detect_face.py"),
-        PathBuf::from("apps/linux-studio/python/detect_face.py"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/detect_face.py"),
+        PathBuf::from("python").join(filename),
+        PathBuf::from("apps/linux-studio/python").join(filename),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../python")
+            .join(filename),
+        PathBuf::from("/usr/local/share/video-studio/python").join(filename),
+        PathBuf::from("/usr/share/video-studio/python").join(filename),
     ];
     for c in candidates {
         if c.is_file() {
             return c;
         }
     }
-    PathBuf::from("python/detect_face.py")
+    PathBuf::from("python").join(filename)
 }
 
 pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> {
@@ -500,7 +542,7 @@ pub fn words_to_srt(words_json: &str, out: &Path) -> Result<(), EngineError> {
     }
     flush(&mut cue, &mut buf, cue_start, cue_end, &mut srt);
     if srt.is_empty() {
-        srt.push_str("1\n00:00:00,000 --> 00:00:01,000\n\n");
+        return Err(EngineError::Msg("no words for srt".into()));
     }
     std::fs::write(out, srt)?;
     Ok(())

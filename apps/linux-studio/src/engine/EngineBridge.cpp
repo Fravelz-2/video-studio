@@ -112,6 +112,18 @@ QString EngineBridge::latestCaptions() {
   return takeCString(studio_engine_latest_captions());
 }
 
+QString EngineBridge::jobCaptions(const QString &jobId, const QString &preset) {
+  const QByteArray id = jobId.toUtf8();
+  const QByteArray p = preset.toUtf8();
+  return takeCString(studio_engine_job_captions(id.constData(), p.constData()));
+}
+
+bool EngineBridge::updateJobReview(const QString &jobId, const QString &clipsJson) {
+  const QByteArray id = jobId.toUtf8();
+  const QByteArray clips = clipsJson.toUtf8();
+  return studio_engine_update_job_review(id.constData(), clips.constData()) == 0;
+}
+
 bool EngineBridge::openProject(const QString &projectId) {
   const QByteArray id = projectId.toUtf8();
   return studio_engine_open_project(id.constData()) == 0;

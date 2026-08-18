@@ -24,12 +24,15 @@ cat > "${WRAPPER}" <<EOF
 #!/usr/bin/env bash
 export LD_LIBRARY_PATH="${ROOT}/target/release:\${LD_LIBRARY_PATH:-}"
 export LC_NUMERIC=C
+if [[ -x "${HOME}/.local/share/video-studio/venv/bin/python3" ]]; then
+  export PYTHON_BIN="${HOME}/.local/share/video-studio/venv/bin/python3"
+fi
 exec "${BIN_SRC}" "\$@"
 EOF
 chmod +x "${WRAPPER}"
 
 SHARE="${HOME}/.local/share/video-studio"
-mkdir -p "${SHARE}/python"
+mkdir -p "${SHARE}/python" "${SHARE}/music"
 install -Dm644 "${ROOT}/python/transcribe.py" "${SHARE}/python/transcribe.py"
 install -Dm644 "${ROOT}/python/detect_face.py" "${SHARE}/python/detect_face.py"
 
@@ -52,8 +55,12 @@ update-desktop-database "${APPS}" 2>/dev/null || true
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
 echo "OK: ${APPS}/video-studio.desktop"
 echo ""
+echo "==> sidecars (Whisper, OpenCV, bed.mp3)"
+if [[ -x "${ROOT}/scripts/setup-sidecars.sh" ]]; then
+  "${ROOT}/scripts/setup-sidecars.sh" || echo "Sidecars: ejecuta manualmente ${ROOT}/scripts/setup-sidecars.sh"
+fi
+echo ""
 echo "Siguiente: ${ROOT}/scripts/doctor.sh"
 if [[ -x "${ROOT}/scripts/doctor.sh" ]]; then
   "${ROOT}/scripts/doctor.sh" || true
 fi
-echo "Sidecars opcionales: ${ROOT}/scripts/setup-sidecars.sh"

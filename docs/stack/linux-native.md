@@ -24,13 +24,12 @@ Logs: `~/.local/state/video-studio/jobs.jsonl`
 
 ```bash
 ./scripts/doctor.sh
-./scripts/setup-sidecars.sh   # pip: faster-whisper + opencv
+./scripts/setup-sidecars.sh   # venv: faster-whisper + opencv + bed.mp3
 ./scripts/smoke-talking-head.sh   # Automate A
 ./scripts/smoke-long-clips.sh     # Automate C (review + resume)
 ```
 
-Sidecars Python (opcional): `apps/linux-studio/python/requirements.txt` o `setup-sidecars.sh`.
-Whisper es necesario para presets ASR; OpenCV mejora `auto-zoom`.
+Sidecars Python: `./scripts/setup-sidecars.sh` crea `~/.local/share/video-studio/venv` (Arch PEP 668). Whisper es necesario para presets ASR; OpenCV mejora `auto-zoom`. First-run en la app ofrece instalar sidecars.
 
 Ayuda → Doctor (entorno) inside the app shows the same checks.
 

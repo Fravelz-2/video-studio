@@ -1,11 +1,13 @@
 #include "ui/UserMediaTab.h"
 #include "ui/LibraryScanner.h"
 
+#include <QFileDialog>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QVBoxLayout>
 
 UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
@@ -13,9 +15,22 @@ UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(0, 0, 0, 0);
   lay->setSpacing(8);
 
+  auto *srcRow = new QHBoxLayout;
   m_source = new QLabel(this);
   m_source->setObjectName(QStringLiteral("MutedLabel"));
   m_source->setWordWrap(true);
+  auto *pickBtn = new QPushButton(QStringLiteral("Carpeta…"), this);
+  srcRow->addWidget(m_source, 1);
+  srcRow->addWidget(pickBtn);
+  connect(pickBtn, &QPushButton::clicked, this, [this] {
+    const QString cur = LibraryScanner::userMediaRoot();
+    const QString dir = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("Carpeta a escanear"), cur);
+    if (dir.isEmpty())
+      return;
+    QSettings().setValue(QStringLiteral("library/scanRoot"), dir);
+    reload();
+  });
 
   m_tip = new QLabel(this);
   m_tip->setObjectName(QStringLiteral("MutedLabel"));
@@ -31,7 +46,7 @@ UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
   m_bodyLay->setSpacing(8);
   scroll->setWidget(m_body);
 
-  lay->addWidget(m_source);
+  lay->addLayout(srcRow);
   lay->addWidget(m_tip);
   lay->addWidget(scroll, 1);
 
@@ -54,7 +69,7 @@ void UserMediaTab::rebuild() {
   if (items.isEmpty()) {
     m_tip->setVisible(true);
     m_tip->setText(QStringLiteral("No hay vídeos ni audio en %1.\n"
-                                  "Configura library/scanRoot en QSettings para otra carpeta.")
+                                  "Usa «Carpeta…» para elegir otra ruta.")
                        .arg(root));
     m_bodyLay->addStretch();
     return;
@@ -78,9 +93,7 @@ void UserMediaTab::rebuild() {
 
     auto *btn = new QPushButton(QStringLiteral("Importar"), row);
     btn->setObjectName(QStringLiteral("AccentButton"));
-    connect(btn, &QPushButton::clicked, this, [this, item] {
-      emit importRequested(item.absolutePath);
-    });
+    connect(btn, &QPushButton::clicked, this, [this, item] { emit importRequested(item.absolutePath); });
 
     rowLay->addLayout(info, 1);
     rowLay->addWidget(btn);

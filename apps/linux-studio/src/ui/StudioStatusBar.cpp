@@ -38,6 +38,10 @@ StudioStatusBar::StudioStatusBar(QWidget *parent) : QWidget(parent) {
   m_proxies = new QLabel(this);
   m_proxies->setObjectName(QStringLiteral("MutedLabel"));
   lay->addWidget(m_proxies);
+  lay->addWidget(dot());
+  m_ttfps = new QLabel(this);
+  m_ttfps->setObjectName(QStringLiteral("MonoLabel"));
+  lay->addWidget(m_ttfps);
   lay->addStretch();
   m_notice = new QLabel(this);
   m_notice->setObjectName(QStringLiteral("MutedLabel"));
@@ -69,6 +73,14 @@ void StudioStatusBar::setProxyCount(int n, const QString &tooltip) {
     m_proxies->setToolTip(n > 0 ? QStringLiteral("Generando proxies…") : QString());
   else
     m_proxies->setToolTip(tooltip);
+}
+
+void StudioStatusBar::setTtfps(double sec) {
+  if (sec <= 0.0) {
+    m_ttfps->clear();
+    return;
+  }
+  m_ttfps->setText(QStringLiteral("TTFPS %1s").arg(sec, 0, 'f', 1));
 }
 
 void StudioStatusBar::setNotice(const QString &text) { m_notice->setText(text); }

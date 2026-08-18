@@ -42,11 +42,11 @@ See `resources/flatpak/com.videostudio.LinuxStudio.yml`. Runtime includes Qt; ap
 ./scripts/smoke-long-clips.sh
 ```
 
-### Sidecars opcionales (ASR, face detect)
+### Sidecars (ASR, face detect)
+
+En Arch `pip --user` está bloqueado (PEP 668). Usa el script, que crea un venv en `~/.local/share/video-studio/venv`:
 
 ```bash
-pip install --user -r python/requirements.txt
-# o
 ./scripts/setup-sidecars.sh
 ```
 
@@ -56,12 +56,11 @@ Presets con transcripción (`captions-only`, `talking-head-*`, `podcast-clips`) 
 
 Backends soportados (en orden):
 
-1. **xdg-desktop-portal** — requiere `xdg-desktop-portal` + backend de escritorio (`xdg-desktop-portal-gnome`, `-kde` o `-wlr`)
-2. `wf-recorder` — `-f <path>`
-3. `gpu-screen-recorder` — `-o <path>`
-4. `ffmpeg -f pipewire` — solo con `XDG_SESSION_TYPE=wayland`
+1. `wf-recorder` — `-f <path>` (stop con SIGTERM)
+2. `gpu-screen-recorder` — `-w screen -o <path>`
+3. `ffmpeg` + PipeWire (último recurso)
 
-Arch: `sudo pacman -S xdg-desktop-portal wf-recorder` · Fedora: portal desde repos; `wf-recorder` en COPR o build manual.
+Arch: `sudo pacman -S wf-recorder` · Fedora: `wf-recorder` en COPR o build manual.
 
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 

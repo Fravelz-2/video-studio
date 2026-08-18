@@ -104,6 +104,11 @@ QString MediaLibraryPanel::currentAssetId() const {
 
 void MediaLibraryPanel::switchToProjectTab() { m_tabs->setCurrentWidget(m_projectPage); }
 
+void MediaLibraryPanel::switchToCaptureTab() {
+  if (m_capture)
+    m_tabs->setCurrentWidget(m_capture);
+}
+
 void MediaLibraryPanel::setProxyPendingCount(int n) {
   if (m_proxyPending == n)
     return;

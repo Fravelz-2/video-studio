@@ -15,10 +15,12 @@ struct TimelineClip {
   QString id;
   QString label;
   QString path;
+  QString masterPath;
   int track = 0;
-  double start = 0;
+  double start = 0;       // timeline position (seconds)
+  double sourceIn = 0;    // in-point in source media
   double duration = 1;
-  QString linkedId; // paired A/V clip id
+  QString linkedId;
   QStringList effects;
 };
 
@@ -110,6 +112,7 @@ private:
   double m_dragOrigin = 0;
   double m_dragClipStart = 0;
   double m_trimOrigStart = 0;
+  double m_trimOrigSourceIn = 0;
   double m_trimOrigDuration = 0;
   QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
   QVector<QVector<TimelineClip>> m_undo;

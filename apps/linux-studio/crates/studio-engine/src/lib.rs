@@ -212,7 +212,12 @@ impl Engine {
                 "veryfast",
                 "-crf",
                 "28",
-                "-an",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "96k",
+                "-ac",
+                "2",
                 out.to_str().unwrap_or("proxy.mp4"),
             ])
             .status()
@@ -396,6 +401,7 @@ impl Engine {
                 .unwrap_or_default();
 
             let n = step_keys.len().max(1) as f64;
+            let mut warnings: Vec<String> = Vec::new();
             for (i, step) in step_keys.iter().enumerate() {
                 if self.job_status(&job_id)?.as_ref().map(|(s, _)| s.as_str()) == Some("cancelled")
                 {
@@ -517,10 +523,17 @@ impl Engine {
                     }
                     "bed-music" => {
                         let music = data_root.join("music").join("bed.mp3");
-                        let out = work.join("with_bed.m4a");
-                        clips::mix_bed_music(&current, &music, &out, -18.0)?;
-                        if out.is_file() {
-                            current = out;
+                        let out = work.join("with_bed.mp4");
+                        match clips::mix_bed_music(&current, &music, &out, -18.0) {
+                            Ok(()) if out.is_file() => {
+                                current = out;
+                            }
+                            Ok(()) => {
+                                warnings.push("bed-music: salida vacía".into());
+                            }
+                            Err(e) => {
+                                warnings.push(format!("bed-music: {e}"));
+                            }
                         }
                     }
                     "copywriting" => {
@@ -558,10 +571,11 @@ impl Engine {
                         steps::export_media(&current, &out, &enc)?;
                         let mut pack_files = vec![out.clone()];
                         let srt = work.join("captions.srt");
+                        let mut srt_dest = out_dir.join(format!("{preset}_{job_id}.srt"));
                         if srt.is_file() {
-                            let dest = out_dir.join(format!("{preset}_{job_id}.srt"));
-                            let _ = std::fs::copy(&srt, &dest);
-                            pack_files.push(dest);
+                            srt_dest = out_dir.join(format!("{preset}_{job_id}.srt"));
+                            let _ = std::fs::copy(&srt, &srt_dest);
+                            pack_files.push(srt_dest.clone());
                         }
                         let jpg = out_dir.join(format!("{preset}_{job_id}.jpg"));
                         if !jpg.is_file() {
@@ -574,22 +588,43 @@ impl Engine {
                             pack_files.push(jpg);
                         }
                         let copyj = out_dir.join(format!("{preset}_{job_id}_copy.json"));
+                        if !copyj.is_file() {
+                            if let Ok(words) = std::fs::read_to_string(work.join("words.json")) {
+                                let copy_path = work.join("copy.json");
+                                if clips::write_copy_json(&words, &copy_path).is_ok() {
+                                    let _ = std::fs::copy(&copy_path, &copyj);
+                                }
+                            }
+                        }
                         if copyj.is_file() {
                             pack_files.push(copyj);
                         }
                         let zip = out_dir.join(format!("{preset}_{job_id}.zip"));
-                        let _ = clips::zip_pack(&pack_files, &zip);
+                        let zip_ok =
+                            clips::zip_pack(&pack_files, &zip).is_ok() && zip.is_file();
+                        if !zip_ok {
+                            warnings.push("zip: no se pudo crear el pack (¿zip en PATH?)".into());
+                        }
                         let ttfps_sec = t0.elapsed().as_secs_f64();
                         let _ = self.with_db(|db| {
                             db.update_job_step(&job_id, step, "done", None)?;
                             Ok(())
                         })?;
-                        return Ok(serde_json::json!({
+                        let mut result = serde_json::json!({
                             "output": out.to_string_lossy(),
                             "encoder": enc,
-                            "zip": zip.to_string_lossy(),
                             "stats": { "ttfpsSec": ttfps_sec },
-                        }));
+                        });
+                        if zip_ok {
+                            result["zip"] = serde_json::json!(zip.to_string_lossy());
+                        }
+                        if srt_dest.is_file() {
+                            result["srt"] = serde_json::json!(srt_dest.to_string_lossy());
+                        }
+                        if !warnings.is_empty() {
+                            result["warnings"] = serde_json::json!(warnings);
+                        }
+                        return Ok(result);
                     }
                     _ => {
                         // Unknown step: skip honestly (not a fake .done).
@@ -746,6 +781,7 @@ impl Engine {
     }
 
     pub fn resume_review(&self, job_id: &str, clips_json: &str) -> Result<String, EngineError> {
+        let t0 = std::time::Instant::now();
         let (preset, status, result_json) = self.with_db(|db| {
             let Some((_, _, preset, status, _, _, result_json)) = db.get_job(job_id)? else {
                 return Err(EngineError::Msg("job not found".into()));
@@ -769,7 +805,7 @@ impl Engine {
         }
         let selected: Vec<serde_json::Value> = serde_json::from_str(clips_json)
             .map_err(|e| EngineError::Msg(e.to_string()))?;
-        let out_dir = self.data_root.join("exports");
+        let out_dir = self.data_root.join("exports").join(job_id);
         std::fs::create_dir_all(&out_dir)?;
         let mut pack_files = Vec::new();
         let mut n = 0usize;
@@ -788,13 +824,17 @@ impl Engine {
         if pack_files.is_empty() {
             return Err(EngineError::Msg("ningún clip seleccionado".into()));
         }
-        let zip = out_dir.join(format!("{preset}_{job_id}.zip"));
-        let _ = clips::zip_pack(&pack_files, &zip);
-        let pack = serde_json::json!({
+        let zip = out_dir.join(format!("{preset}.zip"));
+        let zip_ok = clips::zip_pack(&pack_files, &zip).is_ok() && zip.is_file();
+        let ttfps_sec = t0.elapsed().as_secs_f64();
+        let mut pack = serde_json::json!({
             "clips": pack_files.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>(),
-            "zip": zip.to_string_lossy(),
             "output": pack_files.first().map(|p| p.to_string_lossy()).unwrap_or_default(),
+            "stats": { "ttfpsSec": ttfps_sec },
         });
+        if zip_ok {
+            pack["zip"] = serde_json::json!(zip.to_string_lossy());
+        }
         self.with_db(|db| {
             db.update_job(job_id, "done", 1.0, Some(&pack.to_string()))?;
             Ok(())
@@ -805,8 +845,53 @@ impl Engine {
             "status": "done",
             "resumed": true,
             "clips": n,
+            "ttfpsSec": ttfps_sec,
         }));
         Ok(pack.to_string())
+    }
+
+    pub fn update_job_review(&self, job_id: &str, clips_json: &str) -> Result<(), EngineError> {
+        let clips: Vec<serde_json::Value> =
+            serde_json::from_str(clips_json).map_err(|e| EngineError::Msg(e.to_string()))?;
+        let (status, result_json) = self.with_db(|db| {
+            let Some((_, _, _, status, _, _, result_json)) = db.get_job(job_id)? else {
+                return Err(EngineError::Msg("job not found".into()));
+            };
+            Ok((status, result_json))
+        })?;
+        if status != "awaiting_review" {
+            return Err(EngineError::Msg("job no está en revisión".into()));
+        }
+        let mut existing: serde_json::Value = result_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or(serde_json::json!({}));
+        existing["clips"] = serde_json::json!(clips);
+        self.with_db(|db| {
+            db.update_job(
+                job_id,
+                "awaiting_review",
+                0.95,
+                Some(&existing.to_string()),
+            )?;
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    pub fn job_captions_srt(&self, job_id: &str, preset: &str) -> Result<String, EngineError> {
+        let exports = self
+            .data_root
+            .join("exports")
+            .join(format!("{preset}_{job_id}.srt"));
+        if exports.is_file() {
+            return Ok(std::fs::read_to_string(exports)?);
+        }
+        let work = self.data_root.join("tmp").join(job_id).join("captions.srt");
+        if work.is_file() {
+            return Ok(std::fs::read_to_string(work)?);
+        }
+        Ok(String::new())
     }
 
     pub fn save_project(&self, project_id: &str, timeline_json: &str) -> Result<(), EngineError> {
@@ -880,11 +965,17 @@ impl Engine {
             })
             .collect();
         video_clips.sort_by(|a, b| {
-            a.get("start")
+            let ta = a
+                .get("timelineStart")
+                .or_else(|| a.get("start"))
                 .and_then(|s| s.as_f64())
-                .unwrap_or(0.0)
-                .partial_cmp(&b.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0))
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .unwrap_or(0.0);
+            let tb = b
+                .get("timelineStart")
+                .or_else(|| b.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
         });
 
         let mut files: Vec<PathBuf> = Vec::new();
@@ -919,11 +1010,19 @@ impl Engine {
             .unwrap_or_default();
 
         for (i, c) in video_clips.iter().enumerate() {
-            let path = c.get("path").and_then(|p| p.as_str()).unwrap_or("");
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
             if path.is_empty() || !Path::new(path).is_file() {
                 continue;
             }
-            let start = c.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0);
+            let source_in = c
+                .get("sourceIn")
+                .or_else(|| c.get("in"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
             let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
             let effects = c
                 .get("effects")
@@ -933,7 +1032,13 @@ impl Engine {
             let effects_refs: Vec<serde_json::Value> = effects;
             let clip_vf = composite::clip_effects_vf(&effects_refs);
             let seg = work.join(format!("s{i}.mp4"));
-            clips::export_clip(Path::new(path), start, start + dur, &seg, clip_vf.as_deref())?;
+            clips::export_clip(
+                Path::new(path),
+                source_in,
+                source_in + dur,
+                &seg,
+                clip_vf.as_deref(),
+            )?;
             files.push(seg);
         }
         if files.is_empty() {
@@ -985,20 +1090,50 @@ impl Engine {
             })
             .collect();
         audio_clips.sort_by(|a, b| {
-            a.get("start")
+            let ta = a
+                .get("timelineStart")
+                .or_else(|| a.get("start"))
                 .and_then(|s| s.as_f64())
-                .unwrap_or(0.0)
-                .partial_cmp(&b.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0))
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .unwrap_or(0.0);
+            let tb = b
+                .get("timelineStart")
+                .or_else(|| b.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
         });
+        let video_paths: std::collections::HashSet<String> = video_clips
+            .iter()
+            .filter_map(|c| {
+                c.get("masterPath")
+                    .or_else(|| c.get("path"))
+                    .and_then(|p| p.as_str())
+                    .map(|s| s.to_string())
+            })
+            .collect();
         for (i, c) in audio_clips.iter().enumerate() {
-            let path = c.get("path").and_then(|p| p.as_str()).unwrap_or("");
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
             if path.is_empty() || !Path::new(path).is_file() {
                 continue;
             }
-            let timeline_start = c.get("start").and_then(|s| s.as_f64()).unwrap_or(0.0);
+            if video_paths.contains(path) {
+                continue;
+            }
+            let timeline_start = c
+                .get("timelineStart")
+                .or_else(|| c.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
             let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
-            let clip_start = c.get("in").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            let clip_start = c
+                .get("sourceIn")
+                .or_else(|| c.get("in"))
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0);
             audio_extras.push((PathBuf::from(path), timeline_start, clip_start, dur));
             let _ = i;
         }
@@ -1018,13 +1153,18 @@ impl Engine {
         let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
 
         let srt_body = if burn {
-            if !captions_srt.trim().is_empty() {
+            let raw = if !captions_srt.trim().is_empty() {
                 captions_srt.to_string()
             } else {
                 v.get("captions")
                     .and_then(|c| c.as_str())
                     .unwrap_or("")
                     .to_string()
+            };
+            if raw.contains("(Sin SRT aún") {
+                String::new()
+            } else {
+                raw
             }
         } else {
             String::new()
@@ -1053,35 +1193,39 @@ impl Engine {
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
-        let whisper = Command::new("python3")
+        let py = clips::python_bin();
+        let whisper = Command::new(&py)
             .args(["-c", "import faster_whisper"])
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
-        let face = Command::new("python3")
+        let face = Command::new(&py)
             .args(["-c", "import cv2"])
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
         let music_dir = self.data_root.join("music");
-        let music = std::fs::read_dir(&music_dir)
-            .ok()
-            .map(|d| {
-                d.filter_map(|e| e.ok()).any(|e| {
-                    e.path()
-                        .extension()
-                        .and_then(|x| x.to_str())
-                        .map(|ext| matches!(ext, "mp3" | "wav" | "m4a" | "ogg"))
-                        .unwrap_or(false)
+        let bed_mp3 = music_dir.join("bed.mp3").is_file();
+        let music = bed_mp3
+            || std::fs::read_dir(&music_dir)
+                .ok()
+                .map(|d| {
+                    d.filter_map(|e| e.ok()).any(|e| {
+                        e.path()
+                            .extension()
+                            .and_then(|x| x.to_str())
+                            .map(|ext| matches!(ext, "mp3" | "wav" | "m4a" | "ogg"))
+                            .unwrap_or(false)
+                    })
                 })
-            })
-            .unwrap_or(false);
+                .unwrap_or(false);
         serde_json::json!({
             "ffmpeg": ffmpeg_ok,
             "ffprobe": ffprobe_ok,
             "whisper": whisper,
             "face": face,
             "music": music,
+            "bed_mp3": bed_mp3,
             "encoder": self.detect_hw_encoder(),
             "data_root": self.data_root.to_string_lossy(),
             "state_dir": state_dir().to_string_lossy(),
@@ -1152,29 +1296,7 @@ impl Engine {
 }
 
 fn sidecar_transcribe_path() -> PathBuf {
-    if let Ok(p) = std::env::var("STUDIO_TRANSCRIBE_PY") {
-        return PathBuf::from(p);
-    }
-    let candidates = [
-        PathBuf::from("python/transcribe.py"),
-        PathBuf::from("apps/linux-studio/python/transcribe.py"),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../python/transcribe.py"),
-        PathBuf::from("/usr/local/share/video-studio/python/transcribe.py"),
-        PathBuf::from("/usr/share/video-studio/python/transcribe.py"),
-    ];
-    if let Ok(home) = std::env::var("HOME") {
-        let user = PathBuf::from(home)
-            .join(".local/share/video-studio/python/transcribe.py");
-        if user.is_file() {
-            return user;
-        }
-    }
-    for c in candidates {
-        if c.is_file() {
-            return c;
-        }
-    }
-    PathBuf::from("python/transcribe.py")
+    clips::sidecar_script_path("STUDIO_TRANSCRIBE_PY", "transcribe.py")
 }
 
 fn state_dir() -> PathBuf {
@@ -1657,6 +1779,33 @@ pub extern "C" fn studio_engine_latest_captions() -> *mut c_char {
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_job_captions(
+    job_id: *const c_char,
+    preset: *const c_char,
+) -> *mut c_char {
+    let id = cstr_owned(job_id, "");
+    let preset = cstr_owned(preset, "");
+    with_engine(|eng| eng.job_captions_srt(&id, &preset))
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_update_job_review(
+    job_id: *const c_char,
+    clips_json: *const c_char,
+) -> i32 {
+    let id = cstr_owned(job_id, "");
+    let clips = cstr_owned(clips_json, "[]");
+    with_engine(|eng| {
+        eng.update_job_review(&id, &clips)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_open_project(project_id: *const c_char) -> i32 {
     let id = cstr_owned(project_id, "");
     if id.is_empty() {
@@ -1769,6 +1918,16 @@ mod tests {
         if !fixture.is_file() {
             return;
         }
+        let whisper_ok = Command::new("python3")
+            .args(["-c", "import faster_whisper"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !whisper_ok {
+            eprintln!("skip podcast_clips_awaiting_review_then_resume: faster_whisper not installed");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
         let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
         let job = eng
             .enqueue_job(&p.id, &asset.id, PresetId::PodcastClips, "auto")
@@ -1784,7 +1943,7 @@ mod tests {
             .cloned()
             .unwrap_or(serde_json::json!([]));
         let pack = eng.resume_review(&job, &clips.to_string()).unwrap();
-        assert!(pack.contains("clip-0") || pack.contains("zip"));
+        assert!(pack.contains("clip-0") || pack.contains("exports"));
         let (status, _) = eng.job_status(&job).unwrap().unwrap();
         assert_eq!(status, "done");
         let _ = std::fs::remove_dir_all(dir);
@@ -1890,6 +2049,16 @@ mod tests {
         if !fixture.is_file() {
             return;
         }
+        let whisper_ok = Command::new("python3")
+            .args(["-c", "import faster_whisper"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if !whisper_ok {
+            eprintln!("skip talking_head_mvp_job_exports: faster_whisper not installed");
+            let _ = std::fs::remove_dir_all(dir);
+            return;
+        }
         let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
         let job = eng
             .enqueue_job(&p.id, &asset.id, PresetId::TalkingHeadShortMvp, "auto")
@@ -1897,16 +2066,14 @@ mod tests {
         let done = eng.process_one_job().unwrap();
         assert_eq!(done.as_deref(), Some(job.as_str()));
         let (status, _) = eng.job_status(&job).unwrap().unwrap();
-        assert!(status == "done" || status == "failed");
-        if status == "done" {
-            let detail = eng.job_detail_json(&job).unwrap();
-            let out = detail
-                .get("result")
-                .and_then(|r| r.get("output"))
-                .and_then(|s| s.as_str())
-                .unwrap_or("");
-            assert!(!out.is_empty());
-        }
+        assert_eq!(status, "done");
+        let detail = eng.job_detail_json(&job).unwrap();
+        let out = detail
+            .get("result")
+            .and_then(|r| r.get("output"))
+            .and_then(|s| s.as_str())
+            .unwrap_or("");
+        assert!(!out.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

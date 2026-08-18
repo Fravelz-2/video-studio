@@ -64,6 +64,10 @@ private slots:
   void onRedo();
   void updateUndoRedoActions();
   void onDoctor();
+  void onFirstRun();
+  void onOpenInEditor(const QString &path, const QString &srtPath, const QString &jobId,
+                      const QString &preset);
+  void onTtfpsUpdated(double seconds);
   void onHydrateCaptions();
   void onPackReady(const QString &path);
   void toggleFullscreen();
@@ -87,7 +91,10 @@ private:
   void restoreUiLayout(const QJsonObject &ui);
   QJsonObject uiLayoutJson() const;
   void setPreviewEmptyVisible(bool on);
-  void addPathToTimeline(const QString &path, const QString &label);
+  void addPathToTimeline(const QString &previewPath, const QString &label,
+                         const QString &masterPath = QString());
+  void applyLookPreview();
+  void applyCaptionsPreview(const QString &srtBody);
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");

@@ -31,6 +31,8 @@ public:
                                 const QString &captionsSrt);
   static QString doctorJson();
   static QString latestCaptions();
+  static QString jobCaptions(const QString &jobId, const QString &preset);
+  static bool updateJobReview(const QString &jobId, const QString &clipsJson);
   static bool openProject(const QString &projectId);
   static QString listProjectsJson();
 };

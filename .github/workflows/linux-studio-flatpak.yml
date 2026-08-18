@@ -32,3 +32,4 @@ jobs:
       - name: Verify manifest keys
         run: |
           grep -q 'id: com.videostudio.LinuxStudio' apps/linux-studio/resources/flatpak/com.videostudio.LinuxStudio.yml
+          echo "Nota: CI solo valida el manifiesto; build completo con flatpak-builder local."

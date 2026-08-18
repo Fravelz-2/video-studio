@@ -18,6 +18,8 @@ public:
   void setLoop(bool on);
   void setVolume(double percent); // 0–100
   void setSpeed(double rate);
+  void setSubtitleFile(const QString &path);
+  void setVideoEq(double brightness, double contrast, double saturation);
   double duration() const { return m_duration; }
   double position() const { return m_position; }
   bool paused() const { return m_paused; }

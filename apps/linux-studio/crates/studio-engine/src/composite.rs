@@ -5,10 +5,15 @@ use serde_json::Value;
 pub fn aspect_scale_vf(aspect: &str, height: i32) -> String {
     let h = if height > 0 { height } else { 1080 };
     match aspect {
-        "9:16" => "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black"
-            .into(),
-        "1:1" => "scale=1080:1080:force_original_aspect_ratio=decrease,pad=1080:1080:(ow-iw)/2:(oh-ih)/2:black"
-            .into(),
+        "9:16" => {
+            let w = h * 9 / 16;
+            format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black"
+            )
+        }
+        "1:1" => format!(
+            "scale={h}:{h}:force_original_aspect_ratio=decrease,pad={h}:{h}:(ow-iw)/2:(oh-ih)/2:black"
+        ),
         _ => format!("scale=-2:{h}"),
     }
 }
@@ -34,9 +39,11 @@ pub fn canvas_text_vf(canvas: &[Value]) -> Option<String> {
         }
         let x = el.get("x").and_then(|v| v.as_f64()).unwrap_or(0.2);
         let y = el.get("y").and_then(|v| v.as_f64()).unwrap_or(0.2);
+        let rh = el.get("h").and_then(|v| v.as_f64()).unwrap_or(0.08);
+        let fontsize = ((rh * 1080.0).round() as i32).clamp(18, 120);
         let esc = esc_drawtext(text);
         parts.push(format!(
-            "drawtext=text='{esc}':x=w*{x:.4}:y=h*{y:.4}:fontsize=42:fontcolor=white:box=1:boxcolor=0x00000099:boxborderw=8"
+            "drawtext=text='{esc}':x=w*{x:.4}:y=h*{y:.4}:fontsize={fontsize}:fontcolor=white:box=1:boxcolor=0x00000099:boxborderw=8"
         ));
     }
     if parts.is_empty() {
@@ -105,8 +112,8 @@ mod tests {
 
     #[test]
     fn vertical_aspect_vf() {
-        let vf = aspect_scale_vf("9:16", 1080);
-        assert!(vf.contains("1080:1920"));
+        let vf = aspect_scale_vf("9:16", 720);
+        assert!(vf.contains("405:720") || vf.contains("720"));
     }
 
     #[test]

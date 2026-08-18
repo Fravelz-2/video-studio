@@ -223,7 +223,7 @@ pub fn transcribe_sidecar(
     language: &str,
     script_path: &Path,
 ) -> Result<serde_json::Value, EngineError> {
-    let py = std::env::var("PYTHON_BIN").unwrap_or_else(|_| "python3".into());
+    let py = crate::clips::python_bin();
     let mut cmd = Command::new(py);
     cmd.arg(script_path).arg(media);
     if !language.is_empty() && language != "auto" {
@@ -234,17 +234,32 @@ pub fn transcribe_sidecar(
         .map_err(|e| EngineError::Msg(format!("whisper spawn: {e}")))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
-        // Soft-fail: empty words so Captions-only can still export.
         let err = String::from_utf8_lossy(&out.stderr);
         if err.contains("faster_whisper_not_installed") {
-            return Ok(serde_json::json!({"words": [], "skipped": true}));
+            return Err(EngineError::Msg(
+                "Whisper no instalado (pip install faster-whisper o ./scripts/setup-sidecars.sh)"
+                    .into(),
+            ));
         }
         return Err(EngineError::Msg(format!(
             "transcribe failed: {}",
             err.chars().take(200).collect::<String>()
         )));
     }
-    serde_json::from_str(stdout.trim()).map_err(|e| EngineError::Msg(e.to_string()))
+    let parsed: serde_json::Value =
+        serde_json::from_str(stdout.trim()).map_err(|e| EngineError::Msg(e.to_string()))?;
+    if parsed.get("skipped").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return Err(EngineError::Msg("Whisper sidecar skipped".into()));
+    }
+    let empty = parsed
+        .get("words")
+        .and_then(|w| w.as_array())
+        .map(|a| a.is_empty())
+        .unwrap_or(true);
+    if empty {
+        return Err(EngineError::Msg("ASR produjo 0 palabras".into()));
+    }
+    Ok(parsed)
 }
 
 pub fn export_media(

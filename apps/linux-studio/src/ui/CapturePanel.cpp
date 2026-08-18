@@ -15,8 +15,7 @@
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel(
-      QStringLiteral("Captura Wayland: xdg-desktop-portal (si está activo) → wf-recorder → "
-                     "gpu-screen-recorder → PipeWire/ffmpeg"),
+      QStringLiteral("Captura Wayland: wf-recorder → gpu-screen-recorder → PipeWire/ffmpeg"),
       this));
   auto *start = new QPushButton(QStringLiteral("Grabar pantalla"), this);
   auto *stop = new QPushButton(QStringLiteral("Detener"), this);
@@ -30,21 +29,11 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
           this, &CapturePanel::onProcFinished);
 }
 
-enum class CaptureBackend { WfRecorderPortal, WfRecorder, GpuScreenRecorder, PipeWireFfmpeg };
+enum class CaptureBackend { WfRecorder, GpuScreenRecorder, PipeWireFfmpeg };
 
-static bool portalLikelyAvailable() {
-  return !QStandardPaths::findExecutable(QStringLiteral("xdg-desktop-portal")).isEmpty() ||
-         qEnvironmentVariable("XDG_SESSION_TYPE") == QLatin1String("wayland");
-}
-
-static CaptureBackend detectBackend(QString *program, bool *usePortal) {
-  *usePortal = false;
+static CaptureBackend detectBackend(QString *program) {
   if (!QStandardPaths::findExecutable(QStringLiteral("wf-recorder")).isEmpty()) {
     *program = QStringLiteral("wf-recorder");
-    if (portalLikelyAvailable()) {
-      *usePortal = true;
-      return CaptureBackend::WfRecorderPortal;
-    }
     return CaptureBackend::WfRecorder;
   }
   if (!QStandardPaths::findExecutable(QStringLiteral("gpu-screen-recorder")).isEmpty()) {
@@ -65,15 +54,14 @@ void CapturePanel::startCapture() {
     return;
 
   QString program;
-  bool usePortal = false;
-  const CaptureBackend backend = detectBackend(&program, &usePortal);
+  const CaptureBackend backend = detectBackend(&program);
   if (program.isEmpty()) {
     QMessageBox::warning(
-        this, QStringLiteral("Capture"),
+        this, QStringLiteral("Captura"),
         QStringLiteral("No hay backend de captura.\n\nInstala uno de:\n"
                        "• wf-recorder (Wayland/Sway/Hyprland)\n"
                        "• gpu-screen-recorder\n"
-                       "• xdg-desktop-portal + PipeWire (Wayland)"));
+                       "• ffmpeg + PipeWire (Wayland)"));
     return;
   }
 
@@ -85,14 +73,12 @@ void CapturePanel::startCapture() {
   m_backend = program;
 
   switch (backend) {
-  case CaptureBackend::WfRecorderPortal:
-    m_proc->start(program, {QStringLiteral("-p"), QStringLiteral("-f"), m_path});
-    break;
   case CaptureBackend::WfRecorder:
     m_proc->start(program, {QStringLiteral("-f"), m_path});
     break;
   case CaptureBackend::GpuScreenRecorder:
-    m_proc->start(program, {QStringLiteral("-o"), m_path});
+    m_proc->start(program,
+                  {QStringLiteral("-w"), QStringLiteral("screen"), QStringLiteral("-o"), m_path});
     break;
   case CaptureBackend::PipeWireFfmpeg:
     m_proc->start(program,
@@ -111,8 +97,8 @@ void CapturePanel::startCapture() {
 
   if (!m_proc->waitForStarted(3000)) {
     QMessageBox::warning(
-        this, QStringLiteral("Capture"),
-        QStringLiteral("No se pudo iniciar %1.\nComprueba Portal/PipeWire o instala wf-recorder.")
+        this, QStringLiteral("Captura"),
+        QStringLiteral("No se pudo iniciar %1.\nComprueba PipeWire o instala wf-recorder.")
             .arg(program));
     m_path.clear();
   }
@@ -121,20 +107,18 @@ void CapturePanel::startCapture() {
 void CapturePanel::stopCapture() {
   if (m_proc->state() == QProcess::NotRunning)
     return;
-  if (m_backend == QStringLiteral("wf-recorder")) {
+  m_proc->terminate();
+  if (!m_proc->waitForFinished(8000)) {
     m_proc->kill();
-  } else {
-    m_proc->terminate();
+    m_proc->waitForFinished(2000);
   }
-  if (!m_proc->waitForFinished(5000))
-    m_proc->kill();
 }
 
 void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
   if (QFileInfo::exists(m_path) && QFileInfo(m_path).size() > 0)
     emit recordingFinished(m_path);
   else if (!m_path.isEmpty())
-    QMessageBox::warning(this, QStringLiteral("Capture"),
+    QMessageBox::warning(this, QStringLiteral("Captura"),
                          QStringLiteral("La grabación no produjo un archivo válido."));
   m_path.clear();
   m_backend.clear();

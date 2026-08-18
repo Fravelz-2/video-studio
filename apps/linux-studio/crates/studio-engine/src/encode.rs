@@ -39,8 +39,6 @@ pub fn push_video_encode_args(args: &mut Vec<String>, encoder: &str) {
             args.extend([
                 "-vaapi_device".into(),
                 vaapi_device(),
-                "-vf".into(),
-                "format=nv12,hwupload".into(),
                 "-c:v".into(),
                 "h264_vaapi".into(),
             ]);

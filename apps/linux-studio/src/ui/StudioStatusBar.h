@@ -14,6 +14,7 @@ public:
   void setJobStatus(const QString &text);
   void setEncoder(const QString &enc);
   void setProxyCount(int n, const QString &tooltip = {});
+  void setTtfps(double seconds);
   void setNotice(const QString &text);
 
 signals:
@@ -25,5 +26,6 @@ private:
   QLabel *m_job = nullptr;
   QLabel *m_encoder = nullptr;
   QLabel *m_proxies = nullptr;
+  QLabel *m_ttfps = nullptr;
   QLabel *m_notice = nullptr;
 };

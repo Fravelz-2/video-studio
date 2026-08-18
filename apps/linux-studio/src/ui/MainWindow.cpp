@@ -45,6 +45,9 @@
 #include <QListWidget>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QProcess>
+#include <QCoreApplication>
+#include <QTemporaryFile>
 #include <QSettings>
 #include <QMimeData>
 #include <QPushButton>
@@ -312,6 +315,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_automate, &AutomatePanel::addResultToTimeline, this, &MainWindow::onAddResultPath);
   connect(m_automate, &AutomatePanel::packReady, this, &MainWindow::onPackReady);
   connect(m_automate, &AutomatePanel::hydrateCaptions, this, &MainWindow::onHydrateCaptions);
+  connect(m_automate, &AutomatePanel::openInEditor, this, &MainWindow::onOpenInEditor);
+  connect(m_automate, &AutomatePanel::ttfpsUpdated, this, &MainWindow::onTtfpsUpdated);
   connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
     m_dirty = true;
     m_savedOnce = false;
@@ -352,6 +357,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             m_lookBrightness = b;
             m_lookContrast = c;
             m_lookSaturation = s;
+            applyLookPreview();
             m_dirty = true;
             m_savedOnce = false;
           });
@@ -445,8 +451,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     onHydrateCaptions();
     QSettings settings;
     if (!settings.value(QStringLiteral("onboarding/done")).toBool()) {
-      settings.setValue(QStringLiteral("onboarding/done"), true);
-      QTimer::singleShot(400, this, &MainWindow::onDoctor);
+      QTimer::singleShot(400, this, &MainWindow::onFirstRun);
     }
   });
 
@@ -575,6 +580,11 @@ void MainWindow::togglePanel(QWidget *panel, QAction *action) {
 }
 
 void MainWindow::showModule(int index) {
+  if (index == 3 && m_mediaLibrary) {
+    m_mediaLibrary->switchToCaptureTab();
+    setRailActive(index);
+    return;
+  }
   if (m_rightStack)
     m_rightStack->setCurrentIndex(qBound(index, 0, m_rightStack->count() - 1));
   setRailActive(index);
@@ -676,22 +686,67 @@ void MainWindow::onHydrateCaptions() {
     return;
   const QString srt = EngineBridge::latestCaptions();
   if (srt.trimmed().isEmpty()) {
-    m_side->setCaptionsText(
-        QStringLiteral("1\n00:00:00,000 --> 00:00:02,000\n(Sin SRT aún — ejecuta Solo subtítulos o Talking Head)\n"));
+    m_side->setCaptionsText(QString());
+    if (m_preview)
+      m_preview->setSubtitleFile(QString());
     return;
   }
   m_side->setCaptionsText(srt);
+  applyCaptionsPreview(srt);
+}
+
+void MainWindow::applyCaptionsPreview(const QString &srtBody) {
+  if (!m_preview || srtBody.trimmed().isEmpty())
+    return;
+  const QString tmpPath =
+      EngineBridge::dataRoot() + QStringLiteral("/tmp/preview_captions.srt");
+  QDir().mkpath(QFileInfo(tmpPath).absolutePath());
+  QFile f(tmpPath);
+  if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    f.write(srtBody.toUtf8());
+    f.close();
+    m_preview->setSubtitleFile(tmpPath);
+  }
+}
+
+void MainWindow::applyLookPreview() {
+  if (m_preview)
+    m_preview->setVideoEq(m_lookBrightness, m_lookContrast, m_lookSaturation);
+}
+
+void MainWindow::onTtfpsUpdated(double seconds) {
+  if (m_studioStatus)
+    m_studioStatus->setTtfps(seconds);
+}
+
+void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath,
+                                const QString &jobId, const QString &preset) {
+  if (path.isEmpty())
+    return;
+  addPathToTimeline(path, QFileInfo(path).fileName(), path);
+  loadPreview(path);
+  setPreviewEmptyVisible(false);
+  QString srtBody;
+  if (!srtPath.isEmpty() && QFileInfo::exists(srtPath)) {
+    QFile f(srtPath);
+    if (f.open(QIODevice::ReadOnly))
+      srtBody = QString::fromUtf8(f.readAll());
+  }
+  if (srtBody.trimmed().isEmpty() && !jobId.isEmpty())
+    srtBody = EngineBridge::jobCaptions(jobId, preset);
+  if (m_side && !srtBody.trimmed().isEmpty())
+    m_side->setCaptionsText(srtBody);
+  applyCaptionsPreview(srtBody);
+  showModule(1);
+  m_dirty = true;
+  m_savedOnce = false;
 }
 
 void MainWindow::onPackReady(const QString &path) {
   if (path.isEmpty() || !m_preview)
     return;
   loadPreview(path);
-  addPathToTimeline(path, QFileInfo(path).fileName());
-  onHydrateCaptions();
   setPreviewEmptyVisible(false);
-  m_dirty = true;
-  m_savedOnce = false;
 }
 
 void MainWindow::onUndo() {
@@ -720,17 +775,85 @@ void MainWindow::onDoctor() {
   QMessageBox::information(
       this, QStringLiteral("Doctor"),
       QStringLiteral("FFmpeg: %1\nFFprobe: %2\nWhisper: %3\nOpenCV/face: %4\nMúsica: %5\n"
-                     "Encoder: %6\nDatos: %7\nLogs: %8\n\n"
-                     "Sidecars: pip install -r apps/linux-studio/python/requirements.txt\n"
-                     "o ./scripts/setup-sidecars.sh")
+                     "bed.mp3: %6\nEncoder: %7\nDatos: %8\nLogs: %9\n\n"
+                     "Sidecars: ./scripts/setup-sidecars.sh\n"
+                     "o pip install -r apps/linux-studio/python/requirements.txt")
           .arg(yn(o.value(QStringLiteral("ffmpeg")).toBool()),
                yn(o.value(QStringLiteral("ffprobe")).toBool()),
                yn(o.value(QStringLiteral("whisper")).toBool()),
                yn(o.value(QStringLiteral("face")).toBool()),
                yn(o.value(QStringLiteral("music")).toBool()),
+               yn(o.value(QStringLiteral("bed_mp3")).toBool()),
                o.value(QStringLiteral("encoder")).toString(),
                o.value(QStringLiteral("data_root")).toString(),
                o.value(QStringLiteral("state_dir")).toString()));
+}
+
+static QString findSetupSidecarsScript() {
+  const QString appDir = QCoreApplication::applicationDirPath();
+  const QStringList candidates = {
+      QDir(appDir).absoluteFilePath(QStringLiteral("../scripts/setup-sidecars.sh")),
+      QDir(appDir).absoluteFilePath(QStringLiteral("../../scripts/setup-sidecars.sh")),
+      QDir(appDir).absoluteFilePath(QStringLiteral("../../../scripts/setup-sidecars.sh")),
+      QStringLiteral("apps/linux-studio/scripts/setup-sidecars.sh"),
+  };
+  for (const QString &c : candidates) {
+    if (QFileInfo::exists(c))
+      return QFileInfo(c).absoluteFilePath();
+  }
+  return {};
+}
+
+void MainWindow::onFirstRun() {
+  const QJsonObject o = QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
+  const bool ready = o.value(QStringLiteral("whisper")).toBool() &&
+                     o.value(QStringLiteral("face")).toBool() &&
+                     o.value(QStringLiteral("music")).toBool();
+  if (ready) {
+    QSettings().setValue(QStringLiteral("onboarding/done"), true);
+    return;
+  }
+  const auto yn = [](bool v) { return v ? QStringLiteral("✅") : QStringLiteral("❌"); };
+  QMessageBox box(this);
+  box.setWindowTitle(QStringLiteral("Configuración inicial"));
+  box.setText(QStringLiteral("Video Studio necesita sidecars locales para Automate (ASR, cara, música)."));
+  box.setInformativeText(
+      QStringLiteral("Whisper: %1\nOpenCV: %2\nMúsica: %3\n\n¿Instalar ahora?")
+          .arg(yn(o.value(QStringLiteral("whisper")).toBool()),
+               yn(o.value(QStringLiteral("face")).toBool()),
+               yn(o.value(QStringLiteral("music")).toBool())));
+  auto *installBtn = box.addButton(QStringLiteral("Instalar sidecars"), QMessageBox::AcceptRole);
+  box.addButton(QStringLiteral("Ver doctor"), QMessageBox::ActionRole);
+  box.addButton(QStringLiteral("Más tarde"), QMessageBox::RejectRole);
+  box.exec();
+  if (box.clickedButton() == installBtn) {
+    const QString script = findSetupSidecarsScript();
+    if (script.isEmpty()) {
+      QMessageBox::warning(this, QStringLiteral("Sidecars"),
+                           QStringLiteral("No se encontró setup-sidecars.sh.\n"
+                                          "Ejecuta desde el repo:\n"
+                                          "cd apps/linux-studio && ./scripts/setup-sidecars.sh"));
+    } else {
+      QProcess proc;
+      proc.setProgram(QStringLiteral("bash"));
+      proc.setArguments({script});
+      proc.start();
+      if (!proc.waitForFinished(600000)) {
+        QMessageBox::warning(this, QStringLiteral("Sidecars"),
+                             QStringLiteral("La instalación no terminó a tiempo."));
+      } else if (proc.exitCode() != 0) {
+        QMessageBox::warning(this, QStringLiteral("Sidecars"),
+                             QString::fromUtf8(proc.readAllStandardError().trimmed()));
+      } else {
+        QMessageBox::information(this, QStringLiteral("Sidecars"),
+                                 QStringLiteral("Sidecars instalados. Ejecuta Doctor para verificar."));
+      }
+    }
+  } else if (box.buttonRole(box.clickedButton()) == QMessageBox::ActionRole) {
+    onDoctor();
+    return;
+  }
+  QSettings().setValue(QStringLiteral("onboarding/done"), true);
 }
 
 void MainWindow::onMixChanged(double voice, double /*music*/) {
@@ -906,33 +1029,42 @@ void MainWindow::onAssetActivated(const QString &id) {
 void MainWindow::onAssetDoubleClicked(const QString &id) {
   if (id.isEmpty())
     return;
-  const QString path = EngineBridge::scrubPath(id);
-  if (path.isEmpty())
+  const QString previewPath = EngineBridge::scrubPath(id);
+  if (previewPath.isEmpty())
     return;
   const QString json = EngineBridge::listAssetsJson();
   QString label = id;
+  QString masterPath = previewPath;
   for (const QJsonValue &v : QJsonDocument::fromJson(json.toUtf8()).array()) {
     const QJsonObject o = v.toObject();
     if (o.value(QStringLiteral("id")).toString() == id) {
       label = o.value(QStringLiteral("original_name")).toString();
+      const QString mp = o.value(QStringLiteral("master_path")).toString();
+      if (!mp.isEmpty())
+        masterPath = mp;
       break;
     }
   }
-  addPathToTimeline(path, label);
+  addPathToTimeline(previewPath, label, masterPath);
 }
 
-void MainWindow::addPathToTimeline(const QString &path, const QString &label) {
-  if (path.isEmpty() || !m_preview || !m_timeline)
+void MainWindow::addPathToTimeline(const QString &previewPath, const QString &label,
+                                   const QString &masterPath) {
+  if (previewPath.isEmpty() || !m_preview || !m_timeline)
     return;
-  loadPreview(path);
-  const QString baseId = QFileInfo(path).baseName();
-  const bool isAudio = path.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
-                       path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
-                       path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+  loadPreview(previewPath);
+  const QString baseId = QFileInfo(previewPath).baseName();
+  const QString master =
+      masterPath.isEmpty() ? previewPath : masterPath;
+  const bool isAudio = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
+                       previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
+                       previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
   TimelineClip c;
   c.id = baseId;
-  c.label = label.isEmpty() ? QFileInfo(path).fileName() : label;
-  c.path = path;
+  c.label = label.isEmpty() ? QFileInfo(previewPath).fileName() : label;
+  c.path = previewPath;
+  c.masterPath = master;
+  c.sourceIn = 0;
   c.track = isAudio ? 2 : 0;
   c.start = m_timeline->playhead();
   c.duration = m_preview->duration() > 0 ? m_preview->duration() : 10;
@@ -941,7 +1073,9 @@ void MainWindow::addPathToTimeline(const QString &path, const QString &label) {
     TimelineClip audio;
     audio.id = baseId + QStringLiteral("_a");
     audio.label = c.label + QStringLiteral(" (audio)");
-    audio.path = path;
+    audio.path = previewPath;
+    audio.masterPath = master;
+    audio.sourceIn = 0;
     audio.track = 2;
     audio.start = c.start;
     audio.duration = c.duration;
@@ -1099,6 +1233,9 @@ QString MainWindow::timelineJson() const {
       o.insert(QStringLiteral("id"), c.id);
       o.insert(QStringLiteral("label"), c.label);
       o.insert(QStringLiteral("path"), c.path);
+      o.insert(QStringLiteral("masterPath"), c.masterPath.isEmpty() ? c.path : c.masterPath);
+      o.insert(QStringLiteral("timelineStart"), c.start);
+      o.insert(QStringLiteral("sourceIn"), c.sourceIn);
       o.insert(QStringLiteral("track"), c.track);
       o.insert(QStringLiteral("start"), c.start);
       o.insert(QStringLiteral("duration"), c.duration);
@@ -1181,8 +1318,20 @@ void MainWindow::restoreTimeline(const QString &json) {
     c.id = o.value(QStringLiteral("id")).toString();
     c.label = o.value(QStringLiteral("label")).toString();
     c.path = o.value(QStringLiteral("path")).toString();
+    c.masterPath = o.value(QStringLiteral("masterPath")).toString();
+    if (c.masterPath.isEmpty())
+      c.masterPath = c.path;
     c.track = o.value(QStringLiteral("track")).toInt();
-    c.start = o.value(QStringLiteral("start")).toDouble();
+    if (o.contains(QStringLiteral("timelineStart"))) {
+      c.start = o.value(QStringLiteral("timelineStart")).toDouble();
+      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
+    } else if (o.contains(QStringLiteral("sourceIn"))) {
+      c.start = o.value(QStringLiteral("start")).toDouble();
+      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
+    } else {
+      c.sourceIn = o.value(QStringLiteral("start")).toDouble();
+      c.start = 0;
+    }
     c.duration = o.value(QStringLiteral("duration")).toDouble();
     c.linkedId = o.value(QStringLiteral("linkedId")).toString();
     for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())

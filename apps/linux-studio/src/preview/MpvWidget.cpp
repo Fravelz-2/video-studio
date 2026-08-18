@@ -174,3 +174,28 @@ void MpvWidget::setSpeed(double rate) {
   double r = qBound(0.25, rate, 4.0);
   mpv_set_property_async(m_mpv, 0, "speed", MPV_FORMAT_DOUBLE, &r);
 }
+
+void MpvWidget::setSubtitleFile(const QString &path) {
+  if (!m_mpv)
+    return;
+  if (path.isEmpty()) {
+    const char *cmd[] = {"sub-remove", "0", nullptr};
+    mpv_command_async(m_mpv, 0, cmd);
+    return;
+  }
+  const QByteArray utf8 = path.toUtf8();
+  const char *cmd[] = {"sub-add", utf8.constData(), nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+}
+
+void MpvWidget::setVideoEq(double brightness, double contrast, double saturation) {
+  if (!m_mpv)
+    return;
+  const QString vf =
+      QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
+          .arg(brightness, 0, 'f', 3)
+          .arg(contrast, 0, 'f', 3)
+          .arg(saturation, 0, 'f', 3);
+  const QByteArray utf8 = vf.toUtf8();
+  mpv_set_property_string(m_mpv, "vf", utf8.constData());
+}

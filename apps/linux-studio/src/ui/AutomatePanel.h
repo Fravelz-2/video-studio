@@ -32,6 +32,9 @@ signals:
   void jobActivity(const QString &summary);
   void packReady(const QString &outputPath);
   void hydrateCaptions();
+  void openInEditor(const QString &path, const QString &srtPath, const QString &jobId,
+                    const QString &preset);
+  void ttfpsUpdated(double seconds);
 
 private slots:
   void onProcess();
@@ -48,6 +51,7 @@ private:
   void updateEmptyState();
   QJsonArray selectedClipsJson() const;
   void applySpinToCurrent();
+  void persistReview();
 
   QString m_assetId;
   DropZoneWidget *m_dropZone = nullptr;

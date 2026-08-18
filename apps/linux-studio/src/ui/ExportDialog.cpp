@@ -32,8 +32,9 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
 
   form->addRow(QStringLiteral("Encoder"), new QLabel(encoder, this));
   auto *warn = new QLabel(
-      QStringLiteral("Export Studio concatena clips de vídeo (track 0), aplica aspecto, "
-                     "overlay de texto del canvas y subtítulos opcionales."),
+      QStringLiteral("Export Studio concatena clips de vídeo (track 0) en orden de timeline, "
+                     "aplica aspecto, look, texto del canvas (solo títulos) y subtítulos "
+                     "opcionales. No compone multi-clip en preview."),
       this);
   warn->setObjectName(QStringLiteral("MutedLabel"));
   warn->setWordWrap(true);

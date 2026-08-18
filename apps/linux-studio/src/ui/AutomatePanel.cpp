@@ -61,8 +61,9 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *presetSec = new SectionFrame(QStringLiteral("Preset"), content);
   auto *presetLay = new QVBoxLayout;
   m_preset = new QComboBox;
-  m_preset->addItem(QStringLiteral("Talking Head (MVP)"), QStringLiteral("talking-head-short-mvp"));
   m_preset->addItem(QStringLiteral("Talking Head"), QStringLiteral("talking-head-short"));
+  m_preset->addItem(QStringLiteral("Talking Head (rápido, sin música)"),
+                    QStringLiteral("talking-head-short-mvp"));
   m_preset->addItem(QStringLiteral("Solo silencio"), QStringLiteral("silence-only"));
   m_preset->addItem(QStringLiteral("Solo subtítulos"), QStringLiteral("captions-only"));
   m_preset->addItem(QStringLiteral("Clips de podcast"), QStringLiteral("podcast-clips"));
@@ -152,8 +153,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   ioRow->addWidget(m_inSpin);
   ioRow->addWidget(m_outSpin);
   auto *selRow = new QHBoxLayout;
-  m_keepBtn = new QPushButton(QStringLiteral("Keep"));
-  m_discardBtn = new QPushButton(QStringLiteral("Discard"));
+  m_keepBtn = new QPushButton(QStringLiteral("Conservar"));
+  m_discardBtn = new QPushButton(QStringLiteral("Descartar"));
   selRow->addWidget(m_keepBtn);
   selRow->addWidget(m_discardBtn);
   m_exportSelectedBtn = new QPushButton(QStringLiteral("Exportar seleccionados"));
@@ -204,11 +205,23 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
     m_inSpin->setValue(it->data(Qt::UserRole + 1).toDouble());
     m_outSpin->setValue(it->data(Qt::UserRole + 2).toDouble());
   });
-  connect(m_inSpin, &QDoubleSpinBox::editingFinished, this, &AutomatePanel::applySpinToCurrent);
-  connect(m_outSpin, &QDoubleSpinBox::editingFinished, this, &AutomatePanel::applySpinToCurrent);
+  connect(m_inSpin, &QDoubleSpinBox::editingFinished, this, [this] {
+    applySpinToCurrent();
+    persistReview();
+  });
+  connect(m_outSpin, &QDoubleSpinBox::editingFinished, this, [this] {
+    applySpinToCurrent();
+    persistReview();
+  });
+  connect(m_keepBtn, &QPushButton::clicked, this, [this] {
+    onKeepToggle();
+    persistReview();
+  });
+  connect(m_discardBtn, &QPushButton::clicked, this, [this] {
+    onDiscard();
+    persistReview();
+  });
   connect(m_exportSelectedBtn, &QPushButton::clicked, this, &AutomatePanel::onExportSelected);
-  connect(m_keepBtn, &QPushButton::clicked, this, &AutomatePanel::onKeepToggle);
-  connect(m_discardBtn, &QPushButton::clicked, this, &AutomatePanel::onDiscard);
 
   updateEmptyState();
 }
@@ -315,6 +328,19 @@ void AutomatePanel::onOpenExports() {
   QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
+void AutomatePanel::persistReview() {
+  auto *item = m_jobs->currentItem();
+  if (!item)
+    return;
+  if (item->data(Qt::UserRole + 2).toString() != QLatin1String("awaiting_review"))
+    return;
+  applySpinToCurrent();
+  const QString id = item->data(Qt::UserRole).toString();
+  const QString json =
+      QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
+  EngineBridge::updateJobReview(id, json);
+}
+
 void AutomatePanel::onOpenInEditor() {
   auto *item = m_jobs->currentItem();
   if (!item)
@@ -323,14 +349,15 @@ void AutomatePanel::onOpenInEditor() {
       QJsonDocument::fromJson(item->data(Qt::UserRole + 1).toString().toUtf8()).object();
   const QString out = o.value(QStringLiteral("output")).toString();
   const QString zip = o.value(QStringLiteral("zip")).toString();
+  const QString srt = o.value(QStringLiteral("srt")).toString();
+  const QString jobId = item->data(Qt::UserRole).toString();
+  const QString preset = item->data(Qt::UserRole + 3).toString();
   if (out.isEmpty()) {
     QMessageBox::information(this, QStringLiteral("Editor"),
                              QStringLiteral("Este job no tiene export listo."));
     return;
   }
-  emit addResultToTimeline(out);
-  emit packReady(out);
-  emit hydrateCaptions();
+  emit openInEditor(out, srt, jobId, preset);
   if (!zip.isEmpty())
     QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(zip).absolutePath()));
   emit jobActivity(QStringLiteral("Resultado en timeline"));
@@ -442,11 +469,11 @@ void AutomatePanel::onExportSelected() {
   const QJsonObject o = QJsonDocument::fromJson(pack.toUtf8()).object();
   const QString out = o.value(QStringLiteral("output")).toString();
   if (!out.isEmpty()) {
-    emit addResultToTimeline(out);
-    emit packReady(out);
+    const QString srt = o.value(QStringLiteral("srt")).toString();
+    const QString preset = item->data(Qt::UserRole + 3).toString();
+    emit openInEditor(out, srt, id, preset);
   }
   emit jobActivity(QStringLiteral("Clips exportados"));
-  emit hydrateCaptions();
   refreshJobs();
 }
 
@@ -491,6 +518,7 @@ void AutomatePanel::refreshJobs() {
     item->setData(Qt::UserRole, id);
     item->setData(Qt::UserRole + 1, result);
     item->setData(Qt::UserRole + 2, status);
+    item->setData(Qt::UserRole + 3, preset);
     if (!error.isEmpty())
       item->setToolTip(error);
     if (id == cur)
@@ -512,8 +540,10 @@ void AutomatePanel::refreshJobs() {
       const QJsonObject stats = ro.value(QStringLiteral("stats")).toObject();
       const double ttfps = stats.value(QStringLiteral("ttfpsSec")).toDouble();
       QString tip = out;
-      if (ttfps > 0.0)
+      if (ttfps > 0.0) {
         tip += QStringLiteral("\nTTFPS: %1 s").arg(ttfps, 0, 'f', 1);
+        emit ttfpsUpdated(ttfps);
+      }
       if (!tip.isEmpty())
         item->setToolTip(tip);
     }

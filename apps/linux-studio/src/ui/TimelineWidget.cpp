@@ -66,17 +66,37 @@ void TimelineWidget::setEmptyHint(const QString &text) {
 
 void TimelineWidget::applyRazor(double seconds, int track) {
   pushUndo();
+  QString hitId;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track == track && seconds > c.start && seconds < c.start + c.duration) {
+      hitId = c.id;
+      break;
+    }
+  }
+  if (hitId.isEmpty())
+    return;
+  QString linkedId;
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == hitId) {
+      linkedId = c.linkedId;
+      break;
+    }
+  }
   QVector<TimelineClip> next;
   for (TimelineClip c : m_clips) {
-    if (c.track != track || seconds <= c.start || seconds >= c.start + c.duration) {
+    const bool splitThis =
+        c.id == hitId || (!linkedId.isEmpty() && (c.id == linkedId || c.linkedId == hitId));
+    if (!splitThis || seconds <= c.start || seconds >= c.start + c.duration) {
       next.push_back(c);
       continue;
     }
+    const double splitOffset = seconds - c.start;
     TimelineClip a = c;
     TimelineClip b = c;
     b.id = c.id + QStringLiteral("_b");
-    a.duration = seconds - c.start;
+    a.duration = splitOffset;
     b.start = seconds;
+    b.sourceIn = c.sourceIn + splitOffset;
     b.duration = c.start + c.duration - seconds;
     if (a.duration > 0.01)
       next.push_back(a);
@@ -265,6 +285,9 @@ void TimelineWidget::rippleDeleteSelected() {
   }
   for (TimelineClip &c : next) {
     if (c.track == removedTrack && c.start > removedStart + 0.001)
+      c.start = qMax(0.0, c.start - removedDur);
+    if (!linked.isEmpty() && c.linkedId == linked && c.track != removedTrack &&
+        c.start > removedStart + 0.001)
       c.start = qMax(0.0, c.start - removedDur);
   }
   m_clips = next;
@@ -519,6 +542,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     m_dragId = hit->id;
     m_dragOrigin = t;
     m_trimOrigStart = hit->start;
+    m_trimOrigSourceIn = hit->sourceIn;
     m_trimOrigDuration = hit->duration;
     pushUndo();
     update();
@@ -531,6 +555,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     m_dragId = hit->id;
     m_dragOrigin = t;
     m_trimOrigStart = hit->start;
+    m_trimOrigSourceIn = hit->sourceIn;
     m_trimOrigDuration = hit->duration;
     pushUndo();
     update();
@@ -590,8 +615,10 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
     for (TimelineClip &c : m_clips) {
       if (c.id == m_dragId) {
         const double end = m_trimOrigStart + m_trimOrigDuration;
-        const double ns = qMin(t, end - 0.05);
+        const double delta = t - m_dragOrigin;
+        const double ns = qMin(m_trimOrigStart + delta, end - 0.05);
         c.start = qMax(0.0, ns);
+        c.sourceIn = qMax(0.0, m_trimOrigSourceIn + delta);
         c.duration = qMax(0.05, end - c.start);
         emit clipsChanged();
         update();
