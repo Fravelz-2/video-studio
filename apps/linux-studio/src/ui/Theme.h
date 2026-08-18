@@ -8,7 +8,7 @@
 
 namespace vs::theme {
 
-inline QColor background() { return QColor("#0b0b0e"); }
+inline QColor background() { return QColor("#000000"); }
 inline QColor panel() { return QColor("#141418"); }
 inline QColor panelElevated() { return QColor("#1c1c22"); }
 inline QColor foreground() { return QColor("#f4f4f7"); }
@@ -30,6 +30,7 @@ inline QColor rulerTick() { return QColor("#5a5a66"); }
 inline QColor gapHatch() { return QColor("#2a2a32"); }
 
 constexpr int regionPad = 0;
+constexpr int regionGap = 6;
 constexpr int chromePadX = 16;
 constexpr int chromePadY = 10;
 constexpr int railWidth = 72;

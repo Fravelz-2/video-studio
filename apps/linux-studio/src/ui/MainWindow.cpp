@@ -74,10 +74,9 @@
 #include <QSvgWidget>
 #include <QtGlobal>
 
-QWidget *MainWindow::wrapRegion(QWidget *inner, const char *edge) {
+QWidget *MainWindow::wrapRegion(QWidget *inner) {
   auto *frame = new QFrame(this);
   frame->setObjectName(QStringLiteral("StudioRegion"));
-  frame->setProperty("edge", QString::fromUtf8(edge));
   auto *lay = new QVBoxLayout(frame);
   lay->setContentsMargins(vs::theme::regionPad, vs::theme::regionPad, vs::theme::regionPad,
                           vs::theme::regionPad);
@@ -180,11 +179,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *mainCol = new QWidget(central);
   m_verticalSplit = new QSplitter(Qt::Vertical, mainCol);
-  m_verticalSplit->setHandleWidth(6);
+  m_verticalSplit->setHandleWidth(vs::theme::regionGap);
   m_verticalSplit->setChildrenCollapsible(false);
 
   m_centerSplit = new QSplitter(Qt::Horizontal, m_verticalSplit);
-  m_centerSplit->setHandleWidth(6);
+  m_centerSplit->setHandleWidth(vs::theme::regionGap);
   m_centerSplit->setChildrenCollapsible(false);
   auto *split = m_centerSplit;
 
@@ -240,13 +239,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_leftStack->addWidget(m_automate);
   m_leftStack->addWidget(mediaInner);
   m_leftStack->addWidget(m_side);
-  m_mediaPanel = wrapRegion(m_leftStack, "right");
+  m_mediaPanel = wrapRegion(m_leftStack);
   split->addWidget(m_mediaPanel);
-  split->addWidget(wrapRegion(previewInner, "right"));
+  split->addWidget(wrapRegion(previewInner));
   split->setStretchFactor(1, 1);
 
   m_inspector = new InspectorPanel;
-  m_rightPanel = wrapRegion(m_inspector, "none");
+  m_rightPanel = wrapRegion(m_inspector);
   split->addWidget(m_rightPanel);
   showModule(0);
 
@@ -311,11 +310,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       QStringLiteral("Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
   tlLay->addLayout(tlTools);
   tlLay->addWidget(m_timeline, 1);
-  m_timelinePanel = wrapRegion(tlWrap, "top");
+  m_timelinePanel = wrapRegion(tlWrap);
   m_verticalSplit->addWidget(m_timelinePanel);
 
   auto *mainLay = new QVBoxLayout(mainCol);
-  mainLay->setContentsMargins(0, 0, 0, 0);
+  mainLay->setContentsMargins(vs::theme::regionGap, vs::theme::regionGap, vs::theme::regionGap,
+                              vs::theme::regionGap);
   mainLay->addWidget(m_verticalSplit, 1);
 
   root->addWidget(mainCol, 1);

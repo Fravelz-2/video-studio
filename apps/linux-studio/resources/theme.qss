@@ -47,17 +47,8 @@ QStatusBar::item { border: none; }
 
 QFrame#StudioRegion, QWidget#StudioRegion {
   background-color: {{panel}};
-  border: none;
-  border-radius: 0;
-}
-QFrame#StudioRegion[edge="right"], QWidget#StudioRegion[edge="right"] {
-  border-right: 1px solid {{border}};
-}
-QFrame#StudioRegion[edge="left"], QWidget#StudioRegion[edge="left"] {
-  border-left: 1px solid {{border}};
-}
-QFrame#StudioRegion[edge="top"], QWidget#StudioRegion[edge="top"] {
-  border-top: 1px solid {{border}};
+  border: 1px solid {{border}};
+  border-radius: 6px;
 }
 
 QFrame#StudioRail {
@@ -264,8 +255,8 @@ QScrollBar::handle:horizontal {
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
-QSplitter::handle { background: {{border}}; }
-QSplitter::handle:hover { background: {{accent}}; }
+QSplitter::handle { background: transparent; }
+QSplitter::handle:hover { background: {{border}}; }
 QSplitter::handle:horizontal { width: 6px; }
 QSplitter::handle:vertical { height: 6px; }
 

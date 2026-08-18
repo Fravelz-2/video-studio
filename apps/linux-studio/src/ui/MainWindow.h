@@ -88,7 +88,7 @@ private:
   void updatePlayIcon(bool playing);
   void updateTransportClocks();
   void applyClipThumb(const QString &mediaPath);
-  QWidget *wrapRegion(QWidget *inner, const char *edge = "none");
+  QWidget *wrapRegion(QWidget *inner);
   void togglePanel(QWidget *panel, QAction *action);
   QString timelineJson() const;
   void restoreTimeline(const QString &json);
