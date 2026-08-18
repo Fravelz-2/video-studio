@@ -257,42 +257,60 @@ pub fn transcribe_sidecar(
     Ok(parsed)
 }
 
+pub fn export_encode_args(encoder: &str) -> Vec<String> {
+    encode::video_encode_args(encoder, None)
+}
+
 pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), EngineError> {
-    let mut args: Vec<String> = vec![
-        "-y".into(),
-        "-i".into(),
-        input.to_string_lossy().into_owned(),
-    ];
-    if encoder == "libx264" || encoder == "h264_nvenc" || encoder == "h264_vaapi" {
-        encode::push_video_encode_args(&mut args, encoder);
+    let mut last_err = String::from("export failed");
+    let candidates = if encoder == "copy" {
+        vec!["copy".into()]
     } else {
-        args.extend(["-c".into(), "copy".into()]);
-    }
-    // If copy fails on audio-only, fallback below.
-    args.push(output.to_string_lossy().into_owned());
-    let status = crate::proc::run_status({
-        let mut cmd = crate::proc::ffmpeg();
-        cmd.args(&args);
-        cmd
-    })?;
-    if !status.success() {
-        let status2 = crate::proc::run_status({
+        let mut c = encode::proxy_encoder_candidates();
+        if !c.iter().any(|e| e == encoder) {
+            c.insert(0, encoder.to_string());
+        }
+        c
+    };
+    for enc in candidates {
+        let mut args: Vec<String> = vec![
+            "-y".into(),
+            "-i".into(),
+            input.to_string_lossy().into_owned(),
+        ];
+        if enc == "copy" {
+            args.extend(["-c".into(), "copy".into()]);
+        } else {
+            args.extend(export_encode_args(&enc));
+        }
+        args.push(output.to_string_lossy().into_owned());
+        let status = crate::proc::run_status({
             let mut cmd = crate::proc::ffmpeg();
-            cmd.args([
-                "-y",
-                "-i",
-                input.to_str().unwrap_or(""),
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                output.to_str().unwrap_or(""),
-            ]);
+            cmd.args(&args);
             cmd
         })?;
-        if !status2.success() {
-            return Err(EngineError::Msg("export failed".into()));
+        if status.success() {
+            return Ok(());
         }
+        let _ = std::fs::remove_file(output);
+        last_err = format!("export failed ({enc})");
+    }
+    let status2 = crate::proc::run_status({
+        let mut cmd = crate::proc::ffmpeg();
+        cmd.args([
+            "-y",
+            "-i",
+            input.to_str().unwrap_or(""),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            output.to_str().unwrap_or(""),
+        ]);
+        cmd
+    })?;
+    if !status2.success() {
+        return Err(EngineError::Msg(last_err));
     }
     Ok(())
 }
@@ -300,6 +318,13 @@ pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), En
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_vaapi_args_upload_frames() {
+        let args = export_encode_args("h264_vaapi");
+        assert!(args.iter().any(|a| a.contains("hwupload")), "{args:?}");
+        assert!(args.contains(&"h264_vaapi".to_string()));
+    }
 
     #[test]
     fn silence_detect_on_fixture() {

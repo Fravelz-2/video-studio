@@ -19,7 +19,9 @@ struct ProjectDocument {
   QVector<TimelineMarker> markers;
   QVector<CanvasElement> canvas;
   QString captions;
-  double voiceMix = 1.0;
+  double voiceMix = 100.0;
+  double workIn = 0;
+  double workOut = -1;
   ProjectLook look;
   bool hasLook = false;
   QJsonObject ui;

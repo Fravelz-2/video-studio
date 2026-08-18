@@ -166,7 +166,7 @@ pub fn mix_timeline_audio(
     ]);
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        std::fs::copy(main_video, output)?;
+        return Err(EngineError::Msg("mix de audio extra falló".into()));
     }
     Ok(())
 }
@@ -235,7 +235,9 @@ pub fn overlay_video_clips(
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
         let _ = std::fs::remove_file(output);
-        std::fs::copy(base, output)?;
+        return Err(EngineError::Msg(
+            "superposición de pistas de vídeo extra falló".into(),
+        ));
     }
     Ok(())
 }
@@ -304,12 +306,15 @@ pub fn fit_vertical(
 ) -> Result<f64, EngineError> {
     if !has_video(input) {
         std::fs::copy(input, output)?;
-        write_face_meta(face_meta, 0.5)?;
+        write_face_meta(face_meta, 0.5, "center")?;
         return Ok(0.5);
     }
 
-    let face_x = detect_face_x(input).unwrap_or(0.5);
-    write_face_meta(face_meta, face_x)?;
+    let (face_x, source) = match detect_face_x(input) {
+        Ok(Some(x)) => (x, "face"),
+        _ => (0.5, "center"),
+    };
+    write_face_meta(face_meta, face_x, source)?;
 
     // Scale to 9:16 height, crop 1080 wide centered on detected face (fallback: center).
     let vf = format!(
@@ -400,7 +405,7 @@ pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<(), Engi
     ]);
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        std::fs::copy(input, output)?;
+        return Err(EngineError::Msg("quemar subtítulos falló".into()));
     }
     Ok(())
 }
@@ -431,7 +436,9 @@ pub fn light_zoom(
         std::fs::copy(input, output)?;
         return Ok(());
     }
-    let face_x = read_face_meta(face_meta).unwrap_or_else(|| detect_face_x(input).unwrap_or(0.5));
+    let face_x = read_face_meta(face_meta)
+        .or_else(|| detect_face_x(input).ok().flatten())
+        .unwrap_or(0.5);
     let shift = ((face_x - 0.5) * 0.12).clamp(-0.06, 0.06);
     let crop_x = format!("(iw-iw/1.06)/2+iw*{shift:.4}");
     let vf = format!("scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06:{crop_x}:0");
@@ -459,16 +466,26 @@ pub fn light_zoom(
     Ok(())
 }
 
-fn write_face_meta(path: Option<&Path>, face_x: f64) -> Result<(), EngineError> {
+fn write_face_meta(path: Option<&Path>, face_x: f64, source: &str) -> Result<(), EngineError> {
     let Some(path) = path else {
         return Ok(());
     };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let body = serde_json::json!({ "faceX": face_x });
+    let body = serde_json::json!({ "faceX": face_x, "source": source });
     std::fs::write(path, body.to_string()).map_err(|e| EngineError::Msg(e.to_string()))?;
     Ok(())
+}
+
+pub fn face_meta_is_center(path: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    v.get("source").and_then(|s| s.as_str()) == Some("center")
 }
 
 fn read_face_meta(path: Option<&Path>) -> Option<f64> {
@@ -478,7 +495,7 @@ fn read_face_meta(path: Option<&Path>) -> Option<f64> {
     v.get("faceX").and_then(|x| x.as_f64())
 }
 
-fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
+fn detect_face_x(input: &Path) -> Result<Option<f64>, EngineError> {
     let tmp = std::env::temp_dir().join(format!(
         "studio-face-{}.jpg",
         std::time::SystemTime::now()
@@ -500,7 +517,7 @@ fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
     }
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).map_err(|e| EngineError::Msg(e.to_string()))?;
-    Ok(v.get("faceX").and_then(|x| x.as_f64()).unwrap_or(0.5))
+    Ok(v.get("faceX").and_then(|x| x.as_f64()))
 }
 
 fn face_sidecar_path() -> PathBuf {
@@ -588,6 +605,22 @@ pub fn words_to_srt(words_json: &str, out: &Path) -> Result<(), EngineError> {
     }
     std::fs::write(out, srt)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn face_meta_center_flag() {
+        let dir = std::env::temp_dir().join("studio-face-meta");
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("face.json");
+        write_face_meta(Some(&p), 0.5, "center").unwrap();
+        assert!(face_meta_is_center(&p));
+        write_face_meta(Some(&p), 0.4, "face").unwrap();
+        assert!(!face_meta_is_center(&p));
+    }
 }
 
 fn ts(sec: f64) -> String {

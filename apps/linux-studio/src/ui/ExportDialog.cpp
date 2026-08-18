@@ -32,9 +32,10 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
 
   form->addRow(QStringLiteral("Codificador"), new QLabel(encoder, this));
   auto *warn = new QLabel(
-      QStringLiteral("Studio concatena clips de vídeo (pista 0) en orden de línea de tiempo, "
-                     "aplica aspecto, look, texto del canvas (solo títulos) y subtítulos "
-                     "opcionales. No compone varios clips en la vista previa."),
+      QStringLiteral("Concatena la pista de vídeo 0 (huecos no se exportan). Look, títulos de "
+                     "texto y SRT opcional (tiempos remapeados al corte). Pistas +V se "
+                     "superponen en el archivo final (no en la vista previa); +A se mezclan al "
+                     "100 %. Si la superposición o el mix fallan, el export aborta."),
       this);
   warn->setObjectName(QStringLiteral("MutedLabel"));
   warn->setWordWrap(true);

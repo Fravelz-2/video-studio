@@ -25,6 +25,8 @@ QString encode(const ProjectDocument &doc) {
     o.insert(QStringLiteral("track"), c.track);
     o.insert(QStringLiteral("start"), c.start);
     o.insert(QStringLiteral("duration"), c.duration);
+    if (c.mediaDuration > 0.05)
+      o.insert(QStringLiteral("mediaDuration"), c.mediaDuration);
     if (!c.linkedId.isEmpty())
       o.insert(QStringLiteral("linkedId"), c.linkedId);
     if (!c.effects.isEmpty()) {
@@ -65,7 +67,7 @@ QString encode(const ProjectDocument &doc) {
   }
   QJsonObject mix;
   mix.insert(QStringLiteral("voice"), doc.voiceMix);
-  mix.insert(QStringLiteral("music"), 0);
+  mix.insert(QStringLiteral("music"), 100);
   QJsonObject look;
   look.insert(QStringLiteral("brightness"), doc.look.brightness);
   look.insert(QStringLiteral("contrast"), doc.look.contrast);
@@ -81,6 +83,12 @@ QString encode(const ProjectDocument &doc) {
   root.insert(QStringLiteral("mix"), mix);
   root.insert(QStringLiteral("composition"), composition);
   root.insert(QStringLiteral("ui"), doc.ui);
+  if (doc.workOut > doc.workIn) {
+    QJsonObject wa;
+    wa.insert(QStringLiteral("in"), doc.workIn);
+    wa.insert(QStringLiteral("out"), doc.workOut);
+    root.insert(QStringLiteral("workArea"), wa);
+  }
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
 }
 
@@ -126,6 +134,7 @@ ProjectDocument decode(const QString &json) {
       c.start = 0;
     }
     c.duration = o.value(QStringLiteral("duration")).toDouble();
+    c.mediaDuration = o.value(QStringLiteral("mediaDuration")).toDouble();
     c.linkedId = o.value(QStringLiteral("linkedId")).toString();
     for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
       c.effects.append(ev.toString());
@@ -152,7 +161,12 @@ ProjectDocument decode(const QString &json) {
     doc.canvas.push_back(el);
   }
   doc.captions = root.value(QStringLiteral("captions")).toString();
-  doc.voiceMix = root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(1.0);
+  doc.voiceMix = root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(100.0);
+  const QJsonObject wa = root.value(QStringLiteral("workArea")).toObject();
+  if (!wa.isEmpty()) {
+    doc.workIn = wa.value(QStringLiteral("in")).toDouble();
+    doc.workOut = wa.value(QStringLiteral("out")).toDouble(-1.0);
+  }
   doc.ui = root.value(QStringLiteral("ui")).toObject();
   return doc;
 }

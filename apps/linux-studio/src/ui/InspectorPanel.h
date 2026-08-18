@@ -27,6 +27,7 @@ signals:
   void textChanged(const QString &id, const QString &text);
   void lookChanged(double brightness, double contrast, double saturation);
   void unlinkRequested();
+  void linkRequested();
 
 private:
   void syncEnabled();
@@ -46,6 +47,7 @@ private:
   QLabel *m_clipMeta = nullptr;
   QLabel *m_clipLink = nullptr;
   QPushButton *m_unlinkBtn = nullptr;
+  QPushButton *m_linkBtn = nullptr;
   QDoubleSpinBox *m_brightness = nullptr;
   QDoubleSpinBox *m_contrast = nullptr;
   QDoubleSpinBox *m_saturation = nullptr;

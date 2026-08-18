@@ -113,6 +113,97 @@ pub fn clip_effects_vf(effects: &[Value]) -> Option<String> {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ConcatClip {
+    pub source_in: f64,
+    pub duration: f64,
+}
+
+fn parse_srt_time(s: &str) -> Option<f64> {
+    let s = s.trim().replace(',', ".");
+    let mut parts = s.split(':');
+    let h: f64 = parts.next()?.parse().ok()?;
+    let m: f64 = parts.next()?.parse().ok()?;
+    let sec: f64 = parts.next()?.parse().ok()?;
+    Some(h * 3600.0 + m * 60.0 + sec)
+}
+
+fn format_srt_time(t: f64) -> String {
+    let t = t.max(0.0);
+    let h = (t / 3600.0).floor() as i64;
+    let m = ((t % 3600.0) / 60.0).floor() as i64;
+    let s = t % 60.0;
+    let whole = s.floor() as i64;
+    let ms = ((s - whole as f64) * 1000.0).round() as i64;
+    format!("{h:02}:{m:02}:{whole:02},{ms:03}")
+}
+
+fn map_source_to_concat(t: f64, clips: &[ConcatClip]) -> Option<f64> {
+    let mut offset = 0.0;
+    for c in clips {
+        let end = c.source_in + c.duration;
+        if t + 0.001 >= c.source_in && t <= end + 0.001 {
+            return Some(offset + (t - c.source_in).clamp(0.0, c.duration));
+        }
+        offset += c.duration;
+    }
+    None
+}
+
+/// Remap SRT cues from source-file time to concat (track 0) time. Trimmed-out cues drop.
+pub fn remap_srt_to_concat(srt: &str, clips: &[ConcatClip]) -> String {
+    if clips.is_empty() {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut idx = 1u32;
+    let blocks: Vec<&str> = srt.split("\n\n").collect();
+    for block in blocks {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let mut lines = block.lines();
+        let first = lines.next().unwrap_or("");
+        let timing = if first.contains("-->") {
+            first
+        } else {
+            lines.next().unwrap_or("")
+        };
+        if !timing.contains("-->") {
+            continue;
+        }
+        let mut te = timing.split("-->");
+        let Some(start_s) = te.next() else { continue };
+        let Some(end_s) = te.next() else { continue };
+        let Some(start) = parse_srt_time(start_s) else {
+            continue;
+        };
+        let Some(end) = parse_srt_time(end_s) else {
+            continue;
+        };
+        let Some(ns) = map_source_to_concat(start, clips) else {
+            continue;
+        };
+        let ne = map_source_to_concat(end, clips).unwrap_or(ns);
+        if ne <= ns {
+            continue;
+        }
+        let text: Vec<&str> = lines.collect();
+        if text.iter().all(|l| l.trim().is_empty()) {
+            continue;
+        }
+        out.push_str(&format!(
+            "{idx}\n{} --> {}\n{}\n\n",
+            format_srt_time(ns),
+            format_srt_time(ne),
+            text.join("\n")
+        ));
+        idx += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +240,37 @@ mod tests {
         let fx = vec![serde_json::json!("Desenfoque")];
         let vf = clip_effects_vf(&fx).unwrap();
         assert!(vf.contains("boxblur"));
+    }
+
+    #[test]
+    fn fade_slide_are_not_clip_filters() {
+        let fx = vec![
+            serde_json::json!("fade"),
+            serde_json::json!("slide"),
+            serde_json::json!("anim-in"),
+        ];
+        assert!(clip_effects_vf(&fx).is_none());
+    }
+
+    #[test]
+    fn remap_srt_shifts_into_concat() {
+        let srt = "1\n00:00:10,000 --> 00:00:11,000\nHola\n\n";
+        let clips = [ConcatClip {
+            source_in: 8.0,
+            duration: 5.0,
+        }];
+        let out = remap_srt_to_concat(srt, &clips);
+        assert!(out.contains("00:00:02,000"));
+        assert!(out.contains("Hola"));
+    }
+
+    #[test]
+    fn remap_srt_drops_cues_outside_trim() {
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nFuera\n\n";
+        let clips = [ConcatClip {
+            source_in: 8.0,
+            duration: 5.0,
+        }];
+        assert!(remap_srt_to_concat(srt, &clips).is_empty());
     }
 }

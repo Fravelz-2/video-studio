@@ -23,6 +23,9 @@ public:
   QVector<CanvasElement> elements() const { return m_elements; }
   void setSelected(const QString &id);
   QString selected() const { return m_selected; }
+  void beginEdit();
+  void undo();
+  bool canUndo() const { return !m_undo.isEmpty(); }
 
 signals:
   void selectionChanged(const QString &id);
@@ -43,6 +46,7 @@ private:
   void updateCursorFromHit(HitTarget hit);
 
   QVector<CanvasElement> m_elements;
+  QVector<QVector<CanvasElement>> m_undo;
   QString m_selected;
   bool m_dragging = false;
   QPointF m_last;

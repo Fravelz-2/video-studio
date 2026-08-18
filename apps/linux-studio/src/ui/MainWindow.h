@@ -55,6 +55,9 @@ private slots:
   void onTimelinePlayhead(double s);
   void onExport();
   void onProjects();
+  void onNewProject();
+  void onOpenProject();
+  void applyOpenedProject(class ProjectsDialog &dlg);
   void showModule(int index);
   void syncMotionPanel();
   void onSave();

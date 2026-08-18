@@ -54,6 +54,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/{id}/cancel", post(job_cancel))
         .route("/v1/jobs/{id}/retry", post(job_retry))
         .route("/v1/jobs/{id}/resume", post(job_resume))
+        .route("/v1/jobs/{id}/captions", get(job_captions))
+        .route("/v1/jobs/{id}/review", post(job_review))
+        .route("/v1/projects/{id}/captions", get(project_captions))
         .route("/v1/exports/{id}", get(export_status))
         .route("/v1/exports/{id}/cancel", post(export_cancel))
         .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
@@ -350,6 +353,55 @@ async fn job_resume(
         Ok(Ok(out)) => Json(json!({ "ok": true, "result": out })).into_response(),
         Ok(Err(e)) => map_engine(e),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn job_captions(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    let engine = st.engine.clone();
+    match tokio::task::spawn_blocking(move || {
+        let detail = engine.job_detail_json(&id)?;
+        let preset = detail
+            .get("preset")
+            .and_then(|p| p.as_str())
+            .unwrap_or("")
+            .to_string();
+        engine.job_captions_srt(&id, &preset)
+    })
+    .await
+    {
+        Ok(Ok(srt)) => Json(json!({ "srt": srt })).into_response(),
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct ReviewBody {
+    clips: Value,
+}
+
+async fn job_review(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ReviewBody>,
+) -> Response {
+    let clips = body.clips.to_string();
+    let engine = st.engine.clone();
+    let job_id = id.clone();
+    match tokio::task::spawn_blocking(move || engine.update_job_review(&job_id, &clips)).await {
+        Ok(Ok(())) => Json(json!({ "ok": true, "id": id })).into_response(),
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn project_captions(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    match st.engine.latest_captions(&id) {
+        Ok(srt) => Json(json!({ "srt": srt })).into_response(),
+        Err(e) => map_engine(e),
     }
 }
 
@@ -699,6 +751,56 @@ mod tests {
                 .unwrap(),
         )
         .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn captions_and_review_routes_exist() {
+        let (eng, dir) = temp_engine();
+        let p = eng.create_project("cap").unwrap();
+        let src = dir.join("src.bin");
+        std::fs::write(&src, b"x").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
+        let job = eng
+            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false)
+            .unwrap();
+        let app = router(AppState::new(eng, "t"));
+        let (hk, hv) = authed("t");
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .uri(format!("/v1/jobs/{job}/captions"))
+                .header(hk.clone(), hv.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = body_json(res).await;
+        assert!(v.get("srt").is_some());
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .uri(format!("/v1/projects/{}/captions", p.id))
+                .header(hk.clone(), hv.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = call(
+            app,
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/jobs/{job}/review"))
+                .header(hk, hv)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"clips":[]}"#))
+                .unwrap(),
+        )
+        .await;
+        // queued jobs are not in review; the route is wired and fail-closed
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         let _ = std::fs::remove_dir_all(dir);
     }

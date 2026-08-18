@@ -36,7 +36,7 @@ add_custom_command(
 )
 add_custom_target(studio_engine_rust DEPENDS "${STUDIO_ENGINE_SO}")
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
 
@@ -97,6 +97,10 @@ add_executable(video-studio
   src/ui/MotionPanel.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
+  src/ui/CaptureBackend.cpp
+  src/ui/CaptureBackend.h
+  src/ui/PortalScreencast.cpp
+  src/ui/PortalScreencast.h
   src/ui/ProjectsDialog.cpp
   src/ui/ProjectsDialog.h
   src/ui/ExportDialog.cpp
@@ -119,6 +123,7 @@ target_link_libraries(video-studio PRIVATE
   Qt6::OpenGLWidgets
   Qt6::Svg
   Qt6::SvgWidgets
+  Qt6::DBus
   ${MPV_LIBRARIES}
   "${STUDIO_ENGINE_SO}"
   dl
@@ -134,3 +139,23 @@ set_target_properties(video-studio PROPERTIES
 )
 
 install(TARGETS video-studio RUNTIME DESTINATION bin)
+
+enable_testing()
+add_executable(capture_backend_test
+  src/ui/CaptureBackend.cpp
+  tests/capture_backend_test.cpp
+)
+target_include_directories(capture_backend_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(capture_backend_test PRIVATE Qt6::Core)
+add_test(NAME capture_backend_test COMMAND capture_backend_test)
+
+add_executable(timeline_span_test
+  tests/timeline_span_test.cpp
+)
+target_include_directories(timeline_span_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_span_test PRIVATE Qt6::Core)
+add_test(NAME timeline_span_test COMMAND timeline_span_test)

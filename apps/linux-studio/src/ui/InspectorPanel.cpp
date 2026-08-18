@@ -87,9 +87,14 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_unlinkBtn->setEnabled(false);
   m_unlinkBtn->setToolTip(QStringLiteral("El ripple ya no mueve el par A/V"));
   cl->addWidget(m_unlinkBtn);
+  m_linkBtn = new QPushButton(QStringLiteral("Vincular A/V"), m_clipPage);
+  m_linkBtn->setEnabled(false);
+  m_linkBtn->setToolTip(QStringLiteral("Empareja con un clip de la otra pista que coincida en tiempo"));
+  cl->addWidget(m_linkBtn);
   cl->addStretch(1);
   m_tabs->addTab(m_clipPage, QStringLiteral("Clip"));
   connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkRequested);
+  connect(m_linkBtn, &QPushButton::clicked, this, &InspectorPanel::linkRequested);
 
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
@@ -155,6 +160,8 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
   }
   if (m_unlinkBtn)
     m_unlinkBtn->setEnabled(!id.isEmpty() && linkedAv);
+  if (m_linkBtn)
+    m_linkBtn->setEnabled(!id.isEmpty() && !linkedAv);
   if (!id.isEmpty() && m_tabs && m_clipPage)
     m_tabs->setCurrentWidget(m_clipPage);
 }

@@ -305,7 +305,7 @@ impl Engine {
             Ok((preset, status, result_json))
         })?;
         if status != "awaiting_review" {
-            return Err(EngineError::Msg("job no está en revisión".into()));
+            return Err(EngineError::Msg("el job no admite revisión en este estado".into()));
         }
         let existing: serde_json::Value = result_json
             .as_deref()
@@ -376,7 +376,7 @@ impl Engine {
             Ok((status, result_json))
         })?;
         if status != "awaiting_review" {
-            return Err(EngineError::Msg("job no está en revisión".into()));
+            return Err(EngineError::Msg("el job no admite revisión en este estado".into()));
         }
         let mut existing: serde_json::Value = result_json
             .as_deref()
@@ -419,7 +419,7 @@ impl Engine {
 
     pub fn job_detail_json(&self, id: &str) -> Result<serde_json::Value, EngineError> {
         self.with_db(|db| {
-            let Some((_, _, _, status, progress, _, result_json)) = db.get_job(id)? else {
+            let Some((.., preset, status, progress, _, result_json)) = db.get_job(id)? else {
                 return Err(EngineError::Msg("job not found".into()));
             };
             let steps: serde_json::Value =
@@ -447,6 +447,7 @@ impl Engine {
                 .unwrap_or(serde_json::Value::Null);
             Ok(serde_json::json!({
                 "status": status,
+                "preset": preset,
                 "progress": progress,
                 "step": step,
                 "steps": steps,

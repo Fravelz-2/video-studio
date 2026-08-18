@@ -40,7 +40,8 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(trans);
 
   m_hint = new QLabel(
-      QStringLiteral("El export concatena sin xfade: la transición se guarda en el clip."),
+      QStringLiteral("El export concatena en corte seco. Fundido y deslizamiento no se aplican "
+                     "aún (haría falta xfade en el filtergraph)."),
       this);
   m_hint->setObjectName(QStringLiteral("MutedLabel"));
   m_hint->setWordWrap(true);
@@ -60,8 +61,7 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(anima);
 
   auto *animaHint = new QLabel(
-      QStringLiteral("Las animaciones de título se guardan en el clip. Preview y export aún "
-                     "pintan el texto estático."),
+      QStringLiteral("Las animaciones de título no se pintan: preview y export usan texto estático."),
       this);
   animaHint->setObjectName(QStringLiteral("MutedLabel"));
   animaHint->setWordWrap(true);
@@ -84,12 +84,14 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
 void MotionPanel::applyEnabled(bool on) {
   if (!m_group)
     return;
-  for (QAbstractButton *b : m_group->buttons())
-    b->setEnabled(on);
+  for (QAbstractButton *b : m_group->buttons()) {
+    const QString id = b->property("effectId").toString();
+    b->setEnabled(on && id.isEmpty());
+  }
   if (m_animIn)
-    m_animIn->setEnabled(on);
+    m_animIn->setEnabled(false);
   if (m_animOut)
-    m_animOut->setEnabled(on);
+    m_animOut->setEnabled(false);
 }
 
 void MotionPanel::setClipContext(bool hasClip, const QStringList &effects) {

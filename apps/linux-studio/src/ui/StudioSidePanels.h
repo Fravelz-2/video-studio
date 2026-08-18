@@ -6,7 +6,7 @@ class QPlainTextEdit;
 class QSlider;
 class QLabel;
 
-/// Títulos de canvas, subtítulos SRT y volumen de preview.
+/// Títulos de canvas, subtítulos SRT y volumen de voz (preview y export).
 class StudioSidePanels : public QTabWidget {
   Q_OBJECT
 public:
@@ -16,6 +16,7 @@ public:
   void showCaptionsTab();
   QString captionsText() const;
   int voiceMix() const;
+  void setVoiceMix(int pct);
 
 signals:
   void captionsChanged(const QString &srt);

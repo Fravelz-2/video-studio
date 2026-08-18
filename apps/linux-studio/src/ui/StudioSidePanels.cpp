@@ -5,7 +5,9 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
+#include <QtGlobal>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -52,13 +54,13 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *auLay = new QVBoxLayout(au);
   auLay->setContentsMargins(8, 8, 8, 8);
   auLay->addWidget(new PanelHeader(QStringLiteral("Audio"),
-                                   QStringLiteral("Volumen de la vista previa")));
+                                   QStringLiteral("Volumen de voz en preview y export")));
   m_voice = new QSlider(Qt::Horizontal, au);
   m_voice->setRange(0, 150);
   m_voice->setValue(100);
   m_voiceValue = new QLabel(QStringLiteral("100 %"), au);
   m_voiceValue->setObjectName(QStringLiteral("MonoLabel"));
-  auLay->addWidget(new QLabel(QStringLiteral("Volumen de la vista previa (no es el mix de export)"), au));
+  auLay->addWidget(new QLabel(QStringLiteral("Volumen de voz (vista previa y export)"), au));
   auLay->addWidget(m_voice);
   auLay->addWidget(m_voiceValue);
   auLay->addStretch();
@@ -90,3 +92,13 @@ QString StudioSidePanels::captionsText() const {
 }
 
 int StudioSidePanels::voiceMix() const { return m_voice ? m_voice->value() : 100; }
+
+void StudioSidePanels::setVoiceMix(int pct) {
+  if (!m_voice)
+    return;
+  const int v = qBound(0, pct, 150);
+  QSignalBlocker block(m_voice);
+  m_voice->setValue(v);
+  if (m_voiceValue)
+    m_voiceValue->setText(QStringLiteral("%1 %").arg(v));
+}

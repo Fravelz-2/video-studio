@@ -8,7 +8,7 @@ class QLabel;
 class QPushButton;
 class PanelHeader;
 
-/// Transiciones del clip seleccionado (fade/slide). El export concat aún no aplica xfade.
+/// Transiciones del clip. Fade/slide están desactivados: el concat no aplica xfade.
 class MotionPanel : public QWidget {
   Q_OBJECT
 public:

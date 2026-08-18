@@ -49,13 +49,13 @@ QString stepLabelEs(const QString &step) {
   if (step == QLatin1String("noise-reduce"))
     return QStringLiteral("Reducir ruido");
   if (step == QLatin1String("auto-zoom"))
-    return QStringLiteral("Zoom automático");
+    return QStringLiteral("Zoom fijo 1.06×");
   if (step == QLatin1String("bed-music"))
     return QStringLiteral("Cama de música");
   if (step == QLatin1String("copywriting"))
-    return QStringLiteral("Copy");
+    return QStringLiteral("Copy heurístico");
   if (step == QLatin1String("highlight-detect"))
-    return QStringLiteral("Detectar highlights");
+    return QStringLiteral("Tramos con voz");
   if (step == QLatin1String("clip-batch"))
     return QStringLiteral("Recortar clips");
   return step;
@@ -73,7 +73,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
   lay->addWidget(new PanelHeader(
       QStringLiteral("Automatizar"),
-      QStringLiteral("Importa un vídeo, elige preset y procesa. Las tareas corren en segundo plano.")));
+      QStringLiteral("Copy y highlights son heurísticos (no LLM). Las tareas corren en segundo plano.")));
 
   // Sección Asset
   auto *assetSec = new SectionFrame(QStringLiteral("Recurso"), content);
@@ -102,13 +102,16 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *presetSec = new SectionFrame(QStringLiteral("Preset"), content);
   auto *presetLay = new QVBoxLayout;
   m_preset = new QComboBox;
-  m_preset->addItem(QStringLiteral("Talking Head"), QStringLiteral("talking-head-short"));
+  m_preset->addItem(QStringLiteral("Talking Head (heurística, no LLM)"),
+                    QStringLiteral("talking-head-short"));
   m_preset->addItem(QStringLiteral("Talking Head (rápido, sin música)"),
                     QStringLiteral("talking-head-short-mvp"));
   m_preset->addItem(QStringLiteral("Solo silencio"), QStringLiteral("silence-only"));
   m_preset->addItem(QStringLiteral("Solo subtítulos"), QStringLiteral("captions-only"));
-  m_preset->addItem(QStringLiteral("Clips de podcast"), QStringLiteral("podcast-clips"));
-  m_preset->addItem(QStringLiteral("Highlights largos"), QStringLiteral("long-highlights"));
+  m_preset->addItem(QStringLiteral("Clips de podcast (tramos con voz)"),
+                    QStringLiteral("podcast-clips"));
+  m_preset->addItem(QStringLiteral("Highlights largos (tramos con voz)"),
+                    QStringLiteral("long-highlights"));
   presetLay->addWidget(new QLabel(QStringLiteral("Preset")));
   presetLay->addWidget(m_preset);
   m_language = new QComboBox;
@@ -657,6 +660,15 @@ void AutomatePanel::refreshJobs() {
       if (status == QLatin1String("failed") && !error.isEmpty()) {
         stepText = QStringLiteral("Error en %1: %2").arg(stepEs.isEmpty() ? step : stepEs, error);
         activeError = error;
+      }
+      if (status == QLatin1String("done") && !result.isEmpty()) {
+        const QJsonObject ro = QJsonDocument::fromJson(result.toUtf8()).object();
+        const QJsonArray warns = ro.value(QStringLiteral("warnings")).toArray();
+        QStringList wlines;
+        for (const QJsonValue &w : warns)
+          wlines.append(w.toString());
+        if (!wlines.isEmpty())
+          activeError = QStringLiteral("Aviso: %1").arg(wlines.join(QStringLiteral(" · ")));
       }
     }
     if (status == QLatin1String("done") && !result.isEmpty()) {

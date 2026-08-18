@@ -39,7 +39,9 @@ Auth: `Authorization: Bearer …` en todas las rutas (sin token → 401).
 - `GET|POST /v1/projects` — listar / `{ "name" }`
 - `GET|POST /v1/projects/:id/assets` — listar / `{ "path", "prefer_copy?" }` o multipart
 - `GET|POST /v1/projects/:id/jobs` — listar / `{ "asset_id", "preset", "language?", "skip_bed?" }`
-- `GET /v1/jobs/:id` — `POST …/cancel` `retry` `resume` (`{ "clips": [...] }`)
+- `GET /v1/jobs/:id` — `POST …/cancel` `retry` `resume` (`{ "clips": [...] }`) `review` (`{ "clips": [...] }`)
+- `GET /v1/jobs/:id/captions` — SRT del job (`{ "srt" }`)
+- `GET /v1/projects/:id/captions` — último transcript del proyecto
 - `GET|PUT /v1/projects/:id/timeline` — JSON de `ProjectSession`
 - `POST /v1/projects/:id/export` — 202 `{ "id" }`; `GET /v1/exports/:id`; `POST …/cancel`
 

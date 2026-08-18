@@ -78,6 +78,44 @@ pub fn silence_muxed_video_audio(muted: &HashSet<i64>) -> bool {
     muted.contains(&0)
 }
 
+/// Voice/music mix as percents (0–150). Legacy JSON stored voice as 0–1.5 and music as 0.
+pub fn mix_percents(mix: &serde_json::Value) -> (f64, f64) {
+    let voice_raw = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
+    let voice = if (0.0..=1.5).contains(&voice_raw) && voice_raw != 0.0 {
+        voice_raw * 100.0
+    } else {
+        voice_raw
+    };
+    let music = match mix.get("music").and_then(|x| x.as_f64()) {
+        None => 100.0,
+        Some(m) if m <= 0.0 => 100.0,
+        Some(m) => m,
+    };
+    (voice, music)
+}
+
+/// Track-0 clips in timeline order. Extra video tracks are overlays, not concat.
+pub fn concat_video_clips(clips: &[serde_json::Value]) -> Vec<&serde_json::Value> {
+    let mut video: Vec<&serde_json::Value> = clips
+        .iter()
+        .filter(|c| c.get("track").and_then(|t| t.as_i64()).unwrap_or(0) == 0)
+        .collect();
+    video.sort_by(|a, b| {
+        let ta = a
+            .get("timelineStart")
+            .or_else(|| a.get("start"))
+            .and_then(|s| s.as_f64())
+            .unwrap_or(0.0);
+        let tb = b
+            .get("timelineStart")
+            .or_else(|| b.get("start"))
+            .and_then(|s| s.as_f64())
+            .unwrap_or(0.0);
+        ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    video
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportMode {
     Hardlink,
@@ -464,33 +502,10 @@ impl Engine {
             .and_then(|c| c.as_array())
             .cloned()
             .unwrap_or_default();
-        let mut video_clips: Vec<&serde_json::Value> = clips_v
-            .iter()
-            .filter(|c| c.get("track").and_then(|t| t.as_i64()).unwrap_or(0) <= 1)
-            .filter(|c| {
-                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-                tr == 0 || tr == 1
-            })
-            .filter(|c| {
-                let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-                tr == 0
-            })
-            .collect();
-        video_clips.sort_by(|a, b| {
-            let ta = a
-                .get("timelineStart")
-                .or_else(|| a.get("start"))
-                .and_then(|s| s.as_f64())
-                .unwrap_or(0.0);
-            let tb = b
-                .get("timelineStart")
-                .or_else(|| b.get("start"))
-                .and_then(|s| s.as_f64())
-                .unwrap_or(0.0);
-            ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
-        });
+        let video_clips = concat_video_clips(&clips_v);
 
         let mut files: Vec<PathBuf> = Vec::new();
+        let mut concat_map: Vec<composite::ConcatClip> = Vec::new();
         let data_root = self.data_root.clone();
         let work = data_root
             .join("tmp")
@@ -511,9 +526,8 @@ impl Engine {
         let mix = v
             .get("mix")
             .cloned()
-            .unwrap_or(serde_json::json!({"voice": 100, "music": 0}));
-        let voice_pct = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
-        let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(0.0);
+            .unwrap_or(serde_json::json!({"voice": 100, "music": 100}));
+        let (voice_pct, music_pct) = mix_percents(&mix);
 
         let muted_tracks = muted_track_ids(&v);
 
@@ -551,6 +565,10 @@ impl Engine {
                 clip_vf.as_deref(),
             )?;
             files.push(seg);
+            concat_map.push(composite::ConcatClip {
+                source_in,
+                duration: dur,
+            });
         }
         if files.is_empty() {
             return Err(EngineError::Msg("timeline sin clips exportables".into()));
@@ -576,37 +594,47 @@ impl Engine {
         }
 
         let concat_out = work.join("concat.mp4");
-        let enc = self.detect_hw_encoder();
-        let mut cmd =
-            crate::proc::command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()));
-        cmd.args([
-            "-y",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            list.to_str().unwrap_or(""),
-        ]);
-        for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
-            cmd.arg(arg);
+        let mut last_err = String::from("export studio concat failed");
+        let mut concat_ok = false;
+        for enc in encode::proxy_encoder_candidates() {
+            let mut cmd = crate::proc::command(
+                std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
+            );
+            cmd.args([
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                list.to_str().unwrap_or(""),
+            ]);
+            for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
+                cmd.arg(arg);
+            }
+            if silence_muxed_video_audio(&muted_tracks) {
+                cmd.args(["-af", "volume=0"]);
+            }
+            cmd.args([
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                concat_out.to_str().unwrap_or(""),
+            ]);
+            let status = crate::proc::run_status(cmd)?;
+            if crate::proc::is_cancelled() {
+                return Err(crate::proc::cancelled_error());
+            }
+            if status.success() {
+                concat_ok = true;
+                break;
+            }
+            let _ = std::fs::remove_file(&concat_out);
+            last_err = format!("export studio concat failed ({enc})");
         }
-        if silence_muxed_video_audio(&muted_tracks) {
-            cmd.args(["-af", "volume=0"]);
-        }
-        cmd.args([
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            concat_out.to_str().unwrap_or(""),
-        ]);
-        let status = crate::proc::run_status(cmd)?;
-        if crate::proc::is_cancelled() {
-            return Err(crate::proc::cancelled_error());
-        }
-        if !status.success() {
-            return Err(EngineError::Msg("export studio concat failed".into()));
+        if !concat_ok {
+            return Err(EngineError::Msg(last_err));
         }
 
         let video_ids = video_track_ids(&v);
@@ -723,7 +751,7 @@ impl Engine {
             if raw.contains("(Sin SRT aún") {
                 String::new()
             } else {
-                raw
+                composite::remap_srt_to_concat(&raw, &concat_map)
             }
         } else {
             String::new()
@@ -854,5 +882,32 @@ mod tests {
         assert!(!ids.contains(&0));
         let muted = HashSet::new();
         assert!(extra_audio_exportable_in(4, &muted, &ids));
+    }
+
+    #[test]
+    fn mix_percents_legacy_music_zero_is_full() {
+        let (v, m) = mix_percents(&serde_json::json!({"voice": 100, "music": 0}));
+        assert!((v - 100.0).abs() < f64::EPSILON);
+        assert!((m - 100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn mix_percents_legacy_voice_ratio() {
+        let (v, m) = mix_percents(&serde_json::json!({"voice": 1.0}));
+        assert!((v - 100.0).abs() < f64::EPSILON);
+        assert!((m - 100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn concat_video_clips_skips_extra_tracks_and_sorts() {
+        let clips = vec![
+            serde_json::json!({"track": 0, "timelineStart": 2.0}),
+            serde_json::json!({"track": 5, "timelineStart": 0.0}),
+            serde_json::json!({"track": 0, "timelineStart": 0.5}),
+        ];
+        let v = concat_video_clips(&clips);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].get("timelineStart").and_then(|x| x.as_f64()), Some(0.5));
+        assert_eq!(v[1].get("timelineStart").and_then(|x| x.as_f64()), Some(2.0));
     }
 }

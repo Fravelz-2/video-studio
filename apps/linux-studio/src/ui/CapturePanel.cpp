@@ -1,18 +1,22 @@
 #include "ui/CapturePanel.h"
 #include "engine/EngineBridge.h"
+#include "ui/CaptureBackend.h"
 #include "ui/PanelHeader.h"
+#include "ui/PortalScreencast.h"
 
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QLabel>
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
-#include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
-#include <QDateTime>
-#include <QDir>
-#include <QFileInfo>
-#include <QFile>
+
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
 
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
@@ -31,7 +35,7 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   m_start->setObjectName(QStringLiteral("AccentButton"));
   m_stop = new QPushButton(QStringLiteral("Detener"), this);
   m_stop->setEnabled(false);
-  m_status = new QLabel(QStringLiteral("Listo"), this);
+  m_status = new QLabel(this);
   m_status->setObjectName(QStringLiteral("MutedLabel"));
   m_status->setWordWrap(true);
   lay->addWidget(m_start);
@@ -39,11 +43,20 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(m_status);
   lay->addStretch();
   m_proc = new QProcess(this);
+  m_proc->setProcessChannelMode(QProcess::MergedChannels);
+  m_portal = new PortalScreencast(this);
   m_timer = new QTimer(this);
   connect(m_timer, &QTimer::timeout, this, [this] {
     ++m_elapsed;
-    if (m_status && m_proc->state() == QProcess::Running)
-      m_status->setText(QStringLiteral("Grabando… %1 s").arg(m_elapsed));
+    qint64 bytes = 0;
+    if (!m_path.isEmpty())
+      bytes = QFileInfo(m_path).size();
+    if (m_status && m_proc->state() == QProcess::Running) {
+      m_status->setText(bytes > 0
+                            ? QStringLiteral("Grabando… %1 s · %2 KB").arg(m_elapsed).arg(bytes / 1024)
+                            : QStringLiteral("Grabando… %1 s").arg(m_elapsed));
+    }
+    emit recordingProgress(bytes);
   });
   connect(m_start, &QPushButton::clicked, this, &CapturePanel::startCapture);
   connect(m_stop, &QPushButton::clicked, this, &CapturePanel::stopCapture);
@@ -51,109 +64,186 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
           this, &CapturePanel::onProcFinished);
   connect(m_proc, &QProcess::started, this, [this] {
     m_elapsed = 0;
+    setBusy(true);
     if (m_status)
       m_status->setText(QStringLiteral("Grabando… 0 s"));
     if (m_timer)
       m_timer->start(1000);
-    if (m_stop)
-      m_stop->setEnabled(true);
   });
   connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
-    Q_UNUSED(err);
+    if (err != QProcess::FailedToStart)
+      return;
     if (m_timer)
       m_timer->stop();
+    setBusy(false);
     if (m_status)
       m_status->setText(QStringLiteral("Error: no se pudo iniciar la captura."));
-    if (m_stop)
-      m_stop->setEnabled(false);
   });
+  applyIdleStatus();
 }
 
-enum class CaptureBackend { WfRecorder, GpuScreenRecorder, PipeWireFfmpeg };
+void CapturePanel::applyIdleStatus() {
+  const CaptureChoice choice = chooseCaptureBackend(probeCaptureCaps());
+  if (m_status) {
+    m_status->setText(choice.kind == CaptureKind::None
+                          ? QStringLiteral("Falta wf-recorder (pacman -S wf-recorder).")
+                          : QStringLiteral("Listo · %1").arg(captureKindLabel(choice.kind)));
+  }
+}
 
-static CaptureBackend detectBackend(QString *program) {
-  if (!QStandardPaths::findExecutable(QStringLiteral("wf-recorder")).isEmpty()) {
-    *program = QStringLiteral("wf-recorder");
-    return CaptureBackend::WfRecorder;
-  }
-  if (!QStandardPaths::findExecutable(QStringLiteral("gpu-screen-recorder")).isEmpty()) {
-    *program = QStringLiteral("gpu-screen-recorder");
-    return CaptureBackend::GpuScreenRecorder;
-  }
-  if (qEnvironmentVariable("XDG_SESSION_TYPE") == QLatin1String("wayland") &&
-      !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {
-    *program = QStringLiteral("ffmpeg");
-    return CaptureBackend::PipeWireFfmpeg;
-  }
-  *program = QString();
-  return CaptureBackend::WfRecorder;
+void CapturePanel::setBusy(bool recording) {
+  if (m_start)
+    m_start->setEnabled(!recording);
+  if (m_stop)
+    m_stop->setEnabled(recording);
 }
 
 void CapturePanel::startCapture() {
   if (m_proc->state() != QProcess::NotRunning)
     return;
 
-  QString program;
-  const CaptureBackend backend = detectBackend(&program);
-  if (program.isEmpty()) {
-    QMessageBox::warning(
-        this, QStringLiteral("Grabar"),
-        QStringLiteral("No hay backend de captura.\n\nInstala uno de:\n"
-                       "• wf-recorder (Wayland/Sway/Hyprland)\n"
-                       "• gpu-screen-recorder\n"
-                       "• ffmpeg + PipeWire (Wayland)"));
+  const CaptureChoice choice = chooseCaptureBackend(probeCaptureCaps());
+  if (choice.kind == CaptureKind::None) {
+    QMessageBox::warning(this, QStringLiteral("Grabar"), captureMissingHint());
+    applyIdleStatus();
     return;
   }
 
   const QString root = EngineBridge::dataRoot();
   QDir().mkpath(root + QStringLiteral("/uploads/capture"));
-  m_path = root + QStringLiteral("/uploads/capture/rec_") +
-           QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss")) +
-           QStringLiteral(".mp4");
-  m_backend = program;
+  const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"));
+  const QString ext = choice.kind == CaptureKind::PortalGst ? QStringLiteral(".ogv")
+                                                            : QStringLiteral(".mp4");
+  m_path = root + QStringLiteral("/uploads/capture/rec_") + stamp + ext;
+  m_kind = choice.kind;
 
-  if (m_status)
-    m_status->setText(QStringLiteral("Esperando permiso del portal…"));
+  QString program = choice.program;
+  QStringList args;
+  int inheritFd = -1;
 
-  switch (backend) {
-  case CaptureBackend::WfRecorder:
-    m_proc->start(program, {QStringLiteral("-f"), m_path});
+  switch (choice.kind) {
+  case CaptureKind::WfRecorder:
+    args = {QStringLiteral("-f"), m_path};
     break;
-  case CaptureBackend::GpuScreenRecorder:
-    m_proc->start(program,
-                  {QStringLiteral("-w"), QStringLiteral("screen"), QStringLiteral("-o"), m_path});
+  case CaptureKind::WlScreenrec:
+    args = {QStringLiteral("-f"), m_path};
     break;
-  case CaptureBackend::PipeWireFfmpeg:
-    m_proc->start(program,
-                  {QStringLiteral("-y"),
-                   QStringLiteral("-f"),
-                   QStringLiteral("pipewire"),
-                   QStringLiteral("-i"),
-                   QStringLiteral("0"),
-                   QStringLiteral("-c:v"),
-                   QStringLiteral("libx264"),
-                   QStringLiteral("-preset"),
-                   QStringLiteral("ultrafast"),
-                   m_path});
+  case CaptureKind::GpuScreenRecorder:
+    args = {QStringLiteral("-w"), QStringLiteral("screen"), QStringLiteral("-o"), m_path};
+    break;
+  case CaptureKind::PipeWireFfmpeg:
+    if (m_status)
+      m_status->setText(QStringLiteral("Esperando permiso del portal…"));
+    args = {QStringLiteral("-y"),
+            QStringLiteral("-f"),
+            QStringLiteral("pipewire"),
+            QStringLiteral("-i"),
+            QStringLiteral("0"),
+            QStringLiteral("-c:v"),
+            QStringLiteral("libx264"),
+            QStringLiteral("-preset"),
+            QStringLiteral("ultrafast"),
+            m_path};
+    break;
+  case CaptureKind::X11Ffmpeg: {
+    QString display = qEnvironmentVariable("DISPLAY");
+    if (display.isEmpty())
+      display = QStringLiteral(":0");
+    args = {QStringLiteral("-y"),
+            QStringLiteral("-f"),
+            QStringLiteral("x11grab"),
+            QStringLiteral("-i"),
+            display,
+            QStringLiteral("-c:v"),
+            QStringLiteral("libx264"),
+            QStringLiteral("-preset"),
+            QStringLiteral("ultrafast"),
+            QStringLiteral("-pix_fmt"),
+            QStringLiteral("yuv420p"),
+            m_path};
     break;
   }
+  case CaptureKind::PortalGst: {
+    if (m_status)
+      m_status->setText(QStringLiteral("Elige la pantalla o región…"));
+    QString portalErr;
+    if (!m_portal->start(&portalErr)) {
+      QMessageBox::warning(this, QStringLiteral("Grabar"),
+                           portalErr.isEmpty() ? QStringLiteral("No se pudo abrir el portal de captura.")
+                                               : portalErr);
+      applyIdleStatus();
+      m_path.clear();
+      m_kind = CaptureKind::None;
+      return;
+    }
+    inheritFd = m_portal->pipewireFd();
+    args = {QStringLiteral("-e"),
+            QStringLiteral("pipewiresrc"),
+            QStringLiteral("fd=3"),
+            QStringLiteral("do-timestamp=true"),
+            QStringLiteral("path=%1").arg(m_portal->nodeId()),
+            QStringLiteral("!"),
+            QStringLiteral("videoconvert"),
+            QStringLiteral("!"),
+            QStringLiteral("theoraenc"),
+            QStringLiteral("!"),
+            QStringLiteral("oggmux"),
+            QStringLiteral("!"),
+            QStringLiteral("filesink"),
+            QStringLiteral("location=%1").arg(m_path)};
+    break;
+  }
+  case CaptureKind::None:
+    return;
+  }
 
+  if (inheritFd >= 0) {
+    m_proc->setChildProcessModifier([inheritFd] {
+      if (dup2(inheritFd, 3) < 0)
+        return;
+      fcntl(3, F_SETFD, 0);
+    });
+    QProcess::UnixProcessParameters params;
+    params.flags = QProcess::UnixProcessFlag::CloseFileDescriptors;
+    params.lowestFileDescriptorToClose = 4;
+    m_proc->setUnixProcessParameters(params);
+  } else {
+    m_proc->setChildProcessModifier({});
+    m_proc->setUnixProcessParameters(QProcess::UnixProcessFlags{});
+  }
+
+  m_proc->start(program, args);
   if (!m_proc->waitForStarted(4000)) {
+    const QString err = QString::fromUtf8(m_proc->readAll()).trimmed();
     QMessageBox::warning(
         this, QStringLiteral("Grabar"),
-        QStringLiteral("No se pudo iniciar %1.\nEn Wayland hace falta el portal de captura "
-                       "(PipeWire / xdg-desktop-portal). Instala wf-recorder si puedes.")
-            .arg(program));
-    if (m_status)
-      m_status->setText(QStringLiteral("Error al iniciar"));
+        QStringLiteral("No se pudo iniciar %1.\n%2")
+            .arg(program, err.isEmpty() ? QStringLiteral("Instala wf-recorder si puedes.") : err));
+    if (m_portal)
+      m_portal->closeSession();
+    applyIdleStatus();
     m_path.clear();
-    return;
+    m_kind = CaptureKind::None;
+    setBusy(false);
   }
 }
 
 void CapturePanel::stopCapture() {
   if (m_proc->state() == QProcess::NotRunning)
     return;
+  if (m_kind == CaptureKind::PortalGst) {
+    const qint64 pid = m_proc->processId();
+    if (pid > 0)
+      ::kill(static_cast<pid_t>(pid), SIGINT);
+    if (!m_proc->waitForFinished(8000)) {
+      m_proc->terminate();
+      if (!m_proc->waitForFinished(3000)) {
+        m_proc->kill();
+        m_proc->waitForFinished(2000);
+      }
+    }
+    return;
+  }
   m_proc->terminate();
   if (!m_proc->waitForFinished(8000)) {
     m_proc->kill();
@@ -164,17 +254,23 @@ void CapturePanel::stopCapture() {
 void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
   if (m_timer)
     m_timer->stop();
-  if (m_stop)
-    m_stop->setEnabled(false);
-  if (m_status)
-    m_status->setText(QStringLiteral("Listo"));
+  setBusy(false);
   m_elapsed = 0;
-  if (QFileInfo::exists(m_path) && QFileInfo(m_path).size() > 0)
+  const QString log = QString::fromUtf8(m_proc->readAll()).trimmed();
+  if (m_portal)
+    m_portal->closeSession();
+  if (QFileInfo::exists(m_path) && QFileInfo(m_path).size() > 0) {
+    m_lastPath = m_path;
     emit recordingFinished(m_path);
-  else if (!m_path.isEmpty())
-    QMessageBox::warning(this, QStringLiteral("Grabar"),
-                         QStringLiteral("La grabación no produjo un archivo válido. "
-                                        "Comprueba el permiso del portal PipeWire."));
+    applyIdleStatus();
+  } else if (!m_path.isEmpty()) {
+    QString msg = QStringLiteral("La grabación no produjo un archivo válido.");
+    if (!log.isEmpty())
+      msg += QStringLiteral("\n\n") + log.right(600);
+    QMessageBox::warning(this, QStringLiteral("Grabar"), msg);
+    applyIdleStatus();
+  } else
+    applyIdleStatus();
   m_path.clear();
-  m_backend.clear();
+  m_kind = CaptureKind::None;
 }

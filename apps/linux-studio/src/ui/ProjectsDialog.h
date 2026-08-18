@@ -15,6 +15,7 @@ public:
   QString selectedTemplate() const;
   QString openedProjectId() const;
   bool isOpenExisting() const;
+  void setInitialTab(int index);
 
 private:
   void acceptOpen();

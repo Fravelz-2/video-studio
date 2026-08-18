@@ -164,6 +164,11 @@ impl Engine {
                 let out = run.work.join("vertical.mp4");
                 let face_meta = run.work.join("face.json");
                 let _ = clips::fit_vertical(current, &out, Some(&face_meta))?;
+                if clips::face_meta_is_center(&face_meta) {
+                    warnings.push(
+                        "fit-vertical: recorte al centro (sin cara o sin OpenCV)".into(),
+                    );
+                }
                 if out.is_file() {
                     *current = out;
                 }
@@ -178,6 +183,8 @@ impl Engine {
                         .join(format!("{}_{}.jpg", run.preset, run.job_id));
                     let _ = std::fs::create_dir_all(dest.parent().unwrap_or(run.data_root));
                     let _ = std::fs::copy(&out, &dest);
+                } else {
+                    warnings.push("thumbnail: no se pudo extraer el fotograma".into());
                 }
             }
             StepKind::BedMusic => {

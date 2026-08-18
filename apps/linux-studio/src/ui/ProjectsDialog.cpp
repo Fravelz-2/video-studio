@@ -113,3 +113,10 @@ QString ProjectsDialog::selectedTemplate() const {
 QString ProjectsDialog::openedProjectId() const { return m_openExistingId; }
 
 bool ProjectsDialog::isOpenExisting() const { return !m_openExistingId.isEmpty(); }
+
+void ProjectsDialog::setInitialTab(int index) {
+  if (m_tabs && index >= 0 && index < m_tabs->count()) {
+    m_tabs->setCurrentIndex(index);
+    syncOkLabel();
+  }
+}

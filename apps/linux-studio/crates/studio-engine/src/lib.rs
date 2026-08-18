@@ -341,4 +341,30 @@ mod tests {
         assert_eq!(status, "failed");
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn skip_bed_omits_bed_music_step() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-skip-bed-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("bed").unwrap();
+        let src = dir.join("src.bin");
+        std::fs::write(&src, b"x").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
+        let job = eng
+            .enqueue_job(&p.id, &asset.id, PresetId::TalkingHeadShort, "auto", true)
+            .unwrap();
+        let detail = eng.job_detail_json(&job).unwrap();
+        let steps = detail.get("steps").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+        let keys: Vec<String> = steps
+            .iter()
+            .filter_map(|s| s.get("key").and_then(|k| k.as_str()).map(|k| k.to_string()))
+            .collect();
+        assert!(!keys.iter().any(|k| k == "bed-music"), "{keys:?}");
+        assert!(keys.iter().any(|k| k == "copywriting"), "{keys:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

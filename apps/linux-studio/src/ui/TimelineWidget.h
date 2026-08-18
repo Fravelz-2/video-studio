@@ -38,6 +38,14 @@ struct TimelineMarker {
   QString label;
 };
 
+struct TimelineEditSnapshot {
+  QVector<TimelineClip> clips;
+  QVector<TimelineTrack> tracks;
+  QVector<TimelineMarker> markers;
+  double workA = 0;
+  double workB = -1;
+};
+
 /// Performant timeline: paints only visible clips (culling), O(n) layout.
 class TimelineWidget : public QWidget {
   Q_OBJECT
@@ -74,6 +82,12 @@ public:
   void toggleTrackMuted(int trackId);
   void toggleTrackLocked(int trackId);
   void setWorkArea(double a, double b);
+  void clearWorkArea();
+  bool hasWorkArea() const { return m_workB > m_workA + 0.04; }
+  double workAreaIn() const { return m_workA; }
+  double workAreaOut() const { return m_workB; }
+  void markWorkIn();
+  void markWorkOut();
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
   void applyRazor(double seconds, int track);
@@ -82,11 +96,14 @@ public:
   void selectClipAt(const QPoint &pos);
   QString selectedClipId() const { return m_selectedId; }
   void unlinkSelected();
+  void linkSelected();
   const TimelineClip *clipAtTime(double t, int trackId) const;
   const TimelineClip *clipUnderPlayhead() const;
   bool playheadInGap(double t, int trackId = 0) const;
   double mappedSourceTime(double t, int trackId = 0) const;
   double concatDuration() const;
+  /// Visible length: ≥10s empty, else furthest clip/marker/work area + pad.
+  double spanSeconds() const;
   double concatTimeAt(double t) const;
   double nextClipStart(double t, int trackId = 0) const;
   double dropTimeAt(const QPoint &pos) const;
@@ -135,10 +152,14 @@ private:
   enum class DragMode { None, Playhead, ClipMove, TrimLeft, TrimRight };
 
   void pushUndo();
+  TimelineEditSnapshot snapshot() const;
+  void applySnapshot(const TimelineEditSnapshot &snap);
   void updateCursorFromPos(const QPoint &pos);
   double xToTime(int x) const;
   int timeToX(double t) const;
   double snapTime(double t) const;
+  double clampToSpan(double t) const;
+  void updateScrollRange();
   int trackAtY(int y) const;
   int trackRow(int trackId) const;
   TimelineClip *clipAt(const QPoint &pos);
@@ -180,8 +201,8 @@ private:
   QString m_emptyHint = QStringLiteral(
       "Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca.");
   QString m_trimLinkedId;
-  QVector<QVector<TimelineClip>> m_undo;
-  QVector<QVector<TimelineClip>> m_redo;
+  QVector<TimelineEditSnapshot> m_undo;
+  QVector<TimelineEditSnapshot> m_redo;
   QString m_hoverId;
   double m_snapGuide = -1;
   double m_dropPreviewTime = -1;

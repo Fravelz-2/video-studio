@@ -551,6 +551,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_timeline)
       m_timeline->unlinkSelected();
   });
+  connect(m_inspector, &InspectorPanel::linkRequested, this, [this] {
+    if (m_timeline)
+      m_timeline->linkSelected();
+  });
   connect(zoomIn, &QPushButton::clicked, this, [this] {
     m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() * 1.2);
   });
@@ -577,6 +581,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_inspector, &InspectorPanel::textChanged, this, &MainWindow::onTextChanged);
   connect(m_side, &StudioSidePanels::elementAddRequested, this, [this](const QString &kind) {
     Q_UNUSED(kind);
+    m_canvas->beginEdit();
     auto els = m_canvas->elements();
     CanvasElement el;
     el.id = QStringLiteral("el_%1").arg(els.size());
@@ -616,9 +621,9 @@ void MainWindow::setRailActive(int index) {
 
 void MainWindow::buildMenus() {
   auto *file = menuBar()->addMenu(QStringLiteral("Archivo"));
-  auto *actNew = file->addAction(QStringLiteral("Nuevo proyecto…"), this, &MainWindow::onProjects);
+  auto *actNew = file->addAction(QStringLiteral("Nuevo proyecto…"), this, &MainWindow::onNewProject);
   actNew->setShortcut(QKeySequence::New);
-  auto *actOpen = file->addAction(QStringLiteral("Abrir proyecto…"), this, &MainWindow::onProjects);
+  auto *actOpen = file->addAction(QStringLiteral("Abrir proyecto…"), this, &MainWindow::onOpenProject);
   actOpen->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
   auto *actImport = file->addAction(QStringLiteral("Importar…"), this, &MainWindow::onImport);
   actImport->setShortcuts({QKeySequence::Open, QKeySequence(Qt::CTRL | Qt::Key_I)});
@@ -630,7 +635,7 @@ void MainWindow::buildMenus() {
   file->addAction(QStringLiteral("Salir"), this, &QWidget::close)->setShortcut(QKeySequence::Quit);
 
   auto *edit = menuBar()->addMenu(QStringLiteral("Editar"));
-  m_actUndo = edit->addAction(QStringLiteral("Deshacer corte"));
+  m_actUndo = edit->addAction(QStringLiteral("Deshacer"));
   m_actUndo->setShortcut(QKeySequence::Undo);
   connect(m_actUndo, &QAction::triggered, this, &MainWindow::onUndo);
   m_actRedo = edit->addAction(QStringLiteral("Rehacer"));
@@ -693,6 +698,18 @@ void MainWindow::buildMenus() {
   auto *actPrevMark = edit->addAction(QStringLiteral("Marcador anterior"));
   actPrevMark->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
   connect(actPrevMark, &QAction::triggered, this, [this] { seekRelativeMarker(-1); });
+  auto *actIn = edit->addAction(QStringLiteral("Marcar entrada (zona de trabajo)"));
+  actIn->setShortcut(Qt::Key_I);
+  connect(actIn, &QAction::triggered, this, [this] {
+    if (m_timeline)
+      m_timeline->markWorkIn();
+  });
+  auto *actOut = edit->addAction(QStringLiteral("Marcar salida (zona de trabajo)"));
+  actOut->setShortcut(Qt::Key_O);
+  connect(actOut, &QAction::triggered, this, [this] {
+    if (m_timeline)
+      m_timeline->markWorkOut();
+  });
   updateUndoRedoActions();
 
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
@@ -758,10 +775,11 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("S"), QStringLiteral("Cortar en el cabezal"),
       QStringLiteral("Supr"), QStringLiteral("Borrar con ripple"),
       QStringLiteral("M"), QStringLiteral("Añadir marcador"),
+      QStringLiteral("I / O"), QStringLiteral("Entrada / salida de zona de trabajo"),
       QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
       QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
       QStringLiteral("1–5"), QStringLiteral("Medios / Textos / Efectos / Grabar / Auto"),
-      QStringLiteral("Ctrl+N / Ctrl+O"), QStringLiteral("Proyecto nuevo / importar"),
+      QStringLiteral("Ctrl+N / Ctrl+Mayús+O"), QStringLiteral("Proyecto nuevo / abrir"),
       QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
       QStringLiteral("F11"), QStringLiteral("Pantalla completa"),
       QStringLiteral("Ctrl+rueda"), QStringLiteral("Zoom de la línea de tiempo"),
@@ -864,25 +882,38 @@ void MainWindow::syncMotionPanel() {
   m_motion->setClipContext(has, has ? m_timeline->selectedClipEffects() : QStringList());
 }
 
-void MainWindow::onProjects() {
+void MainWindow::onProjects() { onOpenProject(); }
+
+void MainWindow::onNewProject() {
   ProjectsDialog dlg(this);
-  if (dlg.exec() == QDialog::Accepted) {
-    resetEditState();
-    if (dlg.isOpenExisting()) {
-      m_projectId = dlg.openedProjectId();
-      m_projectName = dlg.selectedTemplate();
-      restoreTimeline(EngineBridge::loadProject());
-    } else {
-      m_projectName = dlg.selectedTemplate();
-      const QString id = EngineBridge::createProject(m_projectName);
-      if (!id.isEmpty())
-        m_projectId = id;
-    }
-    m_dirty = false;
-    m_savedOnce = true;
-    refreshAssets();
-    syncChrome();
+  dlg.setInitialTab(1);
+  if (dlg.exec() == QDialog::Accepted)
+    applyOpenedProject(dlg);
+}
+
+void MainWindow::onOpenProject() {
+  ProjectsDialog dlg(this);
+  dlg.setInitialTab(0);
+  if (dlg.exec() == QDialog::Accepted)
+    applyOpenedProject(dlg);
+}
+
+void MainWindow::applyOpenedProject(ProjectsDialog &dlg) {
+  resetEditState();
+  if (dlg.isOpenExisting()) {
+    m_projectId = dlg.openedProjectId();
+    m_projectName = dlg.selectedTemplate();
+    restoreTimeline(EngineBridge::loadProject());
+  } else {
+    m_projectName = dlg.selectedTemplate();
+    const QString id = EngineBridge::createProject(m_projectName);
+    if (!id.isEmpty())
+      m_projectId = id;
   }
+  m_dirty = false;
+  m_savedOnce = true;
+  refreshAssets();
+  syncChrome();
 }
 
 void MainWindow::onSave() {
@@ -1082,8 +1113,10 @@ void MainWindow::onPackReady(const QString &path) {
 }
 
 void MainWindow::onUndo() {
-  if (m_timeline)
+  if (m_timeline && m_timeline->canUndo())
     m_timeline->undo();
+  else if (m_canvas && m_canvas->canUndo())
+    m_canvas->undo();
   updateUndoRedoActions();
 }
 
@@ -1094,11 +1127,13 @@ void MainWindow::onRedo() {
 }
 
 void MainWindow::updateUndoRedoActions() {
-  const bool hasTimeline = m_timeline != nullptr;
+  const bool canUndo =
+      (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo());
+  const bool canRedo = m_timeline && m_timeline->canRedo();
   if (m_actUndo)
-    m_actUndo->setEnabled(hasTimeline && m_timeline->canUndo());
+    m_actUndo->setEnabled(canUndo);
   if (m_actRedo)
-    m_actRedo->setEnabled(hasTimeline && m_timeline->canRedo());
+    m_actRedo->setEnabled(canRedo);
 }
 
 static QString findSetupSidecarsScript() {
@@ -1276,6 +1311,12 @@ void MainWindow::restoreUiLayout(const QJsonObject &ui) {
   m_centerSplit->setSizes({cat, mid, insp});
   const int totalH = qMax(400, height() - 40);
   m_verticalSplit->setSizes({totalH - tl, tl});
+  if (m_timeline) {
+    if (ui.contains(QStringLiteral("pps")))
+      m_timeline->setPixelsPerSecond(ui.value(QStringLiteral("pps")).toDouble(40.0));
+    if (ui.contains(QStringLiteral("playhead")))
+      m_timeline->setPlayhead(ui.value(QStringLiteral("playhead")).toDouble());
+  }
 }
 
 QJsonObject MainWindow::uiLayoutJson() const {
@@ -1288,6 +1329,10 @@ QJsonObject MainWindow::uiLayoutJson() const {
   if (m_verticalSplit && m_verticalSplit->count() >= 2) {
     const QList<int> s = m_verticalSplit->sizes();
     ui.insert(QStringLiteral("timeline"), s[1]);
+  }
+  if (m_timeline) {
+    ui.insert(QStringLiteral("pps"), m_timeline->pixelsPerSecond());
+    ui.insert(QStringLiteral("playhead"), m_timeline->playhead());
   }
   return ui;
 }
@@ -1444,6 +1489,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   c.start = startTime >= 0.0 ? startTime : m_timeline->playhead();
   const bool placeholderDur = !(m_preview->duration() > 0);
   c.duration = placeholderDur ? 10.0 : m_preview->duration();
+  c.mediaDuration = placeholderDur ? 0 : m_preview->duration();
   auto clips = m_timeline->clips();
   const bool linkAv = !isAudioFile && destVideo && dest == 0 && !m_timeline->trackLocked(2);
   if (isAudioFile || !destVideo) {
@@ -1462,6 +1508,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
     audio.track = 2;
     audio.start = c.start;
     audio.duration = c.duration;
+    audio.mediaDuration = c.mediaDuration;
     audio.linkedId = c.id;
     c.linkedId = audio.id;
     clips.push_back(c);
@@ -1533,8 +1580,10 @@ void MainWindow::onDuration(double s) {
   auto clips = m_timeline->clips();
   bool changed = false;
   for (TimelineClip &c : clips) {
-    if (m_pendingDurationIds.contains(c.id) && qAbs(c.duration - 10.0) < 0.05) {
-      c.duration = s;
+    if (m_pendingDurationIds.contains(c.id)) {
+      if (qAbs(c.duration - 10.0) < 0.05)
+        c.duration = s;
+      c.mediaDuration = s;
       changed = true;
     }
   }
@@ -1588,6 +1637,10 @@ QString MainWindow::timelineJson() const {
     doc.captions = m_side->captionsText();
     doc.voiceMix = m_side->voiceMix();
   }
+  if (m_timeline && m_timeline->hasWorkArea()) {
+    doc.workIn = m_timeline->workAreaIn();
+    doc.workOut = m_timeline->workAreaOut();
+  }
   doc.look.brightness = m_lookBrightness;
   doc.look.contrast = m_lookContrast;
   doc.look.saturation = m_lookSaturation;
@@ -1614,14 +1667,25 @@ void MainWindow::restoreTimeline(const QString &json) {
     if (!doc.clips.isEmpty())
       m_timeline->setClips(doc.clips);
     m_timeline->setMarkers(doc.markers);
+    if (doc.workOut > doc.workIn)
+      m_timeline->setWorkArea(doc.workIn, doc.workOut);
     m_timeline->clearEditHistory();
     refreshMarkerMenu();
   }
   restoreUiLayout(doc.ui);
   if (m_canvas && !doc.canvas.isEmpty())
     m_canvas->setElements(doc.canvas);
-  if (m_side && !doc.captions.isEmpty())
-    m_side->setCaptionsText(doc.captions);
+  if (m_side) {
+    if (!doc.captions.isEmpty())
+      m_side->setCaptionsText(doc.captions);
+    int pct = qRound(doc.voiceMix);
+    if (qAbs(doc.voiceMix - 1.0) < 0.001)
+      pct = 100;
+    else if (doc.voiceMix > 0.0 && doc.voiceMix <= 1.5)
+      pct = qRound(doc.voiceMix * 100.0);
+    m_side->setVoiceMix(qBound(0, pct, 150));
+    applyPreviewVolume();
+  }
   if (m_timeline) {
     for (const TimelineClip &c : m_timeline->clips())
       applyClipThumb(c.path);

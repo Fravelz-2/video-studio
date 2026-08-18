@@ -60,10 +60,13 @@ Presets con transcripción (`captions-only`, `talking-head-*`, `podcast-clips`) 
 Backends soportados (en orden):
 
 1. `wf-recorder` — `-f <path>` (stop con SIGTERM)
-2. `gpu-screen-recorder` — `-w screen -o <path>`
-3. `ffmpeg` + PipeWire (último recurso)
+2. `wl-screenrec` — `-f <path>`
+3. `gpu-screen-recorder` — `-w screen -o <path>`
+4. `ffmpeg` + PipeWire — solo si el binario incluye el demuxer `pipewire`
+5. `ffmpeg` + x11grab — sesión X11
+6. Portal `xdg-desktop-portal` + GStreamer (`pipewiresrc`) — último recurso en Wayland
 
-Arch: `sudo pacman -S wf-recorder` · Fedora: `wf-recorder` en COPR o build manual.
+Arch ffmpeg de extra **no** trae `-f pipewire`. En Sway: `sudo pacman -S wf-recorder`.
 
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 

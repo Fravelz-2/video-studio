@@ -17,8 +17,17 @@ void CanvasOverlay::setElements(const QVector<CanvasElement> &els) {
   update();
 }
 
-void CanvasOverlay::setSelected(const QString &id) {
-  m_selected = id;
+void CanvasOverlay::beginEdit() {
+  m_undo.push_back(m_elements);
+  if (m_undo.size() > 32)
+    m_undo.removeFirst();
+}
+
+void CanvasOverlay::undo() {
+  if (m_undo.isEmpty())
+    return;
+  m_elements = m_undo.takeLast();
+  setAttribute(Qt::WA_TransparentForMouseEvents, m_elements.isEmpty());
   update();
 }
 
@@ -79,6 +88,8 @@ void CanvasOverlay::mousePressEvent(QMouseEvent *e) {
       continue;
     if (m_elements[i].rect.contains(n)) {
       m_selected = m_elements[i].id;
+      if (hit == HitTarget::Body)
+        beginEdit();
       m_dragging = hit == HitTarget::Body;
       m_last = n;
       emit selectionChanged(m_selected);
