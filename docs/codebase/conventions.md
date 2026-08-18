@@ -4,8 +4,9 @@ This branch is Qt 6 C++ + Rust (`apps/linux-studio/`). Web/TypeScript convention
 
 ## Language
 
-- **Code, commits, docs:** English.
-- **UI strings (personal):** Spanish allowed.
+- **Code, commits:** English.
+- **Agent docs** (`AGENTS.md`, `map.md`, `ux-honesty.md`) **and UI strings:** Spanish allowed.
+- Do not claim docs are English-only.
 
 ## Git
 
@@ -18,14 +19,14 @@ This branch is Qt 6 C++ + Rust (`apps/linux-studio/`). Web/TypeScript convention
 
 ## Qt / C++
 
-- Widgets: `PascalCase.cpp` / `.h` under `src/ui/`, `src/engine/`, `src/preview/`.
+- Widgets: `PascalCase.cpp` / `.h` under `src/ui/`, `src/engine/`, `src/preview/`. `ProjectSession` owns project JSON; `PreviewController` owns mpv playhead/proxies.
 - ABI changes: `include/studio_engine.h` + `EngineBridge.*` + `ffi.rs` in the same change.
 - Do not call FFmpeg on the UI thread.
 
 ## Rust
 
 - Crates: `studio-domain`, `studio-db`, `studio-engine`.
-- Modules: `snake_case.rs`. Engine session in `engine.rs`, job queue in `jobs.rs`, C ABI in `ffi.rs`.
+- Modules: `snake_case.rs`. Session in `engine.rs`, job queue/workers in `jobs.rs`, preset step dispatcher in `pipeline.rs`, C ABI in `ffi.rs`, Python discovery in `sidecars.rs`.
 
 ## Testing
 
@@ -40,4 +41,4 @@ No Qt unit tests. Do not claim UI work done from `cargo test` alone.
 ## PR hygiene (when collaborating)
 
 - One phase concern per PR when possible
-- Update `docs/stack/linux-native.md` or `map.md` if interfaces change
+- Update `docs/stack/ux-honesty.md` or `map.md` if chrome or interfaces change. Build/SLA only in `docs/stack/linux-native.md`.

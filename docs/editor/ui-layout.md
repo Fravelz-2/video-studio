@@ -1,5 +1,7 @@
 # Editor UI layout
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Ideal **Studio Edit** chrome (CapCut / Premiere-inspired density, not a marketing dashboard). Purple accent dark theme.
 
 ```text

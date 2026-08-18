@@ -1,5 +1,7 @@
 # Desired automation features (backlog)
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Features we **want to add or harden** so Video Studio is automation-first with AI — not only a manual editor. Captured from product direction (2026-07-25); status refreshed 2026-07-26.
 
 **North star:** upload / prompt → automate the boring work → tweak only what matters → export.

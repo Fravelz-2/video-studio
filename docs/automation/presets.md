@@ -1,5 +1,7 @@
 # Automation presets
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Presets are named `Pipeline` definitions in `packages/core`. Users pick a card; advanced users edit steps.
 
 ## Built-in presets

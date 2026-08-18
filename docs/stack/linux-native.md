@@ -2,13 +2,15 @@
 
 Offline desktop app: **Qt 6 C++** UI + **Rust** engine. This branch does not contain the Next.js web app (`main`).
 
+Chrome tokens and product contract: [ux-honesty.md](ux-honesty.md) (`src/ui/Theme.h` + `resources/theme.qss`). Distro packages: [install.md](../../apps/linux-studio/docs/install.md).
+
 ## Build (Arch / Fedora / Debian)
 
 Dependencies (examples):
 
-- Arch: `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg`
-- Fedora: `qt6-qtbase-devel qt6-qtsvg-devel cmake ninja-build rust cargo ffmpeg`
-- Debian/Ubuntu: `qt6-base-dev libqt6svg6-dev cmake ninja-build cargo ffmpeg`
+- Arch: `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg mpv pkgconf`
+- Fedora: `qt6-qtbase-devel qt6-qtsvg-devel cmake ninja-build rust cargo ffmpeg mpv pkgconf-pkg-config`
+- Debian/Ubuntu: `qt6-base-dev libqt6svg6-dev cmake ninja-build cargo ffmpeg libmpv-dev pkg-config`
 
 ```bash
 cd apps/linux-studio
@@ -57,54 +59,7 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## Preview backend
 
-**Chosen: libmpv.** Embed via `MpvWidget` inside `PreviewHost`; transport in `TransportBar`. Audio PipeWire. Scrub uses proxy ~540p when ready.
-
-## UI / design tokens
-
-Tokens del chrome (valores fijos en Qt; no hay `globals.css` en esta rama):
-
-| Token | Valor | Uso Qt |
-|-------|-------|--------|
-| `--panel` | `#121214` | `Theme::panel()`, QSS shell |
-| `--panel-elevated` | `#1a1a1e` | Transport bar, inputs |
-| `--accent` | `#a855f7` | Botones primarios, playhead |
-| `--accent-soft` | `#3b1f5c` | Rail activo, clips video |
-| `--audio` | `#22c55e` | Clips audio |
-| `--border` | `#2a2a30` | Separadores 1px |
-
-**Fuente:** Inter / Segoe UI / system-ui (QSS). Mono en timecodes: `QLabel#MonoLabel`.
-
-**Layout defaults** (persistidos en `timeline_json.ui` al guardar proyecto):
-
-| Región | Default | Rango |
-|--------|---------|-------|
-| Rail | 112px | fijo |
-| Catálogo | 340px | 260–520 |
-| Inspector | 300px | 240–480 |
-| Timeline altura | 360px | 180–640 |
-| Track row | 88px | fijo (paint) |
-
-**Tema:** `resources/theme.qss` + `src/ui/Theme.h` (paint timeline/canvas/mpv).
-
-## Chrome UI (origen del layout)
-
-El shell Qt replica el chrome del editor web histórico (`main`). Mapa de regiones:
-
-| Web | Qt |
-|-----|-----|
-| `StudioShell` | `MainWindow` + `QSplitter` horizontal/vertical |
-| `ModuleNav` | `RailButton` + iconos SVG + Export accent |
-| `AutomatePanel` | `AutomatePanel` + `SectionFrame` / `JobCardWidget` |
-| `TimelinePanel` | `TimelineWidget` (labels sticky 144px) + toolbar toggle |
-| `PreviewPlayer` | `PreviewHost` + `TransportBar` + `MpvWidget` + `CanvasOverlay` |
-| `InspectorPanel` | `PanelHeader` + `InspectorPanel` |
-| Captions / Elementos / … | `StudioSidePanels` |
-| `StatusBar` | `StudioStatusBar` en `QStatusBar` |
-| Tokens `globals.css` | `Theme.h` + `resources/theme.qss` |
-
-Parity checklist for the Qt chrome is closed (tema claro and Geist still deferred). See `apps/linux-studio/CHANGELOG.md`.
-
-UX contract: [ux-honesty.md](ux-honesty.md).
+**Chosen: libmpv.** Embed via `MpvWidget` inside `PreviewHost`; transport in `TransportBar`. Audio PipeWire. Scrub uses proxy ~540p when ready. Preview is one source file under the playhead, not the concatenated sequence — see [ux-honesty.md](ux-honesty.md).
 
 ## Instalación usuario
 

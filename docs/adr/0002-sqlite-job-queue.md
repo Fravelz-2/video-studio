@@ -1,5 +1,7 @@
 # ADR 0002 — SQLite job queue
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## Status
 
 **Superseded by [0004](0004-cloud-postgres-auth-r2.md).** Job / JobStep polling remains; the database is Postgres, not SQLite. Concurrency is `WORKER_SLOTS` capped per owner plan, not a single global running job. Redis/BullMQ is still later.

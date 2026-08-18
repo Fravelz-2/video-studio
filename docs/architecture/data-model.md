@@ -1,5 +1,7 @@
 # Data model
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Logical entities. Physical tables mirror these via Prisma; JSON columns hold nested timeline structures when convenient in early phases.
 
 ## Entity relationship

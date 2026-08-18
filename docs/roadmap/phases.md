@@ -1,5 +1,7 @@
 # Roadmap phases
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Desired AI/automation features backlog (A–D): [desired-automation-features.md](desired-automation-features.md). Preferred order: productize Talking Head → Short, then Long → clips, then Prompt → video.
 
 | Phase | Deliverable | Value |

@@ -1,5 +1,7 @@
 # Architecture overview
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## Style
 
 **Hybrid NLE + job worker.** The Next.js web app owns UX, project state, and light preview. A Node worker owns FFmpeg, ASR, and export. Both share types from `@video-studio/core` and **Postgres** (Prisma). Auth is Supabase Google or `STUDIO_API_TOKEN`; user media is local disk or R2.

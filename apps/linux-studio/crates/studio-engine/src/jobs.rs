@@ -3,7 +3,6 @@
 use crate::engine::Engine;
 use crate::{clips, encode, paths, steps, EngineError};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use studio_db::StudioDb;
@@ -18,7 +17,6 @@ impl Engine {
         preset: PresetId,
     ) -> Result<PathBuf, EngineError> {
         let _ = project_id;
-        let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
         let encoder = self.detect_hw_encoder();
         let out_dir = self.data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
@@ -29,10 +27,11 @@ impl Engine {
         args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
         args.push(out.to_string_lossy().into_owned());
 
-        let status = Command::new(&ffmpeg)
-            .args(&args)
-            .status()
-            .map_err(|e| EngineError::Msg(format!("ffmpeg: {e}")))?;
+        let status = crate::proc::run_status({
+            let mut cmd = crate::proc::ffmpeg();
+            cmd.args(&args);
+            cmd
+        })?;
         if !status.success() {
             return Err(EngineError::Msg(format!("export failed: {status}")));
         }
@@ -126,226 +125,23 @@ impl Engine {
                     Ok(())
                 })?;
 
-                match step.as_str() {
-                    "probe" => {
-                        let _ = steps::probe(&current)?;
-                    }
-                    "silence-cut" => {
-                        let keep = steps::detect_keep_ranges(&current, -35.0, 400, 120)?;
-                        let out = work.join("silence_cut.m4a");
-                        // Prefer video-capable cut: if probe has video, use segment copy fallback via atrim only for audio fixtures.
-                        let probed = steps::probe(&current)?;
-                        let has_video = probed
-                            .get("streams")
-                            .and_then(|s| s.as_array())
-                            .map(|a| {
-                                a.iter().any(|st| {
-                                    st.get("codec_type") == Some(&serde_json::json!("video"))
-                                })
-                            })
-                            .unwrap_or(false);
-                        if has_video {
-                            // For video: use select filter via concat demuxer list
-                            self.silence_cut_video(&current, &keep, &work.join("silence_cut.mp4"))?;
-                            current = work.join("silence_cut.mp4");
-                        } else {
-                            steps::apply_silence_cut(&current, &keep, &out)?;
-                            current = out;
-                        }
-                    }
-                    "transcribe" => {
-                        let script = sidecar_transcribe_path();
-                        let words = steps::transcribe_sidecar(&current, &language, &script)?;
-                        let tid = Uuid::new_v4().to_string();
-                        let words_s = words.to_string();
-                        self.with_db(|db| {
-                            db.connection().execute(
-                                "INSERT INTO transcripts (id, project_id, asset_id, words_json) VALUES (?1, ?2, ?3, ?4)",
-                                rusqlite::params![tid, project_id, asset_id, words_s],
-                            ).map_err(|e| EngineError::Msg(e.to_string()))?;
-                            Ok(())
-                        })?;
-                        std::fs::write(work.join("words.json"), words.to_string())?;
-                        clips::words_to_srt(&words.to_string(), &work.join("captions.srt"))?;
-                    }
-                    "burn-captions" => {
-                        let srt = work.join("captions.srt");
-                        let out = work.join("burned.mp4");
-                        clips::burn_captions(&current, &srt, &out)?;
-                        if out.is_file() {
-                            current = out;
-                        }
-                    }
-                    "highlight-detect" => {
-                        let wins = clips::highlight_windows(&current, 8)?;
-                        std::fs::write(
-                            work.join("highlights.json"),
-                            serde_json::to_string(&wins).unwrap_or_else(|_| "[]".into()),
-                        )?;
-                    }
-                    "clip-batch" => {
-                        let raw = std::fs::read_to_string(work.join("highlights.json"))
-                            .unwrap_or_else(|_| "[]".into());
-                        let wins: Vec<(f64, f64)> = serde_json::from_str(&raw).unwrap_or_default();
-                        let clip_dir = work.join("clips");
-                        std::fs::create_dir_all(&clip_dir)?;
-                        let mut clip_meta = Vec::new();
-                        for (i, (a, b)) in wins.iter().enumerate() {
-                            let out = clip_dir.join(format!("clip_{i}.mp4"));
-                            clips::export_clip(&current, *a, *b, &out, None)?;
-                            clip_meta.push(serde_json::json!({
-                                "path": out.to_string_lossy(),
-                                "start": a,
-                                "end": b,
-                                "keep": true,
-                                "index": i,
-                            }));
-                        }
-                        let pack = serde_json::json!({
-                            "clips": clip_meta,
-                            "source": current.to_string_lossy(),
-                            "work": work.to_string_lossy(),
-                        });
-                        let _ = self.with_db(|db| {
-                            db.update_job_step(&job_id, step, "done", None)?;
-                            db.update_job(
-                                &job_id,
-                                "awaiting_review",
-                                (i as f64 + 0.5) / n,
-                                Some(&pack.to_string()),
-                            )?;
-                            Ok(())
-                        })?;
-                        return Ok(pack);
-                    }
-                    "fit-vertical" => {
-                        let out = work.join("vertical.mp4");
-                        let face_meta = work.join("face.json");
-                        let _ = clips::fit_vertical(&current, &out, Some(&face_meta))?;
-                        if out.is_file() {
-                            current = out;
-                        }
-                    }
-                    "thumbnail" => {
-                        let out = data_root.join("thumbs").join(format!("{job_id}.jpg"));
-                        let _ = std::fs::create_dir_all(out.parent().unwrap_or(&data_root));
-                        if clips::extract_thumbnail(&current, 1.0, &out).is_ok() {
-                            let dest = data_root
-                                .join("exports")
-                                .join(format!("{preset}_{job_id}.jpg"));
-                            let _ = std::fs::create_dir_all(dest.parent().unwrap_or(&data_root));
-                            let _ = std::fs::copy(&out, &dest);
-                        }
-                    }
-                    "bed-music" => {
-                        let music = data_root.join("music").join("bed.mp3");
-                        let out = work.join("with_bed.mp4");
-                        match clips::mix_bed_music(&current, &music, &out, -18.0) {
-                            Ok(()) if out.is_file() => {
-                                current = out;
-                            }
-                            Ok(()) => {
-                                warnings.push("bed-music: salida vacía".into());
-                            }
-                            Err(e) => {
-                                warnings.push(format!("bed-music: {e}"));
-                            }
-                        }
-                    }
-                    "copywriting" => {
-                        let words = std::fs::read_to_string(work.join("words.json"))
-                            .unwrap_or_else(|_| r#"{"words":[]}"#.into());
-                        let copy_path = work.join("copy.json");
-                        clips::write_copy_json(&words, &copy_path)?;
-                        let dest = data_root
-                            .join("exports")
-                            .join(format!("{preset}_{job_id}_copy.json"));
-                        let _ = std::fs::create_dir_all(dest.parent().unwrap_or(&data_root));
-                        let _ = std::fs::copy(&copy_path, &dest);
-                    }
-                    "noise-reduce" => {
-                        let out = work.join("denoised.mp4");
-                        clips::noise_reduce(&current, &out)?;
-                        if out.is_file() {
-                            current = out;
-                        }
-                    }
-                    "auto-zoom" => {
-                        let out = work.join("zoomed.mp4");
-                        let face_meta = work.join("face.json");
-                        clips::light_zoom(&current, &out, Some(&face_meta))?;
-                        if out.is_file() {
-                            current = out;
-                        }
-                    }
-                    "export" => {
-                        let enc = self.detect_hw_encoder();
-                        let out_dir = data_root.join("exports");
-                        std::fs::create_dir_all(&out_dir)?;
-                        let mut out = out_dir.join(format!("{preset}_{job_id}.mp4"));
-                        if current.extension().and_then(|e| e.to_str()) == Some("m4a") {
-                            out = out_dir.join(format!("{preset}_{job_id}.m4a"));
-                        }
-                        steps::export_media(&current, &out, &enc)?;
-                        let mut pack_files = vec![out.clone()];
-                        let srt = work.join("captions.srt");
-                        let mut srt_dest = out_dir.join(format!("{preset}_{job_id}.srt"));
-                        if srt.is_file() {
-                            srt_dest = out_dir.join(format!("{preset}_{job_id}.srt"));
-                            let _ = std::fs::copy(&srt, &srt_dest);
-                            pack_files.push(srt_dest.clone());
-                        }
-                        let jpg = out_dir.join(format!("{preset}_{job_id}.jpg"));
-                        if !jpg.is_file() {
-                            let thumb = work.join("thumb.jpg");
-                            if clips::extract_thumbnail(&current, 1.0, &thumb).is_ok() {
-                                let _ = std::fs::copy(&thumb, &jpg);
-                            }
-                        }
-                        if jpg.is_file() {
-                            pack_files.push(jpg);
-                        }
-                        let copyj = out_dir.join(format!("{preset}_{job_id}_copy.json"));
-                        if !copyj.is_file() {
-                            if let Ok(words) = std::fs::read_to_string(work.join("words.json")) {
-                                let copy_path = work.join("copy.json");
-                                if clips::write_copy_json(&words, &copy_path).is_ok() {
-                                    let _ = std::fs::copy(&copy_path, &copyj);
-                                }
-                            }
-                        }
-                        if copyj.is_file() {
-                            pack_files.push(copyj);
-                        }
-                        let zip = out_dir.join(format!("{preset}_{job_id}.zip"));
-                        let zip_ok = clips::zip_pack(&pack_files, &zip).is_ok() && zip.is_file();
-                        if !zip_ok {
-                            warnings.push("zip: no se pudo crear el pack (¿zip en PATH?)".into());
-                        }
-                        let ttfps_sec = t0.elapsed().as_secs_f64();
-                        let _ = self.with_db(|db| {
-                            db.update_job_step(&job_id, step, "done", None)?;
-                            Ok(())
-                        })?;
-                        let mut result = serde_json::json!({
-                            "output": out.to_string_lossy(),
-                            "encoder": enc,
-                            "stats": { "ttfpsSec": ttfps_sec },
-                        });
-                        if zip_ok {
-                            result["zip"] = serde_json::json!(zip.to_string_lossy());
-                        }
-                        if srt_dest.is_file() {
-                            result["srt"] = serde_json::json!(srt_dest.to_string_lossy());
-                        }
-                        if !warnings.is_empty() {
-                            result["warnings"] = serde_json::json!(warnings);
-                        }
-                        return Ok(result);
-                    }
-                    _ => {
-                        // Unknown step: skip honestly (not a fake .done).
-                    }
+                let kind = crate::pipeline::parse_step(step)?;
+                let run = crate::pipeline::StepRun {
+                    job_id: &job_id,
+                    project_id: &project_id,
+                    asset_id: &asset_id,
+                    preset: &preset,
+                    language: &language,
+                    work: &work,
+                    data_root: &data_root,
+                    t0,
+                    step_index: i,
+                    step_count: n,
+                    step_key: step,
+                };
+                match self.run_preset_step(kind, &run, &mut current, &mut warnings)? {
+                    crate::pipeline::StepOutcome::Continue => {}
+                    crate::pipeline::StepOutcome::Finished(v) => return Ok(v),
                 }
                 let _ = self.with_db(|db| {
                     db.update_job_step(&job_id, step, "done", None)?;
@@ -415,7 +211,7 @@ impl Engine {
         }
     }
 
-    fn silence_cut_video(
+    pub(crate) fn silence_cut_video(
         &self,
         input: &Path,
         keep: &[steps::KeepRange],
@@ -676,10 +472,6 @@ impl Engine {
             }
         });
     }
-}
-
-fn sidecar_transcribe_path() -> PathBuf {
-    clips::sidecar_script_path("STUDIO_TRANSCRIBE_PY", "transcribe.py")
 }
 
 pub(crate) fn state_dir() -> PathBuf {

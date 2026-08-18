@@ -1,5 +1,7 @@
 # Product focus (post-audit 2026-08-13)
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Harden Automate A/C; keep editor polish honest (Studio vs worker). Derived from the 2026-08-13 audit.
 
 ## Plans (Gratis / Pro)

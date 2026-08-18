@@ -9,6 +9,14 @@ use std::sync::Mutex;
 static LIVE_PIDS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
 
+pub fn ffmpeg() -> Command {
+    command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()))
+}
+
+pub fn ffprobe() -> Command {
+    command(std::env::var("FFPROBE_PATH").unwrap_or_else(|_| "ffprobe".into()))
+}
+
 pub fn command(bin: impl AsRef<str>) -> Command {
     let mut cmd = Command::new(bin.as_ref());
     cmd.process_group(0);
@@ -78,5 +86,16 @@ mod tests {
         assert!(is_cancelled());
         clear_cancel();
         assert!(!is_cancelled());
+    }
+
+    #[test]
+    fn ffmpeg_helper_program_is_ffmpeg_or_env() {
+        let cmd = ffmpeg();
+        let prog = cmd.get_program().to_string_lossy();
+        if let Ok(p) = std::env::var("FFMPEG_PATH") {
+            assert_eq!(prog, p);
+        } else {
+            assert_eq!(prog, "ffmpeg");
+        }
     }
 }

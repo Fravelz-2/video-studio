@@ -1,0 +1,147 @@
+#include "ui/ProjectSession.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRectF>
+
+namespace ProjectSession {
+
+bool isEmpty(const QString &json) {
+  const QString t = json.trimmed();
+  return t.isEmpty() || t == QLatin1String("{}");
+}
+
+QString encode(const ProjectDocument &doc) {
+  QJsonArray clips;
+  for (const TimelineClip &c : doc.clips) {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), c.id);
+    o.insert(QStringLiteral("label"), c.label);
+    o.insert(QStringLiteral("path"), c.path);
+    o.insert(QStringLiteral("masterPath"), c.masterPath.isEmpty() ? c.path : c.masterPath);
+    o.insert(QStringLiteral("timelineStart"), c.start);
+    o.insert(QStringLiteral("sourceIn"), c.sourceIn);
+    o.insert(QStringLiteral("track"), c.track);
+    o.insert(QStringLiteral("start"), c.start);
+    o.insert(QStringLiteral("duration"), c.duration);
+    if (!c.linkedId.isEmpty())
+      o.insert(QStringLiteral("linkedId"), c.linkedId);
+    if (!c.effects.isEmpty()) {
+      QJsonArray fx;
+      for (const QString &e : c.effects)
+        fx.append(e);
+      o.insert(QStringLiteral("effects"), fx);
+    }
+    clips.append(o);
+  }
+  QJsonArray trackArr;
+  for (const TimelineTrack &tr : doc.tracks) {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), tr.id);
+    o.insert(QStringLiteral("type"), tr.type);
+    o.insert(QStringLiteral("muted"), tr.muted);
+    o.insert(QStringLiteral("locked"), tr.locked);
+    trackArr.append(o);
+  }
+  QJsonArray els;
+  for (const CanvasElement &el : doc.canvas) {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), el.id);
+    o.insert(QStringLiteral("kind"), el.kind);
+    o.insert(QStringLiteral("text"), el.text);
+    o.insert(QStringLiteral("x"), el.rect.x());
+    o.insert(QStringLiteral("y"), el.rect.y());
+    o.insert(QStringLiteral("w"), el.rect.width());
+    o.insert(QStringLiteral("h"), el.rect.height());
+    els.append(o);
+  }
+  QJsonObject mix;
+  mix.insert(QStringLiteral("voice"), doc.voiceMix);
+  mix.insert(QStringLiteral("music"), 0);
+  QJsonObject look;
+  look.insert(QStringLiteral("brightness"), doc.look.brightness);
+  look.insert(QStringLiteral("contrast"), doc.look.contrast);
+  look.insert(QStringLiteral("saturation"), doc.look.saturation);
+  QJsonObject composition;
+  composition.insert(QStringLiteral("look"), look);
+  QJsonObject root;
+  root.insert(QStringLiteral("clips"), clips);
+  root.insert(QStringLiteral("tracks"), trackArr);
+  root.insert(QStringLiteral("canvas"), els);
+  root.insert(QStringLiteral("captions"), doc.captions);
+  root.insert(QStringLiteral("mix"), mix);
+  root.insert(QStringLiteral("composition"), composition);
+  root.insert(QStringLiteral("ui"), doc.ui);
+  return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+ProjectDocument decode(const QString &json) {
+  ProjectDocument doc;
+  if (isEmpty(json))
+    return doc;
+  const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+  for (const QJsonValue &v : root.value(QStringLiteral("tracks")).toArray()) {
+    const QJsonObject o = v.toObject();
+    TimelineTrack tr;
+    tr.id = o.value(QStringLiteral("id")).toInt(doc.tracks.size());
+    tr.type = o.value(QStringLiteral("type")).toString(QStringLiteral("video"));
+    tr.muted = o.value(QStringLiteral("muted")).toBool(false);
+    tr.locked = o.value(QStringLiteral("locked")).toBool(false);
+    doc.tracks.push_back(tr);
+  }
+  for (const QJsonValue &v : root.value(QStringLiteral("clips")).toArray()) {
+    const QJsonObject o = v.toObject();
+    TimelineClip c;
+    c.id = o.value(QStringLiteral("id")).toString();
+    c.label = o.value(QStringLiteral("label")).toString();
+    c.path = o.value(QStringLiteral("path")).toString();
+    c.masterPath = o.value(QStringLiteral("masterPath")).toString();
+    if (c.masterPath.isEmpty())
+      c.masterPath = c.path;
+    c.track = o.value(QStringLiteral("track")).toInt();
+    if (c.track != 0 && c.track != 2)
+      continue;
+    if (o.contains(QStringLiteral("timelineStart"))) {
+      c.start = o.value(QStringLiteral("timelineStart")).toDouble();
+      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
+    } else if (o.contains(QStringLiteral("sourceIn"))) {
+      c.start = o.value(QStringLiteral("start")).toDouble();
+      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
+    } else {
+      c.sourceIn = o.value(QStringLiteral("start")).toDouble();
+      c.start = 0;
+    }
+    c.duration = o.value(QStringLiteral("duration")).toDouble();
+    c.linkedId = o.value(QStringLiteral("linkedId")).toString();
+    for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
+      c.effects.append(ev.toString());
+    doc.clips.push_back(c);
+  }
+  const QJsonObject look =
+      root.value(QStringLiteral("composition")).toObject().value(QStringLiteral("look")).toObject();
+  if (!look.isEmpty()) {
+    doc.hasLook = true;
+    doc.look.brightness = look.value(QStringLiteral("brightness")).toDouble(0.0);
+    doc.look.contrast = look.value(QStringLiteral("contrast")).toDouble(1.0);
+    doc.look.saturation = look.value(QStringLiteral("saturation")).toDouble(1.0);
+  }
+  for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
+    const QJsonObject o = v.toObject();
+    CanvasElement el;
+    el.id = o.value(QStringLiteral("id")).toString();
+    el.kind = o.value(QStringLiteral("kind")).toString();
+    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
+      continue;
+    el.text = o.value(QStringLiteral("text")).toString();
+    el.rect = QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
+                     o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
+    doc.canvas.push_back(el);
+  }
+  doc.captions = root.value(QStringLiteral("captions")).toString();
+  doc.voiceMix = root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(1.0);
+  doc.ui = root.value(QStringLiteral("ui")).toObject();
+  return doc;
+}
+
+} // namespace ProjectSession

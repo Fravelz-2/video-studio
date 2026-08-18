@@ -1,5 +1,7 @@
 # Prompts and structured schemas
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 All LLM/tool outputs must validate against JSON schemas before mutating a `Project`.
 
 ## Copywriting

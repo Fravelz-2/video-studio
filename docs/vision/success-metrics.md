@@ -1,5 +1,7 @@
 # Success metrics
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## North-star
 
 **Time to first publishable Short (TTFPS)** — wall-clock from file drop to downloadable vertical MP4 with captions, on a mid-range laptop, for a 20-minute 1080p talking-head source.

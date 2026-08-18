@@ -20,15 +20,17 @@ MainWindow
          ▼
     studio-engine
       ├─ ffi.rs        ABI C
-      ├─ engine.rs     import, persistencia, export
-      ├─ jobs.rs       cola y presets
+      ├─ engine.rs     import, persistencia, export_timeline
+      ├─ jobs.rs       cola, enqueue_job, workers (impl Engine)
+      ├─ pipeline.rs   dispatcher de pasos de preset
       ├─ studio-db     SQLite WAL  (~/.local/share/video-studio/studio.sqlite)
       ├─ studio-domain PresetId, ProjectMeta, AssetRef
       ├─ steps.rs      probe, silence-cut, transcribe sidecar, export
       ├─ clips.rs      highlights, bed, zoom, burn captions, packs
+      ├─ sidecars.rs   python_bin + rutas transcribe.py / detect_face.py
       ├─ encode.rs     VAAPI/NVENC/x264
       ├─ composite.rs  filtros vf (look, canvas text)
-      ├─ proc.rs       spawn/cancel FFmpeg
+      ├─ proc.rs       spawn/cancel FFmpeg (process group)
       ├─ paths.rs      concat demux
       └─ python/       transcribe.py, detect_face.py
 ```
@@ -37,35 +39,37 @@ MainWindow
 
 | Tarea | Abrir |
 | --- | --- |
-| Layout, rail, menús, undo, hidratar proyecto | `src/ui/MainWindow.cpp`, `MainWindow.h` |
+| Layout, rail, menús | `src/ui/MainWindow.cpp`, `MainWindow.h` |
+| JSON proyecto save/load | `src/ui/ProjectSession.*` |
+| Preview / playhead / proxies / scrub | `src/ui/PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*` |
 | Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / filas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
 | Timeline NLE | `TimelineWidget.*` |
-| Preview / scrub / audio | `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*` |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |
 | Inspector | `InspectorPanel.*` |
 | Subtítulos / mix / elementos | `StudioSidePanels.*` |
 | Status bar | `StudioStatusBar.*` |
-| Captura pantalla | `CapturePanel.*` |
+| Captura pantalla | `CapturePanel.*` (tab dentro de `MediaLibraryPanel`; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
 | ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` |
-| Import / persistencia / export | `crates/studio-engine/src/engine.rs` |
-| Cola jobs / presets | `crates/studio-engine/src/jobs.rs` |
+| Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
+| Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
+| Dispatcher pasos de preset | `crates/studio-engine/src/pipeline.rs` |
 | Spawn / cancel FFmpeg | `crates/studio-engine/src/proc.rs` |
 | Concat paths | `crates/studio-engine/src/paths.rs` |
 | Pasos FFmpeg / ASR | `crates/studio-engine/src/steps.rs` |
 | Clips / bed / zoom / SRT | `crates/studio-engine/src/clips.rs` |
+| Sidecars Python | `crates/studio-engine/src/sidecars.rs`, `python/transcribe.py`, `python/detect_face.py` |
 | Encoder HW | `crates/studio-engine/src/encode.rs` |
 | Filtros vf | `crates/studio-engine/src/composite.rs` |
 | SQLite schema | `crates/studio-db/src/lib.rs` |
 | Presets y tipos | `crates/studio-domain/src/lib.rs` |
-| Sidecars | `python/transcribe.py`, `python/detect_face.py` |
 | Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` |
 
-`MainWindow.cpp` (~1.5k) es el fichero grande de UI: leer por símbolo, no entero.
+`MainWindow.cpp` es el shell: leer por símbolo. Persistencia JSON está en `ProjectSession`; playback/proxies en `PreviewController`.
 
 ## Presets (`studio-domain::PresetId`)
 

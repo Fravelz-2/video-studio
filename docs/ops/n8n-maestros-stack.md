@@ -1,5 +1,7 @@
 # Stack n8n + Video Studio (Maestros del Fútbol)
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Motor **local always-on**. No usar `https://video-studio-nu.vercel.app/` como API (DB efímera, sin worker).
 
 n8n is an **HTTP** consumer of `/api/*` (Header Auth + `STUDIO_API_TOKEN`). Cursor / Claude / Codex use the sibling **MCP** server (`pnpm mcp`) — same API, same token. Do not rewrite these workflows to MCP. See [mcp.md](mcp.md).

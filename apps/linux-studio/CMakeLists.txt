@@ -44,6 +44,10 @@ add_executable(video-studio
   src/main.cpp
   src/ui/MainWindow.cpp
   src/ui/MainWindow.h
+  src/ui/ProjectSession.cpp
+  src/ui/ProjectSession.h
+  src/ui/PreviewController.cpp
+  src/ui/PreviewController.h
   src/ui/Theme.h
   src/ui/IconHelper.cpp
   src/ui/IconHelper.h

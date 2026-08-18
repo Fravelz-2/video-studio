@@ -1,5 +1,7 @@
 # AI providers
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## Policy
 
 **Local-first.** Cloud providers require explicit env keys and a UI badge “Cloud ASR”.

@@ -173,7 +173,6 @@ impl Engine {
         })?;
         let master_path = PathBuf::from(&master);
         let _ = self.generate_asset_thumb(asset_id, &master_path);
-        let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
         let out_dir = self.data_root.join("proxies");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{asset_id}.mp4"));
@@ -208,10 +207,11 @@ impl Engine {
                 "+faststart".into(),
                 out.to_string_lossy().into_owned(),
             ]);
-            let status = Command::new(&ffmpeg)
-                .args(&args)
-                .status()
-                .map_err(|e| EngineError::Msg(format!("ffmpeg spawn: {e}")))?;
+            let status = crate::proc::run_status({
+                let mut cmd = crate::proc::ffmpeg();
+                cmd.args(&args);
+                cmd
+            })?;
             if !status.success() {
                 let _ = std::fs::remove_file(&out);
                 last_err = format!("ffmpeg proxy failed ({encoder}): {status}");
@@ -621,7 +621,7 @@ impl Engine {
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
-        let py = clips::python_bin();
+        let py = crate::sidecars::python_bin();
         let whisper = Command::new(&py)
             .args(["-c", "import faster_whisper"])
             .output()

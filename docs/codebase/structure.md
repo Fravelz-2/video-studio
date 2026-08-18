@@ -10,18 +10,18 @@ video-studio/
     linux-studio/          # Qt 6 C++ + Rust (producto de esta rama)
       CMakeLists.txt
       Cargo.toml
-      src/ui/              # shell NLE
+      src/ui/              # shell NLE (ProjectSession JSON, PreviewController)
       src/engine/          # EngineBridge (C++ ↔ Rust)
       src/preview/         # MpvWidget (libmpv)
       crates/
         studio-domain/
         studio-db/         # SQLite local
-        studio-engine/     # engine.rs (sesión), jobs.rs (cola), ffi.rs (ABI C)
+        studio-engine/     # engine.rs, jobs.rs, pipeline.rs, ffi.rs, sidecars.rs
       include/             # studio_engine.h (C ABI)
       resources/           # QSS, iconos, Flatpak
       python/              # sidecars Whisper / OpenCV
       scripts/             # build, doctor, smokes
-  docs/                    # visión, specs, stack Linux
+  docs/                    # índice Linux (README, stack/, codebase/); resto = archivo web
   README.md
 ```
 

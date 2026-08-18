@@ -10,7 +10,6 @@
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
-#include "ui/DropZoneWidget.h"
 #include "ui/MediaLibraryPanel.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
@@ -18,6 +17,7 @@
 #include "ui/Theme.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
+#include "ui/ProjectSession.h"
 
 #include <QApplication>
 #include <QAction>
@@ -35,7 +35,6 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
@@ -71,15 +70,6 @@
 #include <QPixmap>
 #include <QSvgWidget>
 #include <QtGlobal>
-
-namespace {
-QString fmtClock(double t) {
-  t = qMax(0.0, t);
-  const int m = int(t) / 60;
-  const int sec = int(t) % 60;
-  return QStringLiteral("%1:%2").arg(m).arg(sec, 2, 10, QChar('0'));
-}
-} // namespace
 
 QWidget *MainWindow::wrapRegion(QWidget *inner, const char *edge) {
   auto *frame = new QFrame(this);
@@ -491,6 +481,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
 
   updateStatus();
+  bindPreviewController();
 }
 
 void MainWindow::setRailActive(int index) {
@@ -1321,32 +1312,9 @@ void MainWindow::onTimelinePlayhead(double /*s*/) {
   followTimelinePreview();
 }
 
-void MainWindow::onScrub(int value) {
-  if (!m_scrubbing && sender() == m_scrub && !m_scrub->isSliderDown())
-    return;
-  if (!m_preview)
-    return;
-  const double dur = m_preview->duration();
-  if (dur <= 0)
-    return;
-  m_preview->seek((value / 1000.0) * dur);
-}
+void MainWindow::onScrub(int value) { m_previewCtl.onScrub(value); }
 
-void MainWindow::onPlayPause() {
-  if (m_followingTimeline && m_timeline &&
-      m_timeline->playheadInGap(m_timeline->playhead())) {
-    const double next = m_timeline->nextClipStart(m_timeline->playhead());
-    if (next >= 0.0) {
-      m_timeline->setPlayhead(next + 1e-3);
-      followTimelinePreview();
-      if (m_preview)
-        m_preview->setPaused(false);
-      return;
-    }
-  }
-  if (m_preview)
-    m_preview->togglePause();
-}
+void MainWindow::onPlayPause() { m_previewCtl.playPause(); }
 
 void MainWindow::onSkipBack() { skipTimeline(-5.0); }
 
@@ -1375,52 +1343,7 @@ void MainWindow::pollProxies() {
   }
 }
 
-void MainWindow::onPosition(double s) {
-  if (m_scrubbing || !m_preview)
-    return;
-  const double dur = m_preview->duration();
-  if (dur > 0 && m_scrub) {
-    const int v = static_cast<int>((s / dur) * 1000.0);
-    if (v != m_scrub->value())
-      m_scrub->setValue(v);
-  }
-  if (m_followingTimeline && m_timeline) {
-    const TimelineClip *c = m_timeline->clipAtTime(m_timeline->playhead(), 0);
-    if (!c)
-      c = m_timeline->clipAtTime(m_timeline->playhead(), 2);
-    if (c) {
-      if (s >= c->sourceIn + c->duration - 0.05) {
-        const double endT = c->start + c->duration;
-        const double next = m_timeline->nextClipStart(c->start, c->track);
-        m_updatingPlayheadFromPreview = true;
-        if (next >= 0.0 && !m_preview->paused()) {
-          m_timeline->setPlayhead(next + 1e-3);
-          m_updatingPlayheadFromPreview = false;
-          followTimelinePreview();
-          m_preview->setPaused(false);
-          updateTransportClocks();
-          return;
-        }
-        m_timeline->setPlayhead(endT);
-        m_updatingPlayheadFromPreview = false;
-        if (m_preview)
-          m_preview->setPaused(true);
-        followTimelinePreview();
-        updateTransportClocks();
-        return;
-      }
-      const double tl = c->start + (s - c->sourceIn);
-      m_updatingPlayheadFromPreview = true;
-      m_timeline->setPlayhead(qBound(c->start, tl, c->start + c->duration));
-      m_updatingPlayheadFromPreview = false;
-    }
-  }
-  if (int(s) == int(m_lastShownPos) && int(dur) == int(m_lastShownDur))
-    return;
-  m_lastShownPos = s;
-  m_lastShownDur = dur;
-  updateTransportClocks();
-}
+void MainWindow::onPosition(double s) { m_previewCtl.onPosition(s); }
 
 void MainWindow::onDuration(double s) {
   if (m_pendingSourceSeek >= 0.0 && m_preview) {
@@ -1476,157 +1399,49 @@ void MainWindow::updateStatus() {
 }
 
 QString MainWindow::timelineJson() const {
-  QJsonArray clips;
+  ProjectDocument doc;
   if (m_timeline) {
-    for (const TimelineClip &c : m_timeline->clips()) {
-      QJsonObject o;
-      o.insert(QStringLiteral("id"), c.id);
-      o.insert(QStringLiteral("label"), c.label);
-      o.insert(QStringLiteral("path"), c.path);
-      o.insert(QStringLiteral("masterPath"), c.masterPath.isEmpty() ? c.path : c.masterPath);
-      o.insert(QStringLiteral("timelineStart"), c.start);
-      o.insert(QStringLiteral("sourceIn"), c.sourceIn);
-      o.insert(QStringLiteral("track"), c.track);
-      o.insert(QStringLiteral("start"), c.start);
-      o.insert(QStringLiteral("duration"), c.duration);
-      if (!c.linkedId.isEmpty())
-        o.insert(QStringLiteral("linkedId"), c.linkedId);
-      if (!c.effects.isEmpty()) {
-        QJsonArray fx;
-        for (const QString &e : c.effects)
-          fx.append(e);
-        o.insert(QStringLiteral("effects"), fx);
-      }
-      clips.append(o);
-    }
+    doc.clips = m_timeline->clips();
+    doc.tracks = m_timeline->tracks();
   }
-  QJsonArray trackArr;
-  if (m_timeline) {
-    for (const TimelineTrack &tr : m_timeline->tracks()) {
-      QJsonObject o;
-      o.insert(QStringLiteral("id"), tr.id);
-      o.insert(QStringLiteral("type"), tr.type);
-      o.insert(QStringLiteral("muted"), tr.muted);
-      o.insert(QStringLiteral("locked"), tr.locked);
-      trackArr.append(o);
-    }
-  }
-  QJsonArray els;
-  if (m_canvas) {
-    for (const CanvasElement &el : m_canvas->elements()) {
-      QJsonObject o;
-      o.insert(QStringLiteral("id"), el.id);
-      o.insert(QStringLiteral("kind"), el.kind);
-      o.insert(QStringLiteral("text"), el.text);
-      o.insert(QStringLiteral("x"), el.rect.x());
-      o.insert(QStringLiteral("y"), el.rect.y());
-      o.insert(QStringLiteral("w"), el.rect.width());
-      o.insert(QStringLiteral("h"), el.rect.height());
-      els.append(o);
-    }
-  }
-  QJsonObject root;
-  root.insert(QStringLiteral("clips"), clips);
-  root.insert(QStringLiteral("tracks"), trackArr);
-  root.insert(QStringLiteral("canvas"), els);
-  root.insert(QStringLiteral("captions"), m_side ? m_side->captionsText() : QString());
+  if (m_canvas)
+    doc.canvas = m_canvas->elements();
   if (m_side) {
-    QJsonObject mix;
-    mix.insert(QStringLiteral("voice"), m_side->voiceMix());
-    mix.insert(QStringLiteral("music"), 0);
-    root.insert(QStringLiteral("mix"), mix);
+    doc.captions = m_side->captionsText();
+    doc.voiceMix = m_side->voiceMix();
   }
-  QJsonObject look;
-  look.insert(QStringLiteral("brightness"), m_lookBrightness);
-  look.insert(QStringLiteral("contrast"), m_lookContrast);
-  look.insert(QStringLiteral("saturation"), m_lookSaturation);
-  QJsonObject composition;
-  composition.insert(QStringLiteral("look"), look);
-  root.insert(QStringLiteral("composition"), composition);
-  root.insert(QStringLiteral("ui"), uiLayoutJson());
-  return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+  doc.look.brightness = m_lookBrightness;
+  doc.look.contrast = m_lookContrast;
+  doc.look.saturation = m_lookSaturation;
+  doc.ui = uiLayoutJson();
+  return ProjectSession::encode(doc);
 }
 
 void MainWindow::restoreTimeline(const QString &json) {
-  if (json.trimmed().isEmpty() || json.trimmed() == QLatin1String("{}")) {
+  if (ProjectSession::isEmpty(json)) {
     resetEditState();
     return;
   }
-  const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
-  QVector<TimelineTrack> tracks;
-  for (const QJsonValue &v : root.value(QStringLiteral("tracks")).toArray()) {
-    const QJsonObject o = v.toObject();
-    TimelineTrack tr;
-    tr.id = o.value(QStringLiteral("id")).toInt(tracks.size());
-    tr.type = o.value(QStringLiteral("type")).toString(QStringLiteral("video"));
-    tr.muted = o.value(QStringLiteral("muted")).toBool(false);
-    tr.locked = o.value(QStringLiteral("locked")).toBool(false);
-    tracks.push_back(tr);
-  }
-  QVector<TimelineClip> clips;
-  for (const QJsonValue &v : root.value(QStringLiteral("clips")).toArray()) {
-    const QJsonObject o = v.toObject();
-    TimelineClip c;
-    c.id = o.value(QStringLiteral("id")).toString();
-    c.label = o.value(QStringLiteral("label")).toString();
-    c.path = o.value(QStringLiteral("path")).toString();
-    c.masterPath = o.value(QStringLiteral("masterPath")).toString();
-    if (c.masterPath.isEmpty())
-      c.masterPath = c.path;
-    c.track = o.value(QStringLiteral("track")).toInt();
-    if (c.track != 0 && c.track != 2)
-      continue;
-    if (o.contains(QStringLiteral("timelineStart"))) {
-      c.start = o.value(QStringLiteral("timelineStart")).toDouble();
-      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
-    } else if (o.contains(QStringLiteral("sourceIn"))) {
-      c.start = o.value(QStringLiteral("start")).toDouble();
-      c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();
-    } else {
-      c.sourceIn = o.value(QStringLiteral("start")).toDouble();
-      c.start = 0;
-    }
-    c.duration = o.value(QStringLiteral("duration")).toDouble();
-    c.linkedId = o.value(QStringLiteral("linkedId")).toString();
-    for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
-      c.effects.append(ev.toString());
-    clips.push_back(c);
-  }
-  const QJsonObject look =
-      root.value(QStringLiteral("composition")).toObject().value(QStringLiteral("look")).toObject();
-  if (!look.isEmpty()) {
-    m_lookBrightness = look.value(QStringLiteral("brightness")).toDouble(0.0);
-    m_lookContrast = look.value(QStringLiteral("contrast")).toDouble(1.0);
-    m_lookSaturation = look.value(QStringLiteral("saturation")).toDouble(1.0);
+  const ProjectDocument doc = ProjectSession::decode(json);
+  if (doc.hasLook) {
+    m_lookBrightness = doc.look.brightness;
+    m_lookContrast = doc.look.contrast;
+    m_lookSaturation = doc.look.saturation;
     if (m_inspector)
       m_inspector->setLook(m_lookBrightness, m_lookContrast, m_lookSaturation);
   }
   if (m_timeline) {
-    if (!tracks.isEmpty())
-      m_timeline->setTracks(tracks);
-    if (!clips.isEmpty())
-      m_timeline->setClips(clips);
+    if (!doc.tracks.isEmpty())
+      m_timeline->setTracks(doc.tracks);
+    if (!doc.clips.isEmpty())
+      m_timeline->setClips(doc.clips);
     m_timeline->clearEditHistory();
   }
-  restoreUiLayout(root.value(QStringLiteral("ui")).toObject());
-  QVector<CanvasElement> els;
-  for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
-    const QJsonObject o = v.toObject();
-    CanvasElement el;
-    el.id = o.value(QStringLiteral("id")).toString();
-    el.kind = o.value(QStringLiteral("kind")).toString();
-    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
-      continue;
-    el.text = o.value(QStringLiteral("text")).toString();
-    el.rect = QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
-                     o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
-    els.push_back(el);
-  }
-  if (m_canvas && !els.isEmpty())
-    m_canvas->setElements(els);
-  const QString caps = root.value(QStringLiteral("captions")).toString();
-  if (m_side && !caps.isEmpty())
-    m_side->setCaptionsText(caps);
+  restoreUiLayout(doc.ui);
+  if (m_canvas && !doc.canvas.isEmpty())
+    m_canvas->setElements(doc.canvas);
+  if (m_side && !doc.captions.isEmpty())
+    m_side->setCaptionsText(doc.captions);
   if (m_timeline) {
     for (const TimelineClip &c : m_timeline->clips())
       applyClipThumb(c.path);
@@ -1688,64 +1503,25 @@ void MainWindow::syncChrome() {
   updateUndoRedoActions();
 }
 
-void MainWindow::followTimelinePreview() {
-  if (!m_timeline || !m_preview)
-    return;
-  if (m_timeline->clips().isEmpty()) {
-    m_followingTimeline = false;
-    if (m_previewHost)
-      m_previewHost->setGapVisible(false);
-    setPreviewEmptyVisible(true);
-    if (m_transport) {
-      m_transport->setProxyBadge(QString());
-      m_transport->setCutClock(QString());
-    }
-    return;
-  }
-  m_followingTimeline = true;
-  const double t = m_timeline->playhead();
-  const TimelineClip *c = m_timeline->clipAtTime(t, 0);
-  if (!c)
-    c = m_timeline->clipAtTime(t, 2);
-  const bool gap = c == nullptr;
-  if (m_previewHost)
-    m_previewHost->setGapVisible(gap);
-  setPreviewEmptyVisible(false);
-  if (gap) {
-    if (m_preview)
-      m_preview->setPaused(true);
-    updateTransportClocks();
-    return;
-  }
-  const QString path = c->path;
-  const double src = m_timeline->mappedSourceTime(t, c->track);
-  if (path != m_previewPath) {
-    m_pendingSourceSeek = src;
-    loadPreview(path);
-  } else if (qAbs(m_preview->position() - src) > 0.12) {
-    m_preview->seek(src);
-  }
-  if (m_transport)
-    m_transport->setProxyBadge(path.contains(QStringLiteral("/proxies/"))
-                                   ? QStringLiteral("Proxy")
-                                   : QString());
-  updateTransportClocks();
-}
+void MainWindow::followTimelinePreview() { m_previewCtl.follow(); }
 
-void MainWindow::skipTimeline(double seconds) {
-  if (!m_timeline)
-    return;
-  m_followingTimeline = true;
-  double t = m_timeline->playhead() + seconds;
-  if (t < 0.0)
-    t = 0.0;
-  if (seconds == 0.0 && m_timeline->playheadInGap(m_timeline->playhead())) {
-    const double next = m_timeline->nextClipStart(m_timeline->playhead());
-    if (next >= 0.0)
-      t = next + 1e-3;
-  }
-  m_timeline->setPlayhead(t);
-  followTimelinePreview();
+void MainWindow::skipTimeline(double seconds) { m_previewCtl.skip(seconds); }
+
+void MainWindow::bindPreviewController() {
+  m_previewCtl.timeline = m_timeline;
+  m_previewCtl.preview = m_preview;
+  m_previewCtl.host = m_previewHost;
+  m_previewCtl.transport = m_transport;
+  m_previewCtl.scrub = m_scrub;
+  m_previewCtl.previewPath = &m_previewPath;
+  m_previewCtl.following = &m_followingTimeline;
+  m_previewCtl.updatingPlayhead = &m_updatingPlayheadFromPreview;
+  m_previewCtl.scrubbing = &m_scrubbing;
+  m_previewCtl.pendingSeek = &m_pendingSourceSeek;
+  m_previewCtl.lastShownPos = &m_lastShownPos;
+  m_previewCtl.lastShownDur = &m_lastShownDur;
+  m_previewCtl.loadFile = [this](const QString &path) { loadPreview(path); };
+  m_previewCtl.setEmpty = [this](bool on) { setPreviewEmptyVisible(on); };
 }
 
 void MainWindow::loadSidecarsAsync() {
@@ -1796,22 +1572,7 @@ void MainWindow::persistSplitters() {
     settings.setValue(QStringLiteral("ui/vertical"), m_verticalSplit->saveState());
 }
 
-void MainWindow::updateTransportClocks() {
-  if (!m_transport)
-    return;
-  const double srcPos = m_preview ? m_preview->position() : 0.0;
-  const double srcDur = m_preview ? m_preview->duration() : 0.0;
-  m_transport->setSourceClock(
-      QStringLiteral("Fuente %1 / %2").arg(fmtClock(srcPos), fmtClock(srcDur)));
-  if (m_timeline && m_followingTimeline) {
-    m_transport->setCutClock(
-        QStringLiteral("Corte %1 / %2")
-            .arg(fmtClock(m_timeline->concatTimeAt(m_timeline->playhead())),
-                 fmtClock(m_timeline->concatDuration())));
-  } else {
-    m_transport->setCutClock(QString());
-  }
-}
+void MainWindow::updateTransportClocks() { m_previewCtl.updateClocks(); }
 
 void MainWindow::applyClipThumb(const QString &mediaPath) {
   if (!m_timeline || mediaPath.isEmpty())

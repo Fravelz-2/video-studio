@@ -1,5 +1,7 @@
 # Product vision
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## Promise
 
 **Video Studio** turns raw recordings into publish-ready videos with minimal clicks. Automation is the default path; the timeline is there when you need taste and precision.

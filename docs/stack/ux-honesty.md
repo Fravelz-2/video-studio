@@ -1,6 +1,6 @@
-# Linux Studio UX honesty — design (2026-08-18)
+# Linux Studio UX honesty
 
-Delta sobre [2026-08-17-linux-studio-ux-design.md](../superpowers/specs/2026-08-17-linux-studio-ux-design.md). El working tree ya cumple Fase 0 del spec anterior (rail 4, Captura sin panel duplicado, trim `sourceIn`, drop real). Esta pasada cierra **chrome que miente**.
+Contrato de producto del chrome Qt: una affordance = un comportamiento del engine. Tokens y layout en código: `apps/linux-studio/src/ui/Theme.h` + `resources/theme.qss`. Build / SLA / preview backend: [linux-native.md](linux-native.md).
 
 ## Goal
 
@@ -22,7 +22,7 @@ Una affordance = un comportamiento del engine. Preview = un archivo mpv. Export 
 
 ## Tokens / chrome
 
-Zinc `#0b0b0e` / `#141418` / `#1c1c22`. Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. Rail 72 px. Timeline por defecto 240 px. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`.
+Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 240, zinc `#0b0b0e` / `#141418` / `#1c1c22`). Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`.
 
 ## Source-follow (preview)
 

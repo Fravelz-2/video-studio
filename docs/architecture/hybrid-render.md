@@ -1,5 +1,7 @@
 # Hybrid render
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 ## Preview (client)
 
 **Purpose:** Scrubbing, cut decisions, caption placement, property keyframes — interactive and approximate.

@@ -1,0 +1,39 @@
+#pragma once
+
+#include <QString>
+#include <functional>
+
+class TimelineWidget;
+class MpvWidget;
+class PreviewHost;
+class TransportBar;
+class QSlider;
+
+/// Playback / source-follow helper. State stays on MainWindow; this owns the logic.
+class PreviewController {
+public:
+  TimelineWidget *timeline = nullptr;
+  MpvWidget *preview = nullptr;
+  PreviewHost *host = nullptr;
+  TransportBar *transport = nullptr;
+  QSlider *scrub = nullptr;
+
+  QString *previewPath = nullptr;
+  bool *following = nullptr;
+  bool *updatingPlayhead = nullptr;
+  bool *scrubbing = nullptr;
+  double *pendingSeek = nullptr;
+  double *lastShownPos = nullptr;
+  double *lastShownDur = nullptr;
+
+  std::function<void(const QString &path)> loadFile;
+  std::function<void(bool)> setEmpty;
+  std::function<void()> onClocks;
+
+  void follow();
+  void skip(double seconds);
+  void playPause();
+  void onScrub(int value);
+  void onPosition(double s);
+  void updateClocks();
+};

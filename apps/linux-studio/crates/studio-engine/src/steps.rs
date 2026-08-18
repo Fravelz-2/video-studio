@@ -2,8 +2,7 @@
 
 use crate::encode;
 use crate::EngineError;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 #[derive(Debug, Clone)]
 pub struct KeepRange {
@@ -11,17 +10,10 @@ pub struct KeepRange {
     pub end: f64,
 }
 
-fn ffmpeg_bin() -> String {
-    std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into())
-}
-
-fn ffprobe_bin() -> String {
-    std::env::var("FFPROBE_PATH").unwrap_or_else(|_| "ffprobe".into())
-}
-
 pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
-    let out = Command::new(ffprobe_bin())
-        .args([
+    let out = crate::proc::run({
+        let mut cmd = crate::proc::ffprobe();
+        cmd.args([
             "-v",
             "quiet",
             "-print_format",
@@ -29,9 +21,9 @@ pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
             "-show_format",
             "-show_streams",
             path.to_str().unwrap_or(""),
-        ])
-        .output()
-        .map_err(|e| EngineError::Msg(format!("ffprobe: {e}")))?;
+        ]);
+        cmd
+    })?;
     if !out.status.success() {
         return Err(EngineError::Msg("ffprobe failed".into()));
     }
@@ -39,8 +31,9 @@ pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
 }
 
 pub fn duration_sec(path: &Path) -> Result<f64, EngineError> {
-    let out = Command::new(ffprobe_bin())
-        .args([
+    let out = crate::proc::run({
+        let mut cmd = crate::proc::ffprobe();
+        cmd.args([
             "-v",
             "error",
             "-show_entries",
@@ -48,9 +41,9 @@ pub fn duration_sec(path: &Path) -> Result<f64, EngineError> {
             "-of",
             "default=noprint_wrappers=1:nokey=1",
             path.to_str().unwrap_or(""),
-        ])
-        .output()
-        .map_err(|e| EngineError::Msg(format!("ffprobe: {e}")))?;
+        ]);
+        cmd
+    })?;
     let s = String::from_utf8_lossy(&out.stdout);
     s.trim()
         .parse::<f64>()
@@ -65,8 +58,9 @@ pub fn detect_keep_ranges(
 ) -> Result<Vec<KeepRange>, EngineError> {
     let min_silence_sec = min_silence_ms as f64 / 1000.0;
     let pad_sec = pad_ms as f64 / 1000.0;
-    let out = Command::new(ffmpeg_bin())
-        .args([
+    let out = crate::proc::run({
+        let mut cmd = crate::proc::ffmpeg();
+        cmd.args([
             "-hide_banner",
             "-i",
             input.to_str().unwrap_or(""),
@@ -75,9 +69,9 @@ pub fn detect_keep_ranges(
             "-f",
             "null",
             "-",
-        ])
-        .output()
-        .map_err(|e| EngineError::Msg(format!("ffmpeg: {e}")))?;
+        ]);
+        cmd
+    })?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let duration = duration_sec(input)?;
 
@@ -163,17 +157,18 @@ pub fn apply_silence_cut(
     }
     // Simple path: if single full range, remux/copy.
     if keep.len() == 1 && keep[0].start <= 0.05 {
-        let status = Command::new(ffmpeg_bin())
-            .args([
+        let status = crate::proc::run_status({
+            let mut cmd = crate::proc::ffmpeg();
+            cmd.args([
                 "-y",
                 "-i",
                 input.to_str().unwrap_or(""),
                 "-c",
                 "copy",
                 output.to_str().unwrap_or(""),
-            ])
-            .status()
-            .map_err(|e| EngineError::Msg(e.to_string()))?;
+            ]);
+            cmd
+        })?;
         if !status.success() {
             return Err(EngineError::Msg("copy failed".into()));
         }
@@ -192,8 +187,9 @@ pub fn apply_silence_cut(
     }
     filter.push_str(&format!("{concats}concat=n={}:v=0:a=1[aout]", keep.len()));
 
-    let status = Command::new(ffmpeg_bin())
-        .args([
+    let status = crate::proc::run_status({
+        let mut cmd = crate::proc::ffmpeg();
+        cmd.args([
             "-y",
             "-i",
             input.to_str().unwrap_or(""),
@@ -206,9 +202,9 @@ pub fn apply_silence_cut(
             "-b:a",
             "128k",
             output.to_str().unwrap_or(""),
-        ])
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
+        ]);
+        cmd
+    })?;
     if !status.success() {
         return Err(EngineError::Msg("silence-cut ffmpeg failed".into()));
     }
@@ -220,15 +216,13 @@ pub fn transcribe_sidecar(
     language: &str,
     script_path: &Path,
 ) -> Result<serde_json::Value, EngineError> {
-    let py = crate::clips::python_bin();
-    let mut cmd = Command::new(py);
+    let py = crate::sidecars::python_bin();
+    let mut cmd = crate::proc::command(py.to_string_lossy());
     cmd.arg(script_path).arg(media);
     if !language.is_empty() && language != "auto" {
         cmd.args(["--language", language]);
     }
-    let out = cmd
-        .output()
-        .map_err(|e| EngineError::Msg(format!("whisper spawn: {e}")))?;
+    let out = crate::proc::run(cmd).map_err(|e| EngineError::Msg(format!("whisper spawn: {e}")))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
@@ -276,13 +270,15 @@ pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), En
     }
     // If copy fails on audio-only, fallback below.
     args.push(output.to_string_lossy().into_owned());
-    let status = Command::new(ffmpeg_bin())
-        .args(&args)
-        .status()
-        .map_err(|e| EngineError::Msg(e.to_string()))?;
+    let status = crate::proc::run_status({
+        let mut cmd = crate::proc::ffmpeg();
+        cmd.args(&args);
+        cmd
+    })?;
     if !status.success() {
-        let status2 = Command::new(ffmpeg_bin())
-            .args([
+        let status2 = crate::proc::run_status({
+            let mut cmd = crate::proc::ffmpeg();
+            cmd.args([
                 "-y",
                 "-i",
                 input.to_str().unwrap_or(""),
@@ -291,14 +287,13 @@ pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), En
                 "-b:a",
                 "128k",
                 output.to_str().unwrap_or(""),
-            ])
-            .status()
-            .map_err(|e| EngineError::Msg(e.to_string()))?;
+            ]);
+            cmd
+        })?;
         if !status2.success() {
             return Err(EngineError::Msg("export failed".into()));
         }
     }
-    let _ = PathBuf::from(".");
     Ok(())
 }
 

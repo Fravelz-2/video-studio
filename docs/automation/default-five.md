@@ -1,5 +1,7 @@
 # Default five (MVP automation)
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 The first automation slice users feel. Implemented across P2–P4; specified here as the **minimum delightful Automate path**.
 
 ## The five tasks

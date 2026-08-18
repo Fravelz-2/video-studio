@@ -1,5 +1,7 @@
 # Video Studio MCP
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Local MCP server (`apps/mcp`) that wraps the existing HTTP API. Same token as n8n. Not a second backend.
 
 **Do not deploy this on Vercel.** Jobs need `pnpm worker` (local or Railway). Same rule as [n8n maestros](n8n-maestros-stack.md).

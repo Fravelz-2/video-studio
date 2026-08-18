@@ -1,5 +1,7 @@
 # AI capabilities (ideal)
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 | Capability | Inputs | Outputs | Primary phase |
 | --- | --- | --- | --- |
 | Scene detect | video | markers / cut points | P7 |

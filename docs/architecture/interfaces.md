@@ -1,5 +1,7 @@
 # Canonical TypeScript interfaces
 
+> **Historical (web stack on `main`).** Do not follow this document on `feat/linux-native-studio`. Native studio: `docs/stack/linux-native.md` and `docs/stack/ux-honesty.md`.
+
 Source of truth for runtime types: `packages/core`. This doc mirrors the contracts; if they diverge, **code wins after updating this file in the same PR**.
 
 ```ts

@@ -7,7 +7,9 @@ mod engine;
 mod ffi;
 mod jobs;
 mod paths;
+mod pipeline;
 mod proc;
+mod sidecars;
 mod steps;
 
 use thiserror::Error;
@@ -300,6 +302,37 @@ mod tests {
             .and_then(|s| s.as_str())
             .unwrap_or("");
         assert!(!out.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unknown_step_fails_job() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-unknown-step-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("u").unwrap();
+        let src = dir.join("src.bin");
+        std::fs::write(&src, b"x").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
+        let job = uuid::Uuid::new_v4().to_string();
+        let payload = serde_json::json!({
+            "asset_id": asset.id,
+            "language": "auto",
+            "steps": ["nope"],
+        });
+        eng.with_db(|db| {
+            db.insert_job(&job, &p.id, "silence-only", &payload.to_string())?;
+            db.insert_job_steps(&job, &["nope"])?;
+            Ok(())
+        })
+        .unwrap();
+        let done = eng.process_one_job().unwrap();
+        assert_eq!(done.as_deref(), Some(job.as_str()));
+        let (status, _) = eng.job_status(&job).unwrap().unwrap();
+        assert_eq!(status, "failed");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

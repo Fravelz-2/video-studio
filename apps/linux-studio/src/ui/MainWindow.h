@@ -1,11 +1,13 @@
 #pragma once
 
+#include "ui/PreviewController.h"
+
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
-class QListWidget;
 class QLabel;
 class QSlider;
 class QTimer;
@@ -14,7 +16,6 @@ class QSplitter;
 class QPushButton;
 class QAction;
 class QWidget;
-class QProcess;
 class MpvWidget;
 class AutomatePanel;
 class TimelineWidget;
@@ -106,6 +107,7 @@ private:
   void followTimelinePreview();
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
+  void bindPreviewController();
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
@@ -159,4 +161,5 @@ private:
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
   bool m_updatingPlayheadFromPreview = false;
+  PreviewController m_previewCtl;
 };

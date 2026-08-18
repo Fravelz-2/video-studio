@@ -13,7 +13,7 @@ chmod +x scripts/build-release.sh
 ./build-release/video-studio
 ```
 
-Dependencias (Arch): `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg`. Detalle: [`docs/stack/linux-native.md`](docs/stack/linux-native.md).
+Dependencias (Arch): `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg mpv pkgconf`. Detalle: [`docs/stack/linux-native.md`](docs/stack/linux-native.md).
 
 Datos: `~/.local/share/video-studio/`  
 Logs de jobs: `~/.local/state/video-studio/jobs.jsonl`

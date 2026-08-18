@@ -397,7 +397,7 @@ fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
     ));
     extract_thumbnail(input, 1.0, &tmp)?;
     let script = face_sidecar_path();
-    let py = python_bin();
+    let py = crate::sidecars::python_bin();
     let out = Command::new(py)
         .arg(&script)
         .arg(&tmp)
@@ -413,50 +413,7 @@ fn detect_face_x(input: &Path) -> Result<f64, EngineError> {
 }
 
 fn face_sidecar_path() -> PathBuf {
-    sidecar_script_path("STUDIO_FACE_PY", "detect_face.py")
-}
-
-/// Python for sidecars: PYTHON_BIN, then venv under ~/.local/share/video-studio.
-pub fn python_bin() -> PathBuf {
-    if let Ok(p) = std::env::var("PYTHON_BIN") {
-        return PathBuf::from(p);
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let venv = PathBuf::from(home).join(".local/share/video-studio/venv/bin/python3");
-        if venv.is_file() {
-            return venv;
-        }
-    }
-    PathBuf::from("python3")
-}
-
-pub fn sidecar_script_path(env_key: &str, filename: &str) -> PathBuf {
-    if let Ok(p) = std::env::var(env_key) {
-        return PathBuf::from(p);
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let user = PathBuf::from(home)
-            .join(".local/share/video-studio/python")
-            .join(filename);
-        if user.is_file() {
-            return user;
-        }
-    }
-    let candidates = [
-        PathBuf::from("python").join(filename),
-        PathBuf::from("apps/linux-studio/python").join(filename),
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../python")
-            .join(filename),
-        PathBuf::from("/usr/local/share/video-studio/python").join(filename),
-        PathBuf::from("/usr/share/video-studio/python").join(filename),
-    ];
-    for c in candidates {
-        if c.is_file() {
-            return c;
-        }
-    }
-    PathBuf::from("python").join(filename)
+    crate::sidecars::face_script()
 }
 
 pub fn write_copy_json(words_json: &str, out: &Path) -> Result<(), EngineError> {
