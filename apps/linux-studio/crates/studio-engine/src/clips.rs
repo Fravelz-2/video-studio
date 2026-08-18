@@ -33,7 +33,29 @@ pub fn export_clip(
     output: &Path,
     extra_vf: Option<&str>,
 ) -> Result<(), EngineError> {
+    let vf_on = extra_vf.map(|s| !s.is_empty()).unwrap_or(false);
     let dur = (end - start).max(0.1);
+    if !vf_on {
+        let mut copy = crate::proc::command(ffmpeg());
+        copy.args([
+            "-y",
+            "-ss",
+            &format!("{start:.3}"),
+            "-i",
+            input.to_str().unwrap_or(""),
+            "-t",
+            &format!("{dur:.3}"),
+            "-c",
+            "copy",
+            "-avoid_negative_ts",
+            "make_zero",
+            output.to_str().unwrap_or(""),
+        ]);
+        if crate::proc::run_status(copy).map(|s| s.success()).unwrap_or(false) {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(output);
+    }
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args([
         "-y",

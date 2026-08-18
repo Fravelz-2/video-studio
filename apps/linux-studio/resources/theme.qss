@@ -4,7 +4,12 @@
   font-family: "Inter", system-ui, sans-serif;
 }
 
-QMainWindow, QDialog, QWidget, QMessageBox {
+/* Wrappers stay transparent so each StudioRegion is a single surface. */
+QWidget {
+  color: {{fg}};
+  background-color: transparent;
+}
+QMainWindow, QDialog, QMessageBox {
   background-color: {{bg}};
   color: {{fg}};
 }
@@ -61,11 +66,14 @@ QFrame#StudioRail {
   border-right: 1px solid {{border}};
   border-radius: 0;
 }
-QScrollArea#RailModulesScroll {
+QScrollArea {
   background: transparent;
   border: none;
 }
-QScrollArea#RailModulesScroll > QWidget > QWidget {
+QScrollArea > QWidget > QWidget {
+  background: transparent;
+}
+QStackedWidget, QSplitter, QTabWidget {
   background: transparent;
 }
 
@@ -172,17 +180,26 @@ QListWidget, QTreeWidget, QTableWidget {
   padding: 2px;
 }
 QListWidget::item {
+  border: none;
   border-radius: 4px;
   padding: 6px;
   margin: 1px;
 }
 QListWidget::item:selected { background: {{accentSoft}}; }
 QListWidget::item:hover { background: {{elevated}}; }
+QListWidget#AssetGrid::item,
+QListWidget#AssetGrid::item:selected,
+QListWidget#AssetGrid::item:hover {
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
 
 QTabWidget::pane {
   border: none;
   border-top: 1px solid {{border}};
-  background: {{panel}};
+  background: transparent;
   top: 0;
 }
 QTabBar::tab {
@@ -282,8 +299,7 @@ QCheckBox::indicator:checked { background: {{accent}}; border-color: {{accent}};
 QRadioButton { color: {{fg}}; spacing: 8px; }
 QGroupBox {
   color: {{fg}};
-  border: 1px solid {{border}};
-  border-radius: 6px;
+  border: none;
   margin-top: 10px;
   padding-top: 8px;
 }
@@ -302,7 +318,7 @@ QLabel#SectionTitle {
 QFrame#DropZone {
   border: 1px dashed {{border}};
   border-radius: 8px;
-  background: rgba(28, 28, 34, 0.4);
+  background: transparent;
 }
 QFrame#DropZone[empty="true"] { min-height: 140px; }
 QFrame#DropZone[empty="true"][hover="true"] {
@@ -312,23 +328,13 @@ QFrame#DropZone[empty="true"][hover="true"] {
 }
 QFrame#DropZone[compact="true"] { min-height: 40px; max-height: 48px; }
 QFrame#DropZone[compact="true"][hover="true"] { border-color: {{accent}}; color: {{accent}}; }
-QListWidget#AssetGrid {
-  padding: 2px;
-}
-QListWidget#AssetGrid::item {
-  padding: 0;
-  margin: 0;
-  border: none;
-  background: transparent;
-}
-QListWidget#AssetGrid::item:selected,
-QListWidget#AssetGrid::item:hover {
-  background: transparent;
-}
 QFrame#MediaAssetRow {
-  background: {{elevated}};
-  border: 1px solid {{border}};
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 8px;
+}
+QFrame#MediaAssetRow:hover {
+  background: {{elevated}};
 }
 QFrame#MediaAssetRow[selected="true"] {
   background: {{accentSoft}};
@@ -341,7 +347,7 @@ QLabel#MediaAssetThumb {
 QFrame#DropZone[hover="true"] { border-color: {{accent}}; }
 QFrame#JobCard {
   background: {{elevated}};
-  border: 1px solid {{border}};
+  border: none;
   border-radius: 6px;
 }
 QWidget#TransportBar {
@@ -367,10 +373,13 @@ QToolButton#ToolToggle:checked {
   border-color: {{accentSoft}};
 }
 QToolButton#ToolToggle {
-  background: {{elevated}};
-  border: 1px solid {{border}};
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 6px;
   padding: 4px;
+}
+QToolButton#ToolToggle:hover {
+  background: {{elevated}};
 }
 
 QPushButton,

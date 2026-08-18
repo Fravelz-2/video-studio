@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QWidget>
 
 class CapturePanel;
@@ -25,6 +26,8 @@ public:
   void switchToCaptureTab();
   void selectAsset(const QString &id);
   QString currentAssetId() const;
+  QString assetName(const QString &id) const;
+  QString assetMasterPath(const QString &id) const;
 
 signals:
   void importRequested();
@@ -61,4 +64,9 @@ private:
   CapturePanel *m_capture = nullptr;
   QString m_filter;
   int m_proxyPending = 0;
+  QString m_lastAssetsJson;
+  QString m_lastFilter;
+  int m_lastProxyPending = -1;
+  QHash<QString, QString> m_assetNames;
+  QHash<QString, QString> m_assetMasters;
 };

@@ -136,6 +136,14 @@ QString MediaLibraryPanel::currentAssetId() const {
   return item ? item->data(Qt::UserRole).toString() : QString();
 }
 
+QString MediaLibraryPanel::assetName(const QString &id) const {
+  return m_assetNames.value(id, id);
+}
+
+QString MediaLibraryPanel::assetMasterPath(const QString &id) const {
+  return m_assetMasters.value(id);
+}
+
 void MediaLibraryPanel::switchToProjectTab() { m_tabs->setCurrentWidget(m_projectPage); }
 
 void MediaLibraryPanel::switchToCaptureTab() {
@@ -182,9 +190,24 @@ QString MediaLibraryPanel::formatBytes(qint64 bytes) {
 
 void MediaLibraryPanel::refreshAssets() {
   const QString json = EngineBridge::listAssetsJson();
+  if (json == m_lastAssetsJson && m_filter == m_lastFilter && m_proxyPending == m_lastProxyPending)
+    return;
+  m_lastAssetsJson = json;
+  m_lastFilter = m_filter;
+  m_lastProxyPending = m_proxyPending;
+
   const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
   const QString cur = currentAssetId();
   const QString q = m_filter.trimmed().toLower();
+
+  m_assetNames.clear();
+  m_assetMasters.clear();
+  for (const QJsonValue &v : arr) {
+    const QJsonObject o = v.toObject();
+    const QString id = o.value(QStringLiteral("id")).toString();
+    m_assetNames.insert(id, o.value(QStringLiteral("original_name")).toString());
+    m_assetMasters.insert(id, o.value(QStringLiteral("master_path")).toString());
+  }
 
   QSignalBlocker blocker(m_assets);
   m_assets->clear();

@@ -63,6 +63,7 @@ private:
   QString m_assetId;
   QString m_activeJobId;
   QString m_reviewFingerprint;
+  QString m_lastJobsJson;
   DropZoneWidget *m_dropZone = nullptr;
   QLabel *m_assetLabel = nullptr;
   QLabel *m_empty = nullptr;

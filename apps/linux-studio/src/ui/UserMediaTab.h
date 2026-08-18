@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/LibraryScanner.h"
+
 #include <QWidget>
 
 class QLabel;
@@ -17,9 +19,11 @@ signals:
 
 private:
   void rebuild();
+  void applyScan(quint64 gen, const QVector<LibraryItem> &items, const QString &root);
 
   QLabel *m_source = nullptr;
   QLabel *m_tip = nullptr;
   QWidget *m_body = nullptr;
   QVBoxLayout *m_bodyLay = nullptr;
+  quint64 m_scanGen = 0;
 };

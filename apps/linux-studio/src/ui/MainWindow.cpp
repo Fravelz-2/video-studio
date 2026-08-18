@@ -81,7 +81,7 @@ QWidget *MainWindow::wrapRegion(QWidget *inner, const char *edge) {
   auto *lay = new QVBoxLayout(frame);
   lay->setContentsMargins(vs::theme::regionPad, vs::theme::regionPad, vs::theme::regionPad,
                           vs::theme::regionPad);
-  lay->setSpacing(6);
+  lay->setSpacing(0);
   lay->addWidget(inner);
   return frame;
 }
@@ -216,7 +216,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   auto *previewInner = new QWidget;
   auto *prevLay = new QVBoxLayout(previewInner);
-  prevLay->setContentsMargins(4, 4, 4, 0);
+  prevLay->setContentsMargins(0, 0, 0, 0);
   prevLay->setSpacing(0);
   m_previewHost = new PreviewHost(previewInner);
   m_preview = m_previewHost->player();
@@ -1295,15 +1295,7 @@ void MainWindow::onAssetActivated(const QString &id) {
   m_followingTimeline = false;
   if (m_previewHost)
     m_previewHost->setGapVisible(false);
-  QString name = id;
-  for (const QJsonValue &v :
-       QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
-    const QJsonObject o = v.toObject();
-    if (o.value(QStringLiteral("id")).toString() == id) {
-      name = o.value(QStringLiteral("original_name")).toString();
-      break;
-    }
-  }
+  const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
   if (m_automate)
     m_automate->setSelectedAssetId(id, name);
   loadPreview(EngineBridge::scrubPath(id));
@@ -1315,19 +1307,10 @@ void MainWindow::onAssetDoubleClicked(const QString &id) {
   const QString previewPath = EngineBridge::scrubPath(id);
   if (previewPath.isEmpty())
     return;
-  const QString json = EngineBridge::listAssetsJson();
-  QString label = id;
-  QString masterPath = previewPath;
-  for (const QJsonValue &v : QJsonDocument::fromJson(json.toUtf8()).array()) {
-    const QJsonObject o = v.toObject();
-    if (o.value(QStringLiteral("id")).toString() == id) {
-      label = o.value(QStringLiteral("original_name")).toString();
-      const QString mp = o.value(QStringLiteral("master_path")).toString();
-      if (!mp.isEmpty())
-        masterPath = mp;
-      break;
-    }
-  }
+  QString label = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
+  QString masterPath = m_mediaLibrary ? m_mediaLibrary->assetMasterPath(id) : previewPath;
+  if (masterPath.isEmpty())
+    masterPath = previewPath;
   addPathToTimeline(previewPath, label, masterPath);
 }
 

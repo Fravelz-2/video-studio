@@ -2,12 +2,19 @@
 
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
+
+static HW_ENCODER: OnceLock<String> = OnceLock::new();
 
 pub fn vaapi_device() -> String {
     std::env::var("VAAPI_DEVICE").unwrap_or_else(|_| "/dev/dri/renderD128".into())
 }
 
 pub fn detect_hw_encoder() -> String {
+    HW_ENCODER.get_or_init(detect_hw_encoder_uncached).clone()
+}
+
+fn detect_hw_encoder_uncached() -> String {
     let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
     let out = Command::new(&ffmpeg)
         .args(["-hide_banner", "-encoders"])

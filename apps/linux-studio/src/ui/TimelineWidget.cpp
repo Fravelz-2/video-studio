@@ -896,20 +896,28 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
 
 void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
   updateCursorFromPos(event->pos());
+  QString tipKey;
+  QString tip;
   if (event->pos().x() < vs::theme::trackLabelW) {
     const int row = headerRowAtY(event->pos().y());
     if (row >= 0 && row < m_tracks.size()) {
       if (muteBtnRect(row).contains(event->pos())) {
-        QToolTip::showText(event->globalPosition().toPoint(),
-                           m_tracks[row].id == 0
-                               ? QStringLiteral("Silencia el audio de esta pista; el vídeo se exporta igual.")
-                               : QStringLiteral("No mezclar extras de audio en preview ni export."),
-                           this);
+        tipKey = QStringLiteral("m%1").arg(row);
+        tip = m_tracks[row].id == 0
+                  ? QStringLiteral("Silencia el audio de esta pista; el vídeo se exporta igual.")
+                  : QStringLiteral("No mezclar extras de audio en preview ni export.");
       } else if (lockBtnRect(row).contains(event->pos())) {
-        QToolTip::showText(event->globalPosition().toPoint(),
-                           QStringLiteral("Pista bloqueada"), this);
+        tipKey = QStringLiteral("l%1").arg(row);
+        tip = QStringLiteral("Pista bloqueada");
       }
     }
+  }
+  if (tipKey != m_headerTipKey) {
+    m_headerTipKey = tipKey;
+    if (tip.isEmpty())
+      QToolTip::hideText();
+    else
+      QToolTip::showText(event->globalPosition().toPoint(), tip, this);
   }
   TimelineClip *hover = nullptr;
   hitTestDetailed(event->pos(), &hover);
@@ -948,11 +956,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
           o.start = newStart;
       }
     }
-    emit clipsChanged();
     update();
     return;
   }
   if (m_dragMode == DragMode::TrimLeft) {
+    m_dragMoved = true;
     const double end = m_trimOrigStart + m_trimOrigDuration;
     const double delta = t - m_dragOrigin;
     double ns = qMin(m_trimOrigStart + delta, end - 0.05);
@@ -971,11 +979,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       }
     }
     m_snapGuide = start;
-    emit clipsChanged();
     update();
     return;
   }
   if (m_dragMode == DragMode::TrimRight) {
+    m_dragMoved = true;
     double duration = qMax(0.05, t - m_trimOrigStart);
     for (TimelineClip &c : m_clips) {
       if (c.id == m_dragId || (!m_trimLinkedId.isEmpty() && c.id == m_trimLinkedId)) {
@@ -986,20 +994,28 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       }
     }
     m_snapGuide = m_trimOrigStart + duration;
-    emit clipsChanged();
     update();
   }
 }
 
 void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
+  const bool emitClips = m_dragMoved && (m_dragMode == DragMode::ClipMove ||
+                                         m_dragMode == DragMode::TrimLeft ||
+                                         m_dragMode == DragMode::TrimRight);
   m_dragMode = DragMode::None;
   m_dragId.clear();
   m_snapGuide = -1;
   m_dragMoved = false;
+  if (emitClips)
+    emit clipsChanged();
   update();
 }
 
-void TimelineWidget::leaveEvent(QEvent *) { setCursor(Qt::ArrowCursor); }
+void TimelineWidget::leaveEvent(QEvent *) {
+  m_headerTipKey.clear();
+  QToolTip::hideText();
+  setCursor(Qt::ArrowCursor);
+}
 
 void TimelineWidget::dragEnterEvent(QDragEnterEvent *event) {
   if (event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset")))

@@ -27,7 +27,7 @@ inline QColor trackBg() { return QColor("#1c1c22"); }
 inline QColor rulerTick() { return QColor("#5a5a66"); }
 inline QColor gapHatch() { return QColor("#2a2a32"); }
 
-constexpr int regionPad = 8;
+constexpr int regionPad = 0;
 constexpr int chromePadX = 16;
 constexpr int chromePadY = 10;
 constexpr int railWidth = 72;

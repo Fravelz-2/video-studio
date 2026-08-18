@@ -1,6 +1,7 @@
 #include "ui/IconHelper.h"
 
 #include <QFile>
+#include <QHash>
 #include <QPainter>
 #include <QSvgRenderer>
 
@@ -17,6 +18,12 @@ static QByteArray svgWithColor(const QString &resourcePath, const QColor &color)
 }
 
 QPixmap tintedPixmap(const QString &resourcePath, const QColor &color, int size) {
+  static QHash<QString, QPixmap> cache;
+  const QString key = QStringLiteral("%1|%2|%3")
+                          .arg(resourcePath, color.name(QColor::HexRgb))
+                          .arg(size);
+  if (const auto it = cache.constFind(key); it != cache.cend())
+    return *it;
   const QByteArray svg = svgWithColor(resourcePath, color);
   QSvgRenderer renderer(svg);
   QPixmap pm(size, size);
@@ -25,6 +32,7 @@ QPixmap tintedPixmap(const QString &resourcePath, const QColor &color, int size)
     QPainter p(&pm);
     renderer.render(&p, QRectF(0, 0, size, size));
   }
+  cache.insert(key, pm);
   return pm;
 }
 

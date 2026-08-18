@@ -167,6 +167,7 @@ private:
   QString m_hoverId;
   double m_snapGuide = -1;
   bool m_dragMoved = false;
+  QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;
   QHash<QString, QPixmap> m_thumbs;
 };

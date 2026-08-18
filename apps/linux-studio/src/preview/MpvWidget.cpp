@@ -40,8 +40,8 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_set_option_string(m_mpv, "framedrop", "vo");
   mpv_set_option_string(m_mpv, "video-sync", "audio");
   mpv_set_option_string(m_mpv, "interpolation", "no");
-  mpv_set_option_string(m_mpv, "hr-seek", "yes");
-  mpv_set_option_string(m_mpv, "demuxer-max-bytes", "268435456");
+  mpv_set_option_string(m_mpv, "hr-seek", "no");
+  mpv_set_option_string(m_mpv, "demuxer-max-bytes", "67108864");
   mpv_set_option_string(m_mpv, "pause", "yes");
   if (mpv_initialize(m_mpv) < 0) {
     mpv_terminate_destroy(m_mpv);
@@ -129,6 +129,8 @@ void MpvWidget::handleMpvEvents() {
 void MpvWidget::loadFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
+  const bool proxy = path.contains(QLatin1String("/proxies/"));
+  mpv_set_property_string(m_mpv, "hr-seek", proxy ? "yes" : "no");
   const QByteArray utf8 = path.toUtf8();
   const char *cmd[] = {"loadfile", utf8.constData(), nullptr};
   mpv_command_async(m_mpv, 0, cmd);

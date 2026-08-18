@@ -589,6 +589,9 @@ void AutomatePanel::onExportSelected() {
 
 void AutomatePanel::refreshJobs() {
   const QString json = EngineBridge::listJobsJson();
+  if (json == m_lastJobsJson)
+    return;
+  m_lastJobsJson = json;
   const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
   QString cur =
       m_jobs->currentItem() ? m_jobs->currentItem()->data(Qt::UserRole).toString() : QString();
