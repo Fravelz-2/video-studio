@@ -3,7 +3,7 @@
 ## Goal
 
 Native Linux NLE + Automate for **this** machine: max scrub/export performance, fully offline.
-Web stack (`apps/web`) stays on `main`; this lives on `feat/linux-native-studio`.
+Web stack (`apps/web`) stays on `main` and is not present on this branch.
 
 ## Stack (fixed)
 

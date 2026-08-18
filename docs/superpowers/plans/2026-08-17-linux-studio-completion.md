@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Rama activa: **`feat/linux-native-studio`** — no mezclar en `main` ni tocar `apps/web/` salvo petición explícita.
+- Rama activa: **`feat/linux-native-studio`** — no mezclar en `main`. Esta rama ya no contiene `apps/web/`.
 - Qt **dynamic link** (LGPL); Flatpak usa runtime KDE/Qt.
 - Import: hardlink → symlink → copy (nunca copia silenciosa multi‑GB).
 - Preview scrub usa **proxy ~540p**; masters 4K no en scrub.

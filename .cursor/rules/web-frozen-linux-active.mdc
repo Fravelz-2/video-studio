@@ -1,27 +1,25 @@
 ---
-description: Web stack frozen on main; active development is linux-native on feat/linux-native-studio
+description: This branch is Linux-native only; web stack lives on main
 alwaysApply: true
 ---
 
-# Web congelada — Linux nativo activo
+# Rama Linux — sin stack web
 
 ## Ramas
 
 | Rama | Rol | Estado |
 | --- | --- | --- |
-| `main` | Stack web (`apps/web`, paquetes TS del monorepo web) | **Congelada** — sin más cambios salvo petición explícita |
-| `feat/linux-native-studio` | Studio nativo Qt (`apps/linux-studio`, engine Rust) | **Activa** — desarrollo por defecto |
+| `main` | Stack web (`apps/web`, paquetes TS) | **Congelada** — no está en esta rama |
+| `feat/linux-native-studio` | Studio nativo Qt (`apps/linux-studio`, engine Rust) | **Activa** — este checkout |
 
 ## Reglas para el agente
 
-- **No modificar** `apps/web/` ni trabajo web-only en `main` salvo que el usuario lo pida explícitamente (hotfix crítico, dependabot, etc.).
-- **No mezclar** commits de `apps/linux-studio` en `main`; el código Linux vive solo en `feat/linux-native-studio`.
-- Trabajar en **`feat/linux-native-studio`** por defecto; no hacer checkout a `main` para features nuevas.
-- La web quedará **desactualizada** respecto al producto nativo; es intencional. No intentar “sincronizar” web ↔ Qt sin instrucción.
-- CI / react-doctor de web: solo relevante al cerrar `main`; no re-ejecutar ni “arreglar” web en cada sesión Linux.
+- **No reintroducir** `apps/web/`, `apps/worker/`, `apps/mcp/`, `packages/` ni el workspace pnpm.
+- **No mezclar** commits de `apps/linux-studio` en `main`.
+- Trabajar en **`feat/linux-native-studio`**; no hacer checkout a `main` para features nuevas.
+- No intentar “sincronizar” web ↔ Qt. La web queda en `main` como producto aparte.
 
 ## Dónde tocar
 
 - UI/shell NLE, Automate, export, captura → `apps/linux-studio/`
 - Docs Linux → `docs/stack/linux-native.md`, `docs/superpowers/specs/2026-08-16-linux-native-offline-design.md`
-- Referencia visual legacy → `apps/web/` (solo lectura)

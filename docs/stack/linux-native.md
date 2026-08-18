@@ -1,6 +1,6 @@
 # Linux native Video Studio
 
-Offline desktop app: **Qt 6 C++** UI + **Rust** engine. Not the Next.js web app.
+Offline desktop app: **Qt 6 C++** UI + **Rust** engine. This branch does not contain the Next.js web app (`main`).
 
 ## Build (Arch / Fedora / Debian)
 
@@ -61,7 +61,7 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## UI / design tokens
 
-Tokens alineados con `apps/web/src/app/globals.css`:
+Tokens del chrome (valores fijos en Qt; no hay `globals.css` en esta rama):
 
 | Token | Valor | Uso Qt |
 |-------|-------|--------|
@@ -86,7 +86,9 @@ Tokens alineados con `apps/web/src/app/globals.css`:
 
 **Tema:** `resources/theme.qss` + `src/ui/Theme.h` (paint timeline/canvas/mpv).
 
-## Mapa web → Qt
+## Chrome UI (origen del layout)
+
+El shell Qt replica el chrome del editor web histórico (`main`). Mapa de regiones:
 
 | Web | Qt |
 |-----|-----|

@@ -1,71 +1,47 @@
 # Codebase structure
 
-## Monorepo layout (target)
+Esta rama (`feat/linux-native-studio`) es **solo** el studio nativo. El monorepo web (Next.js, worker, MCP, `packages/*`) está en `main`.
+
+## Layout
 
 ```text
 video-studio/
   apps/
-    web/                 # Next.js App Router
-      src/app/
-        page.tsx         # Studio draft — Automate-first (homeMode / IA)
-        edit/[id]/
-        login/  photo/  docs/  auth/callback/
-        api/
-      components/
-      lib/
-    worker/              # Job polling process
-      src/
-        index.ts
-        steps/
-    mcp/                 # MCP stdio + localhost HTTP (wraps /api/*)
-      src/
-  packages/
-    core/                # @video-studio/core
-      src/
-        types.ts
-        mutators/
-        presets/
-        schemas/
-    media/               # @video-studio/media
-      src/
-        ffmpeg.ts
-        probe.ts
-    db/                  # @video-studio/db — Prisma client + R2 + storage paths
-  storage/               # runtime media (gitignored content)
-    uploads/
-    exports/
-    thumbs/
-    tmp/
-    logs/
-    models/
-  docs/                  # this documentation tree
-  prisma/                # schema.prisma (postgresql)
-  package.json           # pnpm workspaces root
-  pnpm-workspace.yaml
-  .env.example
-  README.md              # how to run (not product vision)
+    linux-studio/          # Qt 6 C++ + Rust (producto de esta rama)
+      CMakeLists.txt
+      Cargo.toml
+      src/ui/              # shell NLE
+      src/engine/          # EngineBridge (C++ ↔ Rust)
+      src/preview/         # MpvWidget (libmpv)
+      crates/
+        studio-domain/
+        studio-db/         # SQLite local
+        studio-engine/     # pipeline, encode, FFI
+      include/             # studio_engine.h (C ABI)
+      resources/           # QSS, iconos, Flatpak
+      python/              # sidecars Whisper / OpenCV
+      scripts/             # build, doctor, smokes
+  docs/                    # visión, specs, stack Linux
+  README.md
 ```
 
 ## Dependency direction
 
 ```text
-web ──► core
-web ──► db
-worker ──► core
-worker ──► media
-worker ──► db
-mcp ──► HTTP /api/* only (no db/core)
-media ──► (types only from core)
-db ──► prisma generated client
-web ──► media      # exceptional: local posters / timeline-preview only (501 on Vercel)
+video-studio (Qt)
+  └── EngineBridge ──► libstudio_engine.so
+        ├── studio-engine ──► studio-domain
+        └── studio-db     ──► studio-domain
 ```
+
+Preview (libmpv) no pasa por el engine. Sidecars Python los lanza el engine, no el hilo UI.
 
 ## Naming
 
-- Packages: `@video-studio/<name>`
-- Files: `kebab-case.ts` for modules; `PascalCase.tsx` for components
-- Pipeline step modules: `steps/silence-cut.ts` matching `PipelineStepKey`
+- Widgets Qt: `PascalCase.cpp` / `.h`
+- Crates Rust: `studio-*`, módulos `snake_case.rs`
+- Scripts: `kebab-case.sh`
 
 ## Storage
 
-Never import from `storage/` in committed source except via `STORAGE_ROOT` env. Commit `.gitkeep` only.
+Datos de usuario: `~/.local/share/video-studio/`. No usar `storage/` de la raíz (era del stack web; ya no está en esta rama).

@@ -8,13 +8,15 @@
 ## Git
 
 - **`main`**: frozen web stack (`apps/web`); no further web work unless explicitly requested.
-- **`feat/linux-native-studio`**: active branch for native Qt studio (`apps/linux-studio`).
+- **`feat/linux-native-studio`**: native Qt studio only (`apps/linux-studio`). The web tree is not on this branch; do not re-add it.
 - Conventional Commits: `feat|fix|docs|refactor|chore|test|perf|ci|style(scope): message`
 - Use `/auto-commit` skill: `git commit -F` message file; **no** Cursor co-author trailers.
 - No force-push to `main`; no `--no-verify` unless explicitly requested.
-- Do not commit `.env`, media binaries, Whisper weights, or `.next/`.
+- Do not commit `.env`, media binaries, or Whisper weights.
 
-## TypeScript
+## TypeScript / Next.js
+
+These conventions apply to the web stack on `main`. This branch has no TypeScript app.
 
 - `strict: true`
 - Prefer explicit return types on exported functions
