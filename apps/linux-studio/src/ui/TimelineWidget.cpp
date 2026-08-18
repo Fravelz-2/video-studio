@@ -1,7 +1,12 @@
 #include "ui/TimelineWidget.h"
 #include "ui/Theme.h"
+#include "ui/IconHelper.h"
 
+#include <QContextMenuEvent>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QLineEdit>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -21,6 +26,7 @@
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStyleOption>
+#include <QToolTip>
 
 TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
   setMinimumHeight(vs::theme::timelineMin);
@@ -40,11 +46,18 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
 }
 
 void TimelineWidget::setTracks(const QVector<TimelineTrack> &tracks) {
-  Q_UNUSED(tracks);
-  m_tracks = {
-      {0, QStringLiteral("video"), false, false},
-      {2, QStringLiteral("audio"), false, false},
-  };
+  TimelineTrack video{0, QStringLiteral("video"), false, false};
+  TimelineTrack audio{2, QStringLiteral("audio"), false, false};
+  for (const TimelineTrack &t : tracks) {
+    if (t.id == 0) {
+      video.muted = t.muted;
+      video.locked = t.locked;
+    } else if (t.id == 2) {
+      audio.muted = t.muted;
+      audio.locked = t.locked;
+    }
+  }
+  m_tracks = {video, audio};
   update();
 }
 
@@ -70,11 +83,164 @@ void TimelineWidget::setPixelsPerSecond(double pps) {
 }
 
 void TimelineWidget::addMarker(double t, const QString &label) {
+  for (const TimelineMarker &existing : m_markers) {
+    if (qAbs(existing.time - t) < 0.04)
+      return;
+  }
   TimelineMarker m;
-  m.time = t;
-  m.label = label;
+  m.time = qMax(0.0, t);
+  m.label = label.isEmpty() ? QStringLiteral("M") : label;
   m_markers.push_back(m);
   update();
+  emit markersChanged();
+}
+
+void TimelineWidget::setMarkers(const QVector<TimelineMarker> &markers) {
+  m_markers = markers;
+  update();
+}
+
+void TimelineWidget::removeMarkerAt(int index) {
+  if (index < 0 || index >= m_markers.size())
+    return;
+  m_markers.removeAt(index);
+  update();
+  emit markersChanged();
+}
+
+void TimelineWidget::renameMarkerAt(int index, const QString &label) {
+  if (index < 0 || index >= m_markers.size())
+    return;
+  m_markers[index].label = label.isEmpty() ? QStringLiteral("M") : label;
+  update();
+  emit markersChanged();
+}
+
+int TimelineWidget::nextMarkerIndex(double from) const {
+  int best = -1;
+  double bestT = 0;
+  for (int i = 0; i < m_markers.size(); ++i) {
+    if (m_markers[i].time > from + 0.04 && (best < 0 || m_markers[i].time < bestT)) {
+      best = i;
+      bestT = m_markers[i].time;
+    }
+  }
+  return best;
+}
+
+int TimelineWidget::prevMarkerIndex(double from) const {
+  int best = -1;
+  double bestT = 0;
+  for (int i = 0; i < m_markers.size(); ++i) {
+    if (m_markers[i].time < from - 0.04 && (best < 0 || m_markers[i].time > bestT)) {
+      best = i;
+      bestT = m_markers[i].time;
+    }
+  }
+  return best;
+}
+
+bool TimelineWidget::trackMuted(int trackId) const {
+  for (const TimelineTrack &t : m_tracks) {
+    if (t.id == trackId)
+      return t.muted;
+  }
+  return false;
+}
+
+bool TimelineWidget::trackLocked(int trackId) const {
+  for (const TimelineTrack &t : m_tracks) {
+    if (t.id == trackId)
+      return t.locked;
+  }
+  return false;
+}
+
+void TimelineWidget::toggleTrackMuted(int trackId) {
+  for (TimelineTrack &t : m_tracks) {
+    if (t.id != trackId)
+      continue;
+    t.muted = !t.muted;
+    update();
+    emit tracksChanged();
+    return;
+  }
+}
+
+void TimelineWidget::toggleTrackLocked(int trackId) {
+  for (TimelineTrack &t : m_tracks) {
+    if (t.id != trackId)
+      continue;
+    t.locked = !t.locked;
+    update();
+    emit tracksChanged();
+    return;
+  }
+}
+
+QRect TimelineWidget::muteBtnRect(int row) const {
+  const int y = vs::theme::rulerH + row * vs::theme::trackRowH;
+  const int btn = vs::theme::trackHeaderBtn;
+  const int x = vs::theme::trackLabelW - 8 - btn - 4 - btn;
+  return QRect(x, y + (vs::theme::trackRowH - btn) / 2, btn, btn);
+}
+
+QRect TimelineWidget::lockBtnRect(int row) const {
+  const int y = vs::theme::rulerH + row * vs::theme::trackRowH;
+  const int btn = vs::theme::trackHeaderBtn;
+  const int x = vs::theme::trackLabelW - 8 - btn;
+  return QRect(x, y + (vs::theme::trackRowH - btn) / 2, btn, btn);
+}
+
+int TimelineWidget::headerRowAtY(int y) const {
+  const int header = vs::theme::rulerH;
+  if (y < header)
+    return -1;
+  const int row = (y - header) / vs::theme::trackRowH;
+  if (row < 0 || row >= m_tracks.size())
+    return -1;
+  return row;
+}
+
+int TimelineWidget::markerIndexAt(const QPoint &pos) const {
+  if (pos.x() < vs::theme::trackLabelW)
+    return -1;
+  if (pos.y() > vs::theme::rulerH + 4)
+    return -1;
+  int best = -1;
+  int bestDist = 10;
+  for (int i = 0; i < m_markers.size(); ++i) {
+    const int x = timeToX(m_markers[i].time);
+    const int d = qAbs(pos.x() - x);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+bool TimelineWidget::clipOrLinkLocked(const QString &clipId) const {
+  QString linked;
+  int track = -1;
+  for (const TimelineClip &c : m_clips) {
+    if (c.id != clipId)
+      continue;
+    track = c.track;
+    linked = c.linkedId;
+    break;
+  }
+  if (track < 0)
+    return false;
+  if (trackLocked(track))
+    return true;
+  if (linked.isEmpty())
+    return false;
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == linked)
+      return trackLocked(c.track);
+  }
+  return false;
 }
 
 void TimelineWidget::setWorkArea(double a, double b) {
@@ -89,6 +255,8 @@ void TimelineWidget::setEmptyHint(const QString &text) {
 }
 
 void TimelineWidget::applyRazor(double seconds, int track) {
+  if (trackLocked(track))
+    return;
   QString hitId;
   for (const TimelineClip &c : m_clips) {
     if (c.track == track && seconds > c.start && seconds < c.start + c.duration) {
@@ -97,6 +265,8 @@ void TimelineWidget::applyRazor(double seconds, int track) {
     }
   }
   if (hitId.isEmpty())
+    return;
+  if (clipOrLinkLocked(hitId))
     return;
   pushUndo();
   QString linkedId;
@@ -311,6 +481,8 @@ void TimelineWidget::splitAtPlayhead() {
 void TimelineWidget::rippleDeleteSelected() {
   if (m_selectedId.isEmpty())
     return;
+  if (clipOrLinkLocked(m_selectedId))
+    return;
   double removedStart = 0;
   double removedDur = 0;
   QSet<int> shiftTracks;
@@ -357,6 +529,8 @@ void TimelineWidget::rippleDeleteSelected() {
 
 void TimelineWidget::unlinkSelected() {
   if (m_selectedId.isEmpty())
+    return;
+  if (clipOrLinkLocked(m_selectedId))
     return;
   pushUndo();
   for (TimelineClip &c : m_clips) {
@@ -418,7 +592,15 @@ void TimelineWidget::keyPressEvent(QKeyEvent *event) {
 
 void TimelineWidget::updateCursorFromPos(const QPoint &pos) {
   if (pos.x() < vs::theme::trackLabelW) {
-    setCursor(Qt::ArrowCursor);
+    const int row = headerRowAtY(pos.y());
+    if (row >= 0 && (muteBtnRect(row).contains(pos) || lockBtnRect(row).contains(pos)))
+      setCursor(Qt::PointingHandCursor);
+    else
+      setCursor(Qt::ArrowCursor);
+    return;
+  }
+  if (markerIndexAt(pos) >= 0) {
+    setCursor(Qt::PointingHandCursor);
     return;
   }
   if (m_tool == Razor) {
@@ -496,21 +678,36 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
 
   for (int tr = 0; tr < tracks; ++tr) {
     const int y = header + tr * trackH;
-    p.fillRect(labelW, y, width() - labelW, trackH - 2, vs::theme::trackBg());
+    const bool muted = m_tracks[tr].muted;
+    const bool locked = m_tracks[tr].locked;
+    QColor rowBg = vs::theme::trackBg();
+    if (muted)
+      rowBg = rowBg.darker(125);
+    p.fillRect(labelW, y, width() - labelW, trackH - 2, rowBg);
     p.setPen(vs::theme::border());
     p.drawLine(labelW, y + trackH - 2, width(), y + trackH - 2);
-    p.setPen(vs::theme::muted());
     QFont lf = font();
     lf.setPixelSize(11);
     p.setFont(lf);
-    p.drawText(QRect(8, y, labelW - 12, trackH), Qt::AlignVCenter | Qt::AlignLeft,
+    p.setPen(muted ? vs::theme::disabledText() : vs::theme::muted());
+    p.drawText(QRect(8, y, muteBtnRect(tr).x() - 10, trackH), Qt::AlignVCenter | Qt::AlignLeft,
                trackName(tr, m_tracks));
+    const QRect muteR = muteBtnRect(tr);
+    const QRect lockR = lockBtnRect(tr);
+    const QPixmap mutePm = IconHelper::tintedPixmap(
+        muted ? QStringLiteral(":/icons/volume-x.svg") : QStringLiteral(":/icons/volume-2.svg"),
+        muted ? vs::theme::accent() : vs::theme::muted(), vs::theme::trackHeaderBtn);
+    const QPixmap lockPm = IconHelper::tintedPixmap(
+        QStringLiteral(":/icons/lock.svg"),
+        locked ? vs::theme::accent() : vs::theme::muted(), vs::theme::trackHeaderBtn);
+    p.drawPixmap(muteR, mutePm);
+    p.drawPixmap(lockR, lockPm);
   }
 
   if (m_clips.isEmpty()) {
     p.setPen(vs::theme::muted());
-    p.drawText(rect().adjusted(labelW + 16, header, -16, -8 - scrollH), Qt::AlignCenter,
-               m_emptyHint);
+    p.drawText(rect().adjusted(labelW + 16, header, -16, -8 - scrollH),
+               Qt::AlignCenter | Qt::TextWordWrap, m_emptyHint);
   } else {
     // Hatch gaps on video track
     QVector<TimelineClip> video;
@@ -573,12 +770,23 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
   }
   p.setClipping(false);
 
-  p.setPen(QColor(220, 180, 60));
   for (const TimelineMarker &m : m_markers) {
     const int x = timeToX(m.time);
     if (x < labelW || x > width())
       continue;
+    p.setPen(QPen(QColor(220, 180, 60), 1));
     p.drawLine(x, header, x, height() - scrollH);
+    QPolygon flag;
+    flag << QPoint(x, 2) << QPoint(x + 9, 8) << QPoint(x, 14);
+    p.setBrush(QColor(220, 180, 60));
+    p.setPen(Qt::NoPen);
+    p.drawPolygon(flag);
+    p.setPen(vs::theme::background());
+    QFont mf = font();
+    mf.setPixelSize(9);
+    p.setFont(mf);
+    p.drawText(QRect(x + 10, 1, 48, header - 2), Qt::AlignVCenter | Qt::AlignLeft,
+               p.fontMetrics().elidedText(m.label, Qt::ElideRight, 46));
   }
 
   if (m_snapGuide >= 0) {
@@ -601,8 +809,29 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
 }
 
 void TimelineWidget::mousePressEvent(QMouseEvent *event) {
-  if (event->pos().x() < vs::theme::trackLabelW)
+  if (event->button() == Qt::RightButton)
     return;
+  if (event->pos().x() < vs::theme::trackLabelW) {
+    const int row = headerRowAtY(event->pos().y());
+    if (row >= 0 && row < m_tracks.size()) {
+      if (muteBtnRect(row).contains(event->pos())) {
+        toggleTrackMuted(m_tracks[row].id);
+        return;
+      }
+      if (lockBtnRect(row).contains(event->pos())) {
+        toggleTrackLocked(m_tracks[row].id);
+        return;
+      }
+    }
+    return;
+  }
+  const int markerHit = markerIndexAt(event->pos());
+  if (markerHit >= 0) {
+    m_playhead = m_markers[markerHit].time;
+    emit playheadChanged(m_playhead);
+    update();
+    return;
+  }
   const double t = snapTime(xToTime(event->pos().x()));
   if (m_tool == Razor) {
     const int track = trackAtY(event->pos().y());
@@ -613,6 +842,8 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   TimelineClip *hit = nullptr;
   const HitTarget edge = hitTestDetailed(event->pos(), &hit);
   if (edge == HitTarget::LeftEdge && hit) {
+    if (clipOrLinkLocked(hit->id))
+      return;
     m_selectedId = hit->id;
     emit selectedClipChanged(m_selectedId);
     m_dragMode = DragMode::TrimLeft;
@@ -627,6 +858,8 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     return;
   }
   if (edge == HitTarget::RightEdge && hit) {
+    if (clipOrLinkLocked(hit->id))
+      return;
     m_selectedId = hit->id;
     emit selectedClipChanged(m_selectedId);
     m_dragMode = DragMode::TrimRight;
@@ -643,11 +876,13 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   if (edge == HitTarget::Body && hit) {
     m_selectedId = hit->id;
     emit selectedClipChanged(m_selectedId);
-    m_dragMode = DragMode::ClipMove;
-    m_dragId = hit->id;
-    m_dragOrigin = t;
-    m_dragClipStart = hit->start;
-    m_dragMoved = false;
+    if (!clipOrLinkLocked(hit->id)) {
+      m_dragMode = DragMode::ClipMove;
+      m_dragId = hit->id;
+      m_dragOrigin = t;
+      m_dragClipStart = hit->start;
+      m_dragMoved = false;
+    }
     update();
     return;
   }
@@ -661,6 +896,21 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
 
 void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
   updateCursorFromPos(event->pos());
+  if (event->pos().x() < vs::theme::trackLabelW) {
+    const int row = headerRowAtY(event->pos().y());
+    if (row >= 0 && row < m_tracks.size()) {
+      if (muteBtnRect(row).contains(event->pos())) {
+        QToolTip::showText(event->globalPosition().toPoint(),
+                           m_tracks[row].id == 0
+                               ? QStringLiteral("Silencia el audio de esta pista; el vídeo se exporta igual.")
+                               : QStringLiteral("No mezclar extras de audio en preview ni export."),
+                           this);
+      } else if (lockBtnRect(row).contains(event->pos())) {
+        QToolTip::showText(event->globalPosition().toPoint(),
+                           QStringLiteral("Pista bloqueada"), this);
+      }
+    }
+  }
   TimelineClip *hover = nullptr;
   hitTestDetailed(event->pos(), &hover);
   m_hoverId = hover ? hover->id : QString();
@@ -757,6 +1007,9 @@ void TimelineWidget::dragEnterEvent(QDragEnterEvent *event) {
 }
 
 void TimelineWidget::dropEvent(QDropEvent *event) {
+  const int track = trackAtY(event->position().toPoint().y());
+  if (track >= 0 && trackLocked(track))
+    return;
   const QByteArray id = event->mimeData()->data(QStringLiteral("application/x-studio-asset"));
   if (id.isEmpty())
     return;
@@ -885,4 +1138,89 @@ void TimelineWidget::resizeEvent(QResizeEvent *event) {
   m_hScroll->setRange(0, maxScroll);
   m_hScroll->setPageStep(qMax(1, width() - vs::theme::trackLabelW));
 }
+
+void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
+  const QPoint pos = event->pos();
+  const int markerHit = markerIndexAt(pos);
+  if (markerHit >= 0) {
+    showMarkerContextMenu(event->globalPos(), markerHit);
+    event->accept();
+    return;
+  }
+  TimelineClip *clip = nullptr;
+  hitTestDetailed(pos, &clip);
+  if (clip) {
+    showClipContextMenu(event->globalPos(), clip);
+    event->accept();
+    return;
+  }
+  if (pos.x() >= vs::theme::trackLabelW && pos.y() >= vs::theme::rulerH) {
+    showGapContextMenu(event->globalPos());
+    event->accept();
+    return;
+  }
+  QWidget::contextMenuEvent(event);
+}
+
+void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip) {
+  if (!clip)
+    return;
+  m_selectedId = clip->id;
+  emit selectedClipChanged(m_selectedId);
+  update();
+  const bool locked = clipOrLinkLocked(clip->id);
+  QMenu menu(this);
+  auto *split = menu.addAction(QStringLiteral("Cortar en el cabezal"));
+  split->setShortcut(Qt::Key_S);
+  split->setEnabled(!locked);
+  auto *del = menu.addAction(QStringLiteral("Borrar clip (ripple)"));
+  del->setShortcut(QKeySequence::Delete);
+  del->setEnabled(!locked);
+  auto *unlink = menu.addAction(QStringLiteral("Desvincular audio"));
+  unlink->setEnabled(!locked && !clip->linkedId.isEmpty());
+  menu.addSeparator();
+  auto *mark = menu.addAction(QStringLiteral("Añadir marcador"));
+  const QAction *chosen = menu.exec(globalPos);
+  if (chosen == split)
+    splitAtPlayhead();
+  else if (chosen == del)
+    rippleDeleteSelected();
+  else if (chosen == unlink)
+    unlinkSelected();
+  else if (chosen == mark)
+    addMarker(m_playhead, QStringLiteral("M"));
+}
+
+void TimelineWidget::showGapContextMenu(const QPoint &globalPos) {
+  QMenu menu(this);
+  auto *mark = menu.addAction(QStringLiteral("Añadir marcador"));
+  auto *add = menu.addAction(QStringLiteral("Añadir en el cabezal"));
+  const QAction *chosen = menu.exec(globalPos);
+  if (chosen == mark)
+    addMarker(m_playhead, QStringLiteral("M"));
+  else if (chosen == add)
+    emit addAtPlayheadRequested();
+}
+
+void TimelineWidget::showMarkerContextMenu(const QPoint &globalPos, int index) {
+  if (index < 0 || index >= m_markers.size())
+    return;
+  QMenu menu(this);
+  auto *rename = menu.addAction(QStringLiteral("Renombrar…"));
+  auto *del = menu.addAction(QStringLiteral("Eliminar marcador"));
+  const QAction *chosen = menu.exec(globalPos);
+  if (chosen == del) {
+    removeMarkerAt(index);
+    return;
+  }
+  if (chosen == rename) {
+    bool ok = false;
+    const QString name = QInputDialog::getText(
+        this, QStringLiteral("Marcador"), QStringLiteral("Nombre"), QLineEdit::Normal,
+        m_markers[index].label, &ok);
+    if (ok)
+      renameMarkerAt(index, name.trimmed());
+  }
+}
+
 

@@ -51,6 +51,9 @@ void IconButton::paintEvent(QPaintEvent *) {
   } else if (underMouse() && !m_circular) {
     p.fillRect(rect(), vs::theme::panelElevated());
   }
+  if (isChecked() || property("active").toBool()) {
+    p.fillRect(rect(), vs::theme::accentSoft());
+  }
   const QIcon ic = icon();
   if (!ic.isNull()) {
     const int sz = m_circular ? 18 : 20;

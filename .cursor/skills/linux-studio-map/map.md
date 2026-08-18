@@ -46,7 +46,7 @@ MainWindow
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / filas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
-| Timeline NLE | `TimelineWidget.*` |
+| Timeline NLE | `TimelineWidget.*` (mute/lock cabecera, marcadores, menú contextual) |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |
 | Inspector | `InspectorPanel.*` |
 | Subtítulos / mix / elementos | `StudioSidePanels.*` |

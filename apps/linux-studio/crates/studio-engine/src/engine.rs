@@ -1,12 +1,37 @@
 //! Engine session: import, proxies, persistencia, export.
 
 use crate::{clips, composite, encode, paths, steps, EngineError};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, ProjectMeta};
 use uuid::Uuid;
+
+/// Track ids with `muted: true` in the timeline JSON.
+pub fn muted_track_ids(timeline: &serde_json::Value) -> HashSet<i64> {
+    timeline
+        .get("tracks")
+        .and_then(|t| t.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter(|tr| tr.get("muted").and_then(|m| m.as_bool()).unwrap_or(false))
+                .filter_map(|tr| tr.get("id").and_then(|id| id.as_i64()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Extra audio on tracks 2/3 is mixed unless that track is muted.
+pub fn extra_audio_exportable(track: i64, muted: &HashSet<i64>) -> bool {
+    (track == 2 || track == 3) && !muted.contains(&track)
+}
+
+/// Mute on video track 0 silences muxed audio; the picture still exports.
+pub fn silence_muxed_video_audio(muted: &HashSet<i64>) -> bool {
+    muted.contains(&0)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportMode {
@@ -416,16 +441,7 @@ impl Engine {
         let voice_pct = mix.get("voice").and_then(|x| x.as_f64()).unwrap_or(100.0);
         let music_pct = mix.get("music").and_then(|x| x.as_f64()).unwrap_or(0.0);
 
-        let muted_tracks: std::collections::HashSet<i64> = v
-            .get("tracks")
-            .and_then(|t| t.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter(|tr| tr.get("muted").and_then(|m| m.as_bool()).unwrap_or(false))
-                    .filter_map(|tr| tr.get("id").and_then(|id| id.as_i64()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let muted_tracks = muted_track_ids(&v);
 
         for (i, c) in video_clips.iter().enumerate() {
             if crate::proc::is_cancelled() {
@@ -501,6 +517,9 @@ impl Engine {
         for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
             cmd.arg(arg);
         }
+        if silence_muxed_video_audio(&muted_tracks) {
+            cmd.args(["-af", "volume=0"]);
+        }
         cmd.args([
             "-c:a",
             "aac",
@@ -521,7 +540,7 @@ impl Engine {
             .iter()
             .filter(|c| {
                 let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-                (tr == 2 || tr == 3) && !muted_tracks.contains(&tr)
+                extra_audio_exportable(tr, &muted_tracks)
             })
             .collect();
         audio_clips.sort_by(|a, b| {
@@ -662,5 +681,38 @@ impl Engine {
     }
     pub fn list_projects_json(&self) -> Result<String, EngineError> {
         self.with_db(|db| Ok(db.list_projects_json()?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn muted_track_ids_reads_flags() {
+        let v = serde_json::json!({
+            "tracks": [
+                {"id": 0, "muted": true},
+                {"id": 2, "muted": false}
+            ]
+        });
+        let muted = muted_track_ids(&v);
+        assert!(silence_muxed_video_audio(&muted));
+        assert!(extra_audio_exportable(2, &muted));
+        assert!(!extra_audio_exportable(0, &muted));
+    }
+
+    #[test]
+    fn muted_audio_skips_extras_keeps_muxed() {
+        let v = serde_json::json!({
+            "tracks": [
+                {"id": 0, "muted": false},
+                {"id": 2, "muted": true}
+            ]
+        });
+        let muted = muted_track_ids(&v);
+        assert!(!silence_muxed_video_audio(&muted));
+        assert!(!extra_audio_exportable(2, &muted));
+        assert!(extra_audio_exportable(3, &muted));
     }
 }

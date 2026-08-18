@@ -16,6 +16,7 @@ struct ProjectLook {
 struct ProjectDocument {
   QVector<TimelineClip> clips;
   QVector<TimelineTrack> tracks;
+  QVector<TimelineMarker> markers;
   QVector<CanvasElement> canvas;
   QString captions;
   double voiceMix = 1.0;

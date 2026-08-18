@@ -5,6 +5,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -76,8 +77,17 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipMeta->setObjectName(QStringLiteral("MutedLabel"));
   m_clipMeta->setWordWrap(true);
   cl->addWidget(m_clipMeta);
+  m_clipLink = new QLabel(QStringLiteral("Sin clip seleccionado"), m_clipPage);
+  m_clipLink->setObjectName(QStringLiteral("MutedLabel"));
+  m_clipLink->setWordWrap(true);
+  cl->addWidget(m_clipLink);
+  m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular audio"), m_clipPage);
+  m_unlinkBtn->setEnabled(false);
+  m_unlinkBtn->setToolTip(QStringLiteral("El ripple ya no mueve el par A/V"));
+  cl->addWidget(m_unlinkBtn);
   cl->addStretch(1);
   m_tabs->addTab(m_clipPage, QStringLiteral("Clip"));
+  connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkRequested);
 
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
@@ -121,7 +131,7 @@ void InspectorPanel::setContextTitle(const QString &title, const QString &subtit
   }
 }
 
-void InspectorPanel::setTimelineClip(const QString &id, bool /*linkedAv*/, double start,
+void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double start,
                                      double sourceIn, double duration) {
   if (m_clipMeta) {
     if (id.isEmpty())
@@ -133,6 +143,16 @@ void InspectorPanel::setTimelineClip(const QString &id, bool /*linkedAv*/, doubl
               .arg(sourceIn, 0, 'f', 2)
               .arg(duration, 0, 'f', 2));
   }
+  if (m_clipLink) {
+    if (id.isEmpty())
+      m_clipLink->setText(QString());
+    else if (linkedAv)
+      m_clipLink->setText(QStringLiteral("A/V vinculado: recorte y ripple mueven el par."));
+    else
+      m_clipLink->setText(QStringLiteral("Audio desvinculado."));
+  }
+  if (m_unlinkBtn)
+    m_unlinkBtn->setEnabled(!id.isEmpty() && linkedAv);
   if (!id.isEmpty() && m_tabs && m_clipPage)
     m_tabs->setCurrentWidget(m_clipPage);
 }

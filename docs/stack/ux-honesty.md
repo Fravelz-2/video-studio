@@ -16,7 +16,7 @@ Una affordance = un comportamiento del engine. Preview = un archivo mpv. Export 
 
 ## KEEP / DROP / DEFER
 
-- **KEEP:** rail 4 módulos, biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export, SRT live, captura wf-recorder, JobCard como progreso.
+- **KEEP:** rail 4 módulos, biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export, SRT live, captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip.
 - **DROP (ocultar):** pistas Superposición y Música vacías; elementos canvas forma/imagen/lower-third/máscara; tab Inspector FX (no WYSIWYG); Rot sin apply; slider mezcla música huérfano; Photo/Mock en el binario; plantillas de proyecto que no cambian resolución.
 - **DEFER:** compositor multi-clip, preview de secuencia, FX en mpv, tema claro, Geist, mockups 3D, keyframes, LUTs, `QTranslator`.
 
@@ -38,7 +38,11 @@ La vista previa **no** es la secuencia concatenada. libmpv carga **un** archivo:
 
 Dos filas visibles: **Vídeo** (id 0) y **Audio** (id 2). Los clips siguen usando esos ids para no romper JSON ni el mix de extras en export (tracks 2/3). Overlay/music no se pintan. Al cargar un proyecto, se fuerzan esas dos pistas.
 
-Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-vincula `Va↔Aa` y `Vb↔Ab`. Drop en X = `start` en ese tiempo. Mix `music` por defecto 0.
+Cabecera: mute y lock. Lock bloquea trim/move/razor/ripple/drop en esa pista (y el par vinculado). Mute en Audio (id 2) omite extras en export y silencia preview. Mute en Vídeo (id 0) silencia el audio muxed (`-af volume=0` en concat); el vídeo se exporta igual.
+
+Marcadores: `M` añade; persistidos en JSON `markers`; clic en la bandera busca; clic derecho renombra/borra; Ir a… / Mayús+M / Ctrl+M.
+
+Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-vincula `Va↔Aa` y `Vb↔Ab`. Drop en X = `start` en ese tiempo. Mix `music` por defecto 0. Desvincular (Inspector Clip o menú) deja de mover el par.
 
 ## Automate
 
@@ -52,7 +56,7 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-
 
 ## Inspector / canvas
 
-- Tabs: Texto, Transformar (X Y W H, sin Rot), Color, Clip.
+- Tabs: Texto, Transformar (X Y W H, sin Rot), Color, Clip (in/out + A/V vinculado + Desvincular).
 - `setTarget` rellena texto y rect. Canvas solo pinta `text`/`title`. Sin elementos: overlay transparente al ratón. Sin handles de resize.
 
 ## Atajos / preview
@@ -62,12 +66,13 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-
 - `sub-remove` antes de `sub-add`; SRT vacío quita subs.
 - Post-export: Sí/No en español; default No; Sí llama `lockPreview`.
 - Archivo: Nuevo/Abrir proyecto vs Importar (Ctrl+O). 1–4 = Auto / Editar / Subs / Captura.
+- `?` / Ctrl+/ diálogo de atajos en dos columnas (incluye mute/lock y marcadores).
 - Salir: Guardar / Descartar / Cancelar. Export: Cancelar no cierra el diálogo (aborta FFmpeg). Quemar SRT desmarcado por defecto.
 
 ## Copy ES
 
-Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Cargar SRT del job, Doctor «correcto»/«falta».
+Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Cargar SRT del job, Doctor «correcto»/«falta», Pista bloqueada, A/V vinculado.
 
 ## Verificación
 
-Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; export default no cambia el archivo; cabezal en hueco muestra overlay; Play salta al siguiente clip.
+Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; export default no cambia el archivo; cabezal en hueco muestra overlay; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par.

@@ -14,7 +14,9 @@ mod steps;
 
 use thiserror::Error;
 
-pub use engine::{Engine, ImportMode};
+pub use engine::{
+    extra_audio_exportable, muted_track_ids, silence_muxed_video_audio, Engine, ImportMode,
+};
 pub use ffi::*;
 pub use steps::{apply_silence_cut, detect_keep_ranges, duration_sec};
 

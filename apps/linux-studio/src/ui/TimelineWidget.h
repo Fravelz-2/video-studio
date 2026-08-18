@@ -53,7 +53,18 @@ public:
   double pixelsPerSecond() const { return m_pps; }
   void setTool(Tool t) { m_tool = t; update(); }
   void setSnap(bool on) { m_snap = on; }
+  bool snap() const { return m_snap; }
   void addMarker(double t, const QString &label);
+  void setMarkers(const QVector<TimelineMarker> &markers);
+  QVector<TimelineMarker> markers() const { return m_markers; }
+  void removeMarkerAt(int index);
+  void renameMarkerAt(int index, const QString &label);
+  int nextMarkerIndex(double from) const;
+  int prevMarkerIndex(double from) const;
+  bool trackMuted(int trackId) const;
+  bool trackLocked(int trackId) const;
+  void toggleTrackMuted(int trackId);
+  void toggleTrackLocked(int trackId);
   void setWorkArea(double a, double b);
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
@@ -89,6 +100,9 @@ signals:
   void selectedClipChanged(const QString &id);
   void editStateChanged();
   void assetDropped(const QString &assetId, double time);
+  void tracksChanged();
+  void markersChanged();
+  void addAtPlayheadRequested();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -100,6 +114,7 @@ protected:
   void leaveEvent(QEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
   void dropEvent(QDropEvent *event) override;
+  void contextMenuEvent(QContextMenuEvent *event) override;
 
   void resizeEvent(QResizeEvent *event) override;
 
@@ -116,6 +131,14 @@ private:
   int trackRow(int trackId) const;
   TimelineClip *clipAt(const QPoint &pos);
   HitTarget hitTestDetailed(const QPoint &pos, TimelineClip **outClip) const;
+  bool clipOrLinkLocked(const QString &clipId) const;
+  QRect muteBtnRect(int row) const;
+  QRect lockBtnRect(int row) const;
+  int headerRowAtY(int y) const;
+  int markerIndexAt(const QPoint &pos) const;
+  void showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip);
+  void showGapContextMenu(const QPoint &globalPos);
+  void showMarkerContextMenu(const QPoint &globalPos, int index);
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;
@@ -136,7 +159,8 @@ private:
   double m_trimOrigStart = 0;
   double m_trimOrigSourceIn = 0;
   double m_trimOrigDuration = 0;
-  QString m_emptyHint = QStringLiteral("Importa un clip o abre un resultado de Auto");
+  QString m_emptyHint = QStringLiteral(
+      "Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca.");
   QString m_trimLinkedId;
   QVector<QVector<TimelineClip>> m_undo;
   QVector<QVector<TimelineClip>> m_redo;

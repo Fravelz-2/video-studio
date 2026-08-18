@@ -56,6 +56,13 @@ QString encode(const ProjectDocument &doc) {
     o.insert(QStringLiteral("h"), el.rect.height());
     els.append(o);
   }
+  QJsonArray markerArr;
+  for (const TimelineMarker &m : doc.markers) {
+    QJsonObject o;
+    o.insert(QStringLiteral("time"), m.time);
+    o.insert(QStringLiteral("label"), m.label);
+    markerArr.append(o);
+  }
   QJsonObject mix;
   mix.insert(QStringLiteral("voice"), doc.voiceMix);
   mix.insert(QStringLiteral("music"), 0);
@@ -68,6 +75,7 @@ QString encode(const ProjectDocument &doc) {
   QJsonObject root;
   root.insert(QStringLiteral("clips"), clips);
   root.insert(QStringLiteral("tracks"), trackArr);
+  root.insert(QStringLiteral("markers"), markerArr);
   root.insert(QStringLiteral("canvas"), els);
   root.insert(QStringLiteral("captions"), doc.captions);
   root.insert(QStringLiteral("mix"), mix);
@@ -89,6 +97,13 @@ ProjectDocument decode(const QString &json) {
     tr.muted = o.value(QStringLiteral("muted")).toBool(false);
     tr.locked = o.value(QStringLiteral("locked")).toBool(false);
     doc.tracks.push_back(tr);
+  }
+  for (const QJsonValue &v : root.value(QStringLiteral("markers")).toArray()) {
+    const QJsonObject o = v.toObject();
+    TimelineMarker m;
+    m.time = o.value(QStringLiteral("time")).toDouble();
+    m.label = o.value(QStringLiteral("label")).toString(QStringLiteral("M"));
+    doc.markers.push_back(m);
   }
   for (const QJsonValue &v : root.value(QStringLiteral("clips")).toArray()) {
     const QJsonObject o = v.toObject();

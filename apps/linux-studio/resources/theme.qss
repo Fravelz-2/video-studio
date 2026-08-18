@@ -346,10 +346,18 @@ QPushButton#LinkButton {
   text-align: left;
 }
 QPushButton#LinkButton:hover { color: {{accentHover}}; }
-QPushButton#ToolToggle[active="true"] {
+QPushButton#ToolToggle[active="true"],
+QToolButton#ToolToggle[active="true"],
+QToolButton#ToolToggle:checked {
   background: {{accentSoft}};
   color: {{fg}};
   border-color: {{accentSoft}};
+}
+QToolButton#ToolToggle {
+  background: {{elevated}};
+  border: 1px solid {{border}};
+  border-radius: 6px;
+  padding: 4px;
 }
 
 QPushButton,

@@ -65,6 +65,9 @@
 #include <QThread>
 #include <QVBoxLayout>
 #include <QComboBox>
+#include <QDialog>
+#include <QGridLayout>
+#include <QMenu>
 #include <QWidget>
 #include <QUuid>
 #include <QPixmap>
@@ -220,7 +223,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_canvas = m_previewHost->overlay();
   m_previewHost->setEmptyText(
       QStringLiteral("Sin clip"),
-      QStringLiteral("Importa un vídeo, suéltalo en la línea de tiempo o procesa un preset"));
+      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 1)."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
     m_previewHost->setEmptyText(m_preview->error(),
@@ -255,33 +258,49 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlLay->setSpacing(6);
   auto *tlTools = new QHBoxLayout();
   tlTools->setSpacing(4);
-  m_toolSelect = new QPushButton(QStringLiteral("Seleccionar"), tlWrap);
-  m_toolRazor = new QPushButton(QStringLiteral("Cuchilla"), tlWrap);
-  m_toolSelect->setObjectName(QStringLiteral("ToolToggle"));
-  m_toolRazor->setObjectName(QStringLiteral("ToolToggle"));
-  m_toolSelect->setCheckable(true);
-  m_toolRazor->setCheckable(true);
+  auto makeTool = [tlWrap](const QString &icon, const QString &tip) {
+    auto *b = new IconButton(icon, tlWrap);
+    b->setObjectName(QStringLiteral("ToolToggle"));
+    b->setCheckable(true);
+    b->setFixedSize(32, 32);
+    b->setToolTip(tip);
+    b->setAutoRaise(true);
+    return b;
+  };
+  m_toolSelect = makeTool(QStringLiteral(":/icons/mouse-pointer.svg"),
+                          QStringLiteral("Seleccionar (V)"));
+  m_toolRazor = makeTool(QStringLiteral(":/icons/scissors.svg"),
+                         QStringLiteral("Cuchilla (B)"));
   m_toolSelect->setProperty("active", true);
   m_toolSelect->setChecked(true);
-  m_toolSelect->setToolTip(QStringLiteral("Seleccionar (V)"));
-  m_toolRazor->setToolTip(QStringLiteral("Cuchilla (B)"));
-  auto *snap = new QPushButton(QStringLiteral("Imán"), tlWrap);
-  snap->setObjectName(QStringLiteral("ToolToggle"));
-  snap->setToolTip(QStringLiteral("Ajustar a rejilla, cabezal y bordes"));
-  snap->setCheckable(true);
-  snap->setChecked(true);
-  snap->setProperty("active", true);
-  auto *zoomIn = new QPushButton(QStringLiteral("+"), tlWrap);
-  auto *zoomOut = new QPushButton(QStringLiteral("−"), tlWrap);
-  zoomIn->setFixedWidth(32);
-  zoomOut->setFixedWidth(32);
+  m_toolSnap = makeTool(QStringLiteral(":/icons/magnet.svg"),
+                        QStringLiteral("Ajustar a rejilla, cabezal y bordes"));
+  m_toolSnap->setChecked(true);
+  m_toolSnap->setProperty("active", true);
+  m_toolMarker = makeTool(QStringLiteral(":/icons/bookmark.svg"),
+                          QStringLiteral("Añadir marcador (M)"));
+  m_toolMarker->setCheckable(false);
+  auto *zoomIn = new IconButton(QStringLiteral(":/icons/plus.svg"), tlWrap);
+  auto *zoomOut = new IconButton(QStringLiteral(":/icons/minus.svg"), tlWrap);
+  zoomIn->setObjectName(QStringLiteral("ToolToggle"));
+  zoomOut->setObjectName(QStringLiteral("ToolToggle"));
+  zoomIn->setFixedSize(32, 32);
+  zoomOut->setFixedSize(32, 32);
   zoomIn->setToolTip(QStringLiteral("Acercar (Ctrl+rueda)"));
   zoomOut->setToolTip(QStringLiteral("Alejar (Ctrl+rueda)"));
   auto *addAtHead = new QPushButton(QStringLiteral("Añadir en el cabezal"), tlWrap);
   addAtHead->setToolTip(QStringLiteral("Añade el recurso seleccionado en el cabezal"));
+  m_markerGo = new QToolButton(tlWrap);
+  m_markerGo->setObjectName(QStringLiteral("ToolToggle"));
+  m_markerGo->setText(QStringLiteral("Ir a…"));
+  m_markerGo->setToolTip(QStringLiteral("Saltar a un marcador"));
+  m_markerGo->setPopupMode(QToolButton::InstantPopup);
+  m_markerGo->setMenu(new QMenu(m_markerGo));
   tlTools->addWidget(m_toolSelect);
   tlTools->addWidget(m_toolRazor);
-  tlTools->addWidget(snap);
+  tlTools->addWidget(m_toolSnap);
+  tlTools->addWidget(m_toolMarker);
+  tlTools->addWidget(m_markerGo);
   tlTools->addWidget(addAtHead);
   tlTools->addStretch();
   tlTools->addWidget(zoomOut);
@@ -289,7 +308,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_timeline = new TimelineWidget(tlWrap);
   m_timeline->setMinimumHeight(vs::theme::timelineMin);
   m_timeline->setEmptyHint(
-      QStringLiteral("Importa un clip o abre un resultado de Auto"));
+      QStringLiteral("Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
   tlLay->addLayout(tlTools);
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap, "top");
@@ -408,8 +427,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m_preview->setLoop(on);
   });
   connect(m_timeline, &TimelineWidget::playheadChanged, this, &MainWindow::onTimelinePlayhead);
-  connect(m_toolSelect, &QPushButton::clicked, this, [this] { applyTimelineTool(0); });
-  connect(m_toolRazor, &QPushButton::clicked, this, [this] { applyTimelineTool(1); });
+  connect(m_toolSelect, &QToolButton::clicked, this, [this] { applyTimelineTool(0); });
+  connect(m_toolRazor, &QToolButton::clicked, this, [this] { applyTimelineTool(1); });
   connect(addAtHead, &QPushButton::clicked, this, [this] {
     if (m_mediaLibrary)
       onAssetDoubleClicked(m_mediaLibrary->currentAssetId());
@@ -420,11 +439,33 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
               m_timeline->setPlayhead(time);
             onAssetDoubleClicked(id);
           });
-  connect(snap, &QPushButton::toggled, this, [this, snap](bool on) {
+  connect(m_timeline, &TimelineWidget::addAtPlayheadRequested, this, [this] {
+    if (m_mediaLibrary)
+      onAssetDoubleClicked(m_mediaLibrary->currentAssetId());
+  });
+  connect(m_toolSnap, &QToolButton::toggled, this, [this](bool on) {
     m_timeline->setSnap(on);
-    snap->setProperty("active", on);
-    snap->style()->unpolish(snap);
-    snap->style()->polish(snap);
+    m_toolSnap->setProperty("active", on);
+    m_toolSnap->style()->unpolish(m_toolSnap);
+    m_toolSnap->style()->polish(m_toolSnap);
+    m_toolSnap->update();
+  });
+  connect(m_toolMarker, &QToolButton::clicked, this, &MainWindow::addMarkerAtPlayhead);
+  connect(m_timeline, &TimelineWidget::tracksChanged, this, [this] {
+    m_dirty = true;
+    m_savedOnce = false;
+    applyPreviewVolume();
+    syncChrome();
+  });
+  connect(m_timeline, &TimelineWidget::markersChanged, this, [this] {
+    m_dirty = true;
+    m_savedOnce = false;
+    refreshMarkerMenu();
+    syncChrome();
+  });
+  connect(m_inspector, &InspectorPanel::unlinkRequested, this, [this] {
+    if (m_timeline)
+      m_timeline->unlinkSelected();
   });
   connect(zoomIn, &QPushButton::clicked, this, [this] {
     m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() * 1.2);
@@ -561,10 +602,13 @@ void MainWindow::buildMenus() {
   });
   auto *actMarker = edit->addAction(QStringLiteral("Añadir marcador"));
   actMarker->setShortcut(Qt::Key_M);
-  connect(actMarker, &QAction::triggered, this, [this] {
-    if (m_timeline)
-      m_timeline->addMarker(m_timeline->playhead(), QStringLiteral("M"));
-  });
+  connect(actMarker, &QAction::triggered, this, &MainWindow::addMarkerAtPlayhead);
+  auto *actNextMark = edit->addAction(QStringLiteral("Siguiente marcador"));
+  actNextMark->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M));
+  connect(actNextMark, &QAction::triggered, this, [this] { seekRelativeMarker(1); });
+  auto *actPrevMark = edit->addAction(QStringLiteral("Marcador anterior"));
+  actPrevMark->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_M));
+  connect(actPrevMark, &QAction::triggered, this, [this] { seekRelativeMarker(-1); });
   updateUndoRedoActions();
 
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
@@ -604,24 +648,60 @@ void MainWindow::buildMenus() {
 
   auto *help = menuBar()->addMenu(QStringLiteral("Ayuda"));
   help->addAction(QStringLiteral("Doctor (entorno)"), this, &MainWindow::onDoctor);
-  auto *actShortcuts = help->addAction(QStringLiteral("Atajos (?)"), this, [this] {
-    QMessageBox::information(this, QStringLiteral("Atajos"), shortcutsHelp());
-  });
+  auto *actShortcuts = help->addAction(QStringLiteral("Atajos (?)"), this,
+                                       &MainWindow::showShortcutsDialog);
   actShortcuts->setShortcuts(
       {QKeySequence(Qt::Key_Question), QKeySequence(Qt::CTRL | Qt::Key_Slash)});
   help->addAction(QStringLiteral("Acerca de"), this, &MainWindow::onAbout);
 }
 
-QString MainWindow::shortcutsHelp() const {
-  return QStringLiteral(
-      "Espacio — reproducir / pausa\n"
-      "J — retroceder 1 s · K — pausa · L — reproducir (no shuttle)\n"
-      "V — seleccionar · B — cuchilla · S — cortar en el cabezal\n"
-      "Supr — borrar con ripple el clip seleccionado\n"
-      "M — marcador · Esc — herramienta seleccionar\n"
-      "1–4 — Auto / Editar / Subs / Captura\n"
-      "Ctrl+N proyecto · Ctrl+O importar · Ctrl+S guardar · Ctrl+E exportar · Ctrl+I importar\n"
-      "F11 pantalla completa · Ctrl+rueda zoom de la línea de tiempo");
+void MainWindow::showShortcutsDialog() {
+  auto *dlg = new QDialog(this);
+  dlg->setWindowTitle(QStringLiteral("Atajos"));
+  dlg->setModal(true);
+  auto *grid = new QGridLayout(dlg);
+  grid->setContentsMargins(16, 16, 16, 16);
+  grid->setHorizontalSpacing(24);
+  grid->setVerticalSpacing(6);
+  const QStringList rows = {
+      QStringLiteral("Espacio"), QStringLiteral("Reproducir / pausa"),
+      QStringLiteral("J / K / L"), QStringLiteral("−1 s / pausa / reproducir"),
+      QStringLiteral("V / B / Esc"), QStringLiteral("Seleccionar / cuchilla / volver"),
+      QStringLiteral("S"), QStringLiteral("Cortar en el cabezal"),
+      QStringLiteral("Supr"), QStringLiteral("Borrar con ripple"),
+      QStringLiteral("M"), QStringLiteral("Añadir marcador"),
+      QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
+      QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
+      QStringLiteral("1–4"), QStringLiteral("Auto / Editar / Subs / Captura"),
+      QStringLiteral("Ctrl+N / Ctrl+O"), QStringLiteral("Proyecto nuevo / importar"),
+      QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
+      QStringLiteral("F11"), QStringLiteral("Pantalla completa"),
+      QStringLiteral("Ctrl+rueda"), QStringLiteral("Zoom de la línea de tiempo"),
+      QStringLiteral("?"), QStringLiteral("Esta lista"),
+  };
+  auto *keyHead = new QLabel(QStringLiteral("Tecla"), dlg);
+  auto *actHead = new QLabel(QStringLiteral("Acción"), dlg);
+  QFont bold = keyHead->font();
+  bold.setBold(true);
+  keyHead->setFont(bold);
+  actHead->setFont(bold);
+  grid->addWidget(keyHead, 0, 0);
+  grid->addWidget(actHead, 0, 1);
+  int r = 1;
+  for (int i = 0; i + 1 < rows.size(); i += 2) {
+    auto *k = new QLabel(rows[i], dlg);
+    k->setObjectName(QStringLiteral("MonoLabel"));
+    auto *a = new QLabel(rows[i + 1], dlg);
+    a->setObjectName(QStringLiteral("MutedLabel"));
+    grid->addWidget(k, r, 0);
+    grid->addWidget(a, r, 1);
+    ++r;
+  }
+  auto *close = new QPushButton(QStringLiteral("Cerrar"), dlg);
+  grid->addWidget(close, r, 0, 1, 2, Qt::AlignRight);
+  connect(close, &QPushButton::clicked, dlg, &QDialog::accept);
+  dlg->exec();
+  dlg->deleteLater();
 }
 
 void MainWindow::applyTimelineTool(int tool) {
@@ -629,7 +709,7 @@ void MainWindow::applyTimelineTool(int tool) {
     return;
   const bool razor = tool == 1;
   m_timeline->setTool(razor ? TimelineWidget::Razor : TimelineWidget::Select);
-  for (QPushButton *b : {m_toolSelect, m_toolRazor}) {
+  for (IconButton *b : {m_toolSelect, m_toolRazor}) {
     if (!b)
       continue;
     const bool active = (b == m_toolRazor) == razor;
@@ -637,6 +717,7 @@ void MainWindow::applyTimelineTool(int tool) {
     b->setChecked(active);
     b->style()->unpolish(b);
     b->style()->polish(b);
+    b->update();
   }
 }
 
@@ -1006,10 +1087,7 @@ void MainWindow::onFirstRun() {
     onDoctor();
 }
 
-void MainWindow::onMixChanged(double voice) {
-  if (m_preview)
-    m_preview->setVolume(voice);
-}
+void MainWindow::onMixChanged(double /*voice*/) { applyPreviewVolume(); }
 
 void MainWindow::onCanvasSelection(const QString &id) {
   QString text;
@@ -1264,6 +1342,13 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   const bool isAudio = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
                        previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
                        previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+  const bool vidLocked = m_timeline->trackLocked(0);
+  const bool audLocked = m_timeline->trackLocked(2);
+  if ((isAudio && audLocked) || (!isAudio && vidLocked && audLocked)) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Pista bloqueada"));
+    return;
+  }
   TimelineClip c;
   c.id = vidId;
   c.label = label.isEmpty() ? QFileInfo(previewPath).fileName() : label;
@@ -1276,19 +1361,28 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   c.duration = placeholderDur ? 10.0 : m_preview->duration();
   auto clips = m_timeline->clips();
   if (!isAudio) {
-    TimelineClip audio;
-    audio.id = audId;
-    audio.label = c.label + QStringLiteral(" (audio)");
-    audio.path = previewPath;
-    audio.masterPath = master;
-    audio.sourceIn = 0;
-    audio.track = 2;
-    audio.start = c.start;
-    audio.duration = c.duration;
-    audio.linkedId = c.id;
-    c.linkedId = audio.id;
-    clips.push_back(c);
-    clips.push_back(audio);
+    if (!vidLocked && !audLocked) {
+      TimelineClip audio;
+      audio.id = audId;
+      audio.label = c.label + QStringLiteral(" (audio)");
+      audio.path = previewPath;
+      audio.masterPath = master;
+      audio.sourceIn = 0;
+      audio.track = 2;
+      audio.start = c.start;
+      audio.duration = c.duration;
+      audio.linkedId = c.id;
+      c.linkedId = audio.id;
+      clips.push_back(c);
+      clips.push_back(audio);
+    } else if (!vidLocked) {
+      clips.push_back(c);
+    } else {
+      c.id = audId;
+      c.track = 2;
+      c.label = c.label + QStringLiteral(" (audio)");
+      clips.push_back(c);
+    }
   } else {
     clips.push_back(c);
   }
@@ -1403,6 +1497,7 @@ QString MainWindow::timelineJson() const {
   if (m_timeline) {
     doc.clips = m_timeline->clips();
     doc.tracks = m_timeline->tracks();
+    doc.markers = m_timeline->markers();
   }
   if (m_canvas)
     doc.canvas = m_canvas->elements();
@@ -1435,7 +1530,9 @@ void MainWindow::restoreTimeline(const QString &json) {
       m_timeline->setTracks(doc.tracks);
     if (!doc.clips.isEmpty())
       m_timeline->setClips(doc.clips);
+    m_timeline->setMarkers(doc.markers);
     m_timeline->clearEditHistory();
+    refreshMarkerMenu();
   }
   restoreUiLayout(doc.ui);
   if (m_canvas && !doc.canvas.isEmpty())
@@ -1466,8 +1563,10 @@ void MainWindow::resetEditState() {
   if (m_timeline) {
     m_timeline->setClips({});
     m_timeline->setTracks({});
+    m_timeline->setMarkers({});
     m_timeline->setPlayhead(0);
     m_timeline->clearEditHistory();
+    refreshMarkerMenu();
   }
   if (m_canvas)
     m_canvas->setElements({});
@@ -1503,7 +1602,10 @@ void MainWindow::syncChrome() {
   updateUndoRedoActions();
 }
 
-void MainWindow::followTimelinePreview() { m_previewCtl.follow(); }
+void MainWindow::followTimelinePreview() {
+  m_previewCtl.follow();
+  applyPreviewVolume();
+}
 
 void MainWindow::skipTimeline(double seconds) { m_previewCtl.skip(seconds); }
 
@@ -1589,4 +1691,68 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
       m_timeline->setClipThumb(mediaPath, QPixmap(thumb));
     return;
   }
+}
+
+void MainWindow::applyPreviewVolume() {
+  if (!m_preview)
+    return;
+  double vol = m_side ? m_side->voiceMix() : 100.0;
+  if (m_timeline) {
+    const TimelineClip *c = m_timeline->clipAtTime(m_timeline->playhead(), 0);
+    if (!c)
+      c = m_timeline->clipAtTime(m_timeline->playhead(), 2);
+    if (c && m_timeline->trackMuted(c->track))
+      vol = 0.0;
+    else if (c && c->track == 0 && m_timeline->trackMuted(0))
+      vol = 0.0;
+  }
+  m_preview->setVolume(vol);
+}
+
+void MainWindow::refreshMarkerMenu() {
+  if (!m_markerGo)
+    return;
+  QMenu *menu = m_markerGo->menu();
+  if (!menu) {
+    menu = new QMenu(m_markerGo);
+    m_markerGo->setMenu(menu);
+  }
+  menu->clear();
+  if (!m_timeline || m_timeline->markers().isEmpty()) {
+    auto *empty = menu->addAction(QStringLiteral("Sin marcadores"));
+    empty->setEnabled(false);
+    return;
+  }
+  int i = 0;
+  for (const TimelineMarker &m : m_timeline->markers()) {
+    const int idx = i++;
+    const QString label =
+        QStringLiteral("%1  %2 s").arg(m.label).arg(m.time, 0, 'f', 1);
+    menu->addAction(label, this, [this, idx] {
+      if (!m_timeline || idx < 0 || idx >= m_timeline->markers().size())
+        return;
+      m_timeline->setPlayhead(m_timeline->markers()[idx].time);
+      followTimelinePreview();
+    });
+  }
+}
+
+void MainWindow::addMarkerAtPlayhead() {
+  if (!m_timeline)
+    return;
+  m_timeline->addMarker(m_timeline->playhead(), QStringLiteral("M"));
+}
+
+void MainWindow::seekRelativeMarker(int direction) {
+  if (!m_timeline)
+    return;
+  const int idx = direction > 0 ? m_timeline->nextMarkerIndex(m_timeline->playhead())
+                                : m_timeline->prevMarkerIndex(m_timeline->playhead());
+  if (idx < 0)
+    return;
+  const auto marks = m_timeline->markers();
+  if (idx >= marks.size())
+    return;
+  m_timeline->setPlayhead(marks[idx].time);
+  followTimelinePreview();
 }

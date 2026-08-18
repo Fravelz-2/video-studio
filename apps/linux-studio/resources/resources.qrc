@@ -22,5 +22,14 @@
     <file>icons/repeat.svg</file>
     <file>icons/camera.svg</file>
     <file>icons/image.svg</file>
+    <file>icons/volume-2.svg</file>
+    <file>icons/volume-x.svg</file>
+    <file>icons/lock.svg</file>
+    <file>icons/scissors.svg</file>
+    <file>icons/mouse-pointer.svg</file>
+    <file>icons/magnet.svg</file>
+    <file>icons/bookmark.svg</file>
+    <file>icons/plus.svg</file>
+    <file>icons/minus.svg</file>
   </qresource>
 </RCC>
