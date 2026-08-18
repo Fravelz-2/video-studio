@@ -13,6 +13,7 @@ public:
   void setAsset(const QString &name, const QString &kindLabel, const QString &metaLabel);
   void setThumbPath(const QString &path);
   void setSelected(bool on);
+  void setHovered(bool on);
 
 private:
   QLabel *m_thumb = nullptr;

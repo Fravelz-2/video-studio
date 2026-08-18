@@ -198,9 +198,12 @@ QListWidget#AssetGrid::item:hover {
 
 QTabWidget::pane {
   border: none;
-  border-top: 1px solid {{border}};
   background: transparent;
-  top: 0;
+}
+QTabBar {
+  qproperty-drawBase: 0;
+  background: transparent;
+  border: none;
 }
 QTabBar::tab {
   background: transparent;
@@ -333,7 +336,8 @@ QFrame#MediaAssetRow {
   border: 1px solid transparent;
   border-radius: 8px;
 }
-QFrame#MediaAssetRow:hover {
+QFrame#MediaAssetRow:hover,
+QFrame#MediaAssetRow[hovered="true"] {
   background: {{elevated}};
 }
 QFrame#MediaAssetRow[selected="true"] {

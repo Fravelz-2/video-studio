@@ -5,11 +5,13 @@
 #include "ui/MediaAssetRowWidget.h"
 #include "ui/PanelHeader.h"
 #include "ui/ResourcesTab.h"
+#include "ui/Theme.h"
 #include "ui/UserMediaTab.h"
 #include "engine/EngineBridge.h"
 
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEvent>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,6 +21,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QSignalBlocker>
 #include <QAbstractItemView>
 #include <QListView>
@@ -27,7 +30,9 @@
 
 class AssetListWidget : public QListWidget {
 public:
-  using QListWidget::QListWidget;
+  explicit AssetListWidget(QWidget *parent = nullptr) : QListWidget(parent) {
+    viewport()->setMouseTracking(true);
+  }
 
 protected:
   QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
@@ -36,6 +41,27 @@ protected:
       m->setData(QStringLiteral("application/x-studio-asset"),
                  items.first()->data(Qt::UserRole).toString().toUtf8());
     return m;
+  }
+
+  void mouseMoveEvent(QMouseEvent *event) override {
+    applyHover(itemAt(event->pos()));
+    QListWidget::mouseMoveEvent(event);
+  }
+
+  bool viewportEvent(QEvent *event) override {
+    if (event->type() == QEvent::Leave)
+      applyHover(nullptr);
+    return QListWidget::viewportEvent(event);
+  }
+
+private:
+  void applyHover(QListWidgetItem *over) {
+    viewport()->setCursor(over ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    for (int i = 0; i < count(); ++i) {
+      auto *row = qobject_cast<MediaAssetRowWidget *>(itemWidget(item(i)));
+      if (row)
+        row->setHovered(item(i) == over);
+    }
   }
 };
 
@@ -61,7 +87,7 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(m_searchEmpty);
 
   m_tabs = new QTabWidget(this);
-  m_tabs->setDocumentMode(true);
+  vs::theme::polishTabWidget(m_tabs);
   lay->addWidget(m_tabs, 1);
 
   m_projectPage = new QWidget(this);
@@ -237,6 +263,8 @@ void MediaLibraryPanel::refreshAssets() {
 
     auto *item = new QListWidgetItem(m_assets);
     item->setData(Qt::UserRole, id);
+    item->setToolTip(name);
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
     item->setSizeHint(QSize(122, 110));
 
     auto *row = new MediaAssetRowWidget(m_assets);

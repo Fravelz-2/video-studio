@@ -132,7 +132,7 @@ private:
   TimelineWidget *m_timeline = nullptr;
   InspectorPanel *m_inspector = nullptr;
   StudioSidePanels *m_side = nullptr;
-  QStackedWidget *m_rightStack = nullptr;
+  QStackedWidget *m_leftStack = nullptr;
   QSplitter *m_centerSplit = nullptr;
   QSplitter *m_verticalSplit = nullptr;
   QWidget *m_mediaPanel = nullptr;

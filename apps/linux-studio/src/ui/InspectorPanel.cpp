@@ -1,5 +1,6 @@
 #include "ui/InspectorPanel.h"
 #include "ui/PanelHeader.h"
+#include "ui/Theme.h"
 
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -14,10 +15,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(6);
   m_header = new PanelHeader(QStringLiteral("Inspector"),
-                             QStringLiteral("Look del export y propiedades del título"), this);
+                             QStringLiteral("Selecciona un clip en la pista"), this);
   lay->addWidget(m_header);
 
   m_tabs = new QTabWidget(this);
+  vs::theme::polishTabWidget(m_tabs);
   lay->addWidget(m_tabs, 1);
 
   m_textPage = new QWidget(m_tabs);

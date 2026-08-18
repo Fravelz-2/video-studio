@@ -1,5 +1,6 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/PanelHeader.h"
+#include "ui/Theme.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -10,6 +11,7 @@
 #include <QWidget>
 
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
+  vs::theme::polishTabWidget(this);
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
   cl->setContentsMargins(8, 8, 8, 8);

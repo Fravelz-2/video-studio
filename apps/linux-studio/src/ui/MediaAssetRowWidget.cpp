@@ -26,6 +26,8 @@ QPixmap coverPixmap(const QPixmap &px, const QSize &sz) {
 MediaAssetRowWidget::MediaAssetRowWidget(QWidget *parent) : QFrame(parent) {
   setObjectName(QStringLiteral("MediaAssetRow"));
   setFixedSize(122, 110);
+  // El QListWidget inicia el drag; si el marco come el ratón, no hay cursor ni arrastre.
+  setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(6, 6, 6, 6);
@@ -88,6 +90,14 @@ void MediaAssetRowWidget::setThumbPath(const QString &path) {
 
 void MediaAssetRowWidget::setSelected(bool on) {
   setProperty("selected", on);
+  style()->unpolish(this);
+  style()->polish(this);
+}
+
+void MediaAssetRowWidget::setHovered(bool on) {
+  if (property("hovered").toBool() == on)
+    return;
+  setProperty("hovered", on);
   style()->unpolish(this);
   style()->polish(this);
 }

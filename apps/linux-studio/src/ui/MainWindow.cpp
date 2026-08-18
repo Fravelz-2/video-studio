@@ -143,7 +143,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       {QStringLiteral(":/icons/bot.svg"), QStringLiteral("Auto"),
        QStringLiteral("Automatizar")},
       {QStringLiteral(":/icons/type.svg"), QStringLiteral("Editar"),
-       QStringLiteral("Propiedades y look")},
+       QStringLiteral("Biblioteca de medios")},
       {QStringLiteral(":/icons/clapperboard.svg"), QStringLiteral("Subs"),
        QStringLiteral("Subtítulos y elementos")},
       {QStringLiteral(":/icons/camera.svg"), QStringLiteral("Captura"),
@@ -211,8 +211,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_dirty = true;
     m_savedOnce = false;
   });
-  m_mediaPanel = wrapRegion(mediaInner, "right");
-  split->addWidget(m_mediaPanel);
 
   auto *previewInner = new QWidget;
   auto *prevLay = new QVBoxLayout(previewInner);
@@ -235,20 +233,22 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_playBtn = m_transport->playButton();
   prevLay->addWidget(m_previewHost, 1);
   prevLay->addWidget(m_transport);
+
+  m_leftStack = new QStackedWidget;
+  m_automate = new AutomatePanel(m_leftStack);
+  m_side = new StudioSidePanels(m_leftStack);
+  m_leftStack->addWidget(m_automate);
+  m_leftStack->addWidget(mediaInner);
+  m_leftStack->addWidget(m_side);
+  m_mediaPanel = wrapRegion(m_leftStack, "right");
+  split->addWidget(m_mediaPanel);
   split->addWidget(wrapRegion(previewInner, "right"));
   split->setStretchFactor(1, 1);
 
-  m_rightStack = new QStackedWidget;
-  m_automate = new AutomatePanel(m_rightStack);
-  m_inspector = new InspectorPanel(m_rightStack);
-  m_side = new StudioSidePanels(m_rightStack);
-  m_rightStack->addWidget(m_automate);
-  m_rightStack->addWidget(m_inspector);
-  m_rightStack->addWidget(m_side);
-  m_rightPanel = wrapRegion(m_rightStack, "none");
+  m_inspector = new InspectorPanel;
+  m_rightPanel = wrapRegion(m_inspector, "none");
   split->addWidget(m_rightPanel);
-  m_rightStack->setCurrentIndex(0);
-  setRailActive(0);
+  showModule(0);
 
   m_verticalSplit->addWidget(m_centerSplit);
 
@@ -384,9 +384,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       }
     }
     m_inspector->setTimelineClip(id, linked, start, src, dur);
-    if (!id.isEmpty() && m_inspector)
-      m_inspector->setContextTitle(QStringLiteral("Clip"),
-                                   QStringLiteral("Recorte lineal A/V"));
+    if (m_inspector) {
+      if (id.isEmpty())
+        m_inspector->setContextTitle(QStringLiteral("Inspector"),
+                                     QStringLiteral("Selecciona un clip en la pista"));
+      else
+        m_inspector->setContextTitle(QStringLiteral("Clip"),
+                                     QStringLiteral("Recorte lineal A/V"));
+    }
   });
   connect(m_inspector, &InspectorPanel::lookChanged, this,
           [this](double b, double c, double s) {
@@ -620,14 +625,14 @@ void MainWindow::buildMenus() {
   view->addAction(QStringLiteral("Captura"), this, [this] { showModule(3); })->setShortcut(Qt::Key_4);
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
-  m_actCatalog = panelsMenu->addAction(QStringLiteral("Biblioteca"));
+  m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
   m_actCatalog->setCheckable(true);
   m_actCatalog->setChecked(true);
   connect(m_actCatalog, &QAction::triggered, this, [this] {
     togglePanel(m_mediaPanel, m_actCatalog);
   });
 
-  m_actInspectorPanel = panelsMenu->addAction(QStringLiteral("Panel derecho"));
+  m_actInspectorPanel = panelsMenu->addAction(QStringLiteral("Inspector"));
   m_actInspectorPanel->setCheckable(true);
   m_actInspectorPanel->setChecked(true);
   connect(m_actInspectorPanel, &QAction::triggered, this, [this] {
@@ -759,18 +764,21 @@ void MainWindow::togglePanel(QWidget *panel, QAction *action) {
 }
 
 void MainWindow::showModule(int index) {
-  if (index == 3 && m_mediaLibrary) {
-    m_onCaptureRail = true;
-    m_mediaLibrary->switchToCaptureTab();
-    setRailActive(index);
-    return;
+  m_onCaptureRail = (index == 3);
+  if (m_mediaLibrary) {
+    if (index == 3)
+      m_mediaLibrary->switchToCaptureTab();
+    else if (index == 1)
+      m_mediaLibrary->switchToProjectTab();
   }
-  if (m_onCaptureRail && m_mediaLibrary) {
-    m_mediaLibrary->switchToProjectTab();
-    m_onCaptureRail = false;
+  if (m_leftStack) {
+    int page = 1;
+    if (index == 0)
+      page = 0;
+    else if (index == 2)
+      page = 2;
+    m_leftStack->setCurrentIndex(page);
   }
-  if (m_rightStack)
-    m_rightStack->setCurrentIndex(qBound(index, 0, m_rightStack->count() - 1));
   setRailActive(index);
 }
 
@@ -1102,8 +1110,14 @@ void MainWindow::onCanvasSelection(const QString &id) {
     }
   }
   m_inspector->setTarget(id, QStringLiteral("text"), text, rect);
-  if (!id.isEmpty())
-    showModule(1);
+  if (m_inspector) {
+    if (id.isEmpty())
+      m_inspector->setContextTitle(QStringLiteral("Inspector"),
+                                   QStringLiteral("Selecciona un clip en la pista"));
+    else
+      m_inspector->setContextTitle(QStringLiteral("Título"),
+                                   QStringLiteral("Texto en el canvas"));
+  }
 }
 
 void MainWindow::onTransform(const QString &id, double x, double y, double w, double h) {

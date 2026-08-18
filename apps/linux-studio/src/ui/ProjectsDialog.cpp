@@ -1,5 +1,6 @@
 #include "ui/ProjectsDialog.h"
 #include "engine/EngineBridge.h"
+#include "ui/Theme.h"
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -19,6 +20,7 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   resize(480, 400);
   auto *lay = new QVBoxLayout(this);
   m_tabs = new QTabWidget(this);
+  vs::theme::polishTabWidget(m_tabs);
 
   auto *openTab = new QWidget;
   auto *openLay = new QVBoxLayout(openTab);

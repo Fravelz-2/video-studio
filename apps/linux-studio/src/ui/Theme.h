@@ -3,6 +3,8 @@
 #include <QColor>
 #include <QHash>
 #include <QString>
+#include <QTabBar>
+#include <QTabWidget>
 
 namespace vs::theme {
 
@@ -74,6 +76,16 @@ inline QString applyTokens(QString qss) {
   for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
     qss.replace(it.key(), it.value());
   return qss;
+}
+
+inline void polishTabWidget(QTabWidget *tabs) {
+  if (!tabs)
+    return;
+  tabs->setDocumentMode(true);
+  QTabBar *bar = tabs->tabBar();
+  bar->setDrawBase(false);
+  bar->setExpanding(false);
+  bar->setCursor(Qt::PointingHandCursor);
 }
 
 } // namespace vs::theme
