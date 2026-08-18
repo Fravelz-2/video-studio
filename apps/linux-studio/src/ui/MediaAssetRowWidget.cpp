@@ -6,39 +6,62 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QStyle>
-#include <QHBoxLayout>
 #include <QVBoxLayout>
+
+namespace {
+constexpr int kThumbH = 68;
+constexpr int kIconSz = 28;
+
+QPixmap coverPixmap(const QPixmap &px, const QSize &sz) {
+  if (px.isNull() || sz.isEmpty())
+    return px;
+  const QPixmap scaled =
+      px.scaled(sz, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+  const int x = qMax(0, (scaled.width() - sz.width()) / 2);
+  const int y = qMax(0, (scaled.height() - sz.height()) / 2);
+  return scaled.copy(x, y, sz.width(), sz.height());
+}
+} // namespace
 
 MediaAssetRowWidget::MediaAssetRowWidget(QWidget *parent) : QFrame(parent) {
   setObjectName(QStringLiteral("MediaAssetRow"));
-  auto *lay = new QHBoxLayout(this);
-  lay->setContentsMargins(8, 6, 8, 6);
-  lay->setSpacing(8);
+  setFixedSize(122, 110);
+
+  auto *lay = new QVBoxLayout(this);
+  lay->setContentsMargins(6, 6, 6, 6);
+  lay->setSpacing(4);
 
   m_thumb = new QLabel(this);
   m_thumb->setObjectName(QStringLiteral("MediaAssetThumb"));
-  m_thumb->setFixedSize(80, 45);
+  m_thumb->setFixedHeight(kThumbH);
   m_thumb->setAlignment(Qt::AlignCenter);
+  m_thumb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_thumb->setPixmap(
-      IconHelper::tintedPixmap(QStringLiteral(":/icons/clapperboard.svg"), vs::theme::accent(), 18));
+      IconHelper::tintedPixmap(QStringLiteral(":/icons/clapperboard.svg"), vs::theme::accent(),
+                               kIconSz));
 
-  auto *textCol = new QVBoxLayout;
-  textCol->setSpacing(2);
   m_name = new QLabel(this);
   m_name->setObjectName(QStringLiteral("EmptyTitle"));
+  m_name->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+  m_name->setWordWrap(false);
+
   m_meta = new QLabel(this);
   m_meta->setObjectName(QStringLiteral("MutedLabel"));
-  textCol->addWidget(m_name);
-  textCol->addWidget(m_meta);
+  m_meta->setAlignment(Qt::AlignHCenter);
+  m_meta->setWordWrap(false);
 
   lay->addWidget(m_thumb);
-  lay->addLayout(textCol, 1);
+  lay->addWidget(m_name);
+  lay->addWidget(m_meta);
 }
 
 void MediaAssetRowWidget::setAsset(const QString &name, const QString &kindLabel,
                                    const QString &metaLabel) {
-  m_name->setText(name);
-  m_meta->setText(QStringLiteral("%1 · %2").arg(kindLabel, metaLabel));
+  m_name->setToolTip(name);
+  setToolTip(name);
+  m_name->setText(m_name->fontMetrics().elidedText(name, Qt::ElideMiddle, width() - 16));
+  m_meta->setText(m_meta->fontMetrics().elidedText(
+      QStringLiteral("%1 · %2").arg(kindLabel, metaLabel), Qt::ElideRight, width() - 16));
 
   QString icon = QStringLiteral(":/icons/clapperboard.svg");
   QColor iconColor = vs::theme::accent();
@@ -49,7 +72,7 @@ void MediaAssetRowWidget::setAsset(const QString &name, const QString &kindLabel
     icon = QStringLiteral(":/icons/image.svg");
     iconColor = vs::theme::muted();
   }
-  m_thumb->setPixmap(IconHelper::tintedPixmap(icon, iconColor, 18));
+  m_thumb->setPixmap(IconHelper::tintedPixmap(icon, iconColor, kIconSz));
 }
 
 void MediaAssetRowWidget::setThumbPath(const QString &path) {
@@ -58,7 +81,8 @@ void MediaAssetRowWidget::setThumbPath(const QString &path) {
   QPixmap px(path);
   if (px.isNull())
     return;
-  m_thumb->setPixmap(px.scaled(80, 45, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+  const QSize sz(qMax(1, width() - 12), kThumbH);
+  m_thumb->setPixmap(coverPixmap(px, sz));
   m_thumb->setScaledContents(false);
 }
 

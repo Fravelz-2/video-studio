@@ -44,7 +44,7 @@ MainWindow
 | Preview / playhead / proxies / scrub | `src/ui/PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*` |
 | Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
-| Tabs biblioteca / filas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
+| Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
 | Timeline NLE | `TimelineWidget.*` (mute/lock cabecera, marcadores, menú contextual) |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |

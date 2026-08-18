@@ -21,6 +21,7 @@
 #include <QMimeData>
 #include <QSignalBlocker>
 #include <QAbstractItemView>
+#include <QListView>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -69,7 +70,16 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   projectLay->setSpacing(8);
 
   m_assets = new AssetListWidget(m_projectPage);
-  m_assets->setSpacing(4);
+  m_assets->setObjectName(QStringLiteral("AssetGrid"));
+  m_assets->setViewMode(QListView::IconMode);
+  m_assets->setResizeMode(QListView::Adjust);
+  m_assets->setMovement(QListView::Static);
+  m_assets->setFlow(QListView::LeftToRight);
+  m_assets->setWrapping(true);
+  m_assets->setUniformItemSizes(true);
+  m_assets->setSpacing(8);
+  m_assets->setGridSize(QSize(130, 118));
+  m_assets->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   m_assets->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   m_assets->setDragEnabled(true);
   m_assets->setDragDropMode(QAbstractItemView::DragOnly);
@@ -204,7 +214,7 @@ void MediaLibraryPanel::refreshAssets() {
 
     auto *item = new QListWidgetItem(m_assets);
     item->setData(Qt::UserRole, id);
-    item->setSizeHint(QSize(0, 56));
+    item->setSizeHint(QSize(122, 110));
 
     auto *row = new MediaAssetRowWidget(m_assets);
     row->setAsset(name, kind, meta);

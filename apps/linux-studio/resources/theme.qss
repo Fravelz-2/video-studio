@@ -312,10 +312,23 @@ QFrame#DropZone[empty="true"][hover="true"] {
 }
 QFrame#DropZone[compact="true"] { min-height: 40px; max-height: 48px; }
 QFrame#DropZone[compact="true"][hover="true"] { border-color: {{accent}}; color: {{accent}}; }
+QListWidget#AssetGrid {
+  padding: 2px;
+}
+QListWidget#AssetGrid::item {
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+}
+QListWidget#AssetGrid::item:selected,
+QListWidget#AssetGrid::item:hover {
+  background: transparent;
+}
 QFrame#MediaAssetRow {
   background: {{elevated}};
   border: 1px solid {{border}};
-  border-radius: 6px;
+  border-radius: 8px;
 }
 QFrame#MediaAssetRow[selected="true"] {
   background: {{accentSoft}};
