@@ -11,6 +11,8 @@
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
 #include "ui/MediaLibraryPanel.h"
+#include "ui/CapturePanel.h"
+#include "ui/MotionPanel.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -73,6 +75,18 @@
 #include <QPixmap>
 #include <QSvgWidget>
 #include <QtGlobal>
+
+namespace {
+
+enum RailPage : int {
+  RailMedios = 0,
+  RailTextos = 1,
+  RailEfectos = 2,
+  RailGrabar = 3,
+  RailAuto = 4,
+};
+
+} // namespace
 
 QWidget *MainWindow::wrapRegion(QWidget *inner) {
   auto *frame = new QFrame(this);
@@ -140,14 +154,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     bool satellite = false;
   };
   const QVector<Mod> modules = {
+      {QStringLiteral(":/icons/film.svg"), QStringLiteral("Medios"),
+       QStringLiteral("Archivos del proyecto")},
+      {QStringLiteral(":/icons/type.svg"), QStringLiteral("Textos"),
+       QStringLiteral("Títulos y subtítulos")},
+      {QStringLiteral(":/icons/blend.svg"), QStringLiteral("Efectos"),
+       QStringLiteral("Transiciones y animaciones")},
+      {QStringLiteral(":/icons/monitor-play.svg"), QStringLiteral("Grabar"),
+       QStringLiteral("Grabar pantalla")},
       {QStringLiteral(":/icons/bot.svg"), QStringLiteral("Auto"),
        QStringLiteral("Automatizar")},
-      {QStringLiteral(":/icons/type.svg"), QStringLiteral("Editar"),
-       QStringLiteral("Biblioteca de medios")},
-      {QStringLiteral(":/icons/clapperboard.svg"), QStringLiteral("Subs"),
-       QStringLiteral("Subtítulos y elementos")},
-      {QStringLiteral(":/icons/camera.svg"), QStringLiteral("Captura"),
-       QStringLiteral("Grabar pantalla")},
   };
   for (int i = 0; i < modules.size(); ++i) {
     auto *b = new RailButton(modules[i].icon, modules[i].label, modulesWrap);
@@ -174,6 +190,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   exportRail->setIconSize(QSize(vs::theme::railIconSz, vs::theme::railIconSz));
   exportRail->setAccessibleName(QStringLiteral("Exportar"));
   exportRail->setToolTip(QStringLiteral("Exportar (Ctrl+E)"));
+  exportRail->setCursor(Qt::PointingHandCursor);
   connect(exportRail, &QToolButton::clicked, this, &MainWindow::onExport);
   railLay->addWidget(exportRail);
   root->addWidget(rail);
@@ -195,22 +212,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_mediaLibrary, &MediaLibraryPanel::assetSelected, this, &MainWindow::onAssetActivated);
   connect(m_mediaLibrary, &MediaLibraryPanel::assetDoubleClicked, this,
           &MainWindow::onAssetDoubleClicked);
-  connect(m_mediaLibrary, &MediaLibraryPanel::recordingFinished, this, [this](const QString &path) {
-    const QString json = EngineBridge::importFile(path, false);
-    refreshAssets();
-    const QString lastId =
-        QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("id")).toString();
-    if (!lastId.isEmpty()) {
-      if (m_mediaLibrary)
-        m_mediaLibrary->selectAsset(lastId);
-      QString name = QFileInfo(path).fileName();
-      if (m_automate)
-        m_automate->setSelectedAssetId(lastId, name);
-    }
-    showModule(0);
-    m_dirty = true;
-    m_savedOnce = false;
-  });
 
   auto *previewInner = new QWidget;
   auto *prevLay = new QVBoxLayout(previewInner);
@@ -221,7 +222,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_canvas = m_previewHost->overlay();
   m_previewHost->setEmptyText(
       QStringLiteral("Sin clip"),
-      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 1)."));
+      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 5)."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
     m_previewHost->setEmptyText(m_preview->error(),
@@ -237,9 +238,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_leftStack = new QStackedWidget;
   m_automate = new AutomatePanel(m_leftStack);
   m_side = new StudioSidePanels(m_leftStack);
-  m_leftStack->addWidget(m_automate);
+  m_motion = new MotionPanel(m_leftStack);
+  m_capture = new CapturePanel(m_leftStack);
   m_leftStack->addWidget(mediaInner);
   m_leftStack->addWidget(m_side);
+  m_leftStack->addWidget(m_motion);
+  m_leftStack->addWidget(m_capture);
+  m_leftStack->addWidget(m_automate);
   m_mediaPanel = wrapRegion(m_leftStack);
   split->addWidget(m_mediaPanel);
   split->addWidget(wrapRegion(previewInner));
@@ -248,7 +253,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_inspector = new InspectorPanel;
   m_rightPanel = wrapRegion(m_inspector);
   split->addWidget(m_rightPanel);
-  showModule(0);
+  showModule(RailMedios);
 
   m_verticalSplit->addWidget(m_centerSplit);
 
@@ -290,12 +295,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   zoomOut->setToolTip(QStringLiteral("Alejar (Ctrl+rueda)"));
   auto *addAtHead = new QPushButton(QStringLiteral("Añadir en el cabezal"), tlWrap);
   addAtHead->setToolTip(QStringLiteral("Añade el recurso seleccionado en el cabezal"));
+  addAtHead->setCursor(Qt::PointingHandCursor);
   m_markerGo = new QToolButton(tlWrap);
   m_markerGo->setObjectName(QStringLiteral("ToolToggle"));
   m_markerGo->setText(QStringLiteral("Ir a…"));
   m_markerGo->setToolTip(QStringLiteral("Saltar a un marcador"));
   m_markerGo->setPopupMode(QToolButton::InstantPopup);
   m_markerGo->setMenu(new QMenu(m_markerGo));
+  m_markerGo->setCursor(Qt::PointingHandCursor);
   tlTools->addWidget(m_toolSelect);
   tlTools->addWidget(m_toolRazor);
   tlTools->addWidget(m_toolSnap);
@@ -308,7 +315,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_timeline = new TimelineWidget(tlWrap);
   m_timeline->setMinimumHeight(vs::theme::timelineMin);
   m_timeline->setEmptyHint(
-      QStringLiteral("Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
+      QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
   tlLay->addLayout(tlTools);
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap);
@@ -348,10 +355,39 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_automate, &AutomatePanel::hydrateCaptions, this, &MainWindow::onHydrateCaptions);
   connect(m_automate, &AutomatePanel::openInEditor, this, &MainWindow::onOpenInEditor);
   connect(m_automate, &AutomatePanel::ttfpsUpdated, this, &MainWindow::onTtfpsUpdated);
+  connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
+    const QString json = EngineBridge::importFile(path, false);
+    refreshAssets();
+    const QString lastId =
+        QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("id")).toString();
+    if (!lastId.isEmpty()) {
+      if (m_mediaLibrary)
+        m_mediaLibrary->selectAsset(lastId);
+      QString name = QFileInfo(path).fileName();
+      if (m_automate)
+        m_automate->setSelectedAssetId(lastId, name);
+    }
+    showModule(RailMedios);
+    m_dirty = true;
+    m_savedOnce = false;
+  });
+  connect(m_motion, &MotionPanel::transitionChosen, this, [this](const QString &effect) {
+    if (m_timeline)
+      m_timeline->setSelectedClipTransition(effect);
+    m_dirty = true;
+    m_savedOnce = false;
+  });
+  connect(m_motion, &MotionPanel::animationToggled, this, [this](const QString &effect, bool on) {
+    if (m_timeline)
+      m_timeline->toggleClipEffect(effect, on);
+    m_dirty = true;
+    m_savedOnce = false;
+  });
   connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
     m_dirty = true;
     m_savedOnce = false;
     syncChrome();
+    syncMotionPanel();
     if (m_timeline) {
       const QString id = m_timeline->selectedClipId();
       double start = 0, src = 0, dur = 0;
@@ -392,6 +428,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         m_inspector->setContextTitle(QStringLiteral("Clip"),
                                      QStringLiteral("Recorte lineal A/V"));
     }
+    syncMotionPanel();
   });
   connect(m_inspector, &InspectorPanel::lookChanged, this,
           [this](double b, double c, double s) {
@@ -410,8 +447,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_timeline, &TimelineWidget::editStateChanged, this, &MainWindow::updateUndoRedoActions);
   connect(m_scrub, &QSlider::sliderPressed, this, [this] { m_scrubbing = true; });
   connect(m_scrub, &QSlider::sliderReleased, this, [this] {
-    m_scrubbing = false;
     onScrub(m_scrub->value());
+    m_scrubbing = false;
   });
   connect(m_scrub, &QSlider::valueChanged, this, &MainWindow::onScrub);
   connect(m_transport, &TransportBar::playPauseClicked, this, &MainWindow::onPlayPause);
@@ -617,12 +654,16 @@ void MainWindow::buildMenus() {
   updateUndoRedoActions();
 
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
-  view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(0); })
+  view->addAction(QStringLiteral("Medios"), this, [this] { showModule(RailMedios); })
       ->setShortcut(Qt::Key_1);
-  view->addAction(QStringLiteral("Editar"), this, [this] { showModule(1); })->setShortcut(Qt::Key_2);
-  view->addAction(QStringLiteral("Subtítulos"), this, [this] { showModule(2); })
+  view->addAction(QStringLiteral("Textos"), this, [this] { showModule(RailTextos); })
+      ->setShortcut(Qt::Key_2);
+  view->addAction(QStringLiteral("Efectos"), this, [this] { showModule(RailEfectos); })
       ->setShortcut(Qt::Key_3);
-  view->addAction(QStringLiteral("Captura"), this, [this] { showModule(3); })->setShortcut(Qt::Key_4);
+  view->addAction(QStringLiteral("Grabar"), this, [this] { showModule(RailGrabar); })
+      ->setShortcut(Qt::Key_4);
+  view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(RailAuto); })
+      ->setShortcut(Qt::Key_5);
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
   m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
@@ -677,7 +718,7 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("M"), QStringLiteral("Añadir marcador"),
       QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
       QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
-      QStringLiteral("1–4"), QStringLiteral("Auto / Editar / Subs / Captura"),
+      QStringLiteral("1–5"), QStringLiteral("Medios / Textos / Efectos / Grabar / Auto"),
       QStringLiteral("Ctrl+N / Ctrl+O"), QStringLiteral("Proyecto nuevo / importar"),
       QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
       QStringLiteral("F11"), QStringLiteral("Pantalla completa"),
@@ -764,22 +805,21 @@ void MainWindow::togglePanel(QWidget *panel, QAction *action) {
 }
 
 void MainWindow::showModule(int index) {
-  m_onCaptureRail = (index == 3);
-  if (m_mediaLibrary) {
-    if (index == 3)
-      m_mediaLibrary->switchToCaptureTab();
-    else if (index == 1)
-      m_mediaLibrary->switchToProjectTab();
-  }
+  m_onCaptureRail = (index == RailGrabar);
   if (m_leftStack) {
-    int page = 1;
-    if (index == 0)
-      page = 0;
-    else if (index == 2)
-      page = 2;
+    int page = RailMedios;
+    if (index >= RailMedios && index <= RailAuto)
+      page = index;
     m_leftStack->setCurrentIndex(page);
   }
   setRailActive(index);
+}
+
+void MainWindow::syncMotionPanel() {
+  if (!m_motion)
+    return;
+  const bool has = m_timeline && !m_timeline->selectedClipId().isEmpty();
+  m_motion->setClipContext(has, has ? m_timeline->selectedClipEffects() : QStringList());
 }
 
 void MainWindow::onProjects() {
@@ -985,7 +1025,9 @@ void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath,
   applyCaptionsPreview(srtBody);
   lockPreview(true);
   m_workPreviewPath = path;
-  showModule(2);
+  showModule(RailTextos);
+  if (m_side)
+    m_side->showCaptionsTab();
   m_dirty = true;
   m_savedOnce = false;
 }
@@ -1037,18 +1079,20 @@ void MainWindow::onDoctor() {
   const auto yn = [](bool v) { return v ? QStringLiteral("correcto") : QStringLiteral("falta"); };
   QMessageBox box(this);
   box.setWindowTitle(QStringLiteral("Doctor"));
-  box.setText(QStringLiteral(
-      "FFmpeg: %1\nFFprobe: %2\nWhisper: %3\nOpenCV/cara: %4\nMúsica: %5\n"
-      "bed.mp3: %6\nCodificador: %7\nDatos: %8\nRegistros: %9")
-                  .arg(yn(o.value(QStringLiteral("ffmpeg")).toBool()),
-                       yn(o.value(QStringLiteral("ffprobe")).toBool()),
-                       yn(o.value(QStringLiteral("whisper")).toBool()),
-                       yn(o.value(QStringLiteral("face")).toBool()),
-                       yn(o.value(QStringLiteral("music")).toBool()),
-                       yn(o.value(QStringLiteral("bed_mp3")).toBool()),
-                       o.value(QStringLiteral("encoder")).toString(),
-                       o.value(QStringLiteral("data_root")).toString(),
-                       o.value(QStringLiteral("state_dir")).toString()));
+  box.setText(
+      QStringLiteral(
+          "FFmpeg: %1\nFFprobe: %2\nWhisper: %3\nOpenCV/cara: %4\nMúsica: %5\n"
+          "bed.mp3: %6\nCodificador: %7\nAPI local: %8\nDatos: %9\nRegistros: ")
+          .arg(yn(o.value(QStringLiteral("ffmpeg")).toBool()),
+               yn(o.value(QStringLiteral("ffprobe")).toBool()),
+               yn(o.value(QStringLiteral("whisper")).toBool()),
+               yn(o.value(QStringLiteral("face")).toBool()),
+               yn(o.value(QStringLiteral("music")).toBool()),
+               yn(o.value(QStringLiteral("bed_mp3")).toBool()),
+               o.value(QStringLiteral("encoder")).toString(),
+               yn(o.value(QStringLiteral("api_local")).toBool()),
+               o.value(QStringLiteral("data_root")).toString())
+      + o.value(QStringLiteral("state_dir")).toString());
   auto *installBtn = box.addButton(QStringLiteral("Instalar sidecars"), QMessageBox::AcceptRole);
   auto *openBtn = box.addButton(QStringLiteral("Abrir carpeta de datos"), QMessageBox::ActionRole);
   box.addButton(QStringLiteral("Cerrar"), QMessageBox::RejectRole);
@@ -1292,7 +1336,7 @@ void MainWindow::importPaths(const QStringList &files) {
     if (m_automate)
       m_automate->setSelectedAssetId(lastId, name);
   }
-  showModule(0);
+  showModule(RailMedios);
 }
 
 void MainWindow::refreshAssets() {

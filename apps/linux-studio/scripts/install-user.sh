@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BIN_SRC="${ROOT}/build-release/video-studio"
 ENGINE_SO="${ROOT}/target/release/libstudio_engine.so"
+DAEMON_SRC="${ROOT}/target/release/video-studio-daemon"
 LOCAL_BIN="${HOME}/.local/bin"
 APPS="${HOME}/.local/share/applications"
 ICONS="${HOME}/.local/share/icons/hicolor/scalable/apps"
@@ -15,6 +16,10 @@ if [[ ! -x "${BIN_SRC}" ]]; then
 fi
 if [[ ! -f "${ENGINE_SO}" ]]; then
   echo "Falta libstudio_engine.so" >&2
+  exit 1
+fi
+if [[ ! -x "${DAEMON_SRC}" ]]; then
+  echo "Falta video-studio-daemon. Ejecuta: ${ROOT}/scripts/build-release.sh" >&2
   exit 1
 fi
 
@@ -30,6 +35,26 @@ fi
 exec "${BIN_SRC}" "\$@"
 EOF
 chmod +x "${WRAPPER}"
+install -Dm755 "${DAEMON_SRC}" "${LOCAL_BIN}/video-studio-daemon"
+
+UNIT_DIR="${HOME}/.config/systemd/user"
+mkdir -p "${UNIT_DIR}"
+cat > "${UNIT_DIR}/video-studio-daemon.service" <<EOF
+[Unit]
+Description=Video Studio API local (n8n)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=${LOCAL_BIN}/video-studio-daemon
+Restart=on-failure
+RestartSec=2
+Environment=PYTHON_BIN=${HOME}/.local/share/video-studio/venv/bin/python3
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload 2>/dev/null || true
 
 SHARE="${HOME}/.local/share/video-studio"
 mkdir -p "${SHARE}/python" "${SHARE}/music"
@@ -54,6 +79,8 @@ EOF
 update-desktop-database "${APPS}" 2>/dev/null || true
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
 echo "OK: ${APPS}/video-studio.desktop"
+echo "API: ${LOCAL_BIN}/video-studio-daemon  (systemctl --user enable --now video-studio-daemon)"
+echo "Docs: ${ROOT}/docs/n8n-local.md"
 echo ""
 echo "==> sidecars (Whisper, OpenCV, bed.mp3)"
 if [[ -x "${ROOT}/scripts/setup-sidecars.sh" ]]; then

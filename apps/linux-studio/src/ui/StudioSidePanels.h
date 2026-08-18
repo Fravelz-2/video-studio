@@ -6,13 +6,14 @@ class QPlainTextEdit;
 class QSlider;
 class QLabel;
 
-/// Subtítulos, títulos de canvas y volumen de preview.
+/// Títulos de canvas, subtítulos SRT y volumen de preview.
 class StudioSidePanels : public QTabWidget {
   Q_OBJECT
 public:
   explicit StudioSidePanels(QWidget *parent = nullptr);
   void setCaptionsText(const QString &srt);
   void setCaptionsError(const QString &err);
+  void showCaptionsTab();
   QString captionsText() const;
   int voiceMix() const;
 

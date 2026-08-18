@@ -30,6 +30,7 @@ impl StudioDb {
         }
         let db_path = root.join("studio.sqlite");
         let conn = Connection::open(&db_path)?;
+        conn.busy_timeout(std::time::Duration::from_millis(5000))?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
@@ -352,27 +353,50 @@ impl StudioDb {
     }
 
     pub fn claim_next_job(&self) -> Result<Option<(String, String, String, String)>, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, project_id, preset, payload_json FROM jobs
-             WHERE status = 'queued' ORDER BY created_at LIMIT 1",
-        )?;
-        let row = stmt
-            .query_map([], |r| {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        let result = self.claim_next_job_inner();
+        match result {
+            Ok(v) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(v)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    fn claim_next_job_inner(
+        &self,
+    ) -> Result<Option<(String, String, String, String)>, DbError> {
+        let row = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, project_id, preset, payload_json FROM jobs
+                 WHERE status = 'queued' ORDER BY created_at LIMIT 1",
+            )?;
+            let mut rows = stmt.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     r.get::<_, String>(3)?,
                 ))
-            })?
-            .next()
-            .transpose()?;
+            })?;
+            let row = rows.next().transpose()?;
+            drop(rows);
+            drop(stmt);
+            row
+        };
         if let Some((id, project_id, preset, payload)) = row {
             let now = chrono::Utc::now().to_rfc3339();
-            self.conn.execute(
+            let n = self.conn.execute(
                 "UPDATE jobs SET status = 'running', updated_at = ?1 WHERE id = ?2 AND status = 'queued'",
                 params![now, id],
             )?;
+            if n == 0 {
+                return Ok(None);
+            }
             return Ok(Some((id, project_id, preset, payload)));
         }
         Ok(None)
@@ -482,8 +506,13 @@ impl StudioDb {
     }
 }
 
-/// Default data root: ~/.local/share/video-studio
+/// Default data root: `VIDEO_STUDIO_DATA_ROOT` or ~/.local/share/video-studio
 pub fn default_data_root() -> PathBuf {
+    if let Ok(p) = std::env::var("VIDEO_STUDIO_DATA_ROOT") {
+        if !p.is_empty() {
+            return PathBuf::from(p);
+        }
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     home.join(".local/share/video-studio")
 }
@@ -503,6 +532,50 @@ mod tests {
         let db = StudioDb::open(&dir).expect("open");
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn claim_next_job_two_connections_one_winner() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-claim-{stamp}"));
+        let setup = StudioDb::open(&dir).expect("open");
+        setup.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        setup
+            .insert_job("j1", "p1", "silence-only", "{}")
+            .unwrap();
+        drop(setup);
+
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let dir_a = dir.clone();
+        let dir_b = dir.clone();
+        let b1 = barrier.clone();
+        let b2 = barrier;
+        let h1 = std::thread::spawn(move || {
+            let db = StudioDb::open(&dir_a).unwrap();
+            b1.wait();
+            db.claim_next_job().unwrap()
+        });
+        let h2 = std::thread::spawn(move || {
+            let db = StudioDb::open(&dir_b).unwrap();
+            b2.wait();
+            db.claim_next_job().unwrap()
+        });
+        let a = h1.join().expect("join a");
+        let b = h2.join().expect("join b");
+        let somes = [a.is_some(), b.is_some()]
+            .into_iter()
+            .filter(|x| *x)
+            .count();
+        assert_eq!(somes, 1, "exactly one connection must claim the job");
+        let id = a.or(b).unwrap().0;
+        assert_eq!(id, "j1");
+        let check = StudioDb::open(&dir).unwrap();
+        let (_, _, _, status, _, _, _) = check.get_job("j1").unwrap().unwrap();
+        assert_eq!(status, "running");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -132,6 +132,7 @@ QPushButton#RailExportButton, QToolButton#RailExportButton {
   font-size: 11px;
   font-weight: 600;
   text-align: center;
+  cursor: pointing-hand;
 }
 QPushButton#RailExportButton:hover, QToolButton#RailExportButton:hover { background-color: {{accentHover}}; }
 
@@ -365,6 +366,7 @@ QToolButton#ToolToggle {
   border: 1px solid transparent;
   border-radius: 6px;
   padding: 4px;
+  cursor: pointing-hand;
 }
 QToolButton#ToolToggle:hover {
   background: {{elevated}};
@@ -372,16 +374,18 @@ QToolButton#ToolToggle:hover {
 
 QPushButton,
 QToolButton,
-QTabBar::tab,
 QComboBox,
 QCheckBox,
+QDialogButtonBox QPushButton,
+QFrame#DropZone {
+  cursor: pointing-hand;
+}
+QTabBar::tab,
 QMenuBar::item,
 QMenu::item,
 QListWidget::item,
 QTreeWidget::item,
-QTableWidget::item,
-QDialogButtonBox QPushButton,
-QFrame#DropZone {
+QTableWidget::item {
   cursor: pointing-hand;
 }
 
@@ -389,7 +393,9 @@ QPushButton:disabled,
 QToolButton:disabled,
 QComboBox:disabled,
 QCheckBox:disabled,
-QSlider:disabled,
+QSlider:disabled {
+  cursor: forbidden;
+}
 QTabBar::tab:disabled {
   cursor: forbidden;
 }

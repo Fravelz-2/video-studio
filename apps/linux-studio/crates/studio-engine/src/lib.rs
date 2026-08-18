@@ -6,6 +6,7 @@ mod encode;
 mod engine;
 mod ffi;
 mod jobs;
+mod lock;
 mod paths;
 mod pipeline;
 mod proc;
@@ -18,6 +19,9 @@ pub use engine::{
     extra_audio_exportable, muted_track_ids, silence_muxed_video_audio, Engine, ImportMode,
 };
 pub use ffi::*;
+pub use jobs::enqueue_proxy;
+pub use lock::{try_acquire_worker_lock, worker_lock_held_by_other, WorkerLock};
+pub use proc::{clear_cancel, is_cancelled, kill_tracked, request_cancel};
 pub use steps::{apply_silence_cut, detect_keep_ranges, duration_sec};
 
 #[derive(Debug, Error)]

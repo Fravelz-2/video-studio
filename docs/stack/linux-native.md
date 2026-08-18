@@ -22,6 +22,8 @@ chmod +x scripts/build-release.sh
 Data: `~/.local/share/video-studio/`  
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 
+API local (n8n): [n8n-local.md](../../apps/linux-studio/docs/n8n-local.md) — `video-studio-daemon` en `127.0.0.1:9473`.
+
 ## Doctor y smokes
 
 ```bash
@@ -29,6 +31,7 @@ Logs: `~/.local/state/video-studio/jobs.jsonl`
 ./scripts/setup-sidecars.sh   # venv: faster-whisper + opencv + bed.mp3
 ./scripts/smoke-talking-head.sh   # Automate A
 ./scripts/smoke-long-clips.sh     # Automate C (review + resume)
+./scripts/smoke-api-local.sh      # daemon HTTP (n8n)
 ```
 
 Sidecars Python: `./scripts/setup-sidecars.sh` crea `~/.local/share/video-studio/venv` (Arch PEP 668). Whisper es necesario para presets ASR; OpenCV mejora `auto-zoom`. First-run en la app ofrece instalar sidecars.

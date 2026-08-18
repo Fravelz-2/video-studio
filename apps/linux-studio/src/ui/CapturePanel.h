@@ -8,7 +8,7 @@ class QLabel;
 class QTimer;
 class QPushButton;
 
-/// PipeWire / XDG Desktop Portal screen capture via ffmpeg (growing file).
+/// wf-recorder / gpu-screen-recorder / ffmpeg+PipeWire. Un panel, solo grabar.
 class CapturePanel : public QWidget {
   Q_OBJECT
 public:

@@ -10,6 +10,9 @@ cargo test --release --workspace
 echo "==> cargo build studio-engine (staticlib)"
 cargo build --release -p studio-engine
 
+echo "==> cargo build video-studio-daemon"
+cargo build --release -p studio-daemon
+
 BUILD_DIR="${ROOT}/build-release"
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"

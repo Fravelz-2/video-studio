@@ -513,7 +513,7 @@ pub(crate) fn proxy_pending_ids() -> Vec<String> {
     PROXY_QUEUE.lock().map(|q| q.clone()).unwrap_or_default()
 }
 
-pub(crate) fn enqueue_proxy(id: String) {
+pub fn enqueue_proxy(id: String) {
     if let Ok(mut q) = PROXY_QUEUE.lock() {
         if !q.contains(&id) {
             q.push(id);
@@ -521,11 +521,18 @@ pub(crate) fn enqueue_proxy(id: String) {
     }
 }
 
-pub(crate) fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
     thread::spawn(move || {
         let engine = Engine::from_db(db, data_root);
         loop {
-            let id = PROXY_QUEUE.lock().ok().and_then(|q| q.first().cloned());
+            let queued = PROXY_QUEUE.lock().ok().and_then(|q| q.first().cloned());
+            let id = match queued {
+                Some(id) => Some(id),
+                None => engine
+                    .ids_needing_proxy()
+                    .ok()
+                    .and_then(|v| v.into_iter().next()),
+            };
             let Some(id) = id else {
                 thread::sleep(std::time::Duration::from_millis(400));
                 continue;

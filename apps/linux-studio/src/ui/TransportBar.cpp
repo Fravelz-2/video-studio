@@ -4,15 +4,68 @@
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QSlider>
+#include <QStyle>
+#include <QStyleOptionSlider>
 #include <QVBoxLayout>
+
+namespace {
+/// QSlider + QSS pages the groove instead of jumping. Media bars need click-to-seek.
+class ScrubSlider final : public QSlider {
+public:
+  explicit ScrubSlider(QWidget *parent = nullptr) : QSlider(Qt::Horizontal, parent) {
+    setMinimumHeight(20);
+  }
+
+protected:
+  void mousePressEvent(QMouseEvent *event) override {
+    if (event->button() != Qt::LeftButton) {
+      QSlider::mousePressEvent(event);
+      return;
+    }
+    QStyleOptionSlider opt;
+    initStyleOption(&opt);
+    const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt,
+                                                 QStyle::SC_SliderHandle, this);
+    const QPoint pt = event->position().toPoint();
+    if (handle.contains(pt)) {
+      QSlider::mousePressEvent(event);
+      return;
+    }
+    const int jumped = valueAt(pt, opt, handle);
+    // Press the handle first so sliderPressed/isSliderDown are set, then jump.
+    QMouseEvent pressHandle(event->type(), QPointF(handle.center()), event->globalPosition(),
+                            event->button(), event->buttons(), event->modifiers());
+    QSlider::mousePressEvent(&pressHandle);
+    setValue(jumped);
+    event->accept();
+  }
+
+private:
+  int valueAt(const QPoint &pt, const QStyleOptionSlider &opt, const QRect &handle) const {
+    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt,
+                                                 QStyle::SC_SliderGroove, this);
+    const int sliderLen = handle.width();
+    const int sliderMin = groove.x();
+    const int sliderMax = groove.right() - sliderLen + 1;
+    const int span = sliderMax - sliderMin;
+    if (span <= 0)
+      return QStyle::sliderValueFromPosition(minimum(), maximum(), pt.x(), qMax(1, width()),
+                                             invertedAppearance());
+    return QStyle::sliderValueFromPosition(minimum(), maximum(),
+                                           pt.x() - sliderMin - sliderLen / 2, span,
+                                           invertedAppearance());
+  }
+};
+} // namespace
 
 TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   setObjectName(QStringLiteral("TransportBar"));
   auto *root = new QVBoxLayout(this);
   root->setContentsMargins(8, 6, 8, 6);
   root->setSpacing(6);
-  m_scrub = new QSlider(Qt::Horizontal, this);
+  m_scrub = new ScrubSlider(this);
   m_scrub->setRange(0, 1000);
   m_scrub->setAccessibleName(QStringLiteral("Posición de la fuente"));
   auto *row = new QHBoxLayout();
@@ -52,6 +105,7 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_speed->setCurrentIndex(1);
   m_speed->setFixedWidth(72);
   m_speed->setAccessibleName(QStringLiteral("Velocidad"));
+  m_speed->setCursor(Qt::PointingHandCursor);
   row->addWidget(m_play);
   row->addWidget(back);
   row->addWidget(fwd);

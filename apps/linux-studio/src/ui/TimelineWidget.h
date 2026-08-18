@@ -85,6 +85,7 @@ public:
   void setClipThumb(const QString &path, const QPixmap &px);
   void trimClipEdges(const QString &id, double newStart, double newDuration);
   void toggleClipEffect(const QString &effect, bool on);
+  void setSelectedClipTransition(const QString &effect);
   QStringList selectedClipEffects() const;
   void undo();
   void redo();

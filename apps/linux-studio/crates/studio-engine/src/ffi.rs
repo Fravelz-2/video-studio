@@ -1,9 +1,7 @@
 //! C ABI for the Qt shell.
 
 use crate::engine::Engine;
-use crate::jobs::{
-    enqueue_proxy, proxy_pending_count, proxy_pending_ids, start_proxy_worker_background,
-};
+use crate::jobs::{enqueue_proxy, proxy_pending_count, proxy_pending_ids};
 use crate::EngineError;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int};
@@ -16,6 +14,7 @@ use studio_domain::PresetId;
 struct GlobalState {
     db: Arc<Mutex<StudioDb>>,
     data_root: PathBuf,
+    _worker_lock: Option<crate::lock::WorkerLock>,
 }
 
 static STATE: Mutex<Option<GlobalState>> = Mutex::new(None);
@@ -100,17 +99,12 @@ pub extern "C" fn studio_engine_init() -> i32 {
             let current_project = eng.latest_project().ok().flatten().map(|(id, _)| id);
             set_current_project(current_project);
             if let Ok(mut g) = STATE.lock() {
+                let worker_lock = eng.try_become_worker_leader();
                 *g = Some(GlobalState {
                     db: db.clone(),
                     data_root: data_root.clone(),
+                    _worker_lock: worker_lock,
                 });
-                Engine::start_job_worker_background(db.clone(), data_root.clone());
-                start_proxy_worker_background(db, data_root);
-                if let Ok(ids) = eng.ids_needing_proxy() {
-                    for id in ids {
-                        enqueue_proxy(id);
-                    }
-                }
                 0
             } else {
                 set_last_error("engine lock poisoned");

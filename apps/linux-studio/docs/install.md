@@ -40,7 +40,10 @@ See `resources/flatpak/com.videostudio.LinuxStudio.yml`. Runtime includes Qt; ap
 ./scripts/setup-sidecars.sh   # Whisper + OpenCV (opcional)
 ./scripts/smoke-talking-head.sh
 ./scripts/smoke-long-clips.sh
+./scripts/smoke-api-local.sh  # daemon HTTP para n8n
 ```
+
+API local (n8n): tras `install-user.sh`, `systemctl --user enable --now video-studio-daemon`. Ver [n8n-local.md](n8n-local.md).
 
 ### Sidecars (ASR, face detect)
 

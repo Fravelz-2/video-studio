@@ -24,6 +24,8 @@ class TimelineWidget;
 class CanvasOverlay;
 class InspectorPanel;
 class StudioSidePanels;
+class MotionPanel;
+class CapturePanel;
 class PreviewHost;
 class TransportBar;
 class StudioStatusBar;
@@ -54,6 +56,7 @@ private slots:
   void onExport();
   void onProjects();
   void showModule(int index);
+  void syncMotionPanel();
   void onSave();
   void onJobActivity(const QString &text);
   void onAddResultPath(const QString &path);
@@ -120,6 +123,8 @@ private:
   void loadPreview(const QString &path, bool preserveTransport = false);
 
   MediaLibraryPanel *m_mediaLibrary = nullptr;
+  CapturePanel *m_capture = nullptr;
+  MotionPanel *m_motion = nullptr;
   PreviewHost *m_previewHost = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;

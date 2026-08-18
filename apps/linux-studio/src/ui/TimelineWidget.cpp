@@ -576,6 +576,23 @@ void TimelineWidget::toggleClipEffect(const QString &effect, bool on) {
   update();
 }
 
+void TimelineWidget::setSelectedClipTransition(const QString &effect) {
+  if (m_selectedId.isEmpty())
+    return;
+  pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    c.effects.removeAll(QStringLiteral("fade"));
+    c.effects.removeAll(QStringLiteral("slide"));
+    if (!effect.isEmpty())
+      c.effects.append(effect);
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
 void TimelineWidget::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
     rippleDeleteSelected();

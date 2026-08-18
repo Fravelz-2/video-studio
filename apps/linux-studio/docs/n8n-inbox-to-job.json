@@ -1,0 +1,131 @@
+{
+  "name": "Video Studio — inbox → Automate",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual",
+      "name": "Manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "base",
+              "name": "BASE",
+              "value": "http://127.0.0.1:9473",
+              "type": "string"
+            },
+            {
+              "id": "path",
+              "name": "PATH",
+              "value": "/home/USER/Videos/inbox/clip.mp4",
+              "type": "string"
+            },
+            {
+              "id": "preset",
+              "name": "PRESET",
+              "value": "talking-head-short-mvp",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "set",
+      "name": "Vars",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.BASE }}/v1/projects",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"name\": \"n8n\" }",
+        "options": {}
+      },
+      "id": "project",
+      "name": "Crear proyecto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Vars').item.json.BASE }}/v1/projects/{{ $json.id }}/assets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"path\": \"{{ $('Vars').item.json.PATH }}\", \"prefer_copy\": false }",
+        "options": {}
+      },
+      "id": "import",
+      "name": "Importar path",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Vars').item.json.BASE }}/v1/projects/{{ $('Crear proyecto').item.json.id }}/jobs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"asset_id\": \"{{ $json.id }}\", \"preset\": \"{{ $('Vars').item.json.PRESET }}\" }",
+        "options": {}
+      },
+      "id": "job",
+      "name": "Enqueue preset",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "amount": 8
+      },
+      "id": "wait",
+      "name": "Esperar",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1100, 0],
+      "webhookId": "studio-wait"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Vars').item.json.BASE }}/v1/jobs/{{ $('Enqueue preset').item.json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "poll",
+      "name": "Estado job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 0]
+    }
+  ],
+  "connections": {
+    "Manual": { "main": [[{ "node": "Vars", "type": "main", "index": 0 }]] },
+    "Vars": { "main": [[{ "node": "Crear proyecto", "type": "main", "index": 0 }]] },
+    "Crear proyecto": { "main": [[{ "node": "Importar path", "type": "main", "index": 0 }]] },
+    "Importar path": { "main": [[{ "node": "Enqueue preset", "type": "main", "index": 0 }]] },
+    "Enqueue preset": { "main": [[{ "node": "Esperar", "type": "main", "index": 0 }]] },
+    "Esperar": { "main": [[{ "node": "Estado job", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "meta": { "templateCredsSetupCompleted": false },
+  "pinData": {}
+}

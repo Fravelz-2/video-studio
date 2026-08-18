@@ -11,6 +11,7 @@ MainWindow
   ├─ TimelineWidget    ──► JSON ──► EngineBridge.save/load_project
   ├─ PreviewHost + MpvWidget + TransportBar + CanvasOverlay  (libmpv, no engine)
   ├─ InspectorPanel + StudioSidePanels
+  ├─ MotionPanel       ──► TimelineClip.effects (aún no xfade en export)
   ├─ CapturePanel      ──► ffmpeg/PipeWire ──► importa ruta al terminar
   └─ ExportDialog + ExportWorker ──► EngineBridge.export_timeline
          │
@@ -22,6 +23,7 @@ MainWindow
       ├─ ffi.rs        ABI C
       ├─ engine.rs     import, persistencia, export_timeline
       ├─ jobs.rs       cola, enqueue_job, workers (impl Engine)
+      ├─ lock.rs       flock worker.lock (un FFmpeg leader)
       ├─ pipeline.rs   dispatcher de pasos de preset
       ├─ studio-db     SQLite WAL  (~/.local/share/video-studio/studio.sqlite)
       ├─ studio-domain PresetId, ProjectMeta, AssetRef
@@ -49,12 +51,14 @@ MainWindow
 | Timeline NLE | `TimelineWidget.*` (mute/lock cabecera, marcadores, menú contextual) |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |
 | Inspector | `InspectorPanel.*` |
-| Subtítulos / mix / elementos | `StudioSidePanels.*` |
+| Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |
 | Status bar | `StudioStatusBar.*` |
-| Captura pantalla | `CapturePanel.*` (tab dentro de `MediaLibraryPanel`; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
+| Captura pantalla | `CapturePanel.*` (módulo Grabar del rail; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
+| Efectos / transiciones | `MotionPanel.*` (guarda `effects` en el clip; export concat aún no aplica xfade) |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
 | ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` |
+| API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |
 | Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
 | Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
 | Dispatcher pasos de preset | `crates/studio-engine/src/pipeline.rs` |
@@ -83,7 +87,7 @@ MainWindow
 
 ## Rail
 
-Auto / Editar / Subs / Captura.
+Medios / Textos / Efectos / Grabar / Auto.
 
 ## Datos runtime
 

@@ -96,9 +96,10 @@ void PreviewController::playPause() {
 }
 
 void PreviewController::onScrub(int value) {
-  if (!scrubbing || !preview)
+  if (!preview)
     return;
-  if (!*scrubbing && scrub && !scrub->isSliderDown())
+  const bool userScrub = (scrubbing && *scrubbing) || (scrub && scrub->isSliderDown());
+  if (!userScrub)
     return;
   const double dur = preview->duration();
   if (dur <= 0)

@@ -55,21 +55,32 @@ pub struct Engine {
     pub(crate) data_root: PathBuf,
 }
 
+impl Clone for Engine {
+    fn clone(&self) -> Self {
+        Self {
+            db: self.db.clone(),
+            data_root: self.data_root.clone(),
+        }
+    }
+}
+
 impl Engine {
     pub fn open_default() -> Result<Self, EngineError> {
-        // Clean stale tmp on start (SLA #8).
         let root = default_data_root();
         let tmp = root.join("tmp");
-        if tmp.is_dir() {
-            let _ = std::fs::remove_dir_all(&tmp);
-            let _ = std::fs::create_dir_all(&tmp);
+        if !crate::lock::worker_lock_held_by_other(&root) {
+            if tmp.is_dir() {
+                let _ = std::fs::remove_dir_all(&tmp);
+            }
         }
+        let _ = std::fs::create_dir_all(&tmp);
         Self::open(root)
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, EngineError> {
         let db = StudioDb::open(path)?;
         let data_root = db.root().to_path_buf();
+        crate::proc::set_pgid_file(data_root.join("tmp").join("live-ffmpeg.pgid"));
         Ok(Self {
             db: Arc::new(Mutex::new(db)),
             data_root,
@@ -77,7 +88,21 @@ impl Engine {
     }
 
     pub fn from_db(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) -> Self {
+        crate::proc::set_pgid_file(data_root.join("tmp").join("live-ffmpeg.pgid"));
         Self { db, data_root }
+    }
+
+    /// Start job+proxy threads if this process wins `worker.lock`. Keep the guard alive.
+    pub fn try_become_worker_leader(&self) -> Option<crate::lock::WorkerLock> {
+        let lock = crate::lock::try_acquire_worker_lock(&self.data_root)?;
+        Self::start_job_worker_background(self.db.clone(), self.data_root.clone());
+        crate::jobs::start_proxy_worker_background(self.db.clone(), self.data_root.clone());
+        if let Ok(ids) = self.ids_needing_proxy() {
+            for id in ids {
+                crate::jobs::enqueue_proxy(id);
+            }
+        }
+        Some(lock)
     }
 
     pub fn db_arc(&self) -> Arc<Mutex<StudioDb>> {
@@ -107,6 +132,10 @@ impl Engine {
         Ok(self
             .with_db(|db| Ok(db.project_name(id)?))?
             .unwrap_or_default())
+    }
+
+    pub fn has_project(&self, id: &str) -> Result<bool, EngineError> {
+        self.with_db(|db| Ok(db.project_name(id)?.is_some()))
     }
 
     pub fn create_project(&self, name: &str) -> Result<ProjectMeta, EngineError> {
@@ -666,6 +695,16 @@ impl Engine {
                     })
                 })
                 .unwrap_or(false);
+        let api_bind = std::env::var("VIDEO_STUDIO_API_BIND")
+            .unwrap_or_else(|_| "127.0.0.1:9473".into());
+        let api_local = api_bind
+            .parse::<std::net::SocketAddr>()
+            .ok()
+            .and_then(|addr| {
+                std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(150))
+                    .ok()
+            })
+            .is_some();
         serde_json::json!({
             "ffmpeg": ffmpeg_ok,
             "ffprobe": ffprobe_ok,
@@ -676,6 +715,8 @@ impl Engine {
             "encoder": self.detect_hw_encoder(),
             "data_root": self.data_root.to_string_lossy(),
             "state_dir": crate::jobs::state_dir().to_string_lossy(),
+            "api_local": api_local,
+            "api_bind": api_bind,
         })
         .to_string()
     }

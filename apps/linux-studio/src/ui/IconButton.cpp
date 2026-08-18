@@ -11,6 +11,7 @@ IconButton::IconButton(const QString &iconResource, QWidget *parent)
     : QToolButton(parent), m_iconResource(iconResource) {
   setAutoRaise(true);
   setFocusPolicy(Qt::StrongFocus);
+  setCursor(Qt::PointingHandCursor);
   refreshIcon();
 }
 

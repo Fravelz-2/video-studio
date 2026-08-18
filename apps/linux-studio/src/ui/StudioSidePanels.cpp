@@ -2,7 +2,6 @@
 #include "ui/PanelHeader.h"
 #include "ui/Theme.h"
 
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -12,6 +11,20 @@
 
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   vs::theme::polishTabWidget(this);
+
+  auto *el = new QWidget(this);
+  auto *elLay = new QVBoxLayout(el);
+  elLay->setContentsMargins(8, 8, 8, 8);
+  elLay->addWidget(new PanelHeader(QStringLiteral("Título"),
+                                   QStringLiteral("Un título de texto en el canvas")));
+  auto *addBtn = new QPushButton(QStringLiteral("Añadir título"), el);
+  elLay->addWidget(addBtn);
+  elLay->addStretch();
+  addTab(el, QStringLiteral("Títulos"));
+  connect(addBtn, &QPushButton::clicked, this, [this] {
+    emit elementAddRequested(QStringLiteral("texto"));
+  });
+
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
   cl->setContentsMargins(8, 8, 8, 8);
@@ -35,20 +48,11 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
     emit captionsChanged(QStringLiteral("__auto_asr__"));
   });
 
-  auto *el = new QWidget(this);
-  auto *elLay = new QVBoxLayout(el);
-  elLay->addWidget(new PanelHeader(QStringLiteral("Título"),
-                                   QStringLiteral("Un título de texto en el canvas")));
-  auto *addBtn = new QPushButton(QStringLiteral("Añadir título"), el);
-  elLay->addWidget(addBtn);
-  elLay->addStretch();
-  addTab(el, QStringLiteral("Título"));
-  connect(addBtn, &QPushButton::clicked, this, [this] {
-    emit elementAddRequested(QStringLiteral("texto"));
-  });
-
   auto *au = new QWidget(this);
   auto *auLay = new QVBoxLayout(au);
+  auLay->setContentsMargins(8, 8, 8, 8);
+  auLay->addWidget(new PanelHeader(QStringLiteral("Audio"),
+                                   QStringLiteral("Volumen de la vista previa")));
   m_voice = new QSlider(Qt::Horizontal, au);
   m_voice->setRange(0, 150);
   m_voice->setValue(100);
@@ -65,6 +69,8 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
     emit mixChanged(v);
   });
 }
+
+void StudioSidePanels::showCaptionsTab() { setCurrentIndex(1); }
 
 void StudioSidePanels::setCaptionsText(const QString &srt) {
   if (m_captions)

@@ -3,14 +3,12 @@
 #include <QHash>
 #include <QWidget>
 
-class CapturePanel;
 class DropZoneWidget;
 class PanelHeader;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
-class QStackedWidget;
 class QTabWidget;
 class ResourcesTab;
 class UserMediaTab;
@@ -23,7 +21,6 @@ public:
   void refreshAssets();
   void setProxyPendingCount(int n);
   void switchToProjectTab();
-  void switchToCaptureTab();
   void selectAsset(const QString &id);
   QString currentAssetId() const;
   QString assetName(const QString &id) const;
@@ -34,7 +31,6 @@ signals:
   void importPaths(const QStringList &paths);
   void assetSelected(const QString &id);
   void assetDoubleClicked(const QString &id);
-  void recordingFinished(const QString &path);
 
 protected:
   void dragEnterEvent(QDragEnterEvent *event) override;
@@ -61,7 +57,6 @@ private:
   DropZoneWidget *m_dropZone = nullptr;
   ResourcesTab *m_resources = nullptr;
   UserMediaTab *m_userMedia = nullptr;
-  CapturePanel *m_capture = nullptr;
   QString m_filter;
   int m_proxyPending = 0;
   QString m_lastAssetsJson;

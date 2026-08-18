@@ -1,5 +1,4 @@
 #include "ui/MediaLibraryPanel.h"
-#include "ui/CapturePanel.h"
 #include "ui/DropZoneWidget.h"
 #include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
@@ -72,7 +71,7 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(4, 4, 4, 4);
   lay->setSpacing(8);
 
-  m_header = new PanelHeader(QStringLiteral("Biblioteca"),
+  m_header = new PanelHeader(QStringLiteral("Medios"),
                              QStringLiteral("0 medios"), this);
   lay->addWidget(m_header);
 
@@ -128,9 +127,6 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
     switchToProjectTab();
   });
 
-  m_capture = new CapturePanel(this);
-  m_tabs->addTab(m_capture, QStringLiteral("Grabar"));
-
   connect(m_search, &QLineEdit::textChanged, this, &MediaLibraryPanel::onSearchChanged);
   connect(m_assets, &QListWidget::itemSelectionChanged, this,
           &MediaLibraryPanel::onAssetSelectionChanged);
@@ -138,10 +134,6 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
           &MediaLibraryPanel::onAssetDoubleClicked);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
-    switchToProjectTab();
-  });
-  connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
-    emit recordingFinished(path);
     switchToProjectTab();
   });
   connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
@@ -171,11 +163,6 @@ QString MediaLibraryPanel::assetMasterPath(const QString &id) const {
 }
 
 void MediaLibraryPanel::switchToProjectTab() { m_tabs->setCurrentWidget(m_projectPage); }
-
-void MediaLibraryPanel::switchToCaptureTab() {
-  if (m_capture)
-    m_tabs->setCurrentWidget(m_capture);
-}
 
 void MediaLibraryPanel::selectAsset(const QString &id) {
   if (id.isEmpty())

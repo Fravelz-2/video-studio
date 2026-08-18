@@ -1,0 +1,705 @@
+//! REST `/v1` for n8n.
+
+use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Path, Request, State};
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use studio_domain::PresetId;
+use studio_engine::Engine;
+use uuid::Uuid;
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ExportEntry {
+    pub status: String,
+    pub path: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub engine: Engine,
+    pub token: String,
+    pub exports: Arc<Mutex<HashMap<String, ExportEntry>>>,
+    pub export_busy: Arc<AtomicBool>,
+}
+
+impl AppState {
+    pub fn new(engine: Engine, token: impl Into<String>) -> Self {
+        Self {
+            engine,
+            token: token.into(),
+            exports: Arc::new(Mutex::new(HashMap::new())),
+            export_busy: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+pub fn router(state: AppState) -> Router {
+    let authed = Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/doctor", get(doctor))
+        .route("/v1/projects", get(list_projects).post(create_project))
+        .route("/v1/projects/{id}/assets", get(list_assets).post(import_asset))
+        .route("/v1/projects/{id}/jobs", get(list_jobs).post(enqueue_job))
+        .route("/v1/projects/{id}/timeline", get(get_timeline).put(put_timeline))
+        .route("/v1/projects/{id}/export", post(start_export))
+        .route("/v1/jobs/{id}", get(job_detail))
+        .route("/v1/jobs/{id}/cancel", post(job_cancel))
+        .route("/v1/jobs/{id}/retry", post(job_retry))
+        .route("/v1/jobs/{id}/resume", post(job_resume))
+        .route("/v1/exports/{id}", get(export_status))
+        .route("/v1/exports/{id}/cancel", post(export_cancel))
+        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_bearer,
+        ));
+    authed.with_state(state)
+}
+
+async fn require_bearer(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    let header = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let expected = format!("Bearer {}", st.token);
+    if header != expected {
+        return err(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    next.run(req).await
+}
+
+fn err(status: StatusCode, msg: &str) -> Response {
+    (status, Json(json!({ "error": msg }))).into_response()
+}
+
+fn map_engine(e: studio_engine::EngineError) -> Response {
+    let msg = e.to_string();
+    if msg.contains("not found") || msg.contains("no está") {
+        return err(StatusCode::NOT_FOUND, &msg);
+    }
+    err(StatusCode::BAD_REQUEST, &msg)
+}
+
+async fn health(State(st): State<AppState>) -> impl IntoResponse {
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "encoder": st.engine.detect_hw_encoder(),
+        "data_root": st.engine.data_root().to_string_lossy(),
+    }))
+}
+
+async fn doctor(State(st): State<AppState>) -> impl IntoResponse {
+    let raw = st.engine.doctor_json();
+    let v: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
+    Json(v)
+}
+
+async fn list_projects(State(st): State<AppState>) -> Response {
+    match st.engine.list_projects_json() {
+        Ok(s) => {
+            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
+            Json(v).into_response()
+        }
+        Err(e) => map_engine(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateProjectBody {
+    name: Option<String>,
+}
+
+async fn create_project(
+    State(st): State<AppState>,
+    Json(body): Json<CreateProjectBody>,
+) -> Response {
+    let name = body.name.unwrap_or_default();
+    match st.engine.create_project(&name) {
+        Ok(p) => (
+            StatusCode::CREATED,
+            Json(json!({ "id": p.id, "name": p.name, "width": p.width, "height": p.height, "fps": p.fps })),
+        )
+            .into_response(),
+        Err(e) => map_engine(e),
+    }
+}
+
+fn require_project(st: &AppState, id: &str) -> Result<(), Response> {
+    match st.engine.has_project(id) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(err(StatusCode::NOT_FOUND, "project not found")),
+        Err(e) => Err(map_engine(e)),
+    }
+}
+
+async fn list_assets(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    match st.engine.list_assets_json(&id) {
+        Ok(s) => {
+            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
+            Json(v).into_response()
+        }
+        Err(e) => map_engine(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ImportBody {
+    path: String,
+    prefer_copy: Option<bool>,
+}
+
+async fn import_asset(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    req: Request,
+) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    let ct = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let engine = st.engine.clone();
+    if ct.starts_with("multipart/") {
+        let mut mp = match Multipart::from_request(req, &st).await {
+            Ok(m) => m,
+            Err(e) => return err(StatusCode::BAD_REQUEST, &e.to_string()),
+        };
+        return import_multipart(engine, id, &mut mp).await;
+    }
+    let Json(body) = match Json::<ImportBody>::from_request(req, &st).await {
+        Ok(j) => j,
+        Err(e) => return err(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    let prefer = body.prefer_copy.unwrap_or(false);
+    let path = body.path.clone();
+    match tokio::task::spawn_blocking(move || {
+        engine.import_master(&id, std::path::Path::new(&path), prefer)
+    })
+    .await
+    {
+        Ok(Ok((asset, mode))) => {
+            studio_engine::enqueue_proxy(asset.id.clone());
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "id": asset.id,
+                    "original_name": asset.original_name,
+                    "master_path": asset.master_path,
+                    "mode": mode.as_str(),
+                    "bytes": asset.bytes,
+                })),
+            )
+                .into_response()
+        }
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart) -> Response {
+    let mut filename = format!("upload-{}", Uuid::new_v4());
+    let mut bytes: Option<Vec<u8>> = None;
+    while let Ok(Some(field)) = mp.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        if name == "file" || name == "upload" || name.is_empty() || bytes.is_none() {
+            if let Some(fname) = field.file_name().map(|s| s.to_string()) {
+                if !fname.is_empty() {
+                    filename = std::path::Path::new(&fname)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&fname)
+                        .to_string();
+                }
+            }
+            match field.bytes().await {
+                Ok(b) => bytes = Some(b.to_vec()),
+                Err(e) => return err(StatusCode::BAD_REQUEST, &e.to_string()),
+            }
+        }
+    }
+    let Some(data) = bytes else {
+        return err(StatusCode::BAD_REQUEST, "falta campo file");
+    };
+    let tmp_dir = engine.data_root().join("tmp");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let tmp = tmp_dir.join(format!("{}-{}", Uuid::new_v4(), filename));
+    if let Err(e) = std::fs::write(&tmp, &data) {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    match tokio::task::spawn_blocking(move || engine.import_master(&project_id, &tmp, true)).await {
+        Ok(Ok((asset, mode))) => {
+            studio_engine::enqueue_proxy(asset.id.clone());
+            (
+                StatusCode::CREATED,
+                Json(json!({
+                    "id": asset.id,
+                    "original_name": asset.original_name,
+                    "master_path": asset.master_path,
+                    "mode": mode.as_str(),
+                    "bytes": asset.bytes,
+                })),
+            )
+                .into_response()
+        }
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn list_jobs(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    match st.engine.list_jobs_json(&id) {
+        Ok(s) => {
+            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
+            Json(v).into_response()
+        }
+        Err(e) => map_engine(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct EnqueueBody {
+    asset_id: String,
+    preset: String,
+    language: Option<String>,
+    skip_bed: Option<bool>,
+}
+
+async fn enqueue_job(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<EnqueueBody>,
+) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    let Some(preset) = PresetId::parse(&body.preset) else {
+        return err(StatusCode::BAD_REQUEST, "unknown preset");
+    };
+    let lang = body.language.unwrap_or_else(|| "auto".into());
+    let skip = body.skip_bed.unwrap_or(false);
+    let engine = st.engine.clone();
+    let asset_id = body.asset_id.clone();
+    match tokio::task::spawn_blocking(move || {
+        engine.enqueue_job(&id, &asset_id, preset, &lang, skip)
+    })
+    .await
+    {
+        Ok(Ok(job_id)) => (
+            StatusCode::ACCEPTED,
+            Json(json!({ "id": job_id, "preset": body.preset })),
+        )
+            .into_response(),
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn job_detail(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.engine.job_detail_json(&id) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => map_engine(e),
+    }
+}
+
+async fn job_cancel(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.engine.cancel_job(&id) {
+        Ok(()) => Json(json!({ "ok": true, "id": id })).into_response(),
+        Err(e) => map_engine(e),
+    }
+}
+
+async fn job_retry(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    match st.engine.retry_job(&id) {
+        Ok(()) => Json(json!({ "ok": true, "id": id })).into_response(),
+        Err(e) => map_engine(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ResumeBody {
+    clips: Value,
+}
+
+async fn job_resume(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ResumeBody>,
+) -> Response {
+    let clips = body.clips.to_string();
+    let engine = st.engine.clone();
+    match tokio::task::spawn_blocking(move || engine.resume_review(&id, &clips)).await {
+        Ok(Ok(out)) => Json(json!({ "ok": true, "result": out })).into_response(),
+        Ok(Err(e)) => map_engine(e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn get_timeline(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    match st.engine.load_project(&id) {
+        Ok(s) => {
+            let v: Value = serde_json::from_str(&s).unwrap_or(json!({}));
+            Json(v).into_response()
+        }
+        Err(e) => map_engine(e),
+    }
+}
+
+async fn put_timeline(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    let raw = body.to_string();
+    match st.engine.save_project(&id, &raw) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => map_engine(e),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExportBody {
+    timeline: Option<Value>,
+    height: Option<i32>,
+    captions_srt: Option<String>,
+}
+
+async fn start_export(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(body): Json<ExportBody>,
+) -> Response {
+    if let Err(r) = require_project(&st, &id) {
+        return r;
+    }
+    if st.export_busy.swap(true, Ordering::SeqCst) {
+        st.export_busy.store(true, Ordering::SeqCst);
+        return err(StatusCode::CONFLICT, "export ya en curso");
+    }
+    let timeline = match body.timeline {
+        Some(v) => v.to_string(),
+        None => match st.engine.load_project(&id) {
+            Ok(s) => s,
+            Err(e) => {
+                st.export_busy.store(false, Ordering::SeqCst);
+                return map_engine(e);
+            }
+        },
+    };
+    let height = body.height.unwrap_or(1080);
+    let captions = body.captions_srt.unwrap_or_default();
+    let export_id = Uuid::new_v4().to_string();
+    if let Ok(mut g) = st.exports.lock() {
+        g.insert(
+            export_id.clone(),
+            ExportEntry {
+                status: "running".into(),
+                path: None,
+                error: None,
+            },
+        );
+    }
+    studio_engine::clear_cancel();
+    let engine = st.engine.clone();
+    let exports = st.exports.clone();
+    let busy = st.export_busy.clone();
+    let eid = export_id.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = engine.export_timeline(&timeline, height, &captions);
+        if let Ok(mut g) = exports.lock() {
+            match result {
+                Ok(path) => {
+                    g.insert(
+                        eid,
+                        ExportEntry {
+                            status: "done".into(),
+                            path: Some(path.to_string_lossy().into_owned()),
+                            error: None,
+                        },
+                    );
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let status = if msg.contains("cancel") {
+                        "cancelled"
+                    } else {
+                        "error"
+                    };
+                    g.insert(
+                        eid,
+                        ExportEntry {
+                            status: status.into(),
+                            path: None,
+                            error: Some(msg),
+                        },
+                    );
+                }
+            }
+        }
+        busy.store(false, Ordering::SeqCst);
+    });
+    (
+        StatusCode::ACCEPTED,
+        Json(json!({ "id": export_id, "status": "running" })),
+    )
+        .into_response()
+}
+
+async fn export_status(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    let entry = st.exports.lock().ok().and_then(|g| g.get(&id).cloned());
+    match entry {
+        Some(e) => Json(e).into_response(),
+        None => err(StatusCode::NOT_FOUND, "export not found"),
+    }
+}
+
+async fn export_cancel(State(st): State<AppState>, Path(id): Path<String>) -> Response {
+    let exists = st
+        .exports
+        .lock()
+        .ok()
+        .map(|g| g.contains_key(&id))
+        .unwrap_or(false);
+    if !exists {
+        return err(StatusCode::NOT_FOUND, "export not found");
+    }
+    studio_engine::request_cancel();
+    Json(json!({ "ok": true, "id": id })).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use std::path::PathBuf;
+    use tower::ServiceExt;
+
+    async fn call(app: Router, req: Request<Body>) -> Response {
+        ServiceExt::<Request<Body>>::oneshot(app, req)
+            .await
+            .expect("router")
+    }
+
+    fn temp_engine() -> (Engine, PathBuf) {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-api-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        (eng, dir)
+    }
+
+    fn authed(token: &str) -> (header::HeaderName, header::HeaderValue) {
+        (
+            header::AUTHORIZATION,
+            header::HeaderValue::from_str(&format!("Bearer {token}")).unwrap(),
+        )
+    }
+
+    async fn body_json(res: Response) -> Value {
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        serde_json::from_slice(&bytes).unwrap_or(json!({}))
+    }
+
+    #[tokio::test]
+    async fn health_requires_bearer() {
+        let (eng, dir) = temp_engine();
+        let app = router(AppState::new(eng, "secret"));
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .uri("/v1/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        let (hk, hv) = authed("secret");
+        let res = call(
+            app,
+            Request::builder()
+                .uri("/v1/health")
+                .header(hk, hv)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let v = body_json(res).await;
+        assert_eq!(v["ok"], true);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn import_enqueue_silence_only() {
+        let (eng, dir) = temp_engine();
+        let src = dir.join("clip.bin");
+        std::fs::write(&src, b"not-really-video").unwrap();
+        let token = "secret";
+        let app = router(AppState::new(eng, token));
+        let (hk, hv) = authed(token);
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri("/v1/projects")
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"name":"api"}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let pid = body_json(res).await["id"].as_str().unwrap().to_string();
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{pid}/assets"))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(format!(
+                    r#"{{"path":"{}","prefer_copy":true}}"#,
+                    src.display()
+                )))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::CREATED);
+        let asset_id = body_json(res).await["id"].as_str().unwrap().to_string();
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{pid}/jobs"))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(format!(
+                    r#"{{"asset_id":"{asset_id}","preset":"silence-only"}}"#
+                )))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+        let job_id = body_json(res).await["id"].as_str().unwrap().to_string();
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .uri(format!("/v1/jobs/{job_id}"))
+                .header(hk.clone(), hv.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/v1/projects/{pid}/timeline"))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"clips":[],"tracks":[]}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .uri(format!("/v1/projects/{pid}/timeline"))
+                .header(hk.clone(), hv.clone())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{pid}/export"))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+        let export_id = body_json(res).await["id"].as_str().unwrap().to_string();
+        let mut status = String::new();
+        for _ in 0..50 {
+            let res = call(
+                app.clone(),
+                Request::builder()
+                    .uri(format!("/v1/exports/{export_id}"))
+                    .header(hk.clone(), hv.clone())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(res.status(), StatusCode::OK);
+            status = body_json(res).await["status"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            if status != "running" && status != "queued" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(
+            status == "error" || status == "done" || status == "cancelled",
+            "export finished, got {status}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn unknown_preset_is_400() {
+        let (eng, dir) = temp_engine();
+        let p = eng.create_project("x").unwrap();
+        let app = router(AppState::new(eng, "t"));
+        let (hk, hv) = authed("t");
+        let res = call(
+            app,
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{}/jobs", p.id))
+                .header(hk, hv)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"asset_id":"a","preset":"nope"}"#))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

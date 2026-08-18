@@ -1,5 +1,6 @@
 #include "ui/CapturePanel.h"
 #include "engine/EngineBridge.h"
+#include "ui/PanelHeader.h"
 
 #include <QLabel>
 #include <QMessageBox>
@@ -15,10 +16,19 @@
 
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
-  lay->addWidget(new QLabel(
-      QStringLiteral("Graba la pantalla (wf-recorder, gpu-screen-recorder o ffmpeg + PipeWire)."),
-      this));
+  lay->setContentsMargins(8, 8, 8, 8);
+  lay->setSpacing(8);
+  lay->addWidget(new PanelHeader(QStringLiteral("Grabar"),
+                                 QStringLiteral("Pantalla con wf-recorder, gpu-screen-recorder o ffmpeg"),
+                                 this));
+  auto *intro = new QLabel(
+      QStringLiteral("Graba la pantalla. Al terminar, el archivo entra en Medios."),
+      this);
+  intro->setObjectName(QStringLiteral("MutedLabel"));
+  intro->setWordWrap(true);
+  lay->addWidget(intro);
   m_start = new QPushButton(QStringLiteral("Grabar pantalla"), this);
+  m_start->setObjectName(QStringLiteral("AccentButton"));
   m_stop = new QPushButton(QStringLiteral("Detener"), this);
   m_stop->setEnabled(false);
   m_status = new QLabel(QStringLiteral("Listo"), this);
@@ -87,7 +97,7 @@ void CapturePanel::startCapture() {
   const CaptureBackend backend = detectBackend(&program);
   if (program.isEmpty()) {
     QMessageBox::warning(
-        this, QStringLiteral("Captura"),
+        this, QStringLiteral("Grabar"),
         QStringLiteral("No hay backend de captura.\n\nInstala uno de:\n"
                        "• wf-recorder (Wayland/Sway/Hyprland)\n"
                        "• gpu-screen-recorder\n"
@@ -130,7 +140,7 @@ void CapturePanel::startCapture() {
 
   if (!m_proc->waitForStarted(4000)) {
     QMessageBox::warning(
-        this, QStringLiteral("Captura"),
+        this, QStringLiteral("Grabar"),
         QStringLiteral("No se pudo iniciar %1.\nEn Wayland hace falta el portal de captura "
                        "(PipeWire / xdg-desktop-portal). Instala wf-recorder si puedes.")
             .arg(program));
@@ -162,7 +172,7 @@ void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
   if (QFileInfo::exists(m_path) && QFileInfo(m_path).size() > 0)
     emit recordingFinished(m_path);
   else if (!m_path.isEmpty())
-    QMessageBox::warning(this, QStringLiteral("Captura"),
+    QMessageBox::warning(this, QStringLiteral("Grabar"),
                          QStringLiteral("La grabación no produjo un archivo válido. "
                                         "Comprueba el permiso del portal PipeWire."));
   m_path.clear();
