@@ -8,6 +8,9 @@
 #include "ui/UserMediaTab.h"
 #include "engine/EngineBridge.h"
 
+#include <QAbstractItemView>
+#include <QCursor>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QEvent>
@@ -19,11 +22,12 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QListView>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
 #include <QSignalBlocker>
-#include <QAbstractItemView>
-#include <QListView>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -40,6 +44,34 @@ protected:
       m->setData(QStringLiteral("application/x-studio-asset"),
                  items.first()->data(Qt::UserRole).toString().toUtf8());
     return m;
+  }
+
+  void startDrag(Qt::DropActions supportedActions) override {
+    QListWidgetItem *item = currentItem();
+    if (!item)
+      return;
+    auto *drag = new QDrag(this);
+    drag->setMimeData(mimeData({item}));
+
+    QPixmap src;
+    if (auto *row = qobject_cast<MediaAssetRowWidget *>(itemWidget(item)))
+      src = row->grab();
+    if (src.isNull()) {
+      src = QPixmap(visualItemRect(item).size());
+      src.fill(Qt::transparent);
+    }
+    QPixmap ghost(src.size());
+    ghost.fill(Qt::transparent);
+    {
+      QPainter p(&ghost);
+      p.setRenderHint(QPainter::Antialiasing, true);
+      p.setOpacity(0.88);
+      p.drawPixmap(0, 0, src);
+    }
+    drag->setPixmap(ghost);
+    const QPoint hot = viewport()->mapFromGlobal(QCursor::pos()) - visualItemRect(item).topLeft();
+    drag->setHotSpot(QPoint(qBound(0, hot.x(), ghost.width()), qBound(0, hot.y(), ghost.height())));
+    drag->exec(supportedActions, Qt::CopyAction);
   }
 
   void mouseMoveEvent(QMouseEvent *event) override {

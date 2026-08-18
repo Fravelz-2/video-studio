@@ -23,9 +23,54 @@ pub fn muted_track_ids(timeline: &serde_json::Value) -> HashSet<i64> {
         .unwrap_or_default()
 }
 
-/// Extra audio on tracks 2/3 is mixed unless that track is muted.
+/// Extra audio on audio-typed tracks (or ids 2/3 if the JSON has no types).
+pub fn audio_track_ids(timeline: &serde_json::Value) -> HashSet<i64> {
+    let mut ids = HashSet::new();
+    if let Some(arr) = timeline.get("tracks").and_then(|t| t.as_array()) {
+        for tr in arr {
+            let id = match tr.get("id").and_then(|v| v.as_i64()) {
+                Some(v) => v,
+                None => continue,
+            };
+            let ty = tr.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if ty == "audio" || (ty.is_empty() && (id == 2 || id == 3)) {
+                ids.insert(id);
+            }
+        }
+    }
+    if ids.is_empty() {
+        ids.insert(2);
+        ids.insert(3);
+    }
+    ids
+}
+
 pub fn extra_audio_exportable(track: i64, muted: &HashSet<i64>) -> bool {
-    (track == 2 || track == 3) && !muted.contains(&track)
+    extra_audio_exportable_in(track, muted, &HashSet::from([2i64, 3i64]))
+}
+
+pub fn video_track_ids(timeline: &serde_json::Value) -> HashSet<i64> {
+    let mut ids = HashSet::new();
+    if let Some(arr) = timeline.get("tracks").and_then(|t| t.as_array()) {
+        for tr in arr {
+            let id = match tr.get("id").and_then(|v| v.as_i64()) {
+                Some(v) => v,
+                None => continue,
+            };
+            let ty = tr.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if ty == "video" || (ty.is_empty() && id == 0) {
+                ids.insert(id);
+            }
+        }
+    }
+    if ids.is_empty() {
+        ids.insert(0);
+    }
+    ids
+}
+
+pub fn extra_audio_exportable_in(track: i64, muted: &HashSet<i64>, audio_ids: &HashSet<i64>) -> bool {
+    audio_ids.contains(&track) && !muted.contains(&track)
 }
 
 /// Mute on video track 0 silences muxed audio; the picture still exports.
@@ -564,12 +609,49 @@ impl Engine {
             return Err(EngineError::Msg("export studio concat failed".into()));
         }
 
+        let video_ids = video_track_ids(&v);
+        let mut overlay_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
+        for c in &clips_v {
+            let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+            if tr == 0 || !video_ids.contains(&tr) || muted_tracks.contains(&tr) {
+                continue;
+            }
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
+            if path.is_empty() || !Path::new(path).is_file() {
+                continue;
+            }
+            let timeline_start = c
+                .get("timelineStart")
+                .or_else(|| c.get("start"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let source_in = c
+                .get("sourceIn")
+                .or_else(|| c.get("in"))
+                .and_then(|s| s.as_f64())
+                .unwrap_or(0.0);
+            let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
+            overlay_extras.push((PathBuf::from(path), timeline_start, source_in, dur));
+        }
+        overlay_extras.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        let picture = if overlay_extras.is_empty() {
+            concat_out.clone()
+        } else {
+            let overlaid = work.join("overlaid.mp4");
+            clips::overlay_video_clips(&concat_out, &overlay_extras, &overlaid)?;
+            overlaid
+        };
+
         let mut audio_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
         let mut audio_clips: Vec<&serde_json::Value> = clips_v
             .iter()
             .filter(|c| {
                 let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-                extra_audio_exportable(tr, &muted_tracks)
+                extra_audio_exportable_in(tr, &muted_tracks, &audio_track_ids(&v))
             })
             .collect();
         audio_clips.sort_by(|a, b| {
@@ -622,7 +704,7 @@ impl Engine {
         }
 
         let mixed = work.join("mixed.mp4");
-        clips::mix_timeline_audio(&concat_out, &audio_extras, voice_pct, music_pct, &mixed)?;
+        clips::mix_timeline_audio(&picture, &audio_extras, voice_pct, music_pct, &mixed)?;
         let video_for_burn = mixed;
 
         let out_dir = data_root.join("exports");
@@ -755,5 +837,22 @@ mod tests {
         assert!(!silence_muxed_video_audio(&muted));
         assert!(!extra_audio_exportable(2, &muted));
         assert!(extra_audio_exportable(3, &muted));
+    }
+
+    #[test]
+    fn audio_track_ids_reads_typed_extras() {
+        let v = serde_json::json!({
+            "tracks": [
+                {"id": 0, "type": "video"},
+                {"id": 2, "type": "audio"},
+                {"id": 4, "type": "audio"}
+            ]
+        });
+        let ids = audio_track_ids(&v);
+        assert!(ids.contains(&2));
+        assert!(ids.contains(&4));
+        assert!(!ids.contains(&0));
+        let muted = HashSet::new();
+        assert!(extra_audio_exportable_in(4, &muted, &ids));
     }
 }

@@ -296,6 +296,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   auto *addAtHead = new QPushButton(QStringLiteral("Añadir en el cabezal"), tlWrap);
   addAtHead->setToolTip(QStringLiteral("Añade el recurso seleccionado en el cabezal"));
   addAtHead->setCursor(Qt::PointingHandCursor);
+  auto *addVideoTrackBtn = new QPushButton(QStringLiteral("+ Vídeo"), tlWrap);
+  addVideoTrackBtn->setToolTip(QStringLiteral("Añade una pista de vídeo (máx. 6)"));
+  addVideoTrackBtn->setCursor(Qt::PointingHandCursor);
+  auto *addAudioTrackBtn = new QPushButton(QStringLiteral("+ Audio"), tlWrap);
+  addAudioTrackBtn->setToolTip(QStringLiteral("Añade una pista de audio (máx. 6)"));
+  addAudioTrackBtn->setCursor(Qt::PointingHandCursor);
   m_markerGo = new QToolButton(tlWrap);
   m_markerGo->setObjectName(QStringLiteral("ToolToggle"));
   m_markerGo->setText(QStringLiteral("Ir a…"));
@@ -309,11 +315,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlTools->addWidget(m_toolMarker);
   tlTools->addWidget(m_markerGo);
   tlTools->addWidget(addAtHead);
+  tlTools->addWidget(addVideoTrackBtn);
+  tlTools->addWidget(addAudioTrackBtn);
   tlTools->addStretch();
   tlTools->addWidget(zoomOut);
   tlTools->addWidget(zoomIn);
   m_timeline = new TimelineWidget(tlWrap);
-  m_timeline->setMinimumHeight(vs::theme::timelineMin);
+  m_timeline->setMinimumHeight(m_timeline->preferredHeight());
   m_timeline->setEmptyHint(
       QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
   tlLay->addLayout(tlTools);
@@ -475,11 +483,44 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_mediaLibrary)
       onAssetDoubleClicked(m_mediaLibrary->currentAssetId());
   });
+  auto growTimelinePane = [this] {
+    if (!m_timeline || !m_verticalSplit)
+      return;
+    const int widgetNeed = m_timeline->preferredHeight();
+    m_timeline->setMinimumHeight(widgetNeed);
+    const int paneNeed = widgetNeed + vs::theme::toolbarH + 12;
+    QList<int> s = m_verticalSplit->sizes();
+    if (s.size() < 2 || s[1] >= paneNeed)
+      return;
+    const int extra = paneNeed - s[1];
+    s[0] = qMax(240, s[0] - extra);
+    s[1] += extra;
+    m_verticalSplit->setSizes(s);
+  };
+  connect(addVideoTrackBtn, &QPushButton::clicked, this, [this, growTimelinePane] {
+    if (m_timeline)
+      m_timeline->addTrack(QStringLiteral("video"));
+    growTimelinePane();
+  });
+  connect(addAudioTrackBtn, &QPushButton::clicked, this, [this, growTimelinePane] {
+    if (m_timeline)
+      m_timeline->addTrack(QStringLiteral("audio"));
+    growTimelinePane();
+  });
   connect(m_timeline, &TimelineWidget::assetDropped, this,
-          [this](const QString &id, double time) {
+          [this](const QString &id, double time, int track) {
             if (m_timeline)
               m_timeline->setPlayhead(time);
-            onAssetDoubleClicked(id);
+            if (id.isEmpty())
+              return;
+            const QString preview = EngineBridge::scrubPath(id);
+            QString master = m_mediaLibrary ? m_mediaLibrary->assetMasterPath(id) : preview;
+            if (master.isEmpty())
+              master = preview;
+            const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
+            if (preview.isEmpty() && master.isEmpty())
+              return;
+            addPathToTimeline(preview.isEmpty() ? master : preview, name, master, time, track);
           });
   connect(m_timeline, &TimelineWidget::addAtPlayheadRequested, this, [this] {
     if (m_mediaLibrary)
@@ -493,11 +534,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_toolSnap->update();
   });
   connect(m_toolMarker, &QToolButton::clicked, this, &MainWindow::addMarkerAtPlayhead);
-  connect(m_timeline, &TimelineWidget::tracksChanged, this, [this] {
+  connect(m_timeline, &TimelineWidget::tracksChanged, this, [this, growTimelinePane] {
     m_dirty = true;
     m_savedOnce = false;
     applyPreviewVolume();
     syncChrome();
+    growTimelinePane();
   });
   connect(m_timeline, &TimelineWidget::markersChanged, this, [this] {
     m_dirty = true;
@@ -1373,57 +1415,57 @@ void MainWindow::onAssetDoubleClicked(const QString &id) {
 }
 
 void MainWindow::addPathToTimeline(const QString &previewPath, const QString &label,
-                                   const QString &masterPath, double startTime) {
+                                   const QString &masterPath, double startTime, int trackId) {
   if (previewPath.isEmpty() || !m_preview || !m_timeline)
     return;
   loadPreview(previewPath);
   const QString vidId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString audId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString master = masterPath.isEmpty() ? previewPath : masterPath;
-  const bool isAudio = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
-                       previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
-                       previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
-  const bool vidLocked = m_timeline->trackLocked(0);
-  const bool audLocked = m_timeline->trackLocked(2);
-  if ((isAudio && audLocked) || (!isAudio && vidLocked && audLocked)) {
+  const bool isAudioFile = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
+                           previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
+                           previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+  int dest = trackId;
+  if (dest < 0)
+    dest = isAudioFile ? 2 : 0;
+  if (m_timeline->trackLocked(dest)) {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Pista bloqueada"));
     return;
   }
+  const bool destVideo = m_timeline->isVideoTrack(dest);
   TimelineClip c;
   c.id = vidId;
   c.label = label.isEmpty() ? QFileInfo(previewPath).fileName() : label;
   c.path = previewPath;
   c.masterPath = master;
   c.sourceIn = 0;
-  c.track = isAudio ? 2 : 0;
+  c.track = dest;
   c.start = startTime >= 0.0 ? startTime : m_timeline->playhead();
   const bool placeholderDur = !(m_preview->duration() > 0);
   c.duration = placeholderDur ? 10.0 : m_preview->duration();
   auto clips = m_timeline->clips();
-  if (!isAudio) {
-    if (!vidLocked && !audLocked) {
-      TimelineClip audio;
-      audio.id = audId;
-      audio.label = c.label + QStringLiteral(" (audio)");
-      audio.path = previewPath;
-      audio.masterPath = master;
-      audio.sourceIn = 0;
-      audio.track = 2;
-      audio.start = c.start;
-      audio.duration = c.duration;
-      audio.linkedId = c.id;
-      c.linkedId = audio.id;
-      clips.push_back(c);
-      clips.push_back(audio);
-    } else if (!vidLocked) {
-      clips.push_back(c);
-    } else {
-      c.id = audId;
+  const bool linkAv = !isAudioFile && destVideo && dest == 0 && !m_timeline->trackLocked(2);
+  if (isAudioFile || !destVideo) {
+    c.id = audId;
+    c.track = destVideo ? 2 : dest;
+    if (m_timeline->isVideoTrack(c.track))
       c.track = 2;
-      c.label = c.label + QStringLiteral(" (audio)");
-      clips.push_back(c);
-    }
+    clips.push_back(c);
+  } else if (linkAv) {
+    TimelineClip audio;
+    audio.id = audId;
+    audio.label = c.label + QStringLiteral(" (audio)");
+    audio.path = previewPath;
+    audio.masterPath = master;
+    audio.sourceIn = 0;
+    audio.track = 2;
+    audio.start = c.start;
+    audio.duration = c.duration;
+    audio.linkedId = c.id;
+    c.linkedId = audio.id;
+    clips.push_back(c);
+    clips.push_back(audio);
   } else {
     clips.push_back(c);
   }
@@ -1432,7 +1474,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   m_pendingDurationIds.clear();
   if (placeholderDur) {
     m_pendingDurationIds.append(c.id);
-    if (!isAudio)
+    if (linkAv)
       m_pendingDurationIds.append(audId);
   }
   setPreviewEmptyVisible(false);
@@ -1739,9 +1781,7 @@ void MainWindow::applyPreviewVolume() {
     return;
   double vol = m_side ? m_side->voiceMix() : 100.0;
   if (m_timeline) {
-    const TimelineClip *c = m_timeline->clipAtTime(m_timeline->playhead(), 0);
-    if (!c)
-      c = m_timeline->clipAtTime(m_timeline->playhead(), 2);
+    const TimelineClip *c = m_timeline->clipUnderPlayhead();
     if (c && m_timeline->trackMuted(c->track))
       vol = 0.0;
     else if (c && c->track == 0 && m_timeline->trackMuted(0))

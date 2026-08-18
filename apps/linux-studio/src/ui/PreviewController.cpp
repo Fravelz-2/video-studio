@@ -33,9 +33,7 @@ void PreviewController::follow() {
   }
   *following = true;
   const double t = timeline->playhead();
-  const TimelineClip *c = timeline->clipAtTime(t, 0);
-  if (!c)
-    c = timeline->clipAtTime(t, 2);
+  const TimelineClip *c = timeline->clipUnderPlayhead();
   const bool gap = c == nullptr;
   if (host)
     host->setGapVisible(gap);
@@ -117,9 +115,7 @@ void PreviewController::onPosition(double s) {
       scrub->setValue(v);
   }
   if (following && *following && timeline) {
-    const TimelineClip *c = timeline->clipAtTime(timeline->playhead(), 0);
-    if (!c)
-      c = timeline->clipAtTime(timeline->playhead(), 2);
+    const TimelineClip *c = timeline->clipUnderPlayhead();
     if (c) {
       if (s >= c->sourceIn + c->duration - 0.05) {
         const double endT = c->start + c->duration;

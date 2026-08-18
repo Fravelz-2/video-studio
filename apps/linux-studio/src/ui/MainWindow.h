@@ -101,7 +101,8 @@ private:
   QJsonObject uiLayoutJson() const;
   void setPreviewEmptyVisible(bool on);
   void addPathToTimeline(const QString &previewPath, const QString &label,
-                         const QString &masterPath = QString(), double startTime = -1);
+                         const QString &masterPath = QString(), double startTime = -1,
+                         int trackId = -1);
   void applyLookPreview();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);

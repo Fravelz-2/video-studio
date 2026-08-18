@@ -115,8 +115,6 @@ ProjectDocument decode(const QString &json) {
     if (c.masterPath.isEmpty())
       c.masterPath = c.path;
     c.track = o.value(QStringLiteral("track")).toInt();
-    if (c.track != 0 && c.track != 2)
-      continue;
     if (o.contains(QStringLiteral("timelineStart"))) {
       c.start = o.value(QStringLiteral("timelineStart")).toDouble();
       c.sourceIn = o.value(QStringLiteral("sourceIn")).toDouble();

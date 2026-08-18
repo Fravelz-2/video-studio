@@ -8,6 +8,8 @@
 class QScrollBar;
 
 class QDragEnterEvent;
+class QDragMoveEvent;
+class QDragLeaveEvent;
 class QDropEvent;
 
 struct TimelineTrack {
@@ -46,6 +48,12 @@ public:
 
   void setClips(const QVector<TimelineClip> &clips);
   void setTracks(const QVector<TimelineTrack> &tracks);
+  void addTrack(const QString &type);
+  bool removeTrack(int trackId);
+  QString trackType(int trackId) const;
+  bool isVideoTrack(int trackId) const;
+  int nextTrackId() const;
+  int preferredHeight() const;
   QVector<TimelineTrack> tracks() const { return m_tracks; }
   void setPlayhead(double seconds);
   double playhead() const { return m_playhead; }
@@ -75,6 +83,7 @@ public:
   QString selectedClipId() const { return m_selectedId; }
   void unlinkSelected();
   const TimelineClip *clipAtTime(double t, int trackId) const;
+  const TimelineClip *clipUnderPlayhead() const;
   bool playheadInGap(double t, int trackId = 0) const;
   double mappedSourceTime(double t, int trackId = 0) const;
   double concatDuration() const;
@@ -100,7 +109,7 @@ signals:
   void clipsChanged();
   void selectedClipChanged(const QString &id);
   void editStateChanged();
-  void assetDropped(const QString &assetId, double time);
+  void assetDropped(const QString &assetId, double time, int track);
   void tracksChanged();
   void markersChanged();
   void addAtPlayheadRequested();
@@ -114,6 +123,8 @@ protected:
   void keyPressEvent(QKeyEvent *event) override;
   void leaveEvent(QEvent *event) override;
   void dragEnterEvent(QDragEnterEvent *event) override;
+  void dragMoveEvent(QDragMoveEvent *event) override;
+  void dragLeaveEvent(QDragLeaveEvent *event) override;
   void dropEvent(QDropEvent *event) override;
   void contextMenuEvent(QContextMenuEvent *event) override;
 
@@ -135,6 +146,12 @@ private:
   bool clipOrLinkLocked(const QString &clipId) const;
   QRect muteBtnRect(int row) const;
   QRect lockBtnRect(int row) const;
+  QRect addVideoTrackRect() const;
+  QRect addAudioTrackRect() const;
+  int addButtonsY() const;
+  void showTrackHeaderMenu(const QPoint &globalPos, int row);
+  int trackCountOfType(const QString &type) const;
+  static constexpr int kMaxTracksPerType = 6;
   int headerRowAtY(int y) const;
   int markerIndexAt(const QPoint &pos) const;
   void showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip);
@@ -167,6 +184,8 @@ private:
   QVector<QVector<TimelineClip>> m_redo;
   QString m_hoverId;
   double m_snapGuide = -1;
+  double m_dropPreviewTime = -1;
+  int m_dropPreviewTrack = -1;
   bool m_dragMoved = false;
   QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;

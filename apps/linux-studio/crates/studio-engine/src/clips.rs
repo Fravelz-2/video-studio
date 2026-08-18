@@ -171,6 +171,75 @@ pub fn mix_timeline_audio(
     Ok(())
 }
 
+/// Stack extra video tracks over the concat. Later clips paint on top.
+pub fn overlay_video_clips(
+    base: &Path,
+    extras: &[(PathBuf, f64, f64, f64)], // path, timeline_start, source_in, duration
+    output: &Path,
+) -> Result<(), EngineError> {
+    if extras.is_empty() {
+        std::fs::copy(base, output)?;
+        return Ok(());
+    }
+
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.arg("-y").arg("-i").arg(base);
+    for (path, _, source_in, dur) in extras {
+        cmd.args([
+            "-ss",
+            &format!("{source_in:.3}"),
+            "-t",
+            &format!("{dur:.3}"),
+            "-i",
+            path.to_str().unwrap_or(""),
+        ]);
+    }
+
+    let mut filter = String::new();
+    let mut prev = String::from("[0:v]");
+    for (i, (_, start, _, dur)) in extras.iter().enumerate() {
+        let idx = i + 1;
+        let end = *start + *dur;
+        let scaled = format!("sc{i}");
+        let delayed = format!("dl{i}");
+        let out = format!("ov{i}");
+        filter.push_str(&format!(
+            "[{idx}:v]setpts=PTS-STARTPTS+{start:.3}/TB,format=yuv420p[{delayed}];\
+             [{delayed}]{prev}scale2ref[{scaled}][rf{i}];\
+             [rf{i}][{scaled}]overlay=0:0:eof_action=pass:enable='between(t,{start:.3},{end:.3})'[{out}];"
+        ));
+        prev = format!("[{out}]");
+    }
+    if filter.ends_with(';') {
+        filter.pop();
+    }
+
+    let map_v = prev.clone();
+    cmd.args([
+        "-filter_complex",
+        &filter,
+        "-map",
+        &map_v,
+        "-map",
+        "0:a?",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "copy",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        let _ = std::fs::remove_file(output);
+        std::fs::copy(base, output)?;
+    }
+    Ok(())
+}
+
 pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(), EngineError> {
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args([

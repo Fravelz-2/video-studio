@@ -14,6 +14,8 @@
 #include <QWheelEvent>
 #include <QEvent>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QHash>
 #include <QMimeData>
@@ -29,7 +31,7 @@
 #include <QToolTip>
 
 TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
-  setMinimumHeight(vs::theme::timelineMin);
+  setMinimumHeight(preferredHeight());
   setMouseTracking(true);
   setFocusPolicy(Qt::StrongFocus);
   setAcceptDrops(true);
@@ -46,19 +48,104 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
 }
 
 void TimelineWidget::setTracks(const QVector<TimelineTrack> &tracks) {
-  TimelineTrack video{0, QStringLiteral("video"), false, false};
-  TimelineTrack audio{2, QStringLiteral("audio"), false, false};
+  QVector<TimelineTrack> next;
+  bool hasVideo = false;
+  bool hasAudio = false;
   for (const TimelineTrack &t : tracks) {
-    if (t.id == 0) {
-      video.muted = t.muted;
-      video.locked = t.locked;
-    } else if (t.id == 2) {
-      audio.muted = t.muted;
-      audio.locked = t.locked;
-    }
+    if (t.type != QLatin1String("video") && t.type != QLatin1String("audio"))
+      continue;
+    next.push_back(t);
+    if (t.type == QLatin1String("video"))
+      hasVideo = true;
+    else
+      hasAudio = true;
   }
-  m_tracks = {video, audio};
+  if (!hasVideo)
+    next.prepend({0, QStringLiteral("video"), false, false});
+  if (!hasAudio)
+    next.push_back({2, QStringLiteral("audio"), false, false});
+  std::sort(next.begin(), next.end(), [](const TimelineTrack &a, const TimelineTrack &b) {
+    const int ar = a.type == QLatin1String("video") ? 0 : 1;
+    const int br = b.type == QLatin1String("video") ? 0 : 1;
+    if (ar != br)
+      return ar < br;
+    return a.id < b.id;
+  });
+  m_tracks = next;
+  setMinimumHeight(preferredHeight());
   update();
+}
+
+int TimelineWidget::nextTrackId() const {
+  int id = 2;
+  for (const TimelineTrack &t : m_tracks)
+    id = qMax(id, t.id);
+  return id + 1;
+}
+
+int TimelineWidget::preferredHeight() const {
+  return vs::theme::rulerH + qMax(2, m_tracks.size()) * vs::theme::trackRowH + 48;
+}
+
+int TimelineWidget::trackCountOfType(const QString &type) const {
+  int n = 0;
+  for (const TimelineTrack &t : m_tracks) {
+    if (t.type == type)
+      ++n;
+  }
+  return n;
+}
+
+QString TimelineWidget::trackType(int trackId) const {
+  for (const TimelineTrack &t : m_tracks) {
+    if (t.id == trackId)
+      return t.type;
+  }
+  return trackId == 0 ? QStringLiteral("video") : QStringLiteral("audio");
+}
+
+bool TimelineWidget::isVideoTrack(int trackId) const {
+  return trackType(trackId) == QLatin1String("video");
+}
+
+void TimelineWidget::addTrack(const QString &type) {
+  if (type != QLatin1String("video") && type != QLatin1String("audio"))
+    return;
+  if (trackCountOfType(type) >= kMaxTracksPerType)
+    return;
+  TimelineTrack t;
+  t.id = nextTrackId();
+  t.type = type;
+  QVector<TimelineTrack> next = m_tracks;
+  next.push_back(t);
+  setTracks(next);
+  emit tracksChanged();
+}
+
+bool TimelineWidget::removeTrack(int trackId) {
+  if (trackId == 0 || trackId == 2)
+    return false;
+  const QString ty = trackType(trackId);
+  if (trackCountOfType(ty) <= 1)
+    return false;
+  QVector<TimelineTrack> next;
+  for (const TimelineTrack &t : m_tracks) {
+    if (t.id != trackId)
+      next.push_back(t);
+  }
+  if (next.size() == m_tracks.size())
+    return false;
+  pushUndo();
+  QVector<TimelineClip> kept;
+  for (const TimelineClip &c : m_clips) {
+    if (c.track != trackId)
+      kept.push_back(c);
+  }
+  m_clips = kept;
+  setTracks(next);
+  emit clipsChanged();
+  emit tracksChanged();
+  return true;
 }
 
 void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
@@ -190,6 +277,27 @@ QRect TimelineWidget::lockBtnRect(int row) const {
   const int btn = vs::theme::trackHeaderBtn;
   const int x = vs::theme::trackLabelW - 8 - btn;
   return QRect(x, y + (vs::theme::trackRowH - btn) / 2, btn, btn);
+}
+
+int TimelineWidget::addButtonsY() const {
+  const int scrollH = m_hScroll ? qMax(12, m_hScroll->sizeHint().height()) : 14;
+  int y = vs::theme::rulerH + m_tracks.size() * vs::theme::trackRowH + 4;
+  const int maxY = height() - scrollH - 26;
+  if (maxY >= vs::theme::rulerH + 4)
+    y = qMin(y, maxY);
+  return y;
+}
+
+QRect TimelineWidget::addVideoTrackRect() const {
+  const int y = addButtonsY();
+  const int w = (vs::theme::trackLabelW - 16) / 2;
+  return QRect(8, y, w - 2, 22);
+}
+
+QRect TimelineWidget::addAudioTrackRect() const {
+  const int y = addButtonsY();
+  const int w = (vs::theme::trackLabelW - 16) / 2;
+  return QRect(8 + w + 2, y, w - 2, 22);
 }
 
 int TimelineWidget::headerRowAtY(int y) const {
@@ -639,24 +747,34 @@ void TimelineWidget::updateCursorFromPos(const QPoint &pos) {
 }
 
 static QString trackName(int tr, const QVector<TimelineTrack> &tracks) {
-  if (tr >= 0 && tr < tracks.size()) {
-    const QString &t = tracks[tr].type;
-    if (t == QLatin1String("video"))
-      return QStringLiteral("Vídeo");
-    if (t == QLatin1String("audio"))
-      return QStringLiteral("Audio");
+  if (tr < 0 || tr >= tracks.size())
+    return QStringLiteral("Pista");
+  const QString &ty = tracks[tr].type;
+  int ordinal = 0;
+  for (int i = 0; i <= tr; ++i) {
+    if (tracks[i].type == ty)
+      ++ordinal;
   }
-  return tr == 0 ? QStringLiteral("Vídeo") : QStringLiteral("Audio");
+  int total = 0;
+  for (const TimelineTrack &t : tracks) {
+    if (t.type == ty)
+      ++total;
+  }
+  const QString base = ty == QLatin1String("video") ? QStringLiteral("Vídeo")
+                                                    : QStringLiteral("Audio");
+  if (total <= 1)
+    return base;
+  return QStringLiteral("%1 %2").arg(base).arg(ordinal);
 }
 
-static QColor clipColor(int track) {
-  if (track != 0)
+static QColor clipColor(const QString &type) {
+  if (type != QLatin1String("video"))
     return vs::theme::audioSoft();
   return vs::theme::videoClip();
 }
 
-static QColor clipBorder(int track) {
-  if (track != 0)
+static QColor clipBorder(const QString &type) {
+  if (type != QLatin1String("video"))
     return vs::theme::audio();
   return vs::theme::videoClipBorder();
 }
@@ -721,6 +839,21 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.drawPixmap(lockR, lockPm);
   }
 
+  auto paintAdd = [&](const QRect &r, const QString &label, bool enabled) {
+    p.setBrush(vs::theme::panelElevated());
+    p.setPen(vs::theme::border());
+    p.drawRoundedRect(r, 4, 4);
+    p.setPen(enabled ? vs::theme::muted() : vs::theme::disabledText());
+    QFont f = font();
+    f.setPixelSize(10);
+    p.setFont(f);
+    p.drawText(r, Qt::AlignCenter, label);
+  };
+  paintAdd(addVideoTrackRect(), QStringLiteral("+V"),
+           trackCountOfType(QStringLiteral("video")) < kMaxTracksPerType);
+  paintAdd(addAudioTrackRect(), QStringLiteral("+A"),
+           trackCountOfType(QStringLiteral("audio")) < kMaxTracksPerType);
+
   if (m_clips.isEmpty()) {
     p.setPen(vs::theme::muted());
     p.drawText(rect().adjusted(labelW + 16, header, -16, -8 - scrollH),
@@ -764,13 +897,14 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int y = header + row * trackH + vs::theme::clipPadTop;
     const int h = vs::theme::clipBodyH;
     const bool selected = c.id == m_selectedId;
-    p.fillRect(x, y, w, h, clipColor(c.track));
-    if (c.track == 0) {
+    const QString ty = trackType(c.track);
+    p.fillRect(x, y, w, h, clipColor(ty));
+    if (ty == QLatin1String("video")) {
       const QPixmap thumb = m_thumbs.value(c.path);
       if (!thumb.isNull() && w > 24)
         p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
     }
-    p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(c.track), selected ? 2 : 1));
+    p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(ty), selected ? 2 : 1));
     p.drawRoundedRect(x, y, w, h, 4, 4);
     if (selected || m_hoverId == c.id) {
       p.fillRect(x, y, vs::theme::trimHandlePx, h, vs::theme::foreground());
@@ -784,6 +918,28 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.setPen(vs::theme::foreground());
     p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
                p.fontMetrics().elidedText(c.label, Qt::ElideRight, w - 16));
+  }
+
+  if (m_dropPreviewTime >= 0) {
+    const double dur = 3.0;
+    const int x = qMax(labelW, timeToX(m_dropPreviewTime));
+    const int xEnd = timeToX(m_dropPreviewTime + dur);
+    const int w = qMax(28, xEnd - x);
+    for (int row = 0; row < tracks; ++row) {
+      const int trackId = m_tracks[row].id;
+      if (m_dropPreviewTrack >= 0 && trackId != m_dropPreviewTrack)
+        continue;
+      const int y = header + row * trackH + vs::theme::clipPadTop;
+      const int h = vs::theme::clipBodyH;
+      QColor fill = clipColor(m_tracks[row].type);
+      fill.setAlpha(90);
+      p.setBrush(fill);
+      p.setPen(QPen(vs::theme::accent(), 2, Qt::DashLine));
+      p.drawRoundedRect(x, y, w, h, 4, 4);
+      p.setPen(vs::theme::foreground());
+      p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
+                 QStringLiteral("Soltar aquí"));
+    }
   }
   p.setClipping(false);
 
@@ -829,6 +985,16 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   if (event->button() == Qt::RightButton)
     return;
   if (event->pos().x() < vs::theme::trackLabelW) {
+    if (event->button() == Qt::LeftButton) {
+      if (addVideoTrackRect().contains(event->pos())) {
+        addTrack(QStringLiteral("video"));
+        return;
+      }
+      if (addAudioTrackRect().contains(event->pos())) {
+        addTrack(QStringLiteral("audio"));
+        return;
+      }
+    }
     const int row = headerRowAtY(event->pos().y());
     if (row >= 0 && row < m_tracks.size()) {
       if (muteBtnRect(row).contains(event->pos())) {
@@ -920,13 +1086,22 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
     if (row >= 0 && row < m_tracks.size()) {
       if (muteBtnRect(row).contains(event->pos())) {
         tipKey = QStringLiteral("m%1").arg(row);
-        tip = m_tracks[row].id == 0
-                  ? QStringLiteral("Silencia el audio de esta pista; el vídeo se exporta igual.")
+        tip = m_tracks[row].type == QLatin1String("video")
+                  ? (m_tracks[row].id == 0
+                         ? QStringLiteral(
+                               "Silencia el audio de esta pista; el vídeo se exporta igual.")
+                         : QStringLiteral("No superpone esta pista de vídeo en el export."))
                   : QStringLiteral("No mezclar extras de audio en preview ni export.");
       } else if (lockBtnRect(row).contains(event->pos())) {
         tipKey = QStringLiteral("l%1").arg(row);
         tip = QStringLiteral("Pista bloqueada");
       }
+    } else if (addVideoTrackRect().contains(event->pos())) {
+      tipKey = QStringLiteral("addv");
+      tip = QStringLiteral("Añadir pista de vídeo");
+    } else if (addAudioTrackRect().contains(event->pos())) {
+      tipKey = QStringLiteral("adda");
+      tip = QStringLiteral("Añadir pista de audio");
     }
   }
   if (tipKey != m_headerTipKey) {
@@ -959,11 +1134,16 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       m_dragMoved = true;
     }
     const double newStart = qMax(0.0, m_dragClipStart + (t - m_dragOrigin));
+    const int destTrack = trackAtY(event->pos().y());
     QString linked;
+    QString srcType;
     for (TimelineClip &c : m_clips) {
       if (c.id == m_dragId) {
         linked = c.linkedId;
+        srcType = trackType(c.track);
         c.start = newStart;
+        if (destTrack >= 0 && !trackLocked(destTrack) && trackType(destTrack) == srcType)
+          c.track = destTrack;
         break;
       }
     }
@@ -1035,19 +1215,52 @@ void TimelineWidget::leaveEvent(QEvent *) {
 }
 
 void TimelineWidget::dragEnterEvent(QDragEnterEvent *event) {
-  if (event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset")))
+  if (event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset"))) {
     event->acceptProposedAction();
+    m_dropPreviewTime = dropTimeAt(event->position().toPoint());
+    m_dropPreviewTrack = trackAtY(event->position().toPoint().y());
+    m_snapGuide = m_dropPreviewTime;
+    update();
+  }
+}
+
+void TimelineWidget::dragMoveEvent(QDragMoveEvent *event) {
+  if (!event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset"))) {
+    event->ignore();
+    return;
+  }
+  event->acceptProposedAction();
+  m_dropPreviewTime = dropTimeAt(event->position().toPoint());
+  m_dropPreviewTrack = trackAtY(event->position().toPoint().y());
+  m_snapGuide = m_dropPreviewTime;
+  update();
+}
+
+void TimelineWidget::dragLeaveEvent(QDragLeaveEvent *) {
+  m_dropPreviewTime = -1;
+  m_dropPreviewTrack = -1;
+  m_snapGuide = -1;
+  update();
 }
 
 void TimelineWidget::dropEvent(QDropEvent *event) {
+  m_dropPreviewTime = -1;
+  m_dropPreviewTrack = -1;
+  m_snapGuide = -1;
   const int track = trackAtY(event->position().toPoint().y());
-  if (track >= 0 && trackLocked(track))
+  if (track >= 0 && trackLocked(track)) {
+    update();
     return;
+  }
   const QByteArray id = event->mimeData()->data(QStringLiteral("application/x-studio-asset"));
-  if (id.isEmpty())
+  if (id.isEmpty()) {
+    update();
     return;
-  emit assetDropped(QString::fromUtf8(id), dropTimeAt(event->position().toPoint()));
+  }
+  emit assetDropped(QString::fromUtf8(id), dropTimeAt(event->position().toPoint()),
+                    track >= 0 ? track : 0);
   event->acceptProposedAction();
+  update();
 }
 
 void TimelineWidget::wheelEvent(QWheelEvent *event) {
@@ -1072,12 +1285,25 @@ const TimelineClip *TimelineWidget::clipAtTime(double t, int trackId) const {
   for (const TimelineClip &c : m_clips) {
     if (c.track != trackId)
       continue;
-    if (t + 1e-4 >= c.start && t < c.start + c.duration) {
-      if (!best || c.start < best->start)
-        best = &c;
-    }
+    if (t >= c.start && t < c.start + c.duration)
+      best = &c;
   }
   return best;
+}
+
+const TimelineClip *TimelineWidget::clipUnderPlayhead() const {
+  const double t = m_playhead;
+  if (!m_selectedId.isEmpty()) {
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == m_selectedId && t >= c.start && t < c.start + c.duration)
+        return &c;
+    }
+  }
+  for (const TimelineTrack &tr : m_tracks) {
+    if (const TimelineClip *c = clipAtTime(t, tr.id))
+      return c;
+  }
+  return nullptr;
 }
 
 bool TimelineWidget::playheadInGap(double t, int trackId) const {
@@ -1174,6 +1400,26 @@ void TimelineWidget::resizeEvent(QResizeEvent *event) {
 
 void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
   const QPoint pos = event->pos();
+  if (pos.x() < vs::theme::trackLabelW) {
+    const int row = headerRowAtY(pos.y());
+    if (row >= 0) {
+      showTrackHeaderMenu(event->globalPos(), row);
+      event->accept();
+      return;
+    }
+    QMenu menu(this);
+    auto *addV = menu.addAction(QStringLiteral("Añadir pista de vídeo"));
+    auto *addA = menu.addAction(QStringLiteral("Añadir pista de audio"));
+    addV->setEnabled(trackCountOfType(QStringLiteral("video")) < kMaxTracksPerType);
+    addA->setEnabled(trackCountOfType(QStringLiteral("audio")) < kMaxTracksPerType);
+    const QAction *chosen = menu.exec(event->globalPos());
+    if (chosen == addV)
+      addTrack(QStringLiteral("video"));
+    else if (chosen == addA)
+      addTrack(QStringLiteral("audio"));
+    event->accept();
+    return;
+  }
   const int markerHit = markerIndexAt(pos);
   if (markerHit >= 0) {
     showMarkerContextMenu(event->globalPos(), markerHit);
@@ -1193,6 +1439,26 @@ void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {
     return;
   }
   QWidget::contextMenuEvent(event);
+}
+
+void TimelineWidget::showTrackHeaderMenu(const QPoint &globalPos, int row) {
+  if (row < 0 || row >= m_tracks.size())
+    return;
+  const TimelineTrack &tr = m_tracks[row];
+  QMenu menu(this);
+  auto *addV = menu.addAction(QStringLiteral("Añadir pista de vídeo"));
+  auto *addA = menu.addAction(QStringLiteral("Añadir pista de audio"));
+  addV->setEnabled(trackCountOfType(QStringLiteral("video")) < kMaxTracksPerType);
+  addA->setEnabled(trackCountOfType(QStringLiteral("audio")) < kMaxTracksPerType);
+  auto *del = menu.addAction(QStringLiteral("Eliminar pista"));
+  del->setEnabled(tr.id != 0 && tr.id != 2 && trackCountOfType(tr.type) > 1);
+  const QAction *chosen = menu.exec(globalPos);
+  if (chosen == addV)
+    addTrack(QStringLiteral("video"));
+  else if (chosen == addA)
+    addTrack(QStringLiteral("audio"));
+  else if (chosen == del)
+    removeTrack(tr.id);
 }
 
 void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip) {
@@ -1226,10 +1492,19 @@ void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const Timeline
 
 void TimelineWidget::showGapContextMenu(const QPoint &globalPos) {
   QMenu menu(this);
+  auto *addV = menu.addAction(QStringLiteral("Añadir pista de vídeo"));
+  auto *addA = menu.addAction(QStringLiteral("Añadir pista de audio"));
+  addV->setEnabled(trackCountOfType(QStringLiteral("video")) < kMaxTracksPerType);
+  addA->setEnabled(trackCountOfType(QStringLiteral("audio")) < kMaxTracksPerType);
+  menu.addSeparator();
   auto *mark = menu.addAction(QStringLiteral("Añadir marcador"));
   auto *add = menu.addAction(QStringLiteral("Añadir en el cabezal"));
   const QAction *chosen = menu.exec(globalPos);
-  if (chosen == mark)
+  if (chosen == addV)
+    addTrack(QStringLiteral("video"));
+  else if (chosen == addA)
+    addTrack(QStringLiteral("audio"));
+  else if (chosen == mark)
     addMarker(m_playhead, QStringLiteral("M"));
   else if (chosen == add)
     emit addAtPlayheadRequested();
