@@ -4,11 +4,13 @@
 
 #include <QPainter>
 #include <QPaintEvent>
+#include <QPen>
 #include <QStyleOptionToolButton>
 
 IconButton::IconButton(const QString &iconResource, QWidget *parent)
     : QToolButton(parent), m_iconResource(iconResource) {
   setAutoRaise(true);
+  setFocusPolicy(Qt::StrongFocus);
   refreshIcon();
 }
 
@@ -54,5 +56,14 @@ void IconButton::paintEvent(QPaintEvent *) {
     const int sz = m_circular ? 18 : 20;
     const QRect r((width() - sz) / 2, (height() - sz) / 2, sz, sz);
     ic.paint(&p, r);
+  }
+  if (hasFocus()) {
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(vs::theme::accent(), 2));
+    if (m_circular)
+      p.drawEllipse(rect().adjusted(2, 2, -2, -2));
+    else
+      p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 4, 4);
   }
 }

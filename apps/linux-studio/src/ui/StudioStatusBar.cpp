@@ -27,7 +27,7 @@ StudioStatusBar::StudioStatusBar(QWidget *parent) : QWidget(parent) {
   m_save->setObjectName(QStringLiteral("MutedLabel"));
   lay->addWidget(m_save);
   lay->addWidget(dot());
-  m_job = new QLabel(QStringLiteral("Sin jobs"), this);
+  m_job = new QLabel(QStringLiteral("Sin tareas"), this);
   m_job->setObjectName(QStringLiteral("MutedLabel"));
   lay->addWidget(m_job);
   lay->addWidget(dot());
@@ -68,7 +68,7 @@ void StudioStatusBar::setJobStatus(const QString &text) { m_job->setText(text); 
 void StudioStatusBar::setEncoder(const QString &enc) { m_encoder->setText(enc); }
 
 void StudioStatusBar::setProxyCount(int n, const QString &tooltip) {
-  m_proxies->setText(QStringLiteral("%1 proxies").arg(n));
+  m_proxies->setText(n == 1 ? QStringLiteral("1 preview") : QStringLiteral("%1 previews").arg(n));
   if (tooltip.isEmpty())
     m_proxies->setToolTip(n > 0 ? QStringLiteral("Generando proxies…") : QString());
   else

@@ -178,13 +178,12 @@ void MpvWidget::setSpeed(double rate) {
 void MpvWidget::setSubtitleFile(const QString &path) {
   if (!m_mpv)
     return;
-  if (path.isEmpty()) {
-    const char *cmd[] = {"sub-remove", "0", nullptr};
-    mpv_command_async(m_mpv, 0, cmd);
+  const char *rm[] = {"sub-remove", nullptr};
+  mpv_command_async(m_mpv, 0, rm);
+  if (path.isEmpty())
     return;
-  }
   const QByteArray utf8 = path.toUtf8();
-  const char *cmd[] = {"sub-add", utf8.constData(), nullptr};
+  const char *cmd[] = {"sub-add", utf8.constData(), "select", nullptr};
   mpv_command_async(m_mpv, 0, cmd);
 }
 

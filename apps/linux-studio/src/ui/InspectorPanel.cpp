@@ -4,7 +4,6 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -15,7 +14,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   lay->setSpacing(6);
   lay->addWidget(new PanelHeader(
       QStringLiteral("Inspector"),
-      QStringLiteral("Propiedades del elemento seleccionado en el canvas")));
+      QStringLiteral("Propiedades del elemento seleccionado")));
 
   m_tabs = new QTabWidget(this);
   lay->addWidget(m_tabs, 1);
@@ -38,33 +37,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   spin(m_y, -2, 2);
   spin(m_w, 0.01, 2);
   spin(m_h, 0.01, 2);
-  spin(m_rot, -360, 360);
   xf->addRow(QStringLiteral("X"), m_x);
   xf->addRow(QStringLiteral("Y"), m_y);
   xf->addRow(QStringLiteral("W"), m_w);
   xf->addRow(QStringLiteral("H"), m_h);
-  xf->addRow(QStringLiteral("Rot"), m_rot);
   m_tabs->addTab(xfPage, QStringLiteral("Transformar"));
-
-  auto *audioPage = new QWidget(m_tabs);
-  auto *af = new QFormLayout(audioPage);
-  m_gain = new QDoubleSpinBox(audioPage);
-  m_gain->setRange(-60, 24);
-  m_gain->setSuffix(QStringLiteral(" dB"));
-  af->addRow(QStringLiteral("Ganancia"), m_gain);
-  m_tabs->addTab(audioPage, QStringLiteral("Audio"));
-
-  auto *fxPage = new QWidget(m_tabs);
-  auto *fl = new QVBoxLayout(fxPage);
-  m_effects = new QListWidget(fxPage);
-  for (const char *e : {"Brillo", "Contraste", "Desenfoque", "Nitidez", "Viñeta",
-                        "Fundido", "Disolver", "Recorte", "Máscara óvalo", "Máscara rect"}) {
-    auto *item = new QListWidgetItem(QString::fromUtf8(e), m_effects);
-    item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-    item->setCheckState(Qt::Unchecked);
-  }
-  fl->addWidget(m_effects);
-  m_tabs->addTab(fxPage, QStringLiteral("FX / Máscaras"));
 
   auto *colorPage = new QWidget(m_tabs);
   auto *cf = new QFormLayout(colorPage);
@@ -92,24 +69,17 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_tabs->addTab(clipPage, QStringLiteral("Clip"));
 
   auto emitXf = [this] {
-    if (m_id.isEmpty())
+    if (m_id.isEmpty() || m_blockXf)
       return;
-    emit transformChanged(m_id, m_x->value(), m_y->value(), m_w->value(), m_h->value(),
-                          m_rot->value());
+    emit transformChanged(m_id, m_x->value(), m_y->value(), m_w->value(), m_h->value());
   };
   connect(m_x, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_y, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_w, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_h, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
-  connect(m_rot, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_text, &QLineEdit::textChanged, this, [this](const QString &t) {
-    if (!m_id.isEmpty())
+    if (!m_id.isEmpty() && !m_blockXf)
       emit textChanged(m_id, t);
-  });
-  connect(m_gain, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
-          &InspectorPanel::gainChanged);
-  connect(m_effects, &QListWidget::itemChanged, this, [this](QListWidgetItem *it) {
-    emit effectToggled(it->text(), it->checkState() == Qt::Checked);
   });
   connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkAvRequested);
   auto emitLook = [this] {
@@ -120,15 +90,6 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
   connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
   connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
-}
-
-void InspectorPanel::setClipEffects(const QStringList &effects) {
-  if (!m_effects)
-    return;
-  for (int i = 0; i < m_effects->count(); ++i) {
-    QListWidgetItem *it = m_effects->item(i);
-    it->setCheckState(effects.contains(it->text()) ? Qt::Checked : Qt::Unchecked);
-  }
 }
 
 void InspectorPanel::setLook(double brightness, double contrast, double saturation) {
@@ -148,7 +109,22 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv) {
     m_tabs->setCurrentWidget(m_unlinkBtn->parentWidget());
 }
 
-void InspectorPanel::setTarget(const QString &id, const QString &kind) {
-  m_id = id;
+void InspectorPanel::setTarget(const QString &id, const QString &kind, const QString &text,
+                              const QRectF &rect) {
   Q_UNUSED(kind);
+  m_blockXf = true;
+  m_id = id;
+  if (m_text)
+    m_text->setText(text);
+  if (!rect.isNull() && rect.isValid()) {
+    if (m_x)
+      m_x->setValue(rect.x());
+    if (m_y)
+      m_y->setValue(rect.y());
+    if (m_w)
+      m_w->setValue(rect.width());
+    if (m_h)
+      m_h->setValue(rect.height());
+  }
+  m_blockXf = false;
 }

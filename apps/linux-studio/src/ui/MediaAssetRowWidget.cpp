@@ -6,6 +6,7 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QStyle>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 MediaAssetRowWidget::MediaAssetRowWidget(QWidget *parent) : QFrame(parent) {
@@ -41,10 +42,10 @@ void MediaAssetRowWidget::setAsset(const QString &name, const QString &kindLabel
 
   QString icon = QStringLiteral(":/icons/clapperboard.svg");
   QColor iconColor = vs::theme::accent();
-  if (kindLabel == QLatin1String("audio")) {
+  if (kindLabel == QLatin1String("audio") || kindLabel == QLatin1String("Audio")) {
     icon = QStringLiteral(":/icons/music.svg");
     iconColor = vs::theme::audio();
-  } else if (kindLabel == QLatin1String("image")) {
+  } else if (kindLabel.startsWith(QStringLiteral("imag"))) {
     icon = QStringLiteral(":/icons/image.svg");
     iconColor = vs::theme::muted();
   }

@@ -58,12 +58,12 @@ qint64 EngineBridge::freeSpaceBytes() {
 }
 
 QString EngineBridge::enqueueJob(const QString &assetId, const QString &preset,
-                                 const QString &language) {
+                                 const QString &language, bool skipBed) {
   const QByteArray a = assetId.toUtf8();
   const QByteArray p = preset.toUtf8();
   const QByteArray l = language.toUtf8();
   return takeCString(
-      studio_engine_enqueue_job(a.constData(), p.constData(), l.constData()));
+      studio_engine_enqueue_job(a.constData(), p.constData(), l.constData(), skipBed ? 1 : 0));
 }
 
 bool EngineBridge::cancelJob(const QString &jobId) {

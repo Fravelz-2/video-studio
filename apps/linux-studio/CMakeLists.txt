@@ -91,10 +91,6 @@ add_executable(video-studio
   src/ui/StudioSidePanels.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
-  src/ui/PhotoPanel.cpp
-  src/ui/PhotoPanel.h
-  src/ui/MockupPanel.cpp
-  src/ui/MockupPanel.h
   src/ui/ProjectsDialog.cpp
   src/ui/ProjectsDialog.h
   src/ui/ExportDialog.cpp

@@ -17,6 +17,8 @@ public:
   IconButton *loopButton() const { return m_loop; }
   QComboBox *speedCombo() const { return m_speed; }
 
+  void setFileCaption(const QString &name);
+
 signals:
   void playPauseClicked();
   void skipBackClicked();
@@ -29,4 +31,5 @@ private:
   IconButton *m_play = nullptr;
   IconButton *m_loop = nullptr;
   QComboBox *m_speed = nullptr;
+  QLabel *m_fileCaption = nullptr;
 };

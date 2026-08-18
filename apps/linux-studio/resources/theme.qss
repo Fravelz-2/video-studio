@@ -228,8 +228,11 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QSplitter::handle {
   background: #2a2a30;
 }
-QSplitter::handle:horizontal { width: 1px; }
-QSplitter::handle:vertical { height: 1px; }
+QSplitter::handle:hover {
+  background: #a855f7;
+}
+QSplitter::handle:horizontal { width: 6px; }
+QSplitter::handle:vertical { height: 6px; }
 
 QToolTip {
   background: #1a1a1e;
@@ -357,8 +360,9 @@ QTabBar::tab:disabled {
   cursor: forbidden;
 }
 
-QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus,
-QDoubleSpinBox:focus, QPlainTextEdit:focus, QSlider:focus {
+QPushButton:focus, QToolButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QPlainTextEdit:focus, QSlider:focus, QCheckBox:focus,
+QListWidget:focus, QTabBar::tab:focus {
   outline: 2px solid #a855f7;
   outline-offset: 2px;
 }

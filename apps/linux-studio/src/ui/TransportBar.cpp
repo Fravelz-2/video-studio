@@ -49,8 +49,22 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   row->addWidget(m_speed);
   root->addWidget(m_scrub);
   root->addLayout(row);
+  m_fileCaption = new QLabel(this);
+  m_fileCaption->setObjectName(QStringLiteral("MutedLabel"));
+  m_fileCaption->setWordWrap(true);
+  root->addWidget(m_fileCaption);
   connect(m_play, &QToolButton::clicked, this, &TransportBar::playPauseClicked);
   connect(back, &QToolButton::clicked, this, &TransportBar::skipBackClicked);
   connect(fwd, &QToolButton::clicked, this, &TransportBar::skipForwardClicked);
   connect(m_loop, &QToolButton::toggled, this, &TransportBar::loopToggled);
+}
+
+void TransportBar::setFileCaption(const QString &name) {
+  if (!m_fileCaption)
+    return;
+  if (name.isEmpty()) {
+    m_fileCaption->clear();
+    return;
+  }
+  m_fileCaption->setText(QStringLiteral("Viendo %1, no la secuencia").arg(name));
 }

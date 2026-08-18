@@ -2,6 +2,7 @@
 
 #include <QMainWindow>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 class QListWidget;
@@ -19,9 +20,6 @@ class TimelineWidget;
 class CanvasOverlay;
 class InspectorPanel;
 class StudioSidePanels;
-class CapturePanel;
-class PhotoPanel;
-class MockupPanel;
 class PreviewHost;
 class TransportBar;
 class StudioStatusBar;
@@ -36,8 +34,8 @@ public:
   explicit MainWindow(QWidget *parent = nullptr);
 
 protected:
-  void keyPressEvent(QKeyEvent *event) override;
   void closeEvent(QCloseEvent *event) override;
+  bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
   void onImport();
@@ -56,9 +54,9 @@ private slots:
   void onJobActivity(const QString &text);
   void onAddResultPath(const QString &path);
   void onAutoCaptions(const QString &payload);
-  void onMixChanged(double voice, double music);
+  void onMixChanged(double voice);
   void onCanvasSelection(const QString &id);
-  void onTransform(const QString &id, double x, double y, double w, double h, double rot);
+  void onTransform(const QString &id, double x, double y, double w, double h);
   void onTextChanged(const QString &id, const QString &text);
   void onUndo();
   void onRedo();
@@ -95,6 +93,9 @@ private:
                          const QString &masterPath = QString());
   void applyLookPreview();
   void applyCaptionsPreview(const QString &srtBody);
+  void applyTimelineTool(int tool);
+  void lockPreview(bool on);
+  QString shortcutsHelp() const;
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
@@ -113,9 +114,6 @@ private:
   TimelineWidget *m_timeline = nullptr;
   InspectorPanel *m_inspector = nullptr;
   StudioSidePanels *m_side = nullptr;
-  CapturePanel *m_capture = nullptr;
-  PhotoPanel *m_photo = nullptr;
-  MockupPanel *m_mockups = nullptr;
   QStackedWidget *m_rightStack = nullptr;
   QSplitter *m_centerSplit = nullptr;
   QSplitter *m_verticalSplit = nullptr;
@@ -131,13 +129,16 @@ private:
   QVector<RailButton *> m_railButtons;
   QPushButton *m_toolSelect = nullptr;
   QPushButton *m_toolRazor = nullptr;
-  QPushButton *m_toolMulti = nullptr;
   QString m_jobStatusText;
   bool m_scrubbing = false;
   QString m_previewPath;
+  bool m_previewLocked = false;
+  QString m_workPreviewPath;
   bool m_dirty = false;
   bool m_savedOnce = true;
   bool m_exportBusy = false;
+  bool m_onCaptureRail = false;
+  QStringList m_pendingDurationIds;
   double m_lookBrightness = 0.0;
   double m_lookContrast = 1.0;
   double m_lookSaturation = 1.0;

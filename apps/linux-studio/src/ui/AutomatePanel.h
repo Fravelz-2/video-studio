@@ -3,29 +3,33 @@
 #include <QWidget>
 #include <QString>
 #include <QJsonArray>
+#include <QStringList>
 
 class QComboBox;
 class QListWidget;
 class QLineEdit;
 class QLabel;
 class QPushButton;
-class QProgressBar;
+class QCheckBox;
 class QDoubleSpinBox;
 class DropZoneWidget;
 class JobCardWidget;
+class SectionFrame;
 
 class AutomatePanel : public QWidget {
   Q_OBJECT
 public:
   explicit AutomatePanel(QWidget *parent = nullptr);
-  void setSelectedAssetId(const QString &assetId);
+  void setSelectedAssetId(const QString &assetId, const QString &displayName = {});
   QString selectedAssetId() const { return m_assetId; }
+  bool hasAwaitingReview() const;
 
 public slots:
   void refreshJobs();
 
 signals:
   void importRequested();
+  void importPathsRequested(const QStringList &paths);
   void openExportFolder();
   void previewResult(const QString &path);
   void addResultToTimeline(const QString &path);
@@ -52,22 +56,28 @@ private:
   QJsonArray selectedClipsJson() const;
   void applySpinToCurrent();
   void persistReview();
+  void updateBedVisibility();
+
+  QString activeJobId() const;
 
   QString m_assetId;
+  QString m_activeJobId;
+  QString m_reviewFingerprint;
   DropZoneWidget *m_dropZone = nullptr;
   QLabel *m_assetLabel = nullptr;
   QLabel *m_empty = nullptr;
   QLabel *m_jobsEmpty = nullptr;
   QLabel *m_reviewEmpty = nullptr;
+  QLabel *m_asrBanner = nullptr;
   QComboBox *m_preset = nullptr;
-  QLineEdit *m_language = nullptr;
+  QComboBox *m_language = nullptr;
+  QCheckBox *m_useBed = nullptr;
   QLineEdit *m_bedMusic = nullptr;
+  QWidget *m_bedBox = nullptr;
+  SectionFrame *m_reviewSection = nullptr;
   QListWidget *m_jobs = nullptr;
   QListWidget *m_reviewClips = nullptr;
-  QProgressBar *m_activeProgress = nullptr;
   JobCardWidget *m_jobCard = nullptr;
-  QLabel *m_activeLabel = nullptr;
-  QLabel *m_stepLabel = nullptr;
   QPushButton *m_processBtn = nullptr;
   QPushButton *m_retryBtn = nullptr;
   QPushButton *m_openEditorBtn = nullptr;

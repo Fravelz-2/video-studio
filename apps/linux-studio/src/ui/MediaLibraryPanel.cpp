@@ -18,8 +18,23 @@
 #include <QListWidgetItem>
 #include <QMimeData>
 #include <QSignalBlocker>
+#include <QAbstractItemView>
 #include <QTabWidget>
 #include <QVBoxLayout>
+
+class AssetListWidget : public QListWidget {
+public:
+  using QListWidget::QListWidget;
+
+protected:
+  QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
+    QMimeData *m = QListWidget::mimeData(items);
+    if (!items.isEmpty())
+      m->setData(QStringLiteral("application/x-studio-asset"),
+                 items.first()->data(Qt::UserRole).toString().toUtf8());
+    return m;
+  }
+};
 
 MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   setAcceptDrops(true);
@@ -46,9 +61,11 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   projectLay->setContentsMargins(0, 0, 0, 0);
   projectLay->setSpacing(8);
 
-  m_assets = new QListWidget(m_projectPage);
+  m_assets = new AssetListWidget(m_projectPage);
   m_assets->setSpacing(4);
   m_assets->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+  m_assets->setDragEnabled(true);
+  m_assets->setDragDropMode(QAbstractItemView::DragOnly);
   projectLay->addWidget(m_assets, 1);
 
   m_dropZone = new DropZoneWidget(m_projectPage);
@@ -109,6 +126,17 @@ void MediaLibraryPanel::switchToCaptureTab() {
     m_tabs->setCurrentWidget(m_capture);
 }
 
+void MediaLibraryPanel::selectAsset(const QString &id) {
+  if (id.isEmpty())
+    return;
+  for (int i = 0; i < m_assets->count(); ++i) {
+    if (m_assets->item(i)->data(Qt::UserRole).toString() == id) {
+      m_assets->setCurrentItem(m_assets->item(i));
+      return;
+    }
+  }
+}
+
 void MediaLibraryPanel::setProxyPendingCount(int n) {
   if (m_proxyPending == n)
     return;
@@ -123,8 +151,8 @@ QString MediaLibraryPanel::kindFromName(const QString &name) {
     return QStringLiteral("audio");
   if (ext == QLatin1String("png") || ext == QLatin1String("jpg") || ext == QLatin1String("jpeg") ||
       ext == QLatin1String("webp"))
-    return QStringLiteral("image");
-  return QStringLiteral("video");
+    return QStringLiteral("imagen");
+  return QStringLiteral("vídeo");
 }
 
 QString MediaLibraryPanel::formatBytes(qint64 bytes) {

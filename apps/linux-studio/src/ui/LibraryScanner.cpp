@@ -24,7 +24,7 @@ const struct {
 } kSections[] = {
     {"audio", "Audio", "Efectos de Sonidos"},
     {"fondos", "Fondos", "Fondos"},
-    {"overlays", "Overlays", "Plantillas"},
+    {"overlays", "Superposiciones", "Plantillas"},
     {"green", "Pantalla verde", "Pantalla verde"},
 };
 

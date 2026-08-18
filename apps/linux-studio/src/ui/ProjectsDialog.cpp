@@ -63,15 +63,10 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   m_name = new QLineEdit(newTab);
   m_name->setPlaceholderText(QStringLiteral("Proyecto local"));
   m_name->setText(QStringLiteral("Proyecto local"));
-  m_templates = new QListWidget(newTab);
-  m_templates->addItems({QStringLiteral("Vacío 1080p"), QStringLiteral("Vertical 9:16"),
-                         QStringLiteral("Podcast"), QStringLiteral("Talking Head"),
-                         QStringLiteral("Highlight reel")});
-  m_templates->setCurrentRow(0);
   newLay->addWidget(new QLabel(QStringLiteral("Nombre"), newTab));
   newLay->addWidget(m_name);
-  newLay->addWidget(new QLabel(QStringLiteral("Plantilla"), newTab));
-  newLay->addWidget(m_templates, 1);
+  newLay->addWidget(new QLabel(
+      QStringLiteral("El proyecto se crea en 1080p. El aspecto se elige al exportar."), newTab));
   tabs->addTab(newTab, QStringLiteral("Nuevo"));
 
   lay->addWidget(tabs, 1);
@@ -99,8 +94,6 @@ QString ProjectsDialog::selectedTemplate() const {
   QString base = m_name->text().trimmed();
   if (base.isEmpty())
     base = QStringLiteral("Proyecto local");
-  if (m_templates->currentItem())
-    return base + QStringLiteral(" · ") + m_templates->currentItem()->text();
   return base;
 }
 

@@ -19,7 +19,7 @@ int studio_engine_proxy_pending_count(void);
 char *studio_engine_proxy_pending_json(void);
 long long studio_engine_free_space_bytes(void);
 char *studio_engine_enqueue_job(const char *asset_id, const char *preset,
-                                const char *language);
+                                const char *language, int skip_bed);
 int studio_engine_cancel_job(const char *job_id);
 char *studio_engine_list_jobs_json(void);
 char *studio_engine_job_status(const char *job_id);

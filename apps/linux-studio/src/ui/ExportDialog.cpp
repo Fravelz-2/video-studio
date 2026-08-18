@@ -28,13 +28,13 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
 
   m_burn = new QCheckBox(QStringLiteral("Quemar subtítulos del panel"), this);
   m_burn->setChecked(true);
-  form->addRow(QStringLiteral("Captions"), m_burn);
+  form->addRow(QStringLiteral("Subtítulos"), m_burn);
 
-  form->addRow(QStringLiteral("Encoder"), new QLabel(encoder, this));
+  form->addRow(QStringLiteral("Codificador"), new QLabel(encoder, this));
   auto *warn = new QLabel(
-      QStringLiteral("Export Studio concatena clips de vídeo (track 0) en orden de timeline, "
+      QStringLiteral("Studio concatena clips de vídeo (pista 0) en orden de línea de tiempo, "
                      "aplica aspecto, look, texto del canvas (solo títulos) y subtítulos "
-                     "opcionales. No compone multi-clip en preview."),
+                     "opcionales. No compone varios clips en la vista previa."),
       this);
   warn->setObjectName(QStringLiteral("MutedLabel"));
   warn->setWordWrap(true);
@@ -54,7 +54,6 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
     if (m_progress)
       m_progress->setVisible(true);
     emit exportRequested(heightPx(), aspect(), burnCaptions());
-    accept();
   });
   connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }

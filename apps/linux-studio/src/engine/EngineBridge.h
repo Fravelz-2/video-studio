@@ -19,7 +19,7 @@ public:
   static QString proxyPendingJson();
   static qint64 freeSpaceBytes();
   static QString enqueueJob(const QString &assetId, const QString &preset,
-                            const QString &language);
+                            const QString &language, bool skipBed = false);
   static bool cancelJob(const QString &jobId);
   static QString listJobsJson();
   static QString jobStatusJson(const QString &jobId);

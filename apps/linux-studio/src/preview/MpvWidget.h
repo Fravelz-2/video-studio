@@ -23,6 +23,7 @@ public:
   double duration() const { return m_duration; }
   double position() const { return m_position; }
   bool paused() const { return m_paused; }
+  QString error() const { return m_error; }
 
 signals:
   void positionChanged(double seconds);

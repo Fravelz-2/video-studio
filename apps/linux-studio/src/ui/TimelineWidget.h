@@ -4,9 +4,12 @@
 #include <QVector>
 #include <QString>
 
+class QDragEnterEvent;
+class QDropEvent;
+
 struct TimelineTrack {
   int id = 0;
-  QString type = QStringLiteral("video"); // video | overlay | audio | music
+  QString type = QStringLiteral("video"); // video | audio
   bool muted = false;
   bool locked = false;
 };
@@ -33,7 +36,7 @@ struct TimelineMarker {
 class TimelineWidget : public QWidget {
   Q_OBJECT
 public:
-  enum Tool { Select, Razor, Multi };
+  enum Tool { Select, Razor };
 
   explicit TimelineWidget(QWidget *parent = nullptr);
 
@@ -72,6 +75,7 @@ signals:
   void clipsChanged();
   void selectedClipChanged(const QString &id);
   void editStateChanged();
+  void assetDropped(const QString &assetId);
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -81,6 +85,8 @@ protected:
   void wheelEvent(QWheelEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
   void leaveEvent(QEvent *event) override;
+  void dragEnterEvent(QDragEnterEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
 
 private:
   enum class HitTarget { None, Body, LeftEdge, RightEdge };
@@ -92,6 +98,7 @@ private:
   int timeToX(double t) const;
   double snapTime(double t) const;
   int trackAtY(int y) const;
+  int trackRow(int trackId) const;
   TimelineClip *clipAt(const QPoint &pos);
   HitTarget hitTestDetailed(const QPoint &pos, TimelineClip **outClip) const;
 
@@ -114,7 +121,8 @@ private:
   double m_trimOrigStart = 0;
   double m_trimOrigSourceIn = 0;
   double m_trimOrigDuration = 0;
-  QString m_emptyHint = QStringLiteral("Importa un clip para empezar");
+  QString m_emptyHint = QStringLiteral("Importa un clip o abre un resultado de Auto");
+  QString m_trimLinkedId;
   QVector<QVector<TimelineClip>> m_undo;
   QVector<QVector<TimelineClip>> m_redo;
 };

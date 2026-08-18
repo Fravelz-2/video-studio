@@ -22,6 +22,7 @@ public:
   void setProxyPendingCount(int n);
   void switchToProjectTab();
   void switchToCaptureTab();
+  void selectAsset(const QString &id);
   QString currentAssetId() const;
 
 signals:

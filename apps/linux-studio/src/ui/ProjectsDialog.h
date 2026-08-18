@@ -20,7 +20,6 @@ signals:
 
 private:
   QLineEdit *m_name = nullptr;
-  QListWidget *m_templates = nullptr;
   QListWidget *m_existing = nullptr;
   QString m_openExistingId;
   QString m_openExistingName;

@@ -13,10 +13,15 @@
 - Captura: wf-recorder sin `-p` falso; stop SIGTERM
 - Disco: picker de carpeta scanRoot
 - install-user + setup-sidecars generan bed.mp3; doctor comprueba zip
+- `enqueue_job(..., skip_bed)` omite cama de música cuando el checkbox está off
 
 ### Changed
 - Preset por defecto: Talking Head (completo); MVP renombrado
 - TTFPS en status bar
+- UX honesty: rail Auto/Editar/Subs/Captura; copy ES; trim A/V; Automate drop real
+- Timeline visible: solo Vídeo + Audio; canvas solo títulos; Inspector sin FX/Rot
+- JobCard es el progreso; cola es historial; Revisión solo con `awaiting_review`
+- Captura auto-selecciona el clip en Automate; atajos no roban campos de texto
 
 ### Ops
 - GitHub Actions workflow with `ci-smoke.sh`

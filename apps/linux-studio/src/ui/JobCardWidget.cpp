@@ -25,8 +25,9 @@ JobCardWidget::JobCardWidget(QWidget *parent) : QFrame(parent) {
   lay->addWidget(m_progress);
 }
 
-void JobCardWidget::setJob(const QString &preset, const QString &status, int progress,
-                           const QString &step, const QString &error) {
+void JobCardWidget::setJob(const QString &jobId, const QString &preset, const QString &status,
+                           int progress, const QString &step, const QString &error) {
+  m_jobId = jobId;
   m_title->setText(preset);
   m_status->setText(status);
   m_step->setText(step);

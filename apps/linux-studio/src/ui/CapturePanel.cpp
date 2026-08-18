@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QDateTime>
 #include <QDir>
@@ -15,14 +16,23 @@
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel(
-      QStringLiteral("Captura Wayland: wf-recorder → gpu-screen-recorder → PipeWire/ffmpeg"),
+      QStringLiteral("Graba la pantalla (wf-recorder u otra herramienta disponible)."),
       this));
   auto *start = new QPushButton(QStringLiteral("Grabar pantalla"), this);
   auto *stop = new QPushButton(QStringLiteral("Detener"), this);
+  m_status = new QLabel(QStringLiteral("Listo"), this);
+  m_status->setObjectName(QStringLiteral("MutedLabel"));
   lay->addWidget(start);
   lay->addWidget(stop);
+  lay->addWidget(m_status);
   lay->addStretch();
   m_proc = new QProcess(this);
+  m_timer = new QTimer(this);
+  connect(m_timer, &QTimer::timeout, this, [this] {
+    ++m_elapsed;
+    if (m_status)
+      m_status->setText(QStringLiteral("Grabando… %1 s").arg(m_elapsed));
+  });
   connect(start, &QPushButton::clicked, this, &CapturePanel::startCapture);
   connect(stop, &QPushButton::clicked, this, &CapturePanel::stopCapture);
   connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
@@ -101,7 +111,13 @@ void CapturePanel::startCapture() {
         QStringLiteral("No se pudo iniciar %1.\nComprueba PipeWire o instala wf-recorder.")
             .arg(program));
     m_path.clear();
+    return;
   }
+  m_elapsed = 0;
+  if (m_status)
+    m_status->setText(QStringLiteral("Grabando… 0 s"));
+  if (m_timer)
+    m_timer->start(1000);
 }
 
 void CapturePanel::stopCapture() {
@@ -115,6 +131,11 @@ void CapturePanel::stopCapture() {
 }
 
 void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
+  if (m_timer)
+    m_timer->stop();
+  if (m_status)
+    m_status->setText(QStringLiteral("Listo"));
+  m_elapsed = 0;
   if (QFileInfo::exists(m_path) && QFileInfo(m_path).size() > 0)
     emit recordingFinished(m_path);
   else if (!m_path.isEmpty())

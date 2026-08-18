@@ -31,7 +31,7 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   m_hint->setWordWrap(true);
 
   m_subtitle = new QLabel(
-      QStringLiteral("Video, audio o imagen · varios a la vez · o haz clic"), this);
+      QStringLiteral("Vídeo, audio o imagen · varios a la vez · o haz clic"), this);
   m_subtitle->setObjectName(QStringLiteral("MutedLabel"));
   m_subtitle->setAlignment(Qt::AlignCenter);
   m_subtitle->setWordWrap(true);

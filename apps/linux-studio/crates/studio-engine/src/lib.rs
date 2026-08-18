@@ -10,7 +10,7 @@ mod steps;
 use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, PresetId, ProjectMeta};
 use std::ffi::{CStr, CString};
-use std::os::raw::c_char;
+use std::os::raw::{c_char, c_int};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -338,12 +338,19 @@ impl Engine {
         asset_id: &str,
         preset: PresetId,
         language: &str,
+        skip_bed: bool,
     ) -> Result<String, EngineError> {
         let id = Uuid::new_v4().to_string();
+        let steps: Vec<&str> = preset
+            .steps()
+            .iter()
+            .copied()
+            .filter(|s| !(skip_bed && *s == "bed-music"))
+            .collect();
         let payload = serde_json::json!({
             "asset_id": asset_id,
             "language": language,
-            "steps": preset.steps(),
+            "steps": steps,
         });
         self.with_db(|db| {
             db.insert_job(
@@ -352,7 +359,7 @@ impl Engine {
                 preset.as_str(),
                 &payload.to_string(),
             )?;
-            db.insert_job_steps(&id, preset.steps())?;
+            db.insert_job_steps(&id, &steps)?;
             Ok(())
         })?;
         Ok(id)
@@ -1616,6 +1623,7 @@ pub extern "C" fn studio_engine_enqueue_job(
     asset_id: *const c_char,
     preset: *const c_char,
     language: *const c_char,
+    skip_bed: c_int,
 ) -> *mut c_char {
     let asset_id = unsafe {
         if asset_id.is_null() {
@@ -1643,7 +1651,7 @@ pub extern "C" fn studio_engine_enqueue_job(
     };
     with_engine(|eng| {
         let pid = current_project_id().ok_or_else(|| EngineError::Msg("no project".into()))?;
-        eng.enqueue_job(&pid, asset_id, preset_id, language)
+        eng.enqueue_job(&pid, asset_id, preset_id, language, skip_bed != 0)
     })
     .map(to_cstring)
     .unwrap_or(std::ptr::null_mut())
@@ -1867,7 +1875,7 @@ mod tests {
         }
         let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
         let job = eng
-            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto")
+            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false)
             .unwrap();
         let done = eng.process_one_job().unwrap();
         assert_eq!(done.as_deref(), Some(job.as_str()));
@@ -1890,7 +1898,7 @@ mod tests {
         std::fs::write(&src, b"x").unwrap();
         let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
         let job = eng
-            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto")
+            .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false)
             .unwrap();
         eng.with_db(|db| {
             db.update_job(&job, "failed", 1.0, Some(r#"{"error":"boom"}"#))?;
@@ -1930,7 +1938,7 @@ mod tests {
         }
         let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
         let job = eng
-            .enqueue_job(&p.id, &asset.id, PresetId::PodcastClips, "auto")
+            .enqueue_job(&p.id, &asset.id, PresetId::PodcastClips, "auto", false)
             .unwrap();
         let done = eng.process_one_job().unwrap();
         assert_eq!(done.as_deref(), Some(job.as_str()));
@@ -2020,7 +2028,7 @@ mod tests {
         let src = dir.join("x.bin");
         std::fs::write(&src, b"x").unwrap();
         let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
-        let _ = eng.enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto");
+        let _ = eng.enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false);
         let db = eng.db_arc();
         let data_root = eng.data_root().to_path_buf();
         let eng2 = Engine::from_db(db, data_root);
@@ -2061,7 +2069,7 @@ mod tests {
         }
         let (asset, _) = eng.import_master(&p.id, &fixture, true).unwrap();
         let job = eng
-            .enqueue_job(&p.id, &asset.id, PresetId::TalkingHeadShortMvp, "auto")
+            .enqueue_job(&p.id, &asset.id, PresetId::TalkingHeadShortMvp, "auto", false)
             .unwrap();
         let done = eng.process_one_job().unwrap();
         assert_eq!(done.as_deref(), Some(job.as_str()));

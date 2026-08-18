@@ -103,16 +103,21 @@ Tokens alineados con `apps/web/src/app/globals.css`:
 ## Checklist paridad visual (Qt)
 
 - [x] Rail 112px con iconos Lucide-style + logo SVG
+- [x] Rail 4 ítems (Auto / Editar / Subs / Captura); sin Foto/Mock
 - [x] Tokens purple en timeline (clips, playhead diamante)
 - [x] Transport bar con play/pause circular, skip ±5s, loop, velocidad
-- [x] Automate en 5 secciones (Asset, Preset, Job, Cola, Revisión)
-- [x] Drop zone dashed en catálogo y Automate
+- [x] Automate: Recurso, Preset, Tarea activa (JobCard), historial; Revisión solo en clips
+- [x] Drop zone dashed en catálogo y Automate (drop importa rutas)
 - [x] Splitters redimensionables con persistencia en proyecto
-- [x] Status bar segmentada (proyecto, guardado, jobs, encoder, proxies)
-- [x] Focus outline accent en controles
+- [x] Status bar segmentada (proyecto, guardado, tareas, encoder, proxies)
+- [x] Focus outline accent en controles (incl. QToolButton e IconButton)
+- [x] Copy de chrome en español (Iman, Subtítulos, Codificador, Línea de tiempo)
+- [x] Timeline 2 pistas (Vídeo + Audio); sin Superposición/Música vacías
 - [ ] Tema claro (defer)
 - [x] Thumbnails reales en catálogo (icono por proxy/master por ahora)
 - [ ] Geist embebido (Inter fallback)
+
+UX contract: `docs/superpowers/specs/2026-08-18-linux-studio-ux-honesty.md` (delta de `2026-08-17-linux-studio-ux-design.md`).
 
 ## Instalación usuario
 
