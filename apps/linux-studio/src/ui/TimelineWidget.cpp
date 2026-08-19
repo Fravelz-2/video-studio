@@ -1142,10 +1142,11 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int row = trackRow(c.track);
     if (row < 0)
       continue;
-    const int x = qMax(labelW, timeToX(c.start));
-    const int xEnd = timeToX(c.start + c.duration);
-    const int w = qMax(4, xEnd - x);
-    if (xEnd < labelW || x > width())
+    const int clipLeft = timeToX(c.start);
+    const int clipRight = timeToX(c.start + c.duration);
+    const int x = qMax(labelW, clipLeft);
+    const int w = qMax(4, clipRight - x);
+    if (clipRight < labelW || x > width())
       continue;
     const int y = header + row * trackH + vs::theme::clipPadTop;
     const int h = vs::theme::clipBodyH;
@@ -1154,7 +1155,9 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     if (ty != QLatin1String("video"))
       m_media->requestWaveform(c.path);
     p.fillRect(x, y, w, h, clipColor(ty));
-    if (ty != QLatin1String("video") && w > 8) {
+    const int x0 = qMax(clipLeft, labelW);
+    const int x1 = qMin(clipRight, width());
+    if (ty != QLatin1String("video") && x1 - x0 > 8) {
       const QVector<qint8> pk = m_media->waveformPeaks(c.path);
       if (pk.size() >= 4) {
         const int pairs = pk.size() / 2;
@@ -1165,8 +1168,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
         p.setPen(QPen(vs::theme::audio(), 1));
         const int mid = y + h / 2;
         const int amp = qMax(2, h / 2 - 4);
-        for (int xpx = x + 1; xpx < x + w - 1; ++xpx) {
-          const double u = double(xpx - x) / double(w);
+        for (int xpx = x0 + 1; xpx < x1 - 1; ++xpx) {
+          const double u = double(xpx - clipLeft) / double(qMax(1, clipRight - clipLeft));
           const int idx = i0 + int(u * (i1 - i0));
           const int lo = pk[idx * 2];
           const int hi = pk[idx * 2 + 1];

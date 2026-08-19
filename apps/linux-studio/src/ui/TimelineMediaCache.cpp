@@ -398,77 +398,72 @@ void TimelineMediaCache::pump() {
     return;
   if (!m_films.isEmpty()) {
     m_busy = true;
-    runFilm(m_films.dequeue());
+    const FilmJob job = m_films.dequeue();
+    const std::shared_ptr<TimelineProcessControl> control = m_processControl;
+    const QPointer<TimelineMediaCache> self(this);
+    QMetaObject::invokeMethod(
+        m_worker,
+        [self, job, control] {
+          const QString key = filmKey(job.path, job.sourceIn, job.duration, job.tileCount);
+          const QString program = ffmpegBin();
+          const QString root = cacheRoot();
+          const QString pathHash = pathKey(job.path);
+          QVector<QImage> images = generateFilmstrip(
+              job.path, job.sourceIn, job.duration, job.tileCount, program, root, pathHash, control);
+          if (!self)
+            return;
+          QMetaObject::invokeMethod(
+              self,
+              [self, key, images = std::move(images)]() mutable {
+                if (!self)
+                  return;
+                QVector<QPixmap> pixmaps;
+                pixmaps.reserve(images.size());
+                for (const QImage &image : images)
+                  pixmaps.push_back(QPixmap::fromImage(image));
+                if (!pixmaps.isEmpty())
+                  self->m_filmMem.insert(key, std::move(pixmaps));
+                self->m_pendingFilms.remove(key);
+                self->m_busy = false;
+                emit self->mediaReady();
+                self->pump();
+              },
+              Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
   } else if (!m_waves.isEmpty()) {
     m_busy = true;
-    runWave(m_waves.dequeue());
+    const WaveJob job = m_waves.dequeue();
+    const std::shared_ptr<TimelineProcessControl> control = m_processControl;
+    const QPointer<TimelineMediaCache> self(this);
+    QMetaObject::invokeMethod(
+        m_worker,
+        [self, job, control] {
+          const QString key = pathKey(job.path);
+          const QString program = ffmpegBin();
+          const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("waveforms"));
+          QVector<qint8> peaks;
+          if (QDir().mkpath(directory)) {
+            const QString outputPath =
+                QDir(directory).filePath(key + QStringLiteral(".peaks"));
+            peaks = generateWaveform(job.path, program, outputPath, control);
+          }
+          if (!self)
+            return;
+          QMetaObject::invokeMethod(
+              self,
+              [self, key, peaks = std::move(peaks)]() mutable {
+                if (!self)
+                  return;
+                if (!peaks.isEmpty())
+                  self->m_waveMem.insert(key, std::move(peaks));
+                self->m_pendingWaves.remove(key);
+                self->m_busy = false;
+                emit self->mediaReady();
+                self->pump();
+              },
+              Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
   }
-}
-
-void TimelineMediaCache::runFilm(const FilmJob &job) {
-  const QString key = filmKey(job.path, job.sourceIn, job.duration, job.tileCount);
-  const QString program = ffmpegBin();
-  const QString root = cacheRoot();
-  const QString pathHash = pathKey(job.path);
-  const std::shared_ptr<TimelineProcessControl> control = m_processControl;
-  const QPointer<TimelineMediaCache> self(this);
-
-  QMetaObject::invokeMethod(
-      m_worker,
-      [self, job, key, program, root, pathHash, control] {
-        QVector<QImage> images = generateFilmstrip(
-            job.path, job.sourceIn, job.duration, job.tileCount, program, root, pathHash, control);
-        if (!self)
-          return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, key, images = std::move(images)]() mutable {
-              if (!self)
-                return;
-              QVector<QPixmap> pixmaps;
-              pixmaps.reserve(images.size());
-              for (const QImage &image : images)
-                pixmaps.push_back(QPixmap::fromImage(image));
-              if (!pixmaps.isEmpty())
-                self->m_filmMem.insert(key, std::move(pixmaps));
-              self->m_pendingFilms.remove(key);
-              self->m_busy = false;
-              emit self->mediaReady();
-              self->pump();
-            },
-            Qt::QueuedConnection);
-      },
-      Qt::QueuedConnection);
-}
-
-void TimelineMediaCache::runWave(const WaveJob &job) {
-  const QString key = pathKey(job.path);
-  const QString program = ffmpegBin();
-  const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("waveforms"));
-  QDir().mkpath(directory);
-  const QString outputPath = QDir(directory).filePath(key + QStringLiteral(".peaks"));
-  const std::shared_ptr<TimelineProcessControl> control = m_processControl;
-  const QPointer<TimelineMediaCache> self(this);
-
-  QMetaObject::invokeMethod(
-      m_worker,
-      [self, job, key, program, outputPath, control] {
-        QVector<qint8> peaks = generateWaveform(job.path, program, outputPath, control);
-        if (!self)
-          return;
-        QMetaObject::invokeMethod(
-            self,
-            [self, key, peaks = std::move(peaks)]() mutable {
-              if (!self)
-                return;
-              if (!peaks.isEmpty())
-                self->m_waveMem.insert(key, std::move(peaks));
-              self->m_pendingWaves.remove(key);
-              self->m_busy = false;
-              emit self->mediaReady();
-              self->pump();
-            },
-            Qt::QueuedConnection);
-      },
-      Qt::QueuedConnection);
 }

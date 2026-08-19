@@ -46,8 +46,6 @@ private:
   static QString filmBaseKey(const QString &path, double sourceIn, double duration);
   static QString filmKey(const QString &path, double sourceIn, double duration, int tileCount);
   void pump();
-  void runFilm(const FilmJob &job);
-  void runWave(const WaveJob &job);
 
   QThread m_thread;
   QObject *m_worker = nullptr;
