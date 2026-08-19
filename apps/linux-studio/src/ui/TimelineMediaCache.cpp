@@ -4,9 +4,12 @@
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImage>
 #include <QMetaObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
@@ -16,6 +19,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
+
+struct TimelineProcessControl {
+  QMutex mutex;
+  QProcess *process = nullptr;
+};
 
 namespace {
 constexpr int kTileWidth = 80;
@@ -27,20 +36,51 @@ QString numberKey(double value) {
   return QString::number(value, 'g', 17);
 }
 
-bool runProcess(const QString &program, const QStringList &arguments, QByteArray *standardOutput = nullptr) {
+bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
+                const QString &program,
+                const QStringList &arguments,
+                const std::function<void(const QByteArray &)> &consumeOutput = {}) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
-  process.start(program, arguments);
-  if (!process.waitForStarted(5000))
-    return false;
-  if (!process.waitForFinished(15000)) {
-    process.kill();
-    process.waitForFinished(2000);
-    return false;
+  {
+    QMutexLocker locker(&control->mutex);
+    control->process = &process;
   }
-  if (standardOutput)
-    *standardOutput = process.readAllStandardOutput();
-  return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+
+  bool interrupted = QThread::currentThread()->isInterruptionRequested();
+  if (!interrupted)
+    process.start(program, arguments);
+
+  bool started = !interrupted && process.waitForStarted(5000);
+  QElapsedTimer timer;
+  timer.start();
+  while (started && process.state() != QProcess::NotRunning) {
+    process.waitForReadyRead(50);
+    const QByteArray output = process.readAllStandardOutput();
+    if (consumeOutput && !output.isEmpty())
+      consumeOutput(output);
+    process.readAllStandardError();
+
+    if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() >= 15000) {
+      interrupted = true;
+      process.kill();
+      process.waitForFinished(100);
+      break;
+    }
+  }
+
+  const QByteArray output = process.readAllStandardOutput();
+  if (consumeOutput && !output.isEmpty())
+    consumeOutput(output);
+  process.readAllStandardError();
+  const bool succeeded = started && !interrupted &&
+                         process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+  {
+    QMutexLocker locker(&control->mutex);
+    if (control->process == &process)
+      control->process = nullptr;
+  }
+  return succeeded;
 }
 
 QVector<QImage> generateFilmstrip(const QString &path,
@@ -49,7 +89,8 @@ QVector<QImage> generateFilmstrip(const QString &path,
                                   int tileCount,
                                   const QString &program,
                                   const QString &root,
-                                  const QString &pathHash) {
+                                  const QString &pathHash,
+                                  const std::shared_ptr<TimelineProcessControl> &control) {
   const QString directory = QDir(root).filePath(QStringLiteral("filmstrips/%1").arg(pathHash));
   if (!QDir().mkpath(directory))
     return {};
@@ -61,7 +102,7 @@ QVector<QImage> generateFilmstrip(const QString &path,
 
   for (int i = 0; i < tileCount; ++i) {
     const QString output = QDir(directory).filePath(
-        QStringLiteral("f_%1_%2_%3.jpg").arg(sourceKey, durationKey).arg(i));
+        QStringLiteral("f_%1_%2_%3_%4.jpg").arg(sourceKey, durationKey).arg(tileCount).arg(i));
     if (!QFile::exists(output)) {
       const double timestamp = sourceIn + (i * duration / tileCount);
       const QStringList arguments{
@@ -80,7 +121,7 @@ QVector<QImage> generateFilmstrip(const QString &path,
           QStringLiteral("5"),
           output,
       };
-      if (!runProcess(program, arguments)) {
+      if (!runProcess(control, program, arguments)) {
         QFile::remove(output);
         return {};
       }
@@ -129,57 +170,105 @@ void savePeaks(const QString &path, const QVector<qint8> &peaks) {
     file.commit();
 }
 
-QVector<float> decodeFloatSamples(const QByteArray &bytes) {
-  const qsizetype sampleCount = bytes.size() / static_cast<qsizetype>(sizeof(float));
-  QVector<float> samples;
-  samples.reserve(sampleCount);
-  for (qsizetype i = 0; i < sampleCount; ++i) {
-    const auto *data = reinterpret_cast<const uchar *>(bytes.constData() + i * sizeof(float));
-    const quint32 bits = qFromLittleEndian<quint32>(data);
-    float sample = 0;
-    std::memcpy(&sample, &bits, sizeof(sample));
-    samples.push_back(std::isfinite(sample) ? sample : 0.0F);
-  }
-  return samples;
-}
+struct PeakBucket {
+  float minimum = 0;
+  float maximum = 0;
+};
 
-QVector<qint8> reducePeaks(const QVector<float> &samples) {
-  if (samples.isEmpty())
-    return {};
-
-  const double mediaSeconds = static_cast<double>(samples.size()) / kWaveSampleRate;
-  const int bucketCount =
-      std::min(kMaxBuckets, std::max(64, static_cast<int>(mediaSeconds * 100.0)));
-  QVector<qint8> peaks;
-  peaks.reserve(bucketCount * 2);
-
-  for (int bucket = 0; bucket < bucketCount; ++bucket) {
-    const qsizetype begin = static_cast<qsizetype>(
-        (static_cast<qint64>(bucket) * samples.size()) / bucketCount);
-    qsizetype end = static_cast<qsizetype>(
-        (static_cast<qint64>(bucket + 1) * samples.size()) / bucketCount);
-    end = std::max(begin + 1, end);
-    end = std::min(end, samples.size());
-
-    float minimum = samples.at(std::min(begin, samples.size() - 1));
-    float maximum = minimum;
-    for (qsizetype i = begin + 1; i < end; ++i) {
-      minimum = std::min(minimum, samples.at(i));
-      maximum = std::max(maximum, samples.at(i));
+class IncrementalPeaks {
+public:
+  void consume(const QByteArray &chunk) {
+    QByteArray bytes = m_remainder;
+    bytes.append(chunk);
+    const qsizetype completeBytes = bytes.size() - (bytes.size() % sizeof(float));
+    for (qsizetype offset = 0; offset < completeBytes; offset += sizeof(float)) {
+      const auto *data = reinterpret_cast<const uchar *>(bytes.constData() + offset);
+      const quint32 bits = qFromLittleEndian<quint32>(data);
+      float sample = 0;
+      std::memcpy(&sample, &bits, sizeof(sample));
+      addSample(std::isfinite(sample) ? sample : 0.0F);
     }
-    peaks.push_back(static_cast<qint8>(qBound(-127, static_cast<int>(minimum * 127.0F), 127)));
-    peaks.push_back(static_cast<qint8>(qBound(-127, static_cast<int>(maximum * 127.0F), 127)));
+    m_remainder = bytes.mid(completeBytes);
   }
-  return peaks;
-}
+
+  QVector<qint8> finish() {
+    if (m_currentSamples > 0) {
+      if (m_buckets.size() >= kMaxBuckets)
+        compact();
+      m_buckets.push_back(PeakBucket{m_currentMinimum, m_currentMaximum});
+      m_currentSamples = 0;
+    }
+    if (m_buckets.isEmpty())
+      return {};
+
+    const int outputCount = std::max(64, static_cast<int>(m_buckets.size()));
+    QVector<qint8> peaks;
+    peaks.reserve(outputCount * 2);
+    for (int i = 0; i < outputCount; ++i) {
+      const qsizetype index = std::min(
+          m_buckets.size() - 1,
+          static_cast<qsizetype>((static_cast<qint64>(i) * m_buckets.size()) / outputCount));
+      const PeakBucket &bucket = m_buckets.at(index);
+      peaks.push_back(
+          static_cast<qint8>(qBound(-127, static_cast<int>(bucket.minimum * 127.0F), 127)));
+      peaks.push_back(
+          static_cast<qint8>(qBound(-127, static_cast<int>(bucket.maximum * 127.0F), 127)));
+    }
+    return peaks;
+  }
+
+private:
+  void addSample(float sample) {
+    if (m_currentSamples == 0) {
+      if (m_buckets.size() >= kMaxBuckets)
+        compact();
+      m_currentMinimum = sample;
+      m_currentMaximum = sample;
+    } else {
+      m_currentMinimum = std::min(m_currentMinimum, sample);
+      m_currentMaximum = std::max(m_currentMaximum, sample);
+    }
+
+    if (++m_currentSamples == m_samplesPerBucket) {
+      m_buckets.push_back(PeakBucket{m_currentMinimum, m_currentMaximum});
+      m_currentSamples = 0;
+    }
+  }
+
+  void compact() {
+    QVector<PeakBucket> compacted;
+    compacted.reserve((m_buckets.size() + 1) / 2);
+    for (qsizetype i = 0; i < m_buckets.size(); i += 2) {
+      PeakBucket bucket = m_buckets.at(i);
+      if (i + 1 < m_buckets.size()) {
+        bucket.minimum = std::min(bucket.minimum, m_buckets.at(i + 1).minimum);
+        bucket.maximum = std::max(bucket.maximum, m_buckets.at(i + 1).maximum);
+      }
+      compacted.push_back(bucket);
+    }
+    m_buckets = std::move(compacted);
+    m_samplesPerBucket *= 2;
+  }
+
+  QByteArray m_remainder;
+  QVector<PeakBucket> m_buckets;
+  int m_samplesPerBucket = kWaveSampleRate / 100;
+  int m_currentSamples = 0;
+  float m_currentMinimum = 0;
+  float m_currentMaximum = 0;
+};
 
 QVector<qint8> generateWaveform(const QString &path,
                                 const QString &program,
-                                const QString &outputPath) {
-  if (QFile::exists(outputPath))
-    return loadPeaks(outputPath);
+                                const QString &outputPath,
+                                const std::shared_ptr<TimelineProcessControl> &control) {
+  if (QFile::exists(outputPath)) {
+    QVector<qint8> cached = loadPeaks(outputPath);
+    if (!cached.isEmpty())
+      return cached;
+    QFile::remove(outputPath);
+  }
 
-  QByteArray bytes;
   const QStringList arguments{
       QStringLiteral("-hide_banner"),
       QStringLiteral("-loglevel"),
@@ -195,25 +284,41 @@ QVector<qint8> generateWaveform(const QString &path,
       QStringLiteral("f32le"),
       QStringLiteral("pipe:1"),
   };
-  if (!runProcess(program, arguments, &bytes))
+  IncrementalPeaks accumulator;
+  if (!runProcess(control, program, arguments,
+                  [&accumulator](const QByteArray &chunk) { accumulator.consume(chunk); }))
     return {};
 
-  QVector<qint8> peaks = reducePeaks(decodeFloatSamples(bytes));
+  QVector<qint8> peaks = accumulator.finish();
   if (!peaks.isEmpty())
     savePeaks(outputPath, peaks);
   return peaks;
 }
 } // namespace
 
-TimelineMediaCache::TimelineMediaCache(QObject *parent) : QObject(parent), m_worker(new QObject) {
+TimelineMediaCache::TimelineMediaCache(QObject *parent)
+    : QObject(parent),
+      m_worker(new QObject),
+      m_processControl(std::make_shared<TimelineProcessControl>()) {
   m_worker->moveToThread(&m_thread);
   connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
   m_thread.start();
 }
 
 TimelineMediaCache::~TimelineMediaCache() {
+  m_thread.requestInterruption();
+  {
+    QMutexLocker locker(&m_processControl->mutex);
+    if (m_processControl->process &&
+        m_processControl->process->state() != QProcess::NotRunning) {
+      m_processControl->process->kill();
+    }
+  }
   m_thread.quit();
-  m_thread.wait();
+  if (!m_thread.wait(400)) {
+    m_thread.terminate();
+    m_thread.wait(100);
+  }
   m_worker = nullptr;
 }
 
@@ -225,7 +330,9 @@ void TimelineMediaCache::requestFilmstrip(const QString &path,
     return;
 
   FilmJob job{path, sourceIn, duration, std::min(tileCount, 24)};
-  const QString key = filmKey(path, sourceIn, duration);
+  const QString baseKey = filmBaseKey(path, sourceIn, duration);
+  const QString key = filmKey(path, sourceIn, duration, job.tileCount);
+  m_lastFilmTileCount.insert(baseKey, job.tileCount);
   if (m_filmMem.contains(key) || m_pendingFilms.contains(key))
     return;
 
@@ -250,7 +357,20 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
 QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path,
                                                double sourceIn,
                                                double duration) const {
-  return m_filmMem.value(filmKey(path, sourceIn, duration));
+  const QString baseKey = filmBaseKey(path, sourceIn, duration);
+  const int requestedTileCount = m_lastFilmTileCount.value(baseKey);
+  if (requestedTileCount > 0) {
+    const QString requestedKey = filmKey(path, sourceIn, duration, requestedTileCount);
+    if (m_filmMem.contains(requestedKey))
+      return m_filmMem.value(requestedKey);
+  }
+
+  for (int tileCount = 24; tileCount > 0; --tileCount) {
+    const QString key = filmKey(path, sourceIn, duration, tileCount);
+    if (m_filmMem.contains(key))
+      return m_filmMem.value(key);
+  }
+  return {};
 }
 
 QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
@@ -271,8 +391,15 @@ QString TimelineMediaCache::pathKey(const QString &path) {
       QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex());
 }
 
-QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double duration) const {
+QString TimelineMediaCache::filmBaseKey(const QString &path, double sourceIn, double duration) {
   return QStringLiteral("%1|%2|%3").arg(path, numberKey(sourceIn), numberKey(duration));
+}
+
+QString TimelineMediaCache::filmKey(const QString &path,
+                                    double sourceIn,
+                                    double duration,
+                                    int tileCount) {
+  return QStringLiteral("%1|%2").arg(filmBaseKey(path, sourceIn, duration)).arg(tileCount);
 }
 
 void TimelineMediaCache::pump() {
@@ -288,17 +415,18 @@ void TimelineMediaCache::pump() {
 }
 
 void TimelineMediaCache::runFilm(const FilmJob &job) {
-  const QString key = filmKey(job.path, job.sourceIn, job.duration);
+  const QString key = filmKey(job.path, job.sourceIn, job.duration, job.tileCount);
   const QString program = ffmpegBin();
   const QString root = cacheRoot();
   const QString pathHash = pathKey(job.path);
+  const std::shared_ptr<TimelineProcessControl> control = m_processControl;
   const QPointer<TimelineMediaCache> self(this);
 
   QMetaObject::invokeMethod(
       m_worker,
-      [self, job, key, program, root, pathHash] {
+      [self, job, key, program, root, pathHash, control] {
         QVector<QImage> images = generateFilmstrip(
-            job.path, job.sourceIn, job.duration, job.tileCount, program, root, pathHash);
+            job.path, job.sourceIn, job.duration, job.tileCount, program, root, pathHash, control);
         if (!self)
           return;
         QMetaObject::invokeMethod(
@@ -310,7 +438,8 @@ void TimelineMediaCache::runFilm(const FilmJob &job) {
               pixmaps.reserve(images.size());
               for (const QImage &image : images)
                 pixmaps.push_back(QPixmap::fromImage(image));
-              self->m_filmMem.insert(key, std::move(pixmaps));
+              if (!pixmaps.isEmpty())
+                self->m_filmMem.insert(key, std::move(pixmaps));
               self->m_pendingFilms.remove(key);
               self->m_busy = false;
               emit self->mediaReady();
@@ -327,12 +456,13 @@ void TimelineMediaCache::runWave(const WaveJob &job) {
   const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("waveforms"));
   QDir().mkpath(directory);
   const QString outputPath = QDir(directory).filePath(key + QStringLiteral(".peaks"));
+  const std::shared_ptr<TimelineProcessControl> control = m_processControl;
   const QPointer<TimelineMediaCache> self(this);
 
   QMetaObject::invokeMethod(
       m_worker,
-      [self, job, key, program, outputPath] {
-        QVector<qint8> peaks = generateWaveform(job.path, program, outputPath);
+      [self, job, key, program, outputPath, control] {
+        QVector<qint8> peaks = generateWaveform(job.path, program, outputPath, control);
         if (!self)
           return;
         QMetaObject::invokeMethod(
@@ -340,7 +470,8 @@ void TimelineMediaCache::runWave(const WaveJob &job) {
             [self, key, peaks = std::move(peaks)]() mutable {
               if (!self)
                 return;
-              self->m_waveMem.insert(key, std::move(peaks));
+              if (!peaks.isEmpty())
+                self->m_waveMem.insert(key, std::move(peaks));
               self->m_pendingWaves.remove(key);
               self->m_busy = false;
               emit self->mediaReady();

@@ -9,6 +9,10 @@
 #include <QThread>
 #include <QVector>
 
+#include <memory>
+
+struct TimelineProcessControl;
+
 class TimelineMediaCache : public QObject {
   Q_OBJECT
 
@@ -39,18 +43,21 @@ private:
   static QString ffmpegBin();
   static QString cacheRoot();
   static QString pathKey(const QString &path);
-  QString filmKey(const QString &path, double sourceIn, double duration) const;
+  static QString filmBaseKey(const QString &path, double sourceIn, double duration);
+  static QString filmKey(const QString &path, double sourceIn, double duration, int tileCount);
   void pump();
   void runFilm(const FilmJob &job);
   void runWave(const WaveJob &job);
 
   QThread m_thread;
   QObject *m_worker = nullptr;
+  std::shared_ptr<TimelineProcessControl> m_processControl;
   QQueue<FilmJob> m_films;
   QQueue<WaveJob> m_waves;
   QSet<QString> m_pendingFilms;
   QSet<QString> m_pendingWaves;
   QHash<QString, QVector<QPixmap>> m_filmMem;
+  QHash<QString, int> m_lastFilmTileCount;
   QHash<QString, QVector<qint8>> m_waveMem;
   bool m_busy = false;
 };
