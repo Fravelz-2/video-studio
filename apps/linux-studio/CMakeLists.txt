@@ -159,3 +159,11 @@ target_include_directories(timeline_span_test PRIVATE
 )
 target_link_libraries(timeline_span_test PRIVATE Qt6::Core)
 add_test(NAME timeline_span_test COMMAND timeline_span_test)
+add_executable(timeline_lane_test
+  tests/timeline_lane_test.cpp
+)
+target_include_directories(timeline_lane_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_lane_test PRIVATE Qt6::Core)
+add_test(NAME timeline_lane_test COMMAND timeline_lane_test)

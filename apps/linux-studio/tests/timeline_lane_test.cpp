@@ -1,0 +1,82 @@
+#include "ui/TimelineLane.h"
+
+#include <cstdio>
+#include <cmath>
+
+static int g_fails = 0;
+
+static void expectTrue(bool v, const char *msg) {
+  if (v)
+    return;
+  std::fprintf(stderr, "FAIL %s\n", msg);
+  ++g_fails;
+}
+
+static void expectInt(int got, int want, const char *msg) {
+  if (got == want)
+    return;
+  std::fprintf(stderr, "FAIL %s (got %d want %d)\n", msg, got, want);
+  ++g_fails;
+}
+
+static void expectNear(double got, double want, const char *msg) {
+  if (std::fabs(got - want) < 1e-9)
+    return;
+  std::fprintf(stderr, "FAIL %s (got %.4f want %.4f)\n", msg, got, want);
+  ++g_fails;
+}
+
+static QVector<TimelineTrackRef> avTracks() {
+  return {{0, QStringLiteral("video")}, {2, QStringLiteral("audio")}};
+}
+
+int main() {
+  TimelineInterval a{QStringLiteral("a"), 0, 0.0, 10.0};
+  TimelineInterval b{QStringLiteral("b"), 0, 5.0, 10.0};
+  TimelineInterval c{QStringLiteral("c"), 0, 10.0, 5.0};
+  expectTrue(timelineIntervalsOverlap(a, b), "5s overlap");
+  expectTrue(!timelineIntervalsOverlap(a, c), "touching end==start is not overlap");
+
+  QVector<TimelineInterval> occ{a};
+  auto free = resolveLane(c, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
+  expectInt(free.trackId, 0, "gap after a stays on track 0");
+  expectTrue(!free.createdTrack, "no new track for gap");
+
+  TimelineInterval drop{QStringLiteral("d"), 0, 2.0, 8.0};
+  auto hit = resolveLane(drop, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
+  expectInt(hit.trackId, 3, "overlap creates next video id");
+  expectTrue(hit.createdTrack, "createdTrack");
+  expectNear(hit.start, 2.0, "time unchanged when creating lane");
+
+  TimelineInterval sameId{QStringLiteral("a"), 0, 2.0, 8.0};
+  auto self = resolveLane(sameId, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
+  expectInt(self.trackId, 0, "ignore self id when moving");
+  expectTrue(!self.createdTrack, "moving self does not spawn");
+
+  QVector<TimelineTrackRef> full = avTracks();
+  for (int i = 0; i < 5; ++i)
+    full.push_back({10 + i, QStringLiteral("video")});
+  QVector<TimelineInterval> packed;
+  for (const TimelineTrackRef &t : full) {
+    if (t.type == QLatin1String("video"))
+      packed.push_back({QStringLiteral("x%1").arg(t.id), t.id, 0.0, 20.0});
+  }
+  TimelineInterval overflow{QStringLiteral("z"), 0, 1.0, 5.0};
+  auto mag = resolveLane(overflow, packed, full, QStringLiteral("video"), 0, 6, 99);
+  expectTrue(!mag.createdTrack, "at cap do not create");
+  expectInt(mag.trackId, 0, "stay on preferred");
+  expectNear(mag.start, 20.0, "magnet after occupant on preferred");
+
+  TimelineInterval trimMe{QStringLiteral("t"), 0, 0.0, 12.0};
+  QVector<TimelineInterval> right{{QStringLiteral("n"), 0, 10.0, 4.0}};
+  clampTrimToNeighbors(&trimMe, right);
+  expectNear(trimMe.duration, 10.0, "trim-right clamped to neighbor");
+
+  if (g_fails) {
+    std::fprintf(stderr, "%d test(s) failed\n", g_fails);
+    return 1;
+  }
+  std::fprintf(stdout, "ok timeline_lane_test\n");
+  return 0;
+}
+
