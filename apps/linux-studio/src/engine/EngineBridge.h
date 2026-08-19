@@ -16,6 +16,8 @@ public:
   static QString importFile(const QString &path, bool preferCopy = false);
   static QString listAssetsJson();
   static QString scrubPath(const QString &assetId);
+  static QString generateAssetThumb(const QString &assetId);
+  static bool deleteAsset(const QString &assetId);
   static int proxyPendingCount();
   static QString proxyPendingJson();
   static qint64 freeSpaceBytes();

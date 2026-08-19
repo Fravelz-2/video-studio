@@ -12,7 +12,11 @@ public:
   ~MpvWidget() override;
 
   void loadFile(const QString &path);
+  /// Reproduce un archivo que crece (grabación en curso) siguiendo el borde en vivo.
+  void loadGrowingFile(const QString &path);
+  void stopLiveFollow();
   void stopPlayback();
+  void clearFrame();
   void seek(double seconds);
   void setPaused(bool paused);
   void togglePause();
@@ -37,6 +41,7 @@ protected:
 
 private slots:
   void handleMpvEvents();
+  void tickLiveFollow();
 
 private:
   static void onMpvEvents(void *ctx);
@@ -48,5 +53,7 @@ private:
   double m_duration = 0;
   double m_position = 0;
   bool m_paused = true;
+  bool m_liveFollow = false;
+  class QTimer *m_liveTimer = nullptr;
   QString m_error;
 };

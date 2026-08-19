@@ -1,11 +1,13 @@
 //! Tracked FFmpeg/ffprobe children so cancel can kill the process group.
 
 use crate::EngineError;
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 static LIVE_PIDS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
@@ -23,6 +25,43 @@ pub fn command(bin: impl AsRef<str>) -> Command {
     let mut cmd = Command::new(bin.as_ref());
     cmd.process_group(0);
     cmd
+}
+
+/// Run a probe subprocess with a hard timeout (kills the process group on expiry).
+pub fn command_output_with_timeout(mut cmd: Command, timeout: Duration) -> Option<Output> {
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let mut child = cmd.spawn().ok()?;
+    let pid = child.id();
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = Command::new("kill")
+                        .args(["-TERM", &format!("-{pid}")])
+                        .status();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = Command::new("kill")
+                    .args(["-TERM", &format!("-{pid}")])
+                    .status();
+                return None;
+            }
+        }
+    }
+}
+
+pub fn command_success_with_timeout(cmd: Command, timeout: Duration) -> bool {
+    command_output_with_timeout(cmd, timeout)
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 pub fn set_pgid_file(path: PathBuf) {
@@ -72,10 +111,16 @@ fn kill_pgid_file() {
     }
 }
 
-pub fn run(mut cmd: Command) -> Result<Output, EngineError> {
+pub fn run(cmd: Command) -> Result<Output, EngineError> {
+    run_timed(cmd, None)
+}
+
+/// Like [`run`], but kills the process group if it exceeds `timeout`.
+pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, EngineError> {
+    let mut cmd = cmd;
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| EngineError::Msg(format!("spawn: {e}")))?;
     let pid = child.id();
@@ -83,18 +128,85 @@ pub fn run(mut cmd: Command) -> Result<Output, EngineError> {
         g.push(pid);
     }
     persist_live_pid(pid);
-    let out = child
-        .wait_with_output()
-        .map_err(|e| EngineError::Msg(format!("wait: {e}")))?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_handle = std::thread::spawn(move || read_stdout(stdout_pipe));
+    let stderr_handle = std::thread::spawn(move || read_stderr(stderr_pipe));
+    let deadline = timeout.map(|t| Instant::now() + t);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if deadline.is_some_and(|d| Instant::now() >= d) {
+                    let _ = Command::new("kill")
+                        .args(["-TERM", &format!("-{pid}")])
+                        .status();
+                    let _ = child.wait();
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    if let Ok(mut g) = LIVE_PIDS.lock() {
+                        g.retain(|p| *p != pid);
+                    }
+                    clear_live_pid(pid);
+                    return Err(EngineError::Msg(format!(
+                        "subprocess timed out after {}s (pid {pid})",
+                        timeout.unwrap().as_secs()
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(e) => {
+                let _ = Command::new("kill")
+                    .args(["-TERM", &format!("-{pid}")])
+                    .status();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                if let Ok(mut g) = LIVE_PIDS.lock() {
+                    g.retain(|p| *p != pid);
+                }
+                clear_live_pid(pid);
+                return Err(EngineError::Msg(format!("wait: {e}")));
+            }
+        }
+    };
+
+    let stdout = stdout_handle.join().unwrap_or_default();
+    let stderr = stderr_handle.join().unwrap_or_default();
     if let Ok(mut g) = LIVE_PIDS.lock() {
         g.retain(|p| *p != pid);
     }
     clear_live_pid(pid);
-    Ok(out)
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
 }
 
-pub fn run_status(cmd: Command) -> Result<std::process::ExitStatus, EngineError> {
+fn read_stdout(pipe: Option<std::process::ChildStdout>) -> Vec<u8> {
+    let mut buf = Vec::new();
+    if let Some(mut p) = pipe {
+        let _ = p.read_to_end(&mut buf);
+    }
+    buf
+}
+
+fn read_stderr(pipe: Option<std::process::ChildStderr>) -> Vec<u8> {
+    let mut buf = Vec::new();
+    if let Some(mut p) = pipe {
+        let _ = p.read_to_end(&mut buf);
+    }
+    buf
+}
+
+pub fn run_status(cmd: Command) -> Result<ExitStatus, EngineError> {
     Ok(run(cmd)?.status)
+}
+
+pub fn run_status_timed(cmd: Command, timeout: Duration) -> Result<ExitStatus, EngineError> {
+    Ok(run_timed(cmd, Some(timeout))?.status)
 }
 
 /// SIGTERM the process group of every live child (this process + pgid file).

@@ -1,5 +1,6 @@
 #include "ui/PreviewHost.h"
 #include "preview/MpvWidget.h"
+#include "ui/AspectGuideOverlay.h"
 #include "ui/CanvasOverlay.h"
 
 #include <QLabel>
@@ -14,6 +15,7 @@ PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   m_preview = new MpvWidget(this);
   m_preview->setObjectName(QStringLiteral("PreviewWell"));
   lay->addWidget(m_preview, 1);
+  m_aspectGuide = new AspectGuideOverlay(this);
   m_canvas = new CanvasOverlay(this);
   m_emptyWrap = new QWidget(this);
   m_emptyWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -33,21 +35,40 @@ PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   m_gapWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
   auto *gapLay = new QVBoxLayout(m_gapWrap);
   gapLay->setAlignment(Qt::AlignCenter);
-  m_gapTitle = new QLabel(QStringLiteral("Hueco — no se exporta"), m_gapWrap);
+  m_gapTitle = new QLabel(m_gapWrap);
   m_gapTitle->setObjectName(QStringLiteral("MutedLabel"));
   m_gapTitle->setAlignment(Qt::AlignCenter);
+  m_gapTitle->hide();
   gapLay->addWidget(m_gapTitle);
   m_gapWrap->hide();
   m_emptyWrap->raise();
   m_gapWrap->raise();
+  m_aspectGuide->raise();
   m_canvas->raise();
+}
+
+void PreviewHost::setAspect(const QString &aspect) {
+  if (m_aspectGuide)
+    m_aspectGuide->setAspect(aspect);
 }
 
 void PreviewHost::setEmptyVisible(bool on) { m_emptyWrap->setVisible(on); }
 
 void PreviewHost::setGapVisible(bool on) {
+  m_gapMode = on;
+  syncGapLayer();
+}
+
+void PreviewHost::setPlayerVisible(bool on) {
+  m_playerVisible = on;
+  if (m_preview)
+    m_preview->setVisible(on);
+  syncGapLayer();
+}
+
+void PreviewHost::syncGapLayer() {
   if (m_gapWrap)
-    m_gapWrap->setVisible(on);
+    m_gapWrap->setVisible(!m_playerVisible || m_gapMode);
 }
 
 void PreviewHost::setEmptyText(const QString &title, const QString &hint) {
@@ -67,6 +88,8 @@ void PreviewHost::showEvent(QShowEvent *event) {
 
 void PreviewHost::syncOverlayGeometry() {
   const QRect r = m_preview->geometry();
+  if (m_aspectGuide)
+    m_aspectGuide->setGeometry(r);
   m_canvas->setGeometry(r);
   m_emptyWrap->setGeometry(r);
   if (m_gapWrap)

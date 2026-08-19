@@ -20,30 +20,35 @@ void PreviewController::follow() {
   if (!timeline || !preview || !previewPath || !following)
     return;
   if (timeline->clips().isEmpty()) {
-    *following = false;
-    if (host)
-      host->setGapVisible(false);
+    if (host) {
+      host->setPlayerVisible(false);
+      host->setGapVisible(true);
+    }
     if (setEmpty)
       setEmpty(true);
-    if (transport) {
+    if (transport)
       transport->setProxyBadge(QString());
-      transport->setCutClock(QString());
-    }
     return;
   }
   *following = true;
   const double t = timeline->playhead();
   const TimelineClip *c = timeline->clipUnderPlayhead();
   const bool gap = c == nullptr;
-  if (host)
+  if (host) {
+    host->setPlayerVisible(!gap);
     host->setGapVisible(gap);
+  }
   if (setEmpty)
     setEmpty(false);
   if (gap) {
-    preview->setPaused(true);
+    preview->stopPlayback();
+    if (!isGapPlaybackActive || !isGapPlaybackActive())
+      preview->setPaused(true);
     updateClocks();
     return;
   }
+  if (stopGapPlayback)
+    stopGapPlayback();
   const QString path = c->path;
   const double src = timeline->mappedSourceTime(t, c->track);
   if (path != *previewPath) {
@@ -66,28 +71,25 @@ void PreviewController::skip(double seconds) {
     return;
   if (following)
     *following = true;
+  if (stopGapPlayback)
+    stopGapPlayback();
   double t = timeline->playhead() + seconds;
   if (t < 0.0)
     t = 0.0;
-  if (seconds == 0.0 && timeline->playheadInGap(timeline->playhead())) {
-    const double next = timeline->nextClipStart(timeline->playhead());
-    if (next >= 0.0)
-      t = next + 1e-3;
-  }
   timeline->setPlayhead(t);
   follow();
 }
 
 void PreviewController::playPause() {
   if (following && *following && timeline && timeline->playheadInGap(timeline->playhead())) {
-    const double next = timeline->nextClipStart(timeline->playhead());
-    if (next >= 0.0) {
-      timeline->setPlayhead(next + 1e-3);
-      follow();
-      if (preview)
-        preview->setPaused(false);
+    if (isGapPlaybackActive && isGapPlaybackActive()) {
+      if (stopGapPlayback)
+        stopGapPlayback();
       return;
     }
+    if (startGapPlayback)
+      startGapPlayback();
+    return;
   }
   if (preview)
     preview->togglePause();
@@ -114,6 +116,7 @@ void PreviewController::onPosition(double s) {
     if (v != scrub->value())
       scrub->setValue(v);
   }
+  const bool wantsSequencePlay = sequencePlaying && *sequencePlaying;
   if (following && *following && timeline) {
     const TimelineClip *c = timeline->clipUnderPlayhead();
     if (c) {
@@ -122,7 +125,21 @@ void PreviewController::onPosition(double s) {
         const double next = timeline->nextClipStart(c->start, c->track);
         if (updatingPlayhead)
           *updatingPlayhead = true;
-        if (next >= 0.0 && !preview->paused()) {
+        timeline->setPlayhead(endT);
+        if (updatingPlayhead)
+          *updatingPlayhead = false;
+        if (next >= 0.0 && next > endT + 0.02 && wantsSequencePlay) {
+          preview->setPaused(true);
+          preview->stopPlayback();
+          if (startGapPlayback)
+            startGapPlayback();
+          follow();
+          updateClocks();
+          return;
+        }
+        if (next >= 0.0 && wantsSequencePlay) {
+          if (updatingPlayhead)
+            *updatingPlayhead = true;
           timeline->setPlayhead(next + 1e-3);
           if (updatingPlayhead)
             *updatingPlayhead = false;
@@ -131,10 +148,9 @@ void PreviewController::onPosition(double s) {
           updateClocks();
           return;
         }
-        timeline->setPlayhead(endT);
-        if (updatingPlayhead)
-          *updatingPlayhead = false;
-        preview->setPaused(true);
+        if (!wantsSequencePlay) {
+          preview->setPaused(true);
+        }
         follow();
         updateClocks();
         return;
@@ -159,10 +175,16 @@ void PreviewController::onPosition(double s) {
 void PreviewController::updateClocks() {
   if (!transport)
     return;
-  const double srcPos = preview ? preview->position() : 0.0;
-  const double srcDur = preview ? preview->duration() : 0.0;
-  transport->setSourceClock(
-      QStringLiteral("Fuente %1 / %2").arg(fmtClock(srcPos), fmtClock(srcDur)));
+  const bool inGap =
+      timeline && following && *following && timeline->playheadInGap(timeline->playhead());
+  if (inGap) {
+    transport->setSourceClock(QStringLiteral("Negro"));
+  } else {
+    const double srcPos = preview ? preview->position() : 0.0;
+    const double srcDur = preview ? preview->duration() : 0.0;
+    transport->setSourceClock(
+        QStringLiteral("Fuente %1 / %2").arg(fmtClock(srcPos), fmtClock(srcDur)));
+  }
   if (timeline && following && *following) {
     transport->setCutClock(QStringLiteral("Corte %1 / %2")
                                .arg(fmtClock(timeline->concatTimeAt(timeline->playhead())),

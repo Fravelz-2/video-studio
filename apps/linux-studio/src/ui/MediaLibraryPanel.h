@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QHash>
+#include <QPoint>
 #include <QWidget>
 
 class DropZoneWidget;
@@ -41,6 +42,8 @@ private slots:
   void onSearchChanged(const QString &text);
   void onAssetSelectionChanged();
   void onAssetDoubleClicked(QListWidgetItem *item);
+  void onAssetContextMenuRequested(const QPoint &pos);
+  void onDeleteCurrentAssetRequested();
 
 private:
   void updateDropZoneMode();

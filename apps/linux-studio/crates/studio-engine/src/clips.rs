@@ -26,6 +26,48 @@ pub fn highlight_windows(input: &Path, max_clips: usize) -> Result<Vec<(f64, f64
     Ok(windows)
 }
 
+/// Solid black video + silent audio for timeline gaps.
+pub fn export_black_segment(
+    duration: f64,
+    output: &Path,
+    width: i32,
+    height: i32,
+) -> Result<(), EngineError> {
+    let dur = duration.max(0.05);
+    let w = width.max(2);
+    let h = height.max(2);
+    let color = format!("color=c=black:s={w}x{h}:d={dur:.3},format=yuv420p");
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        &color,
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=channel_layout=stereo:sample_rate=48000",
+        "-t",
+        &format!("{dur:.3}"),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-c:a",
+        "aac",
+        "-shortest",
+        output.to_str().unwrap_or(""),
+    ]);
+    let status = crate::proc::run_status(cmd)?;
+    if !status.success() {
+        return Err(EngineError::Msg("black gap export failed".into()));
+    }
+    Ok(())
+}
+
 pub fn export_clip(
     input: &Path,
     start: f64,

@@ -1,6 +1,7 @@
 #include "ui/CapturePanel.h"
 #include "engine/EngineBridge.h"
 #include "ui/CaptureBackend.h"
+#include "ui/CapturePreviewFrame.h"
 #include "ui/PanelHeader.h"
 #include "ui/PortalScreencast.h"
 
@@ -11,7 +12,9 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <csignal>
@@ -35,17 +38,42 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   m_start->setObjectName(QStringLiteral("AccentButton"));
   m_stop = new QPushButton(QStringLiteral("Detener"), this);
   m_stop->setEnabled(false);
+  m_camToggle = new QToolButton(this);
+  m_camToggle->setObjectName(QStringLiteral("ToolToggle"));
+  m_camToggle->setText(QStringLiteral("Cámara"));
+  m_camToggle->setCheckable(true);
+  m_camToggle->setToolTip(QStringLiteral("Mostrar webcam en la esquina de la vista previa"));
   m_status = new QLabel(this);
   m_status->setObjectName(QStringLiteral("MutedLabel"));
   m_status->setWordWrap(true);
+  m_preview = new CapturePreviewFrame(this);
   lay->addWidget(m_start);
   lay->addWidget(m_stop);
+  lay->addWidget(m_camToggle);
+  lay->addWidget(m_preview, 1);
   lay->addWidget(m_status);
-  lay->addStretch();
   m_proc = new QProcess(this);
   m_proc->setProcessChannelMode(QProcess::MergedChannels);
   m_portal = new PortalScreencast(this);
   m_timer = new QTimer(this);
+  m_previewDelay = new QTimer(this);
+  m_previewDelay->setSingleShot(true);
+  connect(m_previewDelay, &QTimer::timeout, this, &CapturePanel::startScreenPreview);
+  connect(m_camToggle, &QToolButton::toggled, this, [this](bool on) {
+    m_wantCamera = on;
+    setCameraEnabled(on);
+  });
+  connect(m_preview, &CapturePreviewFrame::cameraAvailabilityChanged, this, [this](bool ok) {
+    if (m_camToggle)
+      m_camToggle->setEnabled(ok);
+    if (!ok && m_camToggle && m_camToggle->isChecked()) {
+      QSignalBlocker block(m_camToggle);
+      m_camToggle->setChecked(false);
+      m_wantCamera = false;
+    }
+  });
+  if (m_camToggle)
+    m_camToggle->setEnabled(m_preview && m_preview->hasCamera());
   connect(m_timer, &QTimer::timeout, this, [this] {
     ++m_elapsed;
     qint64 bytes = 0;
@@ -69,12 +97,17 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
       m_status->setText(QStringLiteral("Grabando… 0 s"));
     if (m_timer)
       m_timer->start(1000);
+    if (m_previewDelay)
+      m_previewDelay->start(1200);
+    if (m_wantCamera)
+      setCameraEnabled(true);
   });
   connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
     if (err != QProcess::FailedToStart)
       return;
     if (m_timer)
       m_timer->stop();
+    stopScreenPreview();
     setBusy(false);
     if (m_status)
       m_status->setText(QStringLiteral("Error: no se pudo iniciar la captura."));
@@ -98,6 +131,37 @@ void CapturePanel::setBusy(bool recording) {
     m_stop->setEnabled(recording);
 }
 
+void CapturePanel::startScreenPreview() {
+  if (m_path.isEmpty() || !m_preview)
+    return;
+  if (!QFileInfo::exists(m_path))
+    return;
+  m_preview->startScreenPreview(m_path);
+}
+
+void CapturePanel::stopScreenPreview() {
+  if (m_previewDelay)
+    m_previewDelay->stop();
+  if (m_preview)
+    m_preview->stopScreenPreview();
+  setCameraEnabled(false);
+  if (m_camToggle) {
+    QSignalBlocker block(m_camToggle);
+    m_camToggle->setChecked(false);
+  }
+  m_wantCamera = false;
+}
+
+void CapturePanel::setCameraEnabled(bool on) {
+  if (!m_preview)
+    return;
+  m_preview->setCameraEnabled(on);
+  if (m_camToggle && m_camToggle->isChecked() != on) {
+    QSignalBlocker block(m_camToggle);
+    m_camToggle->setChecked(on);
+  }
+}
+
 void CapturePanel::startCapture() {
   if (m_proc->state() != QProcess::NotRunning)
     return;
@@ -112,8 +176,18 @@ void CapturePanel::startCapture() {
   const QString root = EngineBridge::dataRoot();
   QDir().mkpath(root + QStringLiteral("/uploads/capture"));
   const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"));
-  const QString ext = choice.kind == CaptureKind::PortalGst ? QStringLiteral(".ogv")
-                                                            : QStringLiteral(".mp4");
+  QString ext;
+  switch (choice.kind) {
+  case CaptureKind::PortalGst:
+    ext = QStringLiteral(".ogv");
+    break;
+  case CaptureKind::GpuScreenRecorder:
+    ext = QStringLiteral(".mp4");
+    break;
+  default:
+    ext = QStringLiteral(".mkv");
+    break;
+  }
   m_path = root + QStringLiteral("/uploads/capture/rec_") + stamp + ext;
   m_kind = choice.kind;
 
@@ -123,6 +197,7 @@ void CapturePanel::startCapture() {
 
   switch (choice.kind) {
   case CaptureKind::WfRecorder:
+    // wf-recorder infiere el muxer por extensión (.mkv → matroska). `-m mkv` falla en ffmpeg.
     args = {QStringLiteral("-f"), m_path};
     break;
   case CaptureKind::WlScreenrec:
@@ -143,6 +218,8 @@ void CapturePanel::startCapture() {
             QStringLiteral("libx264"),
             QStringLiteral("-preset"),
             QStringLiteral("ultrafast"),
+            QStringLiteral("-f"),
+            QStringLiteral("matroska"),
             m_path};
     break;
   case CaptureKind::X11Ffmpeg: {
@@ -160,6 +237,8 @@ void CapturePanel::startCapture() {
             QStringLiteral("ultrafast"),
             QStringLiteral("-pix_fmt"),
             QStringLiteral("yuv420p"),
+            QStringLiteral("-f"),
+            QStringLiteral("matroska"),
             m_path};
     break;
   }
@@ -221,6 +300,7 @@ void CapturePanel::startCapture() {
             .arg(program, err.isEmpty() ? QStringLiteral("Instala wf-recorder si puedes.") : err));
     if (m_portal)
       m_portal->closeSession();
+    stopScreenPreview();
     applyIdleStatus();
     m_path.clear();
     m_kind = CaptureKind::None;
@@ -254,6 +334,7 @@ void CapturePanel::stopCapture() {
 void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
   if (m_timer)
     m_timer->stop();
+  stopScreenPreview();
   setBusy(false);
   m_elapsed = 0;
   const QString log = QString::fromUtf8(m_proc->readAll()).trimmed();

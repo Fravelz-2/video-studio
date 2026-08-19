@@ -22,6 +22,7 @@ public:
   bool *following = nullptr;
   bool *updatingPlayhead = nullptr;
   bool *scrubbing = nullptr;
+  bool *sequencePlaying = nullptr;
   double *pendingSeek = nullptr;
   double *lastShownPos = nullptr;
   double *lastShownDur = nullptr;
@@ -29,6 +30,9 @@ public:
   std::function<void(const QString &path)> loadFile;
   std::function<void(bool)> setEmpty;
   std::function<void()> onClocks;
+  std::function<void()> startGapPlayback;
+  std::function<void()> stopGapPlayback;
+  std::function<bool()> isGapPlaybackActive;
 
   void follow();
   void skip(double seconds);

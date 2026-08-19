@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/AutomatePanel.h"
 #include "ui/TimelineWidget.h"
+#include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
 #include "ui/InspectorPanel.h"
 #include "ui/StudioSidePanels.h"
@@ -23,10 +24,12 @@
 
 #include <QApplication>
 #include <QAction>
+#include <QActionGroup>
 #include <QButtonGroup>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QEvent>
@@ -229,11 +232,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
                                 QStringLiteral("Comprueba DISPLAY o Wayland."));
   }
   m_transport = new TransportBar(previewInner);
+  m_transport->setPreviewModeSequence(false);
+  m_previewSequenceMode = false;
   m_scrub = m_transport->scrub();
   m_timeLabel = m_transport->timeLabel();
   m_playBtn = m_transport->playButton();
   prevLay->addWidget(m_previewHost, 1);
   prevLay->addWidget(m_transport);
+  setProjectAspect(QStringLiteral("16:9"), false);
 
   m_leftStack = new QStackedWidget;
   m_automate = new AutomatePanel(m_leftStack);
@@ -320,11 +326,46 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlTools->addStretch();
   tlTools->addWidget(zoomOut);
   tlTools->addWidget(zoomIn);
+  auto *rangeRow = new QHBoxLayout();
+  rangeRow->setSpacing(8);
   m_timeline = new TimelineWidget(tlWrap);
   m_timeline->setMinimumHeight(m_timeline->preferredHeight());
   m_timeline->setEmptyHint(
       QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
+  m_rangeStrip = new TimelineRangeStrip(m_timeline, tlWrap);
+  m_createRangeBtn = new QPushButton(QStringLiteral("Crear rango"), tlWrap);
+  m_createRangeBtn->setCursor(Qt::PointingHandCursor);
+  m_createRangeBtn->setToolTip(
+      QStringLiteral("Añade un rango de exportación desde el cabezal (ajusta los extremos después)"));
+  m_clearRangeBtn = new QPushButton(QStringLiteral("Limpiar rango"), tlWrap);
+  m_clearRangeBtn->setEnabled(false);
+  m_clearRangeBtn->setCursor(Qt::PointingHandCursor);
+  m_clearRangeBtn->setToolTip(QStringLiteral("Quita la selección de exportación"));
+  m_exportClipBtn = new QPushButton(QStringLiteral("Exportar clip"), tlWrap);
+  m_exportClipBtn->setObjectName(QStringLiteral("AccentButton"));
+  m_exportClipBtn->setEnabled(false);
+  m_exportClipBtn->setCursor(Qt::PointingHandCursor);
+  m_exportClipBtn->setToolTip(
+      QStringLiteral("Exporta solo el tramo marcado (también I / O en el cabezal)"));
+  auto *minSpanLabel = new QLabel(QStringLiteral("Duración mín.:"), tlWrap);
+  minSpanLabel->setObjectName(QStringLiteral("MutedLabel"));
+  m_minSpanSpin = new QDoubleSpinBox(tlWrap);
+  m_minSpanSpin->setRange(0.5, 300.0);
+  m_minSpanSpin->setDecimals(1);
+  m_minSpanSpin->setSingleStep(0.5);
+  m_minSpanSpin->setSuffix(QStringLiteral(" s"));
+  m_minSpanSpin->setValue(10.0);
+  m_minSpanSpin->setToolTip(
+      QStringLiteral("Duración mínima del timeline cuando no hay clips (editable, default 10 s)"));
+  m_minSpanSpin->setFixedWidth(88);
+  rangeRow->addWidget(minSpanLabel);
+  rangeRow->addWidget(m_minSpanSpin);
+  rangeRow->addWidget(m_rangeStrip, 1);
+  rangeRow->addWidget(m_createRangeBtn);
+  rangeRow->addWidget(m_clearRangeBtn);
+  rangeRow->addWidget(m_exportClipBtn);
   tlLay->addLayout(tlTools);
+  tlLay->addLayout(rangeRow);
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap);
   m_verticalSplit->addWidget(m_timelinePanel);
@@ -390,6 +431,27 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m_timeline->toggleClipEffect(effect, on);
     m_dirty = true;
     m_savedOnce = false;
+  });
+  connect(m_exportClipBtn, &QPushButton::clicked, this, &MainWindow::onExportClip);
+  connect(m_createRangeBtn, &QPushButton::clicked, this, [this] {
+    if (m_timeline)
+      m_timeline->createDefaultWorkArea();
+  });
+  connect(m_clearRangeBtn, &QPushButton::clicked, this, [this] {
+    if (m_timeline)
+      m_timeline->clearExportRange();
+  });
+  connect(m_timeline, &TimelineWidget::workAreaChanged, this, &MainWindow::updateExportRangeLabel);
+  connect(m_timeline, &TimelineWidget::minSpanChanged, this, [this] {
+    m_dirty = true;
+    m_savedOnce = false;
+    syncChrome();
+    if (usesTimelineClockPlayback())
+      updateEmptySequenceTransport();
+  });
+  connect(m_minSpanSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double v) {
+    if (m_timeline)
+      m_timeline->setMinSpanSeconds(v);
   });
   connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
     m_dirty = true;
@@ -462,14 +524,41 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_transport, &TransportBar::playPauseClicked, this, &MainWindow::onPlayPause);
   connect(m_transport, &TransportBar::skipBackClicked, this, &MainWindow::onSkipBack);
   connect(m_transport, &TransportBar::skipForwardClicked, this, &MainWindow::onSkipForward);
+  connect(m_transport, &TransportBar::previewModeSequenceToggled, this, [this](bool sequenceMode) {
+    if (!sequenceMode) {
+      m_previewSequenceMode = false;
+      stopEmptySequencePlayback();
+      lockPreview(false);
+      m_followingTimeline = false;
+      if (m_previewHost)
+        m_previewHost->setGapVisible(false);
+      if (m_mediaLibrary)
+        onAssetActivated(m_mediaLibrary->currentAssetId());
+      return;
+    }
+    if (!m_timeline || m_timeline->clips().isEmpty()) {
+      m_previewSequenceMode = true;
+      lockPreview(false);
+      followTimelinePreview();
+      return;
+    }
+    m_previewSequenceMode = true;
+    followTimelinePreview();
+  });
   connect(m_transport->speedCombo(),
           qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
             if (m_preview)
               m_preview->setSpeed(m_transport->speedCombo()->itemData(idx).toDouble());
           });
+  connect(m_transport, &TransportBar::aspectChanged, this,
+          [this](const QString &aspect) { setProjectAspect(aspect); });
   connect(m_preview, &MpvWidget::positionChanged, this, &MainWindow::onPosition);
   connect(m_preview, &MpvWidget::durationChanged, this, &MainWindow::onDuration);
   connect(m_preview, &MpvWidget::pauseChanged, this, [this](bool paused) {
+    if (m_emptySeqPlaying)
+      return;
+    if (m_previewSequenceMode && paused)
+      m_sequencePlaying = false;
     updatePlayIcon(!paused);
   });
   connect(m_transport, &TransportBar::loopToggled, this, [this](bool on) {
@@ -598,6 +687,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_proxyTimer = new QTimer(this);
   connect(m_proxyTimer, &QTimer::timeout, this, &MainWindow::pollProxies);
   m_proxyTimer->start(1200);
+  m_emptySeqTimer = new QTimer(this);
+  m_emptySeqTimer->setInterval(33);
+  connect(m_emptySeqTimer, &QTimer::timeout, this, &MainWindow::tickEmptySequence);
 
   QTimer::singleShot(0, this, [this] {
     const QString json = EngineBridge::loadProject();
@@ -612,6 +704,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
   updateStatus();
   bindPreviewController();
+  updateExportRangeLabel();
 }
 
 void MainWindow::setRailActive(int index) {
@@ -657,12 +750,7 @@ void MainWindow::buildMenus() {
   auto *actPlayOnly = edit->addAction(QStringLiteral("Reproducir"));
   actPlayOnly->setShortcut(Qt::Key_L);
   connect(actPlayOnly, &QAction::triggered, this, [this] {
-    if (m_followingTimeline && m_timeline &&
-        m_timeline->playheadInGap(m_timeline->playhead())) {
-      skipTimeline(0.0);
-    }
-    if (m_preview)
-      m_preview->setPaused(false);
+    onPlayPause();
   });
   edit->addSeparator();
   auto *actSelect = edit->addAction(QStringLiteral("Herramienta seleccionar"));
@@ -745,6 +833,26 @@ void MainWindow::buildMenus() {
   connect(m_actTimeline, &QAction::triggered, this, [this] {
     togglePanel(m_timelinePanel, m_actTimeline);
   });
+
+  view->addSeparator();
+  auto *aspectMenu = view->addMenu(QStringLiteral("Proporción"));
+  m_aspectGroup = new QActionGroup(this);
+  m_aspectGroup->setExclusive(true);
+  const struct {
+    const char *id;
+    const char *label;
+  } aspectOpts[] = {{"16:9", "16:9 horizontal"}, {"9:16", "9:16 vertical"}, {"1:1", "1:1 cuadrado"}};
+  for (const auto &opt : aspectOpts) {
+    auto *act = aspectMenu->addAction(QString::fromUtf8(opt.label));
+    act->setCheckable(true);
+    act->setData(QString::fromUtf8(opt.id));
+    m_aspectGroup->addAction(act);
+    connect(act, &QAction::triggered, this, [this, aspect = QString::fromUtf8(opt.id)] {
+      setProjectAspect(aspect);
+    });
+  }
+  if (QAction *first = m_aspectGroup->actions().value(0))
+    first->setChecked(true);
 
   view->addSeparator();
   auto *fullScreen = view->addAction(QStringLiteral("Pantalla completa"));
@@ -928,6 +1036,106 @@ void MainWindow::onSave() {
   syncChrome();
 }
 
+void MainWindow::updateExportRangeLabel() {
+  if (!m_timeline)
+    return;
+  const bool hasRange = m_timeline->hasWorkArea();
+  if (m_createRangeBtn)
+    m_createRangeBtn->setEnabled(!hasRange);
+  if (!hasRange) {
+    if (m_exportClipBtn)
+      m_exportClipBtn->setEnabled(false);
+    if (m_clearRangeBtn)
+      m_clearRangeBtn->setEnabled(false);
+    return;
+  }
+  if (m_exportClipBtn)
+    m_exportClipBtn->setEnabled(true);
+  if (m_clearRangeBtn)
+    m_clearRangeBtn->setEnabled(true);
+}
+
+void MainWindow::runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
+                                   const QString &doneNotice) {
+  if (m_exportBusy) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Exportación en curso…"));
+    return;
+  }
+  m_exportBusy = true;
+  lockPreview(true);
+  if (m_studioStatus)
+    m_studioStatus->setNotice(busyNotice);
+
+  auto *thread = new QThread(this);
+  QJsonObject root = QJsonDocument::fromJson(timelineJson().toUtf8()).object();
+  root.insert(QStringLiteral("export"), exportOpts);
+  const QString json =
+      QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+  const int height = exportOpts.value(QStringLiteral("height")).toInt(1080);
+  const bool doBurn = exportOpts.value(QStringLiteral("burnCaptions")).toBool(false);
+  const QString captions = m_side ? m_side->captionsText() : QString();
+  auto *worker = new ExportWorker(json, height, exportOpts.value(QStringLiteral("aspect")).toString(),
+                                  doBurn, doBurn ? captions : QString());
+  worker->moveToThread(thread);
+  connect(thread, &QThread::started, worker, &ExportWorker::run);
+  connect(worker, &ExportWorker::finished, this,
+          [this, thread, worker, doneNotice](const QString &path) {
+            m_exportBusy = false;
+            if (m_studioStatus)
+              m_studioStatus->setNotice(doneNotice);
+            QMessageBox box(this);
+            box.setWindowTitle(QStringLiteral("Exportar"));
+            box.setText(QStringLiteral("Exportación lista.\n%1\n¿Reproducir el archivo?").arg(path));
+            auto *playBtn = box.addButton(QStringLiteral("Reproducir"), QMessageBox::YesRole);
+            auto *keepBtn = box.addButton(QStringLiteral("Seguir en el corte"), QMessageBox::NoRole);
+            box.setDefaultButton(qobject_cast<QPushButton *>(keepBtn));
+            box.exec();
+            if (box.clickedButton() == playBtn) {
+              lockPreview(true);
+              loadPreview(path);
+            }
+            thread->quit();
+            worker->deleteLater();
+          });
+  connect(worker, &ExportWorker::failed, this, [this, thread, worker](const QString &err) {
+    m_exportBusy = false;
+    if (!err.contains(QStringLiteral("cancel"), Qt::CaseInsensitive))
+      QMessageBox::warning(
+          this, QStringLiteral("Exportar"),
+          err.isEmpty() ? QStringLiteral("Timeline vacía o sin rutas de media.") : err);
+    if (m_studioStatus)
+      m_studioStatus->setNotice(err.contains(QStringLiteral("cancel"))
+                                    ? QStringLiteral("Exportación cancelada")
+                                    : QStringLiteral("Exportación falló"));
+    thread->quit();
+    worker->deleteLater();
+  });
+  connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+  thread->start();
+}
+
+void MainWindow::onExportClip() {
+  if (!m_timeline) {
+    return;
+  }
+  if (!m_timeline->hasWorkArea()) {
+    QMessageBox::information(
+        this, QStringLiteral("Exportar clip"),
+        QStringLiteral("Marca un rango con «Crear rango» y ajusta los extremos en la barra "
+                       "encima de la línea de tiempo.\n\nTambién puedes usar I (entrada) y O "
+                       "(salida) con el cabezal."));
+    return;
+  }
+  QJsonObject exp;
+  exp.insert(QStringLiteral("height"), 1080);
+  exp.insert(QStringLiteral("aspect"), m_projectAspect);
+  exp.insert(QStringLiteral("burnCaptions"), false);
+  exp.insert(QStringLiteral("rangeIn"), m_timeline->workAreaIn());
+  exp.insert(QStringLiteral("rangeOut"), m_timeline->workAreaOut());
+  runTimelineExport(exp, QStringLiteral("Exportando clip…"), QStringLiteral("Clip exportado"));
+}
+
 void MainWindow::onExport() {
   if (m_exportBusy) {
     if (m_studioStatus)
@@ -935,6 +1143,7 @@ void MainWindow::onExport() {
     return;
   }
   ExportDialog dlg(EngineBridge::hwEncoder(), this);
+  dlg.setDefaultAspect(m_projectAspect);
   const QString srt = m_side ? m_side->captionsText() : QString();
   dlg.setCaptionsAvailable(!srt.trimmed().isEmpty());
   dlg.setOutputHint(EngineBridge::dataRoot() + QStringLiteral("/exports/"));
@@ -944,65 +1153,17 @@ void MainWindow::onExport() {
   });
   connect(&dlg, &ExportDialog::exportRequested, this,
           [this, dlgPtr](int h, const QString &aspect, bool burn) {
-    if (m_exportBusy)
-      return;
-    m_exportBusy = true;
-    lockPreview(true);
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Exportando…"));
-
-    auto *thread = new QThread(this);
-    const QString json = timelineJson();
-    const QString captions = m_side ? m_side->captionsText() : QString();
-    const bool doBurn = burn && !captions.trimmed().isEmpty();
-    auto *worker = new ExportWorker(json, h, aspect, doBurn, captions);
-    worker->moveToThread(thread);
-    connect(thread, &QThread::started, worker, &ExportWorker::run);
-    connect(worker, &ExportWorker::finished, this,
-            [this, thread, worker, dlgPtr](const QString &path) {
-      m_exportBusy = false;
-      if (m_studioStatus)
-        m_studioStatus->setNotice(QStringLiteral("Exportación lista"));
-      if (dlgPtr) {
-        dlgPtr->setBusy(false);
-        dlgPtr->setOutputHint(path);
-        dlgPtr->accept();
-      }
-      QMessageBox box(this);
-      box.setWindowTitle(QStringLiteral("Exportar"));
-      box.setText(QStringLiteral("Exportación lista.\n¿Reproducir el archivo renderizado o seguir en el corte?"));
-      auto *playBtn = box.addButton(QStringLiteral("Reproducir export"), QMessageBox::YesRole);
-      auto *keepBtn = box.addButton(QStringLiteral("Seguir en el corte"), QMessageBox::NoRole);
-      box.setDefaultButton(qobject_cast<QPushButton *>(keepBtn));
-      box.exec();
-      if (box.clickedButton() == playBtn) {
-        lockPreview(true);
-        loadPreview(path);
-      }
-      thread->quit();
-      worker->deleteLater();
-    });
-    connect(worker, &ExportWorker::failed, this,
-            [this, thread, worker, dlgPtr](const QString &err) {
-      m_exportBusy = false;
-      if (dlgPtr) {
-        dlgPtr->setBusy(false);
-        // Keep dialog open so the user can retry after cancel.
-      }
-      if (!err.contains(QStringLiteral("cancel"), Qt::CaseInsensitive))
-        QMessageBox::warning(
-            this, QStringLiteral("Exportar"),
-            err.isEmpty() ? QStringLiteral("Timeline vacía o sin rutas de media.") : err);
-      if (m_studioStatus)
-        m_studioStatus->setNotice(err.contains(QStringLiteral("cancel"))
-                                      ? QStringLiteral("Exportación cancelada")
-                                      : QStringLiteral("Exportación falló"));
-      thread->quit();
-      worker->deleteLater();
-    });
-    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-    thread->start();
-  });
+            if (m_exportBusy)
+              return;
+            QJsonObject exp;
+            exp.insert(QStringLiteral("height"), h);
+            exp.insert(QStringLiteral("aspect"), aspect);
+            exp.insert(QStringLiteral("burnCaptions"), burn);
+            dlgPtr->setBusy(true);
+            runTimelineExport(exp, QStringLiteral("Exportando…"), QStringLiteral("Exportación lista"));
+            if (dlgPtr)
+              dlgPtr->accept();
+          });
   dlg.exec();
   if (m_exportBusy)
     EngineBridge::cancelExport();
@@ -1276,7 +1437,13 @@ void MainWindow::setPreviewEmptyVisible(bool on) {
 void MainWindow::loadPreview(const QString &path, bool /*preserveTransport*/) {
   if (path.isEmpty() || !m_preview || path == m_previewPath)
     return;
+  if (isEmptySequencePreview())
+    return;
+  if (m_previewSequenceMode && !m_previewLocked && !m_followingTimeline)
+    return;
   m_previewPath = path;
+  if (m_previewHost)
+    m_previewHost->setPlayerVisible(true);
   m_preview->loadFile(path);
   applyLookPreview();
   if (m_side)
@@ -1347,7 +1514,15 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     auto *saveBtn = box.addButton(QStringLiteral("Guardar"), QMessageBox::AcceptRole);
     auto *discardBtn = box.addButton(QStringLiteral("Descartar"), QMessageBox::DestructiveRole);
     auto *cancelBtn = box.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
-    box.setDefaultButton(qobject_cast<QPushButton *>(saveBtn));
+    for (QAbstractButton *btn : {saveBtn, discardBtn, cancelBtn}) {
+      if (!btn)
+        continue;
+      btn->setCursor(Qt::PointingHandCursor);
+      if (auto *pb = qobject_cast<QPushButton *>(btn)) {
+        pb->setAutoDefault(false);
+        pb->setDefault(false);
+      }
+    }
     box.exec();
     if (box.clickedButton() == cancelBtn) {
       event->ignore();
@@ -1360,7 +1535,6 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         return;
       }
     }
-    Q_UNUSED(discardBtn);
   }
   persistSplitters();
   QMainWindow::closeEvent(event);
@@ -1436,10 +1610,16 @@ void MainWindow::refreshAssets() {
 void MainWindow::onAssetActivated(const QString &id) {
   if (id.isEmpty() || !m_preview)
     return;
+  stopEmptySequencePlayback();
   lockPreview(false);
   m_followingTimeline = false;
+  m_previewSequenceMode = false;
+  if (m_transport)
+    m_transport->setPreviewModeSequence(false);
   if (m_previewHost)
     m_previewHost->setGapVisible(false);
+  if (m_previewHost)
+    m_previewHost->setPlayerVisible(true);
   const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
   if (m_automate)
     m_automate->setSelectedAssetId(id, name);
@@ -1543,9 +1723,52 @@ void MainWindow::onTimelinePlayhead(double /*s*/) {
   followTimelinePreview();
 }
 
-void MainWindow::onScrub(int value) { m_previewCtl.onScrub(value); }
+void MainWindow::onScrub(int value) {
+  if (usesTimelineClockPlayback()) {
+    const double span = m_timeline->spanSeconds();
+    const double seqPos = qBound(0.0, (value / 1000.0) * span, span);
+    m_updatingPlayheadFromPreview = true;
+    m_timeline->setPlayhead(seqPos);
+    m_updatingPlayheadFromPreview = false;
+    if (isEmptySequencePreview())
+      updateEmptySequenceTransport();
+    else
+      followTimelinePreview();
+    return;
+  }
+  m_previewCtl.onScrub(value);
+}
 
-void MainWindow::onPlayPause() { m_previewCtl.playPause(); }
+void MainWindow::onPlayPause() {
+  if (usesTimelineClockPlayback()) {
+    if (m_emptySeqPlaying) {
+      m_sequencePlaying = false;
+      stopEmptySequencePlayback();
+      return;
+    }
+    const double span = m_timeline->spanSeconds();
+    if (m_timeline->playhead() >= span - 0.03)
+      m_timeline->setPlayhead(0.0);
+    m_sequencePlaying = true;
+    m_emptySeqPlaying = true;
+    if (m_emptySeqTimer)
+      m_emptySeqTimer->start();
+    updatePlayIcon(true);
+    if (isEmptySequencePreview())
+      updateEmptySequenceTransport();
+    else
+      followTimelinePreview();
+    return;
+  }
+  if (m_previewSequenceMode && m_preview) {
+    const bool play = m_preview->paused();
+    m_previewCtl.playPause();
+    m_sequencePlaying = play;
+    updatePlayIcon(play);
+    return;
+  }
+  m_previewCtl.playPause();
+}
 
 void MainWindow::onSkipBack() { skipTimeline(-5.0); }
 
@@ -1559,11 +1782,18 @@ void MainWindow::updatePlayIcon(bool playing) {
 }
 
 void MainWindow::pollProxies() {
+  const int proxyN = EngineBridge::proxyPendingCount();
   refreshAssets();
   updateStatus();
   if (m_automate)
     m_automate->refreshJobs();
+  if (m_timeline && !m_timeline->clips().isEmpty()) {
+    if (m_lastProxyPendingCount >= 0 && proxyN < m_lastProxyPendingCount)
+      m_timeline->refreshVisibleMediaPreviews();
+    m_lastProxyPendingCount = proxyN;
+  }
   if (m_previewLocked || m_exportBusy || m_followingTimeline ||
+      m_previewSequenceMode ||
       (m_timeline && !m_timeline->clips().isEmpty()) ||
       (m_automate && m_automate->hasAwaitingReview()))
     return;
@@ -1574,7 +1804,13 @@ void MainWindow::pollProxies() {
   }
 }
 
-void MainWindow::onPosition(double s) { m_previewCtl.onPosition(s); }
+void MainWindow::onPosition(double s) {
+  if (isEmptySequencePreview())
+    return;
+  if (m_emptySeqPlaying && m_timeline && m_timeline->playheadInGap(m_timeline->playhead()))
+    return;
+  m_previewCtl.onPosition(s);
+}
 
 void MainWindow::onDuration(double s) {
   if (m_pendingSourceSeek >= 0.0 && m_preview) {
@@ -1599,6 +1835,12 @@ void MainWindow::onDuration(double s) {
   if (changed) {
     m_timeline->setClips(clips);
     for (const QString &id : updatedIds) {
+      for (const TimelineClip &c : m_timeline->clips()) {
+        if (c.id == id) {
+          m_timeline->invalidateMediaForClip(c);
+          break;
+        }
+      }
       const auto currentClips = m_timeline->clips();
       for (const TimelineClip &c : currentClips) {
         if (c.id != id)
@@ -1607,6 +1849,7 @@ void MainWindow::onDuration(double s) {
         break;
       }
     }
+    m_timeline->refreshVisibleMediaPreviews();
   }
   m_pendingDurationIds.clear();
 }
@@ -1660,9 +1903,12 @@ QString MainWindow::timelineJson() const {
     doc.workIn = m_timeline->workAreaIn();
     doc.workOut = m_timeline->workAreaOut();
   }
+  if (m_timeline)
+    doc.minSpanSeconds = m_timeline->minSpanSeconds();
   doc.look.brightness = m_lookBrightness;
   doc.look.contrast = m_lookContrast;
   doc.look.saturation = m_lookSaturation;
+  doc.aspect = m_projectAspect;
   doc.ui = uiLayoutJson();
   return ProjectSession::encode(doc);
 }
@@ -1673,6 +1919,7 @@ void MainWindow::restoreTimeline(const QString &json) {
     return;
   }
   const ProjectDocument doc = ProjectSession::decode(json);
+  setProjectAspect(doc.aspect, false);
   if (doc.hasLook) {
     m_lookBrightness = doc.look.brightness;
     m_lookContrast = doc.look.contrast;
@@ -1688,6 +1935,11 @@ void MainWindow::restoreTimeline(const QString &json) {
     m_timeline->setMarkers(doc.markers);
     if (doc.workOut > doc.workIn)
       m_timeline->setWorkArea(doc.workIn, doc.workOut);
+    m_timeline->setMinSpanSeconds(doc.minSpanSeconds);
+    if (m_minSpanSpin) {
+      QSignalBlocker block(m_minSpanSpin);
+      m_minSpanSpin->setValue(doc.minSpanSeconds);
+    }
     m_timeline->clearEditHistory();
     refreshMarkerMenu();
   }
@@ -1723,6 +1975,7 @@ void MainWindow::resetEditState() {
   m_lookBrightness = 0.0;
   m_lookContrast = 1.0;
   m_lookSaturation = 1.0;
+  setProjectAspect(QStringLiteral("16:9"), false);
   m_previewPath.clear();
   m_workPreviewPath.clear();
   m_previewLocked = false;
@@ -1748,8 +2001,10 @@ void MainWindow::resetEditState() {
     m_preview->stopPlayback();
     m_preview->setSubtitleFile(QString());
   }
+  stopEmptySequencePlayback();
   if (m_previewHost) {
-    m_previewHost->setGapVisible(false);
+    m_previewHost->setPlayerVisible(false);
+    m_previewHost->setGapVisible(true);
     m_previewHost->setEmptyVisible(true);
   }
   if (m_transport) {
@@ -1768,12 +2023,159 @@ void MainWindow::syncChrome() {
   updateUndoRedoActions();
 }
 
+void MainWindow::setProjectAspect(const QString &aspect, bool markDirty) {
+  const QString normalized = aspect.isEmpty() ? QStringLiteral("16:9") : aspect;
+  if (m_projectAspect == normalized && m_previewHost) {
+    if (m_transport)
+      m_transport->setAspect(normalized);
+    if (m_aspectGroup) {
+      for (QAction *a : m_aspectGroup->actions()) {
+        a->setChecked(a->data().toString() == normalized);
+      }
+    }
+    return;
+  }
+  m_projectAspect = normalized;
+  if (m_previewHost)
+    m_previewHost->setAspect(normalized);
+  if (m_transport)
+    m_transport->setAspect(normalized);
+  if (m_aspectGroup) {
+    for (QAction *a : m_aspectGroup->actions()) {
+      a->setChecked(a->data().toString() == normalized);
+    }
+  }
+  if (markDirty) {
+    m_dirty = true;
+    syncChrome();
+  }
+}
+
 void MainWindow::followTimelinePreview() {
+  if (!m_previewSequenceMode) {
+    stopEmptySequencePlayback();
+    if (m_transport)
+      m_transport->setPreviewModeSequence(false);
+    applyPreviewVolume();
+    return;
+  }
+  if (!m_timeline || m_timeline->clips().isEmpty()) {
+    stopEmptySequencePlayback();
+    m_followingTimeline = true;
+    if (m_preview) {
+      m_preview->stopPlayback();
+      m_preview->setSubtitleFile(QString());
+    }
+    m_previewPath.clear();
+    if (m_previewHost) {
+      m_previewHost->setPlayerVisible(false);
+      m_previewHost->setGapVisible(true);
+      m_previewHost->setEmptyText(QStringLiteral("Secuencia vacía"),
+                                 QStringLiteral("Añade clips a la línea de tiempo."));
+    }
+    setPreviewEmptyVisible(true);
+    if (m_transport) {
+      m_transport->setPreviewModeSequence(true);
+      m_transport->setFileCaption(QStringLiteral("__sequence__"));
+      m_transport->setProxyBadge(QString());
+    }
+    updateEmptySequenceTransport();
+    applyPreviewVolume();
+    return;
+  }
+  if (!m_timeline->playheadInGap(m_timeline->playhead()))
+    stopGapTimer();
   m_previewCtl.follow();
+  if (m_transport) {
+    m_transport->setPreviewModeSequence(true);
+    m_transport->setFileCaption(QStringLiteral("__sequence__"));
+  }
   applyPreviewVolume();
 }
 
-void MainWindow::skipTimeline(double seconds) { m_previewCtl.skip(seconds); }
+void MainWindow::skipTimeline(double seconds) {
+  m_previewCtl.skip(seconds);
+  if (usesTimelineClockPlayback())
+    updateEmptySequenceTransport();
+}
+
+bool MainWindow::isEmptySequencePreview() const {
+  return m_previewSequenceMode && m_timeline && m_timeline->clips().isEmpty();
+}
+
+bool MainWindow::usesTimelineClockPlayback() const {
+  if (!m_previewSequenceMode || !m_timeline)
+    return false;
+  if (m_timeline->clips().isEmpty())
+    return true;
+  return m_timeline->playheadInGap(m_timeline->playhead());
+}
+
+void MainWindow::stopGapTimer() {
+  m_emptySeqPlaying = false;
+  if (m_emptySeqTimer)
+    m_emptySeqTimer->stop();
+}
+
+void MainWindow::stopEmptySequencePlayback() {
+  m_sequencePlaying = false;
+  stopGapTimer();
+  updatePlayIcon(false);
+}
+
+void MainWindow::updateEmptySequenceTransport() {
+  if (!usesTimelineClockPlayback() || !m_timeline || !m_transport)
+    return;
+  const double t = m_timeline->playhead();
+  const double span = qMax(0.01, m_timeline->spanSeconds());
+  auto fmt = [](double sec) {
+    sec = qMax(0.0, sec);
+    return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
+  };
+  m_transport->setSourceClock(QString());
+  m_transport->setCutClock(
+      QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
+  if (m_scrub) {
+    const QSignalBlocker block(m_scrub);
+    m_scrub->setValue(static_cast<int>(qBound(0.0, (t / span) * 1000.0, 1000.0)));
+  }
+}
+
+void MainWindow::tickEmptySequence() {
+  if (!usesTimelineClockPlayback() || !m_timeline || !m_emptySeqPlaying) {
+    stopEmptySequencePlayback();
+    return;
+  }
+  const double speed =
+      m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
+  const double span = m_timeline->spanSeconds();
+  double t = m_timeline->playhead() + 0.033 * speed;
+  if (t >= span - 0.001) {
+    if (m_transport && m_transport->loopButton() && m_transport->loopButton()->isChecked()) {
+      t = 0.0;
+    } else {
+      t = span;
+      stopEmptySequencePlayback();
+    }
+  }
+  m_updatingPlayheadFromPreview = true;
+  m_timeline->setPlayhead(t);
+  m_updatingPlayheadFromPreview = false;
+  if (!isEmptySequencePreview()) {
+    followTimelinePreview();
+    if (!m_timeline->playheadInGap(m_timeline->playhead()) && m_preview) {
+      stopGapTimer();
+      if (m_sequencePlaying)
+        m_preview->setPaused(false);
+      updatePlayIcon(m_sequencePlaying);
+    } else {
+      updateEmptySequenceTransport();
+      updatePlayIcon(true);
+    }
+  } else {
+    updateEmptySequenceTransport();
+  }
+}
 
 void MainWindow::bindPreviewController() {
   m_previewCtl.timeline = m_timeline;
@@ -1785,11 +2187,24 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.following = &m_followingTimeline;
   m_previewCtl.updatingPlayhead = &m_updatingPlayheadFromPreview;
   m_previewCtl.scrubbing = &m_scrubbing;
+  m_previewCtl.sequencePlaying = &m_sequencePlaying;
   m_previewCtl.pendingSeek = &m_pendingSourceSeek;
   m_previewCtl.lastShownPos = &m_lastShownPos;
   m_previewCtl.lastShownDur = &m_lastShownDur;
   m_previewCtl.loadFile = [this](const QString &path) { loadPreview(path); };
   m_previewCtl.setEmpty = [this](bool on) { setPreviewEmptyVisible(on); };
+  m_previewCtl.startGapPlayback = [this] {
+    if (m_emptySeqPlaying)
+      return;
+    m_sequencePlaying = true;
+    m_emptySeqPlaying = true;
+    if (m_emptySeqTimer)
+      m_emptySeqTimer->start();
+    updatePlayIcon(true);
+    updateEmptySequenceTransport();
+  };
+  m_previewCtl.stopGapPlayback = [this] { stopEmptySequencePlayback(); };
+  m_previewCtl.isGapPlaybackActive = [this] { return m_emptySeqPlaying; };
 }
 
 void MainWindow::loadSidecarsAsync() {
@@ -1848,13 +2263,28 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
   for (const QJsonValue &v :
        QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
     const QJsonObject o = v.toObject();
+    const QString id = o.value(QStringLiteral("id")).toString();
     const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
     const QString master = o.value(QStringLiteral("master_path")).toString();
     const QString proxy = o.value(QStringLiteral("proxy_path")).toString();
     if (mediaPath != master && mediaPath != proxy && mediaPath != o.value(QStringLiteral("path")).toString())
       continue;
-    if (!thumb.isEmpty() && QFileInfo::exists(thumb))
-      m_timeline->setClipThumb(mediaPath, QPixmap(thumb));
+    if (!thumb.isEmpty() && QFileInfo::exists(thumb)) {
+      const QPixmap px(thumb);
+      m_timeline->setClipThumb(mediaPath, px);
+      if (!master.isEmpty() && master != mediaPath)
+        m_timeline->setClipThumb(master, px);
+      return;
+    }
+    if (id.isEmpty())
+      return;
+    const QString generatedThumb = EngineBridge::generateAssetThumb(id);
+    if (!generatedThumb.isEmpty() && QFileInfo::exists(generatedThumb)) {
+      const QPixmap px(generatedThumb);
+      m_timeline->setClipThumb(mediaPath, px);
+      if (!master.isEmpty() && master != mediaPath)
+        m_timeline->setClipThumb(master, px);
+    }
     return;
   }
 }

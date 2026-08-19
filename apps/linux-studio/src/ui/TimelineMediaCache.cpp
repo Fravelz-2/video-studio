@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QDataStream>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -32,14 +33,20 @@ constexpr int kTileHeight = 58;
 constexpr int kWaveSampleRate = 200;
 constexpr int kMaxBuckets = 60000;
 constexpr int kMaxFilmCacheKeys = 32;
+constexpr qint64 kFailedRetryCooldownMs = 4000;
 
 QString numberKey(double value) {
   return QString::number(value, 'g', 17);
 }
 
+double normalizeTime(double value) {
+  return std::round(value * 1000.0) / 1000.0;
+}
+
 bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
                 const QString &program,
                 const QStringList &arguments,
+                qint64 timeoutMs,
                 const std::function<void(const QByteArray &)> &consumeOutput = {}) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
@@ -65,7 +72,7 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
       consumeOutput(output);
     process.readAllStandardError();
 
-    if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() >= 15000) {
+    if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() >= timeoutMs) {
       interrupted = true;
       process.kill();
       process.waitForFinished(100);
@@ -97,22 +104,26 @@ QVector<QImage> generateFilmstrip(const QString &path,
 
   QVector<QImage> images;
   images.reserve(tileCount);
-  const QString sourceKey = numberKey(sourceIn);
-  const QString durationKey = numberKey(duration);
+  const double normalizedSourceIn = normalizeTime(sourceIn);
+  const double normalizedDuration = normalizeTime(duration);
+  const QString sourceKey = numberKey(normalizedSourceIn);
+  const QString durationKey = numberKey(normalizedDuration);
 
   for (int i = 0; i < tileCount; ++i) {
     const QString output = QDir(directory).filePath(
         QStringLiteral("f_%1_%2_%3_%4.jpg").arg(sourceKey, durationKey).arg(tileCount).arg(i));
     if (!QFile::exists(output)) {
-      const double timestamp = sourceIn + (i * duration / tileCount);
+      const double timestamp = normalizedSourceIn + (i * normalizedDuration / tileCount);
+      const qint64 tileTimeout =
+          qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 8000LL);
       const QStringList arguments{
           QStringLiteral("-hide_banner"),
           QStringLiteral("-loglevel"),
           QStringLiteral("error"),
-          QStringLiteral("-ss"),
-          numberKey(timestamp),
           QStringLiteral("-i"),
           path,
+          QStringLiteral("-ss"),
+          numberKey(timestamp),
           QStringLiteral("-frames:v"),
           QStringLiteral("1"),
           QStringLiteral("-vf"),
@@ -121,15 +132,15 @@ QVector<QImage> generateFilmstrip(const QString &path,
           QStringLiteral("5"),
           output,
       };
-      if (!runProcess(control, program, arguments)) {
+      if (!runProcess(control, program, arguments, tileTimeout)) {
         QFile::remove(output);
-        return {};
+        continue;
       }
     }
 
     QImage image(output);
     if (image.isNull())
-      return {};
+      continue;
     images.push_back(std::move(image));
   }
   return images;
@@ -261,6 +272,7 @@ private:
 QVector<qint8> generateWaveform(const QString &path,
                                 const QString &program,
                                 const QString &outputPath,
+                                qint64 timeoutMs,
                                 const std::shared_ptr<TimelineProcessControl> &control) {
   if (QFile::exists(outputPath)) {
     QVector<qint8> cached = loadPeaks(outputPath);
@@ -285,7 +297,7 @@ QVector<qint8> generateWaveform(const QString &path,
       QStringLiteral("pipe:1"),
   };
   IncrementalPeaks accumulator;
-  if (!runProcess(control, program, arguments,
+  if (!runProcess(control, program, arguments, timeoutMs,
                   [&accumulator](const QByteArray &chunk) { accumulator.consume(chunk); }))
     return {};
 
@@ -326,8 +338,20 @@ void TimelineMediaCache::requestFilmstrip(const QString &path,
   const QString baseKey = filmBaseKey(path, sourceIn, duration);
   const QString key = filmKey(path, sourceIn, duration, job.tileCount);
   m_lastFilmTileCount.insert(baseKey, job.tileCount);
-  if (m_filmMem.contains(key) || m_pendingFilms.contains(key) || m_failedFilms.contains(key))
+  const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+  if (m_failedFilms.contains(key)) {
+    const qint64 failedAt = m_failedFilmAtMs.value(key, 0);
+    if (failedAt > 0 && nowMs - failedAt < kFailedRetryCooldownMs)
+      return;
+    m_failedFilms.remove(key);
+    m_failedFilmAtMs.remove(key);
+  }
+  if (m_filmMem.contains(key) || m_pendingFilms.contains(key))
     return;
+  if (tryLoadFilmstripFromDisk(path, sourceIn, duration, job.tileCount)) {
+    emit mediaReady();
+    return;
+  }
 
   m_pendingFilms.insert(key);
   m_films.enqueue(std::move(job));
@@ -339,22 +363,36 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
     return;
 
   const QString key = pathKey(path);
-  if (m_waveMem.contains(key) || m_pendingWaves.contains(key) || m_failedWaves.contains(key))
+  const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+  if (m_failedWaves.contains(key)) {
+    const qint64 failedAt = m_failedWaveAtMs.value(key, 0);
+    if (failedAt > 0 && nowMs - failedAt < kFailedRetryCooldownMs)
+      return;
+    m_failedWaves.remove(key);
+    m_failedWaveAtMs.remove(key);
+  }
+  if (m_waveMem.contains(key) || m_pendingWaves.contains(key))
     return;
+  if (tryLoadWaveformFromDisk(path)) {
+    emit mediaReady();
+    return;
+  }
 
   m_pendingWaves.insert(key);
-  m_waves.enqueue(WaveJob{path});
+  m_waves.enqueue(WaveJob{path, probeDurationMs(path)});
   pump();
 }
 
 QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path,
                                                double sourceIn,
-                                               double duration) const {
+                                               double duration) {
   const QString baseKey = filmBaseKey(path, sourceIn, duration);
   const int requestedTileCount = m_lastFilmTileCount.value(baseKey);
   if (requestedTileCount > 0) {
     const QString requestedKey = filmKey(path, sourceIn, duration, requestedTileCount);
     if (m_filmMem.contains(requestedKey))
+      return m_filmMem.value(requestedKey);
+    if (tryLoadFilmstripFromDisk(path, sourceIn, duration, requestedTileCount))
       return m_filmMem.value(requestedKey);
   }
 
@@ -362,12 +400,82 @@ QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path,
     const QString key = filmKey(path, sourceIn, duration, tileCount);
     if (m_filmMem.contains(key))
       return m_filmMem.value(key);
+    if (tryLoadFilmstripFromDisk(path, sourceIn, duration, tileCount))
+      return m_filmMem.value(key);
   }
   return {};
 }
 
-QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
-  return m_waveMem.value(pathKey(path));
+QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) {
+  const QString key = pathKey(path);
+  if (!m_waveMem.contains(key))
+    tryLoadWaveformFromDisk(path);
+  return m_waveMem.value(key);
+}
+
+void TimelineMediaCache::invalidatePath(const QString &path) {
+  if (path.isEmpty())
+    return;
+
+  const QString pathPrefix = path + QLatin1Char('|');
+  const QString waveKey = pathKey(path);
+
+  QStringList filmKeys;
+  for (auto it = m_filmMem.constBegin(); it != m_filmMem.constEnd(); ++it) {
+    if (it.key().startsWith(pathPrefix))
+      filmKeys.append(it.key());
+  }
+  for (const QString &key : filmKeys) {
+    m_filmMem.remove(key);
+    m_failedFilms.remove(key);
+    m_failedFilmAtMs.remove(key);
+    m_pendingFilms.remove(key);
+  }
+
+  QStringList baseKeys;
+  for (auto it = m_lastFilmTileCount.constBegin(); it != m_lastFilmTileCount.constEnd(); ++it) {
+    if (it.key().startsWith(pathPrefix))
+      baseKeys.append(it.key());
+  }
+  for (const QString &key : baseKeys)
+    m_lastFilmTileCount.remove(key);
+
+  m_waveMem.remove(waveKey);
+  m_failedWaves.remove(waveKey);
+  m_failedWaveAtMs.remove(waveKey);
+  m_pendingWaves.remove(waveKey);
+
+  QQueue<FilmJob> keptFilms;
+  while (!m_films.isEmpty()) {
+    const FilmJob job = m_films.dequeue();
+    if (job.path != path)
+      keptFilms.enqueue(job);
+  }
+  m_films = std::move(keptFilms);
+
+  QQueue<WaveJob> keptWaves;
+  while (!m_waves.isEmpty()) {
+    const WaveJob job = m_waves.dequeue();
+    if (job.path != path)
+      keptWaves.enqueue(job);
+  }
+  m_waves = std::move(keptWaves);
+}
+
+void TimelineMediaCache::invalidateFilmstrip(const QString &path,
+                                           double sourceIn,
+                                           double duration) {
+  if (path.isEmpty())
+    return;
+  const QString baseKey = filmBaseKey(path, sourceIn, duration);
+  for (int tileCount = 1; tileCount <= 24; ++tileCount) {
+    const QString key = filmKey(path, sourceIn, duration, tileCount);
+    m_filmMem.remove(key);
+    m_failedFilms.remove(key);
+    m_failedFilmAtMs.remove(key);
+    m_pendingFilms.remove(key);
+  }
+  m_lastFilmTileCount.remove(baseKey);
 }
 
 QString TimelineMediaCache::ffmpegBin() {
@@ -385,7 +493,8 @@ QString TimelineMediaCache::pathKey(const QString &path) {
 }
 
 QString TimelineMediaCache::filmBaseKey(const QString &path, double sourceIn, double duration) {
-  return QStringLiteral("%1|%2|%3").arg(path, numberKey(sourceIn), numberKey(duration));
+  return QStringLiteral("%1|%2|%3")
+      .arg(path, numberKey(normalizeTime(sourceIn)), numberKey(normalizeTime(duration)));
 }
 
 QString TimelineMediaCache::filmKey(const QString &path,
@@ -393,6 +502,86 @@ QString TimelineMediaCache::filmKey(const QString &path,
                                     double duration,
                                     int tileCount) {
   return QStringLiteral("%1|%2").arg(filmBaseKey(path, sourceIn, duration)).arg(tileCount);
+}
+
+void TimelineMediaCache::insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps) {
+  if (pixmaps.isEmpty())
+    return;
+  m_filmMem.insert(key, std::move(pixmaps));
+  m_filmInsertionOrder.enqueue(key);
+  while (m_filmMem.size() > kMaxFilmCacheKeys && !m_filmInsertionOrder.isEmpty()) {
+    const QString oldest = m_filmInsertionOrder.dequeue();
+    m_filmMem.remove(oldest);
+  }
+}
+
+qint64 TimelineMediaCache::probeDurationMs(const QString &path) {
+  if (path.isEmpty())
+    return 15000;
+  QProcess proc;
+  const QString ffprobe = qEnvironmentVariable("FFPROBE_PATH", QStringLiteral("ffprobe"));
+  proc.start(ffprobe,
+             {QStringLiteral("-v"),
+              QStringLiteral("error"),
+              QStringLiteral("-show_entries"),
+              QStringLiteral("format=duration"),
+              QStringLiteral("-of"),
+              QStringLiteral("default=noprint_wrappers=1:nokey=1"),
+              path});
+  if (!proc.waitForStarted(1200) || !proc.waitForFinished(3000) ||
+      proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+    return 15000;
+  }
+  bool ok = false;
+  const double durationSec = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toDouble(&ok);
+  if (!ok || durationSec <= 0.0)
+    return 15000;
+  return qBound<qint64>(15000LL, static_cast<qint64>(durationSec * 500.0), 120000LL);
+}
+
+bool TimelineMediaCache::tryLoadFilmstripFromDisk(const QString &path,
+                                                  double sourceIn,
+                                                  double duration,
+                                                  int tileCount) {
+  if (path.isEmpty() || tileCount <= 0)
+    return false;
+  const QString key = filmKey(path, sourceIn, duration, tileCount);
+  if (m_filmMem.contains(key))
+    return true;
+  const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("filmstrips/%1").arg(pathKey(path)));
+  const QString sourceKey = numberKey(normalizeTime(sourceIn));
+  const QString durationKey = numberKey(normalizeTime(duration));
+  QVector<QPixmap> pixmaps;
+  pixmaps.reserve(tileCount);
+  for (int i = 0; i < tileCount; ++i) {
+    const QString fp = QDir(directory).filePath(
+        QStringLiteral("f_%1_%2_%3_%4.jpg").arg(sourceKey, durationKey).arg(tileCount).arg(i));
+    if (!QFile::exists(fp))
+      continue;
+    QPixmap px(fp);
+    if (px.isNull())
+      continue;
+    pixmaps.push_back(std::move(px));
+  }
+  if (pixmaps.isEmpty())
+    return false;
+  insertFilmstripCache(key, std::move(pixmaps));
+  return m_filmMem.contains(key);
+}
+
+bool TimelineMediaCache::tryLoadWaveformFromDisk(const QString &path) {
+  if (path.isEmpty())
+    return false;
+  const QString key = pathKey(path);
+  if (m_waveMem.contains(key))
+    return true;
+  const QString fp =
+      QDir(cacheRoot()).filePath(QStringLiteral("waveforms/%1.peaks").arg(key));
+  QVector<qint8> peaks = loadPeaks(fp);
+  if (peaks.isEmpty())
+    return false;
+  m_waveMem.insert(key, std::move(peaks));
+  return true;
 }
 
 void TimelineMediaCache::pump() {
@@ -424,15 +613,10 @@ void TimelineMediaCache::pump() {
                 for (const QImage &image : images)
                   pixmaps.push_back(QPixmap::fromImage(image));
                 if (!pixmaps.isEmpty()) {
-                  self->m_filmMem.insert(key, std::move(pixmaps));
-                  self->m_filmInsertionOrder.enqueue(key);
-                  while (self->m_filmMem.size() > kMaxFilmCacheKeys &&
-                         !self->m_filmInsertionOrder.isEmpty()) {
-                    const QString oldest = self->m_filmInsertionOrder.dequeue();
-                    self->m_filmMem.remove(oldest);
-                  }
+                  self->insertFilmstripCache(key, std::move(pixmaps));
                 } else {
                   self->m_failedFilms.insert(key);
+                  self->m_failedFilmAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
                 }
                 self->m_pendingFilms.remove(key);
                 self->m_busy = false;
@@ -458,7 +642,7 @@ void TimelineMediaCache::pump() {
           if (QDir().mkpath(directory)) {
             const QString outputPath =
                 QDir(directory).filePath(key + QStringLiteral(".peaks"));
-            peaks = generateWaveform(job.path, program, outputPath, control);
+            peaks = generateWaveform(job.path, program, outputPath, job.timeoutMs, control);
           }
           if (!self)
             return;
@@ -469,8 +653,10 @@ void TimelineMediaCache::pump() {
                   return;
                 if (!peaks.isEmpty())
                   self->m_waveMem.insert(key, std::move(peaks));
-                else
+                else {
                   self->m_failedWaves.insert(key);
+                  self->m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+                }
                 self->m_pendingWaves.remove(key);
                 self->m_busy = false;
                 if (!self->m_failedWaves.contains(key))

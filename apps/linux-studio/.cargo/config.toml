@@ -1,0 +1,3 @@
+# FFmpeg/Python e2e tests share GPU and subprocess resources; serial avoids hangs.
+[test]
+test-threads = 1

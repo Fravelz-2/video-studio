@@ -2,6 +2,15 @@
 
 use serde_json::Value;
 
+pub fn aspect_dimensions(aspect: &str, height: i32) -> (i32, i32) {
+    let h = if height > 0 { height } else { 1080 };
+    match aspect {
+        "9:16" => (h * 9 / 16, h),
+        "1:1" => (h, h),
+        _ => (h * 16 / 9, h),
+    }
+}
+
 pub fn aspect_scale_vf(aspect: &str, height: i32) -> String {
     let h = if height > 0 { height } else { 1080 };
     match aspect {

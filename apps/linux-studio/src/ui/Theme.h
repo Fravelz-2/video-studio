@@ -1,10 +1,17 @@
 #pragma once
 
+#include <QApplication>
+#include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QHash>
+#include <QProxyStyle>
+#include <QPushButton>
 #include <QString>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QToolButton>
+#include <QWidget>
 
 namespace vs::theme {
 
@@ -91,6 +98,28 @@ inline void polishTabWidget(QTabWidget *tabs) {
   bar->setDrawBase(false);
   bar->setExpanding(false);
   bar->setCursor(Qt::PointingHandCursor);
+}
+
+/// Qt Style Sheets no aplican cursor; polish en creación de widget.
+class ClickableCursorStyle : public QProxyStyle {
+public:
+  explicit ClickableCursorStyle(QStyle *base = nullptr) : QProxyStyle(base) {}
+
+  void polish(QWidget *widget) override {
+    QProxyStyle::polish(widget);
+    if (!widget)
+      return;
+    const bool clickable = qobject_cast<QPushButton *>(widget) || qobject_cast<QToolButton *>(widget) ||
+                           qobject_cast<QCheckBox *>(widget) || qobject_cast<QComboBox *>(widget) ||
+                           qobject_cast<QTabBar *>(widget);
+    if (!clickable)
+      return;
+    widget->setCursor(widget->isEnabled() ? Qt::PointingHandCursor : Qt::ForbiddenCursor);
+  }
+};
+
+inline void installClickableCursors(QApplication &app) {
+  app.setStyle(new ClickableCursorStyle(app.style()));
 }
 
 } // namespace vs::theme

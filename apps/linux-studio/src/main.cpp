@@ -57,6 +57,7 @@ int main(int argc, char *argv[]) {
   qputenv("LC_NUMERIC", QByteArrayLiteral("C"));
 
   QApplication app(argc, argv);
+  vs::theme::installClickableCursors(app);
   QLocale::setDefault(QLocale(QLocale::Spanish, QLocale::Spain));
   QApplication::setApplicationName(QStringLiteral("Video Studio"));
   QApplication::setOrganizationName(QStringLiteral("VideoStudio"));

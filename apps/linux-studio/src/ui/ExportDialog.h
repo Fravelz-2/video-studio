@@ -18,6 +18,7 @@ public:
   void setCaptionsAvailable(bool on);
   void setBusy(bool on);
   void setOutputHint(const QString &path);
+  void setDefaultAspect(const QString &aspect);
 
 signals:
   void exportRequested(int height, const QString &aspect, bool burnCaptions);

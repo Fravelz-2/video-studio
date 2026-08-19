@@ -3,6 +3,11 @@
 use crate::encode;
 use crate::EngineError;
 use std::path::Path;
+use std::time::Duration;
+
+const FFPROBE_TIMEOUT: Duration = Duration::from_secs(15);
+const SILENCE_DETECT_TIMEOUT: Duration = Duration::from_secs(30);
+const SILENCE_CUT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone)]
 pub struct KeepRange {
@@ -11,7 +16,7 @@ pub struct KeepRange {
 }
 
 pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
-    let out = crate::proc::run({
+    let out = crate::proc::run_timed({
         let mut cmd = crate::proc::ffprobe();
         cmd.args([
             "-v",
@@ -23,7 +28,7 @@ pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
             path.to_str().unwrap_or(""),
         ]);
         cmd
-    })?;
+    }, Some(FFPROBE_TIMEOUT))?;
     if !out.status.success() {
         return Err(EngineError::Msg("ffprobe failed".into()));
     }
@@ -31,7 +36,7 @@ pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
 }
 
 pub fn duration_sec(path: &Path) -> Result<f64, EngineError> {
-    let out = crate::proc::run({
+    let out = crate::proc::run_timed({
         let mut cmd = crate::proc::ffprobe();
         cmd.args([
             "-v",
@@ -43,7 +48,7 @@ pub fn duration_sec(path: &Path) -> Result<f64, EngineError> {
             path.to_str().unwrap_or(""),
         ]);
         cmd
-    })?;
+    }, Some(FFPROBE_TIMEOUT))?;
     let s = String::from_utf8_lossy(&out.stdout);
     s.trim()
         .parse::<f64>()
@@ -58,7 +63,7 @@ pub fn detect_keep_ranges(
 ) -> Result<Vec<KeepRange>, EngineError> {
     let min_silence_sec = min_silence_ms as f64 / 1000.0;
     let pad_sec = pad_ms as f64 / 1000.0;
-    let out = crate::proc::run({
+    let out = crate::proc::run_timed({
         let mut cmd = crate::proc::ffmpeg();
         cmd.args([
             "-hide_banner",
@@ -71,7 +76,7 @@ pub fn detect_keep_ranges(
             "-",
         ]);
         cmd
-    })?;
+    }, Some(SILENCE_DETECT_TIMEOUT))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let duration = duration_sec(input)?;
 
@@ -157,7 +162,7 @@ pub fn apply_silence_cut(
     }
     // Simple path: if single full range, remux/copy.
     if keep.len() == 1 && keep[0].start <= 0.05 {
-        let status = crate::proc::run_status({
+        let status = crate::proc::run_status_timed({
             let mut cmd = crate::proc::ffmpeg();
             cmd.args([
                 "-y",
@@ -168,7 +173,7 @@ pub fn apply_silence_cut(
                 output.to_str().unwrap_or(""),
             ]);
             cmd
-        })?;
+        }, SILENCE_CUT_TIMEOUT)?;
         if !status.success() {
             return Err(EngineError::Msg("copy failed".into()));
         }
@@ -187,7 +192,7 @@ pub fn apply_silence_cut(
     }
     filter.push_str(&format!("{concats}concat=n={}:v=0:a=1[aout]", keep.len()));
 
-    let status = crate::proc::run_status({
+    let status = crate::proc::run_status_timed({
         let mut cmd = crate::proc::ffmpeg();
         cmd.args([
             "-y",
@@ -204,7 +209,7 @@ pub fn apply_silence_cut(
             output.to_str().unwrap_or(""),
         ]);
         cmd
-    })?;
+    }, SILENCE_CUT_TIMEOUT)?;
     if !status.success() {
         return Err(EngineError::Msg("silence-cut ffmpeg failed".into()));
     }
@@ -333,14 +338,19 @@ mod tests {
         if !fixture.is_file() {
             return;
         }
-        let keep = detect_keep_ranges(&fixture, -35.0, 200, 50).expect("detect");
-        assert!(!keep.is_empty());
-        let out_dir = std::env::temp_dir().join("studio-silence-golden");
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let out_dir = std::env::temp_dir().join(format!("studio-silence-golden-{stamp}"));
         let _ = std::fs::create_dir_all(&out_dir);
         let out = out_dir.join("cut.m4a");
+        let keep = detect_keep_ranges(&fixture, -35.0, 200, 50).expect("detect");
+        assert!(!keep.is_empty());
         apply_silence_cut(&fixture, &keep, &out).expect("cut");
         assert!(out.is_file());
         let dur = duration_sec(&out).unwrap_or(0.0);
         assert!(dur > 0.0);
+        let _ = std::fs::remove_dir_all(out_dir);
     }
 }

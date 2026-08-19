@@ -22,6 +22,9 @@ int main() {
   expectNear(computeTimelineSpan({45.0, 20.0, 12.0}), 47.0, "furthest clip wins");
   expectNear(computeTimelineSpan({10.0, 29.0}), 31.0, "clip 10s and marker 29s");
   expectNear(computeTimelineSpan({-3.0, 4.0}), 10.0, "negative ends ignored");
+  expectNear(computeTimelineSpan({}, 3.0), 3.0, "custom min 3s empty");
+  expectNear(computeTimelineSpan({5.0}, 3.0), 7.0, "custom min 3s with 5s clip + pad");
+  expectNear(computeTimelineSpan({15.0}, 3.0), 17.0, "custom min below content span");
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

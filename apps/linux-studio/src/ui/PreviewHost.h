@@ -4,6 +4,7 @@
 
 class MpvWidget;
 class CanvasOverlay;
+class AspectGuideOverlay;
 class QLabel;
 
 class PreviewHost : public QWidget {
@@ -15,6 +16,8 @@ public:
   void setEmptyVisible(bool on);
   void setEmptyText(const QString &title, const QString &hint);
   void setGapVisible(bool on);
+  void setPlayerVisible(bool on);
+  void setAspect(const QString &aspect);
 
 protected:
   void resizeEvent(QResizeEvent *event) override;
@@ -22,12 +25,16 @@ protected:
 
 private:
   void syncOverlayGeometry();
+  void syncGapLayer();
 
   MpvWidget *m_preview = nullptr;
+  AspectGuideOverlay *m_aspectGuide = nullptr;
   CanvasOverlay *m_canvas = nullptr;
   QWidget *m_emptyWrap = nullptr;
   QLabel *m_emptyTitle = nullptr;
   QLabel *m_emptyHint = nullptr;
   QWidget *m_gapWrap = nullptr;
   QLabel *m_gapTitle = nullptr;
+  bool m_playerVisible = true;
+  bool m_gapMode = false;
 };

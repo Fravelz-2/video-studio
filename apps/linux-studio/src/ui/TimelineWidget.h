@@ -14,6 +14,7 @@ class QDragEnterEvent;
 class QDragMoveEvent;
 class QDragLeaveEvent;
 class QDropEvent;
+class QMimeData;
 
 struct TimelineTrack {
   int id = 0;
@@ -92,6 +93,12 @@ public:
   double workAreaOut() const { return m_workB; }
   void markWorkIn();
   void markWorkOut();
+  void clearExportRange();
+  void createDefaultWorkArea();
+  void previewWorkArea(double a, double b);
+  void commitWorkArea();
+  double timeAtWidgetX(int x) const;
+  int widgetXForTime(double t) const;
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
   void applyRazor(double seconds, int track);
@@ -106,13 +113,18 @@ public:
   bool playheadInGap(double t, int trackId = 0) const;
   double mappedSourceTime(double t, int trackId = 0) const;
   double concatDuration() const;
-  /// Visible length: ≥10s empty, else furthest clip/marker/work area + pad.
+  /// Visible length: ≥ minSpan when empty, else furthest clip/marker/work area + pad.
   double spanSeconds() const;
+  double minSpanSeconds() const { return m_minSpanSeconds; }
+  void setMinSpanSeconds(double seconds);
   double concatTimeAt(double t) const;
   double nextClipStart(double t, int trackId = 0) const;
   double dropTimeAt(const QPoint &pos) const;
   void ensurePlayheadVisible();
   void setClipThumb(const QString &path, const QPixmap &px);
+  static QString clipDecodePath(const TimelineClip &c);
+  void invalidateMediaForClip(const TimelineClip &c);
+  void refreshVisibleMediaPreviews();
   void trimClipEdges(const QString &id, double newStart, double newDuration);
   void toggleClipEffect(const QString &effect, bool on);
   void setSelectedClipTransition(const QString &effect);
@@ -134,6 +146,9 @@ signals:
   void tracksChanged();
   void markersChanged();
   void addAtPlayheadRequested();
+  void workAreaChanged();
+  void viewChanged();
+  void minSpanChanged();
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -186,6 +201,8 @@ private:
   void showGapContextMenu(const QPoint &globalPos);
   void showMarkerContextMenu(const QPoint &globalPos, int index);
   void requestVisibleFilmstrips();
+  double dropPreviewDuration(const QMimeData *mime) const;
+  static double probeMediaDuration(const QString &path);
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;
@@ -198,6 +215,7 @@ private:
   double m_scroll = 0;
   double m_workA = 0;
   double m_workB = -1;
+  double m_minSpanSeconds = 10.0;
   Tool m_tool = Select;
   bool m_snap = true;
   QString m_dragId;
@@ -214,10 +232,12 @@ private:
   QString m_hoverId;
   double m_snapGuide = -1;
   double m_dropPreviewTime = -1;
+  double m_dropPreviewDuration = 3.0;
   int m_dropPreviewTrack = -1;
   bool m_dragMoved = false;
   QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;
   TimelineMediaCache *m_media = nullptr;
   QHash<QString, QPixmap> m_thumbs;
+  mutable QHash<QString, double> m_dropDurationByAsset;
 };

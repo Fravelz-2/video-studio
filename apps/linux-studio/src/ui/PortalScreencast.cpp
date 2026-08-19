@@ -12,6 +12,41 @@
 
 #include <unistd.h>
 
+namespace {
+static uint nodeIdFromStreamsValue(const QVariant &streamsVar) {
+  const auto parseList = [](const QVariantList &streams) -> uint {
+    for (const QVariant &entry : streams) {
+      if (entry.canConvert<QVariantList>()) {
+        const QVariantList pair = entry.toList();
+        if (!pair.isEmpty()) {
+          bool ok = false;
+          const uint node = pair.at(0).toUInt(&ok);
+          if (ok && node != 0)
+            return node;
+        }
+        continue;
+      }
+      bool ok = false;
+      const uint node = entry.toUInt(&ok);
+      if (ok && node != 0)
+        return node;
+    }
+    return 0;
+  };
+
+  if (streamsVar.canConvert<QVariantList>())
+    return parseList(streamsVar.toList());
+
+  if (streamsVar.canConvert<QDBusArgument>()) {
+    QDBusArgument dbusArg = streamsVar.value<QDBusArgument>();
+    QVariantList streams;
+    dbusArg >> streams;
+    return parseList(streams);
+  }
+  return 0;
+}
+} // namespace
+
 PortalScreencast::PortalScreencast(QObject *parent) : QObject(parent) {}
 
 PortalScreencast::~PortalScreencast() { closeSession(); }
@@ -142,28 +177,7 @@ bool PortalScreencast::start(QString *error) {
   }
 
   const QVariant streamsVar = m_waitResults.value(QStringLiteral("streams"));
-  if (streamsVar.canConvert<QDBusArgument>()) {
-    QDBusArgument arg = streamsVar.value<QDBusArgument>();
-    arg.beginArray();
-    if (!arg.atEnd()) {
-      arg.beginStructure();
-      QVariantMap props;
-      arg >> m_nodeId >> props;
-      arg.endStructure();
-    }
-    arg.endArray();
-  } else {
-    const QVariantList streams = streamsVar.toList();
-    if (!streams.isEmpty()) {
-      const QVariant first = streams.at(0);
-      if (first.canConvert<QVariantList>()) {
-        const QVariantList pair = first.toList();
-        if (!pair.isEmpty())
-          m_nodeId = pair.at(0).toUInt();
-      } else
-        m_nodeId = first.toUInt();
-    }
-  }
+  m_nodeId = nodeIdFromStreamsValue(streamsVar);
   if (m_nodeId == 0) {
     if (error)
       *error = QStringLiteral("El portal no dio ninguna pista de vídeo.");

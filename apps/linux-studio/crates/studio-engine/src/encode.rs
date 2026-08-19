@@ -16,10 +16,13 @@ pub fn detect_hw_encoder() -> String {
 
 fn detect_hw_encoder_uncached() -> String {
     let ffmpeg = std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into());
-    let out = Command::new(&ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output();
-    let Ok(out) = out else {
+    let mut enc_cmd = Command::new(&ffmpeg);
+    enc_cmd.args(["-hide_banner", "-encoders"]);
+    let out = crate::proc::command_output_with_timeout(enc_cmd, std::time::Duration::from_secs(8));
+    let Some(out) = out else {
+        return "libx264".into();
+    };
+    if !out.status.success() {
         return "libx264".into();
     };
     let text = String::from_utf8_lossy(&out.stdout);

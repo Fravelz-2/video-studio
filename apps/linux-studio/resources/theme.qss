@@ -343,8 +343,53 @@ QWidget#TransportBar {
   background: {{elevated}};
   border-top: 1px solid {{border}};
 }
+QWidget#PreviewModeSwitch {
+  background: #16161b;
+  border: 1px solid {{border}};
+  border-radius: 8px;
+  padding: 0;
+}
+QToolButton#PreviewModeButton {
+  background: transparent;
+  border: none;
+  color: {{muted}};
+  padding: 6px 14px;
+  min-height: 18px;
+  font-weight: 500;
+}
+QToolButton#PreviewModeButton[segment="left"] {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+QToolButton#PreviewModeButton[segment="right"] {
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+QToolButton#PreviewModeButton:hover {
+  background: #25252b;
+  color: {{fg}};
+}
+QToolButton#PreviewModeButton:checked {
+  background: {{accent}};
+  color: {{fg}};
+  font-weight: 600;
+}
 QWidget#PreviewWell {
   background: {{bg}};
+}
+QWidget#CapturePreviewFrame {
+  background: #0a0a0c;
+  border: 1px solid {{border}};
+  border-radius: 8px;
+}
+QVideoWidget#CaptureCamOverlay {
+  background: #000;
+  border: 2px solid {{accent}};
+  border-radius: 6px;
 }
 QPushButton#LinkButton {
   background: transparent;
@@ -405,4 +450,8 @@ QDoubleSpinBox:focus, QPlainTextEdit:focus, QSlider:focus, QCheckBox:focus,
 QListWidget:focus, QTabBar::tab:focus {
   outline: 2px solid {{accent}};
   outline-offset: 2px;
+}
+QMessageBox QPushButton:focus,
+QMessageBox QToolButton:focus {
+  outline: none;
 }

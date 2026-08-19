@@ -54,7 +54,7 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   newLay->addWidget(new QLabel(QStringLiteral("Nombre"), newTab));
   newLay->addWidget(m_name);
   newLay->addWidget(new QLabel(
-      QStringLiteral("El proyecto se crea en 1080p. El aspecto se elige al exportar."), newTab));
+      QStringLiteral("El proyecto se crea en 1080p. La proporción se configura en Ver → Proporción o en la barra de reproducción."), newTab));
   m_tabs->addTab(newTab, QStringLiteral("Nuevo"));
 
   lay->addWidget(m_tabs, 1);

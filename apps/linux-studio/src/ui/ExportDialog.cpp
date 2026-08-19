@@ -102,6 +102,14 @@ void ExportDialog::setOutputHint(const QString &path) {
                                       : QStringLiteral("Salida: %1").arg(path));
 }
 
+void ExportDialog::setDefaultAspect(const QString &aspect) {
+  if (!m_aspect)
+    return;
+  const int idx = m_aspect->findData(aspect);
+  if (idx >= 0)
+    m_aspect->setCurrentIndex(idx);
+}
+
 int ExportDialog::heightPx() const { return m_res->currentData().toInt(); }
 
 QString ExportDialog::aspect() const { return m_aspect->currentData().toString(); }

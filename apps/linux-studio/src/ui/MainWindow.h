@@ -15,12 +15,14 @@ class QStackedWidget;
 class QSplitter;
 class QPushButton;
 class QAction;
+class QActionGroup;
 class QWidget;
 class QMenu;
 class QToolButton;
 class MpvWidget;
 class AutomatePanel;
 class TimelineWidget;
+class TimelineRangeStrip;
 class CanvasOverlay;
 class InspectorPanel;
 class StudioSidePanels;
@@ -54,6 +56,8 @@ private slots:
   void onDuration(double s);
   void onTimelinePlayhead(double s);
   void onExport();
+  void onExportClip();
+  void updateExportRangeLabel();
   void onProjects();
   void onNewProject();
   void onOpenProject();
@@ -121,6 +125,15 @@ private:
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
   void bindPreviewController();
+  bool isEmptySequencePreview() const;
+  bool usesTimelineClockPlayback() const;
+  void updateEmptySequenceTransport();
+  void stopGapTimer();
+  void stopEmptySequencePlayback();
+  void tickEmptySequence();
+  void runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
+                         const QString &doneNotice);
+  void setProjectAspect(const QString &aspect, bool markDirty = true);
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
@@ -137,6 +150,9 @@ private:
   QLabel *m_timeLabel = nullptr;
   IconButton *m_playBtn = nullptr;
   QTimer *m_proxyTimer = nullptr;
+  QTimer *m_emptySeqTimer = nullptr;
+  bool m_emptySeqPlaying = false;
+  bool m_sequencePlaying = false;
   AutomatePanel *m_automate = nullptr;
   TimelineWidget *m_timeline = nullptr;
   InspectorPanel *m_inspector = nullptr;
@@ -151,6 +167,7 @@ private:
   QAction *m_actCatalog = nullptr;
   QAction *m_actInspectorPanel = nullptr;
   QAction *m_actTimeline = nullptr;
+  QActionGroup *m_aspectGroup = nullptr;
   QAction *m_actUndo = nullptr;
   QAction *m_actRedo = nullptr;
   QVector<RailButton *> m_railButtons;
@@ -159,6 +176,11 @@ private:
   IconButton *m_toolSnap = nullptr;
   IconButton *m_toolMarker = nullptr;
   QToolButton *m_markerGo = nullptr;
+  TimelineRangeStrip *m_rangeStrip = nullptr;
+  QPushButton *m_createRangeBtn = nullptr;
+  QPushButton *m_exportClipBtn = nullptr;
+  QPushButton *m_clearRangeBtn = nullptr;
+  class QDoubleSpinBox *m_minSpanSpin = nullptr;
   QString m_jobStatusText;
   bool m_scrubbing = false;
   QString m_previewPath;
@@ -169,15 +191,18 @@ private:
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
   bool m_followingTimeline = false;
+  bool m_previewSequenceMode = false;
   QString m_captionsJobId;
   QString m_captionsPreset;
   QStringList m_pendingDurationIds;
   double m_lookBrightness = 0.0;
   double m_lookContrast = 1.0;
   double m_lookSaturation = 1.0;
+  QString m_projectAspect = QStringLiteral("16:9");
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
   bool m_updatingPlayheadFromPreview = false;
+  int m_lastProxyPendingCount = -1;
   PreviewController m_previewCtl;
 };

@@ -6,8 +6,10 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QSlider>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionSlider>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
@@ -106,6 +108,31 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_speed->setFixedWidth(72);
   m_speed->setAccessibleName(QStringLiteral("Velocidad"));
   m_speed->setCursor(Qt::PointingHandCursor);
+  m_aspect = new QComboBox(this);
+  m_aspect->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
+  m_aspect->addItem(QStringLiteral("9:16"), QStringLiteral("9:16"));
+  m_aspect->addItem(QStringLiteral("1:1"), QStringLiteral("1:1"));
+  m_aspect->setFixedWidth(68);
+  m_aspect->setToolTip(QStringLiteral("Proporción del vídeo (marco de exportación)"));
+  m_aspect->setAccessibleName(QStringLiteral("Proporción del vídeo"));
+  m_aspect->setCursor(Qt::PointingHandCursor);
+  m_modeSequence = new QToolButton(this);
+  m_modeSequence->setObjectName(QStringLiteral("PreviewModeButton"));
+  m_modeSequence->setProperty("segment", QStringLiteral("left"));
+  m_modeSequence->setText(QStringLiteral("Secuencia"));
+  m_modeSequence->setCheckable(true);
+  m_modeSequence->setChecked(true);
+  m_modeSequence->setCursor(Qt::PointingHandCursor);
+  m_modeSequence->setToolTip(QStringLiteral("Seguir el clip bajo el cabezal"));
+  m_modeMedia = new QToolButton(this);
+  m_modeMedia->setObjectName(QStringLiteral("PreviewModeButton"));
+  m_modeMedia->setProperty("segment", QStringLiteral("right"));
+  m_modeMedia->setText(QStringLiteral("Medio"));
+  m_modeMedia->setCheckable(true);
+  m_modeMedia->setCursor(Qt::PointingHandCursor);
+  m_modeMedia->setToolTip(QStringLiteral("Ver el medio seleccionado en biblioteca"));
+  m_modeSequence->setAutoExclusive(true);
+  m_modeMedia->setAutoExclusive(true);
   row->addWidget(m_play);
   row->addWidget(back);
   row->addWidget(fwd);
@@ -114,6 +141,15 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   row->addWidget(m_cutLabel);
   row->addWidget(m_badge);
   row->addStretch();
+  auto *modeWrap = new QWidget(this);
+  modeWrap->setObjectName(QStringLiteral("PreviewModeSwitch"));
+  auto *modeLay = new QHBoxLayout(modeWrap);
+  modeLay->setContentsMargins(0, 0, 0, 0);
+  modeLay->setSpacing(0);
+  modeLay->addWidget(m_modeSequence);
+  modeLay->addWidget(m_modeMedia);
+  row->addWidget(modeWrap);
+  row->addWidget(m_aspect);
   row->addWidget(m_speed);
   root->addWidget(m_scrub);
   root->addLayout(row);
@@ -125,6 +161,19 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   connect(back, &QToolButton::clicked, this, &TransportBar::skipBackClicked);
   connect(fwd, &QToolButton::clicked, this, &TransportBar::skipForwardClicked);
   connect(m_loop, &QToolButton::toggled, this, &TransportBar::loopToggled);
+  connect(m_modeSequence, &QToolButton::toggled, this, [this](bool on) {
+    if (on)
+      emit previewModeSequenceToggled(true);
+  });
+  connect(m_modeMedia, &QToolButton::toggled, this, [this](bool on) {
+    if (on)
+      emit previewModeSequenceToggled(false);
+  });
+  connect(m_aspect, &QComboBox::currentIndexChanged, this, [this](int idx) {
+    if (idx < 0)
+      return;
+    emit aspectChanged(m_aspect->currentData().toString());
+  });
 }
 
 void TransportBar::setFileCaption(const QString &name) {
@@ -132,6 +181,10 @@ void TransportBar::setFileCaption(const QString &name) {
     return;
   if (name.isEmpty()) {
     m_fileCaption->clear();
+    return;
+  }
+  if (name == QLatin1String("__sequence__")) {
+    m_fileCaption->setText(QStringLiteral("Viendo la secuencia"));
     return;
   }
   m_fileCaption->setText(QStringLiteral("Viendo %1, no la secuencia").arg(name));
@@ -150,4 +203,23 @@ void TransportBar::setCutClock(const QString &text) {
 void TransportBar::setProxyBadge(const QString &text) {
   if (m_badge)
     m_badge->setText(text);
+}
+
+void TransportBar::setPreviewModeSequence(bool on) {
+  if (!m_modeSequence || !m_modeMedia)
+    return;
+  const QSignalBlocker blockSeq(m_modeSequence);
+  const QSignalBlocker blockMed(m_modeMedia);
+  m_modeSequence->setChecked(on);
+  m_modeMedia->setChecked(!on);
+}
+
+void TransportBar::setAspect(const QString &aspect) {
+  if (!m_aspect)
+    return;
+  const int idx = m_aspect->findData(aspect);
+  if (idx < 0)
+    return;
+  const QSignalBlocker block(m_aspect);
+  m_aspect->setCurrentIndex(idx);
 }

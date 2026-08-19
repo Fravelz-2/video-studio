@@ -22,8 +22,10 @@ public:
 
   void requestFilmstrip(const QString &path, double sourceIn, double duration, int tileCount);
   void requestWaveform(const QString &path);
-  QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;
-  QVector<qint8> waveformPeaks(const QString &path) const;
+  QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration);
+  QVector<qint8> waveformPeaks(const QString &path);
+  void invalidatePath(const QString &path);
+  void invalidateFilmstrip(const QString &path, double sourceIn, double duration);
 
 signals:
   void mediaReady();
@@ -38,6 +40,7 @@ private:
 
   struct WaveJob {
     QString path;
+    qint64 timeoutMs = 15000;
   };
 
   static QString ffmpegBin();
@@ -45,6 +48,10 @@ private:
   static QString pathKey(const QString &path);
   static QString filmBaseKey(const QString &path, double sourceIn, double duration);
   static QString filmKey(const QString &path, double sourceIn, double duration, int tileCount);
+  bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration, int tileCount);
+  bool tryLoadWaveformFromDisk(const QString &path);
+  void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
+  static qint64 probeDurationMs(const QString &path);
   void pump();
 
   QThread m_thread;
@@ -56,6 +63,8 @@ private:
   QSet<QString> m_pendingWaves;
   QSet<QString> m_failedFilms;
   QSet<QString> m_failedWaves;
+  QHash<QString, qint64> m_failedFilmAtMs;
+  QHash<QString, qint64> m_failedWaveAtMs;
   QHash<QString, QVector<QPixmap>> m_filmMem;
   QQueue<QString> m_filmInsertionOrder;
   QHash<QString, int> m_lastFilmTileCount;

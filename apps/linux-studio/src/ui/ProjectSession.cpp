@@ -74,6 +74,8 @@ QString encode(const ProjectDocument &doc) {
   look.insert(QStringLiteral("saturation"), doc.look.saturation);
   QJsonObject composition;
   composition.insert(QStringLiteral("look"), look);
+  if (!doc.aspect.isEmpty() && doc.aspect != QLatin1String("16:9"))
+    composition.insert(QStringLiteral("aspect"), doc.aspect);
   QJsonObject root;
   root.insert(QStringLiteral("clips"), clips);
   root.insert(QStringLiteral("tracks"), trackArr);
@@ -83,6 +85,11 @@ QString encode(const ProjectDocument &doc) {
   root.insert(QStringLiteral("mix"), mix);
   root.insert(QStringLiteral("composition"), composition);
   root.insert(QStringLiteral("ui"), doc.ui);
+  {
+    QJsonObject ts;
+    ts.insert(QStringLiteral("minSpanSeconds"), doc.minSpanSeconds);
+    root.insert(QStringLiteral("timelineSettings"), ts);
+  }
   if (doc.workOut > doc.workIn) {
     QJsonObject wa;
     wa.insert(QStringLiteral("in"), doc.workIn);
@@ -140,14 +147,15 @@ ProjectDocument decode(const QString &json) {
       c.effects.append(ev.toString());
     doc.clips.push_back(c);
   }
-  const QJsonObject look =
-      root.value(QStringLiteral("composition")).toObject().value(QStringLiteral("look")).toObject();
+  const QJsonObject composition = root.value(QStringLiteral("composition")).toObject();
+  const QJsonObject look = composition.value(QStringLiteral("look")).toObject();
   if (!look.isEmpty()) {
     doc.hasLook = true;
     doc.look.brightness = look.value(QStringLiteral("brightness")).toDouble(0.0);
     doc.look.contrast = look.value(QStringLiteral("contrast")).toDouble(1.0);
     doc.look.saturation = look.value(QStringLiteral("saturation")).toDouble(1.0);
   }
+  doc.aspect = composition.value(QStringLiteral("aspect")).toString(QStringLiteral("16:9"));
   for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
     const QJsonObject o = v.toObject();
     CanvasElement el;
@@ -168,6 +176,9 @@ ProjectDocument decode(const QString &json) {
     doc.workOut = wa.value(QStringLiteral("out")).toDouble(-1.0);
   }
   doc.ui = root.value(QStringLiteral("ui")).toObject();
+  const QJsonObject ts = root.value(QStringLiteral("timelineSettings")).toObject();
+  if (!ts.isEmpty())
+    doc.minSpanSeconds = ts.value(QStringLiteral("minSpanSeconds")).toDouble(10.0);
   return doc;
 }
 

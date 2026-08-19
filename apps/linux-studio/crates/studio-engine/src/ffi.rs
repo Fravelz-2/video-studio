@@ -226,6 +226,40 @@ pub extern "C" fn studio_engine_scrub_path(asset_id: *const c_char) -> *mut c_ch
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_generate_asset_thumb(asset_id: *const c_char) -> *mut c_char {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| {
+        Ok(eng
+            .generate_asset_thumb_for_id(id)?
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_delete_asset(asset_id: *const c_char) -> i32 {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return 1;
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| {
+        eng.delete_asset(id)?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
     proxy_pending_count()
 }

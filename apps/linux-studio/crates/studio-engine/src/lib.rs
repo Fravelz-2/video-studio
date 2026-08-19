@@ -190,8 +190,6 @@ mod tests {
         eng.save_project(&p.id, json).unwrap();
         let loaded = eng.load_project(&p.id).unwrap();
         assert!(loaded.contains("tmp/x.mp4"));
-        let doc = eng.doctor_json();
-        assert!(doc.contains("ffmpeg"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

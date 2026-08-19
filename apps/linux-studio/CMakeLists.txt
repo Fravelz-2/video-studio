@@ -36,7 +36,7 @@ add_custom_command(
 )
 add_custom_target(studio_engine_rust DEPENDS "${STUDIO_ENGINE_SO}")
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus Multimedia MultimediaWidgets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
 
@@ -73,6 +73,9 @@ add_executable(video-studio
   src/ui/SectionFrame.h
   src/ui/JobCardWidget.cpp
   src/ui/JobCardWidget.h
+  src/ui/AspectGuideOverlay.cpp
+  src/ui/AspectGuideOverlay.h
+  src/ui/AspectRatio.h
   src/ui/PreviewHost.cpp
   src/ui/PreviewHost.h
   src/ui/TransportBar.cpp
@@ -89,6 +92,8 @@ add_executable(video-studio
   src/ui/TimelineMediaCache.h
   src/ui/TimelineWidget.cpp
   src/ui/TimelineWidget.h
+  src/ui/TimelineRangeStrip.cpp
+  src/ui/TimelineRangeStrip.h
   src/ui/CanvasOverlay.cpp
   src/ui/CanvasOverlay.h
   src/ui/InspectorPanel.cpp
@@ -99,6 +104,8 @@ add_executable(video-studio
   src/ui/MotionPanel.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
+  src/ui/CapturePreviewFrame.cpp
+  src/ui/CapturePreviewFrame.h
   src/ui/CaptureBackend.cpp
   src/ui/CaptureBackend.h
   src/ui/PortalScreencast.cpp
@@ -126,6 +133,8 @@ target_link_libraries(video-studio PRIVATE
   Qt6::Svg
   Qt6::SvgWidgets
   Qt6::DBus
+  Qt6::Multimedia
+  Qt6::MultimediaWidgets
   ${MPV_LIBRARIES}
   "${STUDIO_ENGINE_SO}"
   dl

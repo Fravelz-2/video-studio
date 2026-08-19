@@ -213,6 +213,13 @@ impl StudioDb {
         Ok(rows.next().transpose()?)
     }
 
+    pub fn delete_asset(&self, id: &str) -> Result<bool, DbError> {
+        let n = self
+            .conn
+            .execute("DELETE FROM assets WHERE id = ?1", params![id])?;
+        Ok(n > 0)
+    }
+
     pub fn project_name(&self, id: &str) -> Result<Option<String>, DbError> {
         let mut stmt = self
             .conn

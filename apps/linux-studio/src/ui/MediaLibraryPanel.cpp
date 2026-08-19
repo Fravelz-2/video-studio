@@ -9,6 +9,7 @@
 #include "engine/EngineBridge.h"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QCursor>
 #include <QDrag>
 #include <QDragEnterEvent>
@@ -25,6 +26,8 @@
 #include <QListView>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QSignalBlocker>
@@ -140,6 +143,7 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   m_assets->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
   m_assets->setDragEnabled(true);
   m_assets->setDragDropMode(QAbstractItemView::DragOnly);
+  m_assets->setContextMenuPolicy(Qt::CustomContextMenu);
   projectLay->addWidget(m_assets, 1);
 
   m_dropZone = new DropZoneWidget(m_projectPage);
@@ -164,6 +168,13 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
           &MediaLibraryPanel::onAssetSelectionChanged);
   connect(m_assets, &QListWidget::itemDoubleClicked, this,
           &MediaLibraryPanel::onAssetDoubleClicked);
+  connect(m_assets, &QWidget::customContextMenuRequested, this,
+          &MediaLibraryPanel::onAssetContextMenuRequested);
+  auto *deleteAction = new QAction(QStringLiteral("Borrar medio"), this);
+  deleteAction->setShortcut(QKeySequence::Delete);
+  deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+  connect(deleteAction, &QAction::triggered, this, &MediaLibraryPanel::onDeleteCurrentAssetRequested);
+  m_assets->addAction(deleteAction);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
     switchToProjectTab();
@@ -353,6 +364,42 @@ void MediaLibraryPanel::onAssetDoubleClicked(QListWidgetItem *item) {
   if (!item)
     return;
   emit assetDoubleClicked(item->data(Qt::UserRole).toString());
+}
+
+void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
+  QListWidgetItem *item = m_assets->itemAt(pos);
+  if (!item)
+    return;
+  m_assets->setCurrentItem(item);
+  QMenu menu(this);
+  QAction *del = menu.addAction(QStringLiteral("Borrar medio"));
+  del->setShortcut(QKeySequence::Delete);
+  del->setToolTip(QStringLiteral("Eliminar del proyecto"));
+  const QAction *picked = menu.exec(m_assets->viewport()->mapToGlobal(pos));
+  if (picked == del)
+    onDeleteCurrentAssetRequested();
+}
+
+void MediaLibraryPanel::onDeleteCurrentAssetRequested() {
+  const QString id = currentAssetId();
+  if (id.isEmpty())
+    return;
+  const QString name = assetName(id);
+  const int answer = QMessageBox::question(
+      this, QStringLiteral("Borrar medio"),
+      QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(name),
+      QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  if (answer != QMessageBox::Yes)
+    return;
+  if (!EngineBridge::deleteAsset(id)) {
+    QMessageBox::warning(this, QStringLiteral("Borrar medio"),
+                         QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
+    return;
+  }
+  refreshAssets();
+  const QString next = currentAssetId();
+  if (!next.isEmpty())
+    emit assetSelected(next);
 }
 
 void MediaLibraryPanel::dragEnterEvent(QDragEnterEvent *event) {

@@ -22,8 +22,10 @@ struct ProjectDocument {
   double voiceMix = 100.0;
   double workIn = 0;
   double workOut = -1;
+  double minSpanSeconds = 10.0;
   ProjectLook look;
   bool hasLook = false;
+  QString aspect = QStringLiteral("16:9");
   QJsonObject ui;
 };
 

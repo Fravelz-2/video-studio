@@ -3,6 +3,7 @@
 
 #include <QOpenGLContext>
 #include <QMetaObject>
+#include <QTimer>
 #include <QtMath>
 #include <cstring>
 
@@ -103,7 +104,12 @@ void MpvWidget::handleMpvEvents() {
     if (event->event_id == MPV_EVENT_NONE)
       break;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
-      setPaused(true);
+      if (m_liveFollow) {
+        setVolume(0);
+        setPaused(false);
+      } else {
+        setPaused(true);
+      }
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       auto *prop = static_cast<mpv_event_property *>(event->data);
       if (prop->format == MPV_FORMAT_DOUBLE) {
@@ -129,6 +135,7 @@ void MpvWidget::handleMpvEvents() {
 void MpvWidget::loadFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
+  stopLiveFollow();
   const bool proxy = path.contains(QLatin1String("/proxies/"));
   mpv_set_property_string(m_mpv, "hr-seek", proxy ? "yes" : "no");
   const QByteArray utf8 = path.toUtf8();
@@ -136,13 +143,65 @@ void MpvWidget::loadFile(const QString &path) {
   mpv_command_async(m_mpv, 0, cmd);
 }
 
+void MpvWidget::loadGrowingFile(const QString &path) {
+  if (!m_mpv || path.isEmpty())
+    return;
+  m_liveFollow = true;
+  mpv_set_property_string(m_mpv, "cache", "no");
+  mpv_set_property_string(m_mpv, "demuxer-max-bytes", "262144");
+  mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "0");
+  mpv_set_property_string(m_mpv, "hr-seek", "no");
+  setVolume(0);
+  const QByteArray utf8 = path.toUtf8();
+  const char *cmd[] = {"loadfile", utf8.constData(), "replace", nullptr};
+  mpv_command_async(m_mpv, 0, cmd);
+  if (!m_liveTimer) {
+    m_liveTimer = new QTimer(this);
+    m_liveTimer->setInterval(350);
+    connect(m_liveTimer, &QTimer::timeout, this, &MpvWidget::tickLiveFollow);
+  }
+  m_liveTimer->start();
+}
+
+void MpvWidget::stopLiveFollow() {
+  m_liveFollow = false;
+  if (m_liveTimer)
+    m_liveTimer->stop();
+  if (!m_mpv)
+    return;
+  mpv_set_property_string(m_mpv, "cache", "auto");
+  mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "1");
+}
+
+void MpvWidget::tickLiveFollow() {
+  if (!m_mpv || !m_liveFollow)
+    return;
+  double dur = 0;
+  if (mpv_get_property(m_mpv, "duration", MPV_FORMAT_DOUBLE, &dur) < 0 || dur < 0.2)
+    return;
+  const double target = qMax(0.0, dur - 0.12);
+  if (target > m_position + 0.05 || m_position > dur)
+    seek(target);
+}
+
 void MpvWidget::stopPlayback() {
   if (!m_mpv)
     return;
+  stopLiveFollow();
   const char *cmd[] = {"stop", nullptr};
   mpv_command_async(m_mpv, 0, cmd);
   m_duration = 0;
   m_position = 0;
+  clearFrame();
+}
+
+void MpvWidget::clearFrame() {
+  makeCurrent();
+  const QColor bg = vs::theme::background();
+  glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  doneCurrent();
+  update();
 }
 
 void MpvWidget::seek(double seconds) {

@@ -51,6 +51,16 @@ QString EngineBridge::scrubPath(const QString &assetId) {
   return takeCString(studio_engine_scrub_path(utf8.constData()));
 }
 
+QString EngineBridge::generateAssetThumb(const QString &assetId) {
+  const QByteArray utf8 = assetId.toUtf8();
+  return takeCString(studio_engine_generate_asset_thumb(utf8.constData()));
+}
+
+bool EngineBridge::deleteAsset(const QString &assetId) {
+  const QByteArray utf8 = assetId.toUtf8();
+  return studio_engine_delete_asset(utf8.constData()) == 0;
+}
+
 int EngineBridge::proxyPendingCount() { return studio_engine_proxy_pending_count(); }
 
 QString EngineBridge::proxyPendingJson() {
