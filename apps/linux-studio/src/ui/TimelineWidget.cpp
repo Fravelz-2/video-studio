@@ -1151,7 +1151,31 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int h = vs::theme::clipBodyH;
     const bool selected = c.id == m_selectedId;
     const QString ty = trackType(c.track);
+    if (ty != QLatin1String("video"))
+      m_media->requestWaveform(c.path);
     p.fillRect(x, y, w, h, clipColor(ty));
+    if (ty != QLatin1String("video") && w > 8) {
+      const QVector<qint8> pk = m_media->waveformPeaks(c.path);
+      if (pk.size() >= 4) {
+        const int pairs = pk.size() / 2;
+        const double mediaDur = c.mediaDuration > 0.05 ? c.mediaDuration : c.duration;
+        const int i0 = qBound(0, int(c.sourceIn / mediaDur * pairs), pairs - 1);
+        const int i1 =
+            qBound(i0 + 1, int((c.sourceIn + c.duration) / mediaDur * pairs), pairs);
+        p.setPen(QPen(vs::theme::audio(), 1));
+        const int mid = y + h / 2;
+        const int amp = qMax(2, h / 2 - 4);
+        for (int xpx = x + 1; xpx < x + w - 1; ++xpx) {
+          const double u = double(xpx - x) / double(w);
+          const int idx = i0 + int(u * (i1 - i0));
+          const int lo = pk[idx * 2];
+          const int hi = pk[idx * 2 + 1];
+          const int y0 = mid - hi * amp / 127;
+          const int y1 = mid - lo * amp / 127;
+          p.drawLine(xpx, y0, xpx, y1);
+        }
+      }
+    }
     if (ty == QLatin1String("video") && w > 24) {
       const QVector<QPixmap> tiles = m_media->filmstrip(c.path, c.sourceIn, c.duration);
       if (!tiles.isEmpty()) {
