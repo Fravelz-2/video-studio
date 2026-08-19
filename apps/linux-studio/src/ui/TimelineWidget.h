@@ -5,6 +5,8 @@
 #include <QPixmap>
 #include <QHash>
 
+#include "ui/TimelineLane.h"
+
 class QScrollBar;
 
 class QDragEnterEvent;
@@ -57,6 +59,7 @@ public:
   void setClips(const QVector<TimelineClip> &clips);
   void setTracks(const QVector<TimelineTrack> &tracks);
   void addTrack(const QString &type);
+  void applyLaneResolve(const QString &clipId, int preferredTrack, double start);
   bool removeTrack(int trackId);
   QString trackType(int trackId) const;
   bool isVideoTrack(int trackId) const;
@@ -151,6 +154,9 @@ private:
   enum class HitTarget { None, Body, LeftEdge, RightEdge };
   enum class DragMode { None, Playhead, ClipMove, TrimLeft, TrimRight };
 
+  void addTrackInternal(const QString &type, bool undo);
+  QVector<TimelineInterval> intervalsExcept(const QString &id) const;
+  QVector<TimelineTrackRef> trackRefs() const;
   void pushUndo();
   TimelineEditSnapshot snapshot() const;
   void applySnapshot(const TimelineEditSnapshot &snap);

@@ -1497,6 +1497,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
     c.track = destVideo ? 2 : dest;
     if (m_timeline->isVideoTrack(c.track))
       c.track = 2;
+    dest = c.track;
     clips.push_back(c);
   } else if (linkAv) {
     TimelineClip audio;
@@ -1517,6 +1518,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
     clips.push_back(c);
   }
   m_timeline->setClips(clips);
+  m_timeline->applyLaneResolve(c.id, dest, c.start);
   applyClipThumb(previewPath);
   m_pendingDurationIds.clear();
   if (placeholderDur) {

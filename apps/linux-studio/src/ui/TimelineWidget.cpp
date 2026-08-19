@@ -110,11 +110,16 @@ bool TimelineWidget::isVideoTrack(int trackId) const {
 }
 
 void TimelineWidget::addTrack(const QString &type) {
+  addTrackInternal(type, true);
+}
+
+void TimelineWidget::addTrackInternal(const QString &type, bool undo) {
   if (type != QLatin1String("video") && type != QLatin1String("audio"))
     return;
   if (trackCountOfType(type) >= kMaxTracksPerType)
     return;
-  pushUndo();
+  if (undo)
+    pushUndo();
   TimelineTrack t;
   t.id = nextTrackId();
   t.type = type;
@@ -122,6 +127,56 @@ void TimelineWidget::addTrack(const QString &type) {
   next.push_back(t);
   setTracks(next);
   emit tracksChanged();
+}
+
+QVector<TimelineInterval> TimelineWidget::intervalsExcept(const QString &id) const {
+  QVector<TimelineInterval> out;
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == id)
+      continue;
+    out.push_back({c.id, c.track, c.start, c.duration});
+  }
+  return out;
+}
+
+QVector<TimelineTrackRef> TimelineWidget::trackRefs() const {
+  QVector<TimelineTrackRef> out;
+  for (const TimelineTrack &t : m_tracks)
+    out.push_back({t.id, t.type});
+  return out;
+}
+
+void TimelineWidget::applyLaneResolve(const QString &clipId, int preferredTrack, double start) {
+  TimelineClip *clip = nullptr;
+  for (TimelineClip &c : m_clips) {
+    if (c.id == clipId)
+      clip = &c;
+  }
+  if (!clip)
+    return;
+  const QString ty = trackType(preferredTrack >= 0 ? preferredTrack : clip->track);
+  TimelineInterval incoming{clip->id, clip->track, start, clip->duration};
+  const LaneResolve r = resolveLane(incoming, intervalsExcept(clip->id), trackRefs(), ty,
+                                    preferredTrack >= 0 ? preferredTrack : clip->track,
+                                    kMaxTracksPerType, nextTrackId());
+  if (r.createdTrack)
+    addTrackInternal(ty, false);
+  clip->track = r.trackId;
+  clip->start = r.start;
+  if (clip->linkedId.isEmpty())
+    return;
+  for (TimelineClip &o : m_clips) {
+    if (o.id != clip->linkedId)
+      continue;
+    TimelineInterval ain{o.id, o.track, r.start, o.duration};
+    const LaneResolve ar = resolveLane(ain, intervalsExcept(o.id), trackRefs(), trackType(o.track),
+                                       o.track, kMaxTracksPerType, nextTrackId());
+    if (ar.createdTrack)
+      addTrackInternal(trackType(o.track), false);
+    o.track = ar.trackId;
+    o.start = ar.start;
+    break;
+  }
 }
 
 bool TimelineWidget::removeTrack(int trackId) {
@@ -1375,6 +1430,29 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
   const bool emitClips = m_dragMoved && (m_dragMode == DragMode::ClipMove ||
                                          m_dragMode == DragMode::TrimLeft ||
                                          m_dragMode == DragMode::TrimRight);
+  if (m_dragMode == DragMode::ClipMove && !m_dragId.isEmpty()) {
+    int preferred = -1;
+    double start = 0;
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == m_dragId) {
+        preferred = c.track;
+        start = c.start;
+        break;
+      }
+    }
+    applyLaneResolve(m_dragId, preferred, start);
+  }
+  if (emitClips &&
+      (m_dragMode == DragMode::TrimLeft || m_dragMode == DragMode::TrimRight)) {
+    for (TimelineClip &c : m_clips) {
+      if (c.id != m_dragId && (m_trimLinkedId.isEmpty() || c.id != m_trimLinkedId))
+        continue;
+      TimelineInterval iv{c.id, c.track, c.start, c.duration};
+      clampTrimToNeighbors(&iv, intervalsExcept(c.id));
+      c.start = iv.start;
+      c.duration = iv.duration;
+    }
+  }
   m_dragMode = DragMode::None;
   m_dragId.clear();
   m_snapGuide = -1;
