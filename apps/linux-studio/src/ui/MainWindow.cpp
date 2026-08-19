@@ -1473,6 +1473,9 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   int dest = trackId;
   if (dest < 0)
     dest = isAudioFile ? 2 : 0;
+  // Si es video pero se soltó en una pista de audio, redirigir a la pista de video
+  if (!isAudioFile && dest >= 0 && !m_timeline->isVideoTrack(dest))
+    dest = 0;
   if (m_timeline->trackLocked(dest)) {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Pista bloqueada"));
@@ -1519,6 +1522,8 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   }
   m_timeline->setClips(clips);
   m_timeline->applyLaneResolve(c.id, dest, c.start);
+  if (linkAv)
+    m_timeline->applyLaneResolve(audId, 2, c.start);
   applyClipThumb(previewPath);
   m_pendingDurationIds.clear();
   if (placeholderDur) {

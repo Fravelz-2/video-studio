@@ -1237,6 +1237,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int x = qMax(labelW, timeToX(m_dropPreviewTime));
     const int xEnd = timeToX(m_dropPreviewTime + dur);
     const int w = qMax(28, xEnd - x);
+    const bool dropTrackOccupied = m_dropPreviewTrack >= 0 &&
+                                   clipAtTime(m_dropPreviewTime, m_dropPreviewTrack) != nullptr;
     for (int row = 0; row < tracks; ++row) {
       const int trackId = m_tracks[row].id;
       if (m_dropPreviewTrack >= 0 && trackId != m_dropPreviewTrack)
@@ -1246,11 +1248,11 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       QColor fill = clipColor(m_tracks[row].type);
       fill.setAlpha(90);
       p.setBrush(fill);
-      p.setPen(QPen(vs::theme::accent(), 2, Qt::DashLine));
+      p.setPen(QPen(dropTrackOccupied ? vs::theme::audio() : vs::theme::accent(), 2, Qt::DashLine));
       p.drawRoundedRect(x, y, w, h, 4, 4);
       p.setPen(vs::theme::foreground());
       p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
-                 QStringLiteral("Soltar aquí"));
+                 dropTrackOccupied ? QStringLiteral("→ nueva pista") : QStringLiteral("Soltar aquí"));
     }
   }
   p.setClipping(false);
