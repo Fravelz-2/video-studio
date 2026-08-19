@@ -67,10 +67,51 @@ int main() {
   expectInt(mag.trackId, 0, "stay on preferred");
   expectNear(mag.start, 20.0, "magnet after occupant on preferred");
 
+  QVector<TimelineInterval> nearestGap{
+      {QStringLiteral("near-left"), 0, 0.0, 5.0},
+      {QStringLiteral("near-right"), 0, 10.0, 10.0},
+  };
+  TimelineInterval nearDrop{QStringLiteral("near-drop"), 0, 12.0, 4.0};
+  expectNear(magnetStartOnTrack(nearDrop, nearestGap, 0), 6.0,
+             "magnet chooses nearest valid gap");
+
+  QVector<TimelineInterval> tiedGap{{QStringLiteral("tie"), 0, 10.0, 2.0}};
+  TimelineInterval tiedDrop{QStringLiteral("tie-drop"), 0, 10.0, 2.0};
+  expectNear(magnetStartOnTrack(tiedDrop, tiedGap, 0), 12.0,
+             "magnet tie prefers later gap");
+
+  QVector<TimelineInterval> unordered{
+      {QStringLiteral("late"), 0, 10.0, 10.0},
+      {QStringLiteral("early"), 0, 0.0, 10.0},
+  };
+  TimelineInterval unorderedDrop{QStringLiteral("unordered-drop"), 0, 1.0, 5.0};
+  const double unorderedStart = magnetStartOnTrack(unorderedDrop, unordered, 0);
+  expectNear(unorderedStart, 20.0, "magnet is independent of occupied order");
+  TimelineInterval unorderedResult = unorderedDrop;
+  unorderedResult.start = unorderedStart;
+  for (const TimelineInterval &o : unordered)
+    expectTrue(!timelineIntervalsOverlap(unorderedResult, o),
+               "magnet result never overlaps occupied clip");
+
   TimelineInterval trimMe{QStringLiteral("t"), 0, 0.0, 12.0};
   QVector<TimelineInterval> right{{QStringLiteral("n"), 0, 10.0, 4.0}};
   clampTrimToNeighbors(&trimMe, right);
   expectNear(trimMe.duration, 10.0, "trim-right clamped to neighbor");
+
+  TimelineInterval leftTrim{QStringLiteral("left-trim"), 0, 5.0, 10.0};
+  QVector<TimelineInterval> left{{QStringLiteral("left"), 0, 2.0, 6.0}};
+  clampTrimToNeighbors(&leftTrim, left);
+  expectNear(leftTrim.start, 8.0, "trim-left starts after neighbor");
+  expectNear(leftTrim.duration, 7.0, "trim-left preserves original right edge");
+
+  TimelineInterval bilateralTrim{QStringLiteral("bilateral"), 0, 5.0, 10.0};
+  QVector<TimelineInterval> both{
+      {QStringLiteral("right-first"), 0, 12.0, 8.0},
+      {QStringLiteral("left-second"), 0, 2.0, 6.0},
+  };
+  clampTrimToNeighbors(&bilateralTrim, both);
+  expectNear(bilateralTrim.start, 8.0, "bilateral trim clamps left edge");
+  expectNear(bilateralTrim.duration, 4.0, "bilateral trim clamps both edges");
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

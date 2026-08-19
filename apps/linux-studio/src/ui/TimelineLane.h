@@ -4,6 +4,10 @@
 #include <QVector>
 #include <QtGlobal>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 struct TimelineInterval {
   QString id;
   int track = 0;
@@ -55,19 +59,51 @@ inline bool trackFreeFor(const TimelineInterval &incoming, const QVector<Timelin
 
 inline double magnetStartOnTrack(const TimelineInterval &incoming,
                                  const QVector<TimelineInterval> &occupied, int trackId) {
-  double magnet = incoming.start;
+  QVector<TimelineInterval> onTrack;
   for (const TimelineInterval &o : occupied) {
     if (!incoming.id.isEmpty() && o.id == incoming.id)
       continue;
     if (o.track != trackId)
       continue;
+    onTrack.push_back(o);
+  }
+  std::sort(onTrack.begin(), onTrack.end(),
+            [](const TimelineInterval &a, const TimelineInterval &b) {
+              return a.start < b.start;
+            });
+
+  QVector<double> candidates{incoming.start};
+  for (const TimelineInterval &o : onTrack) {
+    candidates.push_back(o.start + o.duration);
+    const double before = o.start - incoming.duration;
+    if (before >= 0)
+      candidates.push_back(before);
+  }
+
+  double best = incoming.start;
+  double bestDistance = std::numeric_limits<double>::infinity();
+  for (const double candidate : candidates) {
     TimelineInterval probe = incoming;
     probe.track = trackId;
-    probe.start = magnet;
-    if (timelineIntervalsOverlap(probe, o))
-      magnet = qMax(magnet, o.start + o.duration);
+    probe.start = candidate;
+    bool valid = true;
+    for (const TimelineInterval &o : onTrack) {
+      if (timelineIntervalsOverlap(probe, o)) {
+        valid = false;
+        break;
+      }
+    }
+    if (!valid)
+      continue;
+
+    const double distance = std::fabs(candidate - incoming.start);
+    if (distance < bestDistance - 1e-9 ||
+        (std::fabs(distance - bestDistance) <= 1e-9 && candidate > best)) {
+      best = candidate;
+      bestDistance = distance;
+    }
   }
-  return magnet;
+  return best;
 }
 
 inline LaneResolve resolveLane(const TimelineInterval &incoming,
@@ -100,15 +136,43 @@ inline LaneResolve resolveLane(const TimelineInterval &incoming,
 inline void clampTrimToNeighbors(TimelineInterval *clip, const QVector<TimelineInterval> &occupied) {
   if (!clip)
     return;
-  const double end = clip->start + clip->duration;
+  constexpr double eps = 1e-3;
+  constexpr double minDuration = 0.05;
+  const double originalStart = clip->start;
+  const double originalEnd = originalStart + clip->duration;
+  double left = -std::numeric_limits<double>::infinity();
+  double right = std::numeric_limits<double>::infinity();
+
   for (const TimelineInterval &o : occupied) {
     if (o.id == clip->id || o.track != clip->track)
       continue;
     const double oEnd = o.start + o.duration;
-    if (oEnd <= clip->start + 1e-3 && oEnd > clip->start - clip->duration)
-      clip->start = qMax(clip->start, oEnd);
-    if (o.start >= clip->start - 1e-3 && o.start < end)
-      clip->duration = qMin(clip->duration, qMax(0.05, o.start - clip->start));
+    if (oEnd <= originalStart + eps) {
+      left = qMax(left, oEnd);
+    } else if (o.start >= originalEnd - eps) {
+      right = qMin(right, o.start);
+    } else if (o.start < originalStart) {
+      left = qMax(left, oEnd);
+    } else {
+      right = qMin(right, o.start);
+    }
   }
+
+  const bool hasLeft = std::isfinite(left);
+  const bool hasRight = std::isfinite(right);
+  const double newStart = hasLeft ? qMax(originalStart, left) : originalStart;
+  double newEnd = hasRight ? qMin(originalEnd, right) : originalEnd;
+  newEnd = qMax(newStart, newEnd);
+
+  if (newEnd - newStart < minDuration) {
+    const double minimumEnd = newStart + minDuration;
+    const bool clearsRight = !hasRight || minimumEnd <= right + eps;
+    const bool preservesOriginalEnd = minimumEnd <= originalEnd + eps;
+    if (clearsRight && preservesOriginalEnd)
+      newEnd = minimumEnd;
+  }
+
+  clip->start = newStart;
+  clip->duration = newEnd - newStart;
 }
 
