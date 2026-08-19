@@ -1580,17 +1580,29 @@ void MainWindow::onDuration(double s) {
   if (s <= 0.5 || !m_timeline || m_pendingDurationIds.isEmpty())
     return;
   auto clips = m_timeline->clips();
+  QStringList updatedIds;
   bool changed = false;
   for (TimelineClip &c : clips) {
     if (m_pendingDurationIds.contains(c.id)) {
       if (qAbs(c.duration - 10.0) < 0.05)
         c.duration = s;
       c.mediaDuration = s;
+      updatedIds.append(c.id);
       changed = true;
     }
   }
-  if (changed)
+  if (changed) {
     m_timeline->setClips(clips);
+    for (const QString &id : updatedIds) {
+      const auto currentClips = m_timeline->clips();
+      for (const TimelineClip &c : currentClips) {
+        if (c.id != id)
+          continue;
+        m_timeline->applyLaneResolve(c.id, c.track, c.start);
+        break;
+      }
+    }
+  }
   m_pendingDurationIds.clear();
 }
 

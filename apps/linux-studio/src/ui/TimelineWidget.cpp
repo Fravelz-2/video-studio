@@ -163,20 +163,22 @@ void TimelineWidget::applyLaneResolve(const QString &clipId, int preferredTrack,
     addTrackInternal(ty, false);
   clip->track = r.trackId;
   clip->start = r.start;
-  if (clip->linkedId.isEmpty())
-    return;
-  for (TimelineClip &o : m_clips) {
-    if (o.id != clip->linkedId)
-      continue;
-    TimelineInterval ain{o.id, o.track, r.start, o.duration};
-    const LaneResolve ar = resolveLane(ain, intervalsExcept(o.id), trackRefs(), trackType(o.track),
-                                       o.track, kMaxTracksPerType, nextTrackId());
-    if (ar.createdTrack)
-      addTrackInternal(trackType(o.track), false);
-    o.track = ar.trackId;
-    o.start = ar.start;
-    break;
+  if (!clip->linkedId.isEmpty()) {
+    for (TimelineClip &o : m_clips) {
+      if (o.id != clip->linkedId)
+        continue;
+      TimelineInterval ain{o.id, o.track, r.start, o.duration};
+      const LaneResolve ar = resolveLane(ain, intervalsExcept(o.id), trackRefs(), trackType(o.track),
+                                         o.track, kMaxTracksPerType, nextTrackId());
+      if (ar.createdTrack)
+        addTrackInternal(trackType(o.track), false);
+      o.track = ar.trackId;
+      o.start = ar.start;
+      break;
+    }
   }
+  update();
+  emit clipsChanged();
 }
 
 bool TimelineWidget::removeTrack(int trackId) {
