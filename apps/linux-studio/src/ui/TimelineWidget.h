@@ -8,6 +8,7 @@
 #include "ui/TimelineLane.h"
 
 class QScrollBar;
+class TimelineMediaCache;
 
 class QDragEnterEvent;
 class QDragMoveEvent;
@@ -184,6 +185,7 @@ private:
   void showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip);
   void showGapContextMenu(const QPoint &globalPos);
   void showMarkerContextMenu(const QPoint &globalPos, int index);
+  void requestVisibleFilmstrips();
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;
@@ -216,5 +218,6 @@ private:
   bool m_dragMoved = false;
   QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;
+  TimelineMediaCache *m_media = nullptr;
   QHash<QString, QPixmap> m_thumbs;
 };

@@ -1,4 +1,5 @@
 #include "ui/TimelineWidget.h"
+#include "ui/TimelineMediaCache.h"
 #include "ui/TimelineSpan.h"
 #include "ui/Theme.h"
 #include "ui/IconHelper.h"
@@ -46,6 +47,8 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
     m_scroll = v;
     update();
   });
+  m_media = new TimelineMediaCache(this);
+  connect(m_media, &TimelineMediaCache::mediaReady, this, qOverload<>(&QWidget::update));
 }
 
 void TimelineWidget::setTracks(const QVector<TimelineTrack> &tracks) {
@@ -214,8 +217,26 @@ void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
   else
     m_playhead = clampToSpan(m_playhead);
   updateScrollRange();
+  requestVisibleFilmstrips();
   update();
   emit clipsChanged();
+}
+
+void TimelineWidget::requestVisibleFilmstrips() {
+  if (!m_media)
+    return;
+  for (const TimelineClip &c : m_clips) {
+    if (!isVideoTrack(c.track))
+      continue;
+    const int x = timeToX(c.start);
+    const int xEnd = timeToX(c.start + c.duration);
+    if (xEnd < vs::theme::trackLabelW || x > width())
+      continue;
+    const int w = qMax(4, xEnd - x);
+    const int tiles =
+        qBound(1, (w + vs::theme::filmstripTileW - 1) / vs::theme::filmstripTileW, 24);
+    m_media->requestFilmstrip(c.path, c.sourceIn, c.duration, tiles);
+  }
 }
 
 void TimelineWidget::setPlayhead(double seconds) {
@@ -1131,10 +1152,23 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const bool selected = c.id == m_selectedId;
     const QString ty = trackType(c.track);
     p.fillRect(x, y, w, h, clipColor(ty));
-    if (ty == QLatin1String("video")) {
-      const QPixmap thumb = m_thumbs.value(c.path);
-      if (!thumb.isNull() && w > 24)
-        p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
+    if (ty == QLatin1String("video") && w > 24) {
+      const QVector<QPixmap> tiles = m_media->filmstrip(c.path, c.sourceIn, c.duration);
+      if (!tiles.isEmpty()) {
+        const int tw = vs::theme::filmstripTileW;
+        for (int i = 0; i < tiles.size(); ++i) {
+          const int tx = x + 1 + i * tw;
+          if (tx >= x + w - 1)
+            break;
+          const int dw = qMin(tw, x + w - 1 - tx);
+          p.drawPixmap(QRect(tx, y + 1, dw, h - 2), tiles[i],
+                       QRect(0, 0, dw, tiles[i].height()));
+        }
+      } else {
+        const QPixmap thumb = m_thumbs.value(c.path);
+        if (!thumb.isNull())
+          p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
+      }
     }
     p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(ty), selected ? 2 : 1));
     p.drawRoundedRect(x, y, w, h, 4, 4);
@@ -1147,8 +1181,10 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       p.setPen(vs::theme::accent());
       p.drawLine(x + 4, y + 4, x + 14, y + 4);
     }
+    const QRect labelRect(x + 1, y + h - 19, qMax(0, w - 2), 18);
+    p.fillRect(labelRect, QColor(0, 0, 0, 140));
     p.setPen(vs::theme::foreground());
-    p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
+    p.drawText(labelRect.adjusted(7, 0, -7, 0), Qt::AlignVCenter | Qt::AlignLeft,
                p.fontMetrics().elidedText(c.label, Qt::ElideRight, w - 16));
   }
 
@@ -1211,6 +1247,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.setBrush(vs::theme::accent());
     p.drawPolygon(diamond);
   }
+  requestVisibleFilmstrips();
 }
 
 void TimelineWidget::mousePressEvent(QMouseEvent *event) {

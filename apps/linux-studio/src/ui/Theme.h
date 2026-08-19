@@ -51,6 +51,7 @@ constexpr int timelineMax = 640;
 constexpr int trackRowH = 72;
 constexpr int clipBodyH = 60;
 constexpr int clipPadTop = 6;
+constexpr int filmstripTileW = 80;
 constexpr int trackLabelW = 108;
 constexpr int trackHeaderBtn = 18;
 constexpr int rulerH = 24;
