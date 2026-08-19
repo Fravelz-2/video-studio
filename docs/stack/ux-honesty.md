@@ -36,7 +36,11 @@ La vista previa **no** es la secuencia concatenada. libmpv carga **un** archivo:
 
 ## Timeline
 
-Dos filas visibles: **Vídeo** (id 0) y **Audio** (id 2). Los clips siguen usando esos ids para no romper JSON ni el mix de extras en export (tracks 2/3). Overlay/music no se pintan. Al cargar un proyecto, se fuerzan esas dos pistas.
+- Una pista = un carril. Dos clips de la misma pista no pueden solaparse en tiempo.
+- Soltar o mover encima de un ocupante crea una pista nueva del mismo tipo (tope 6). Si no cabe, el clip se magnetiza al final del ocupante. El ocupante no se mueve.
+- Trim se para en el vecino; no crea pistas.
+- Vídeo extra en export = overlay sobre concat de pista 0. Audio extra = mix. La vista previa sigue siendo **un** archivo mpv (clip bajo el cabezal), no la pila.
+- Clips de vídeo: filmstrip de fotogramas (ffmpeg async). Audio: waveform de picos. Placeholder de catálogo hasta que llega la cache.
 
 Cabecera: mute y lock. Lock bloquea trim/move/razor/ripple/drop en esa pista (y el par vinculado). Mute en Audio (id 2) omite extras en export y silencia preview. Mute en Vídeo (id 0) silencia el audio muxed (`-af volume=0` en concat); el vídeo se exporta igual.
 
