@@ -54,7 +54,10 @@ private:
   QQueue<WaveJob> m_waves;
   QSet<QString> m_pendingFilms;
   QSet<QString> m_pendingWaves;
+  QSet<QString> m_failedFilms;
+  QSet<QString> m_failedWaves;
   QHash<QString, QVector<QPixmap>> m_filmMem;
+  QQueue<QString> m_filmInsertionOrder;
   QHash<QString, int> m_lastFilmTileCount;
   QHash<QString, QVector<qint8>> m_waveMem;
   bool m_busy = false;

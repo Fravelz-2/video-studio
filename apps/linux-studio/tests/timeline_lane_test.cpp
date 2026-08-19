@@ -53,6 +53,30 @@ int main() {
   expectInt(self.trackId, 0, "ignore self id when moving");
   expectTrue(!self.createdTrack, "moving self does not spawn");
 
+  QVector<TimelineTrackRef> tracksWithLockedLane{
+      {0, QStringLiteral("video"), false},
+      {3, QStringLiteral("video"), true},
+      {4, QStringLiteral("video"), false},
+      {2, QStringLiteral("audio"), false},
+  };
+  QVector<TimelineInterval> lockedLaneOccupied{
+      {QStringLiteral("preferred-blocker"), 0, 0.0, 10.0},
+  };
+  TimelineInterval lockedLaneDrop{QStringLiteral("locked-lane-drop"), 0, 2.0, 3.0};
+  auto unlocked = resolveLane(lockedLaneDrop, lockedLaneOccupied, tracksWithLockedLane,
+                              QStringLiteral("video"), 0, 6, 5);
+  expectInt(unlocked.trackId, 4, "overlap skips locked alternate lane");
+  expectTrue(!unlocked.createdTrack, "unlocked existing lane avoids new track");
+
+  QVector<TimelineInterval> lockedPreferredOccupied{
+      {QStringLiteral("locked-preferred-blocker"), 3, 0.0, 10.0},
+  };
+  auto fromLockedPreferred =
+      resolveLane(lockedLaneDrop, lockedPreferredOccupied, tracksWithLockedLane,
+                  QStringLiteral("video"), 3, 6, 5);
+  expectTrue(fromLockedPreferred.trackId != 3, "locked preferred lane is never selected");
+  expectTrue(!fromLockedPreferred.createdTrack, "locked preferred uses an unlocked existing lane");
+
   QVector<TimelineTrackRef> full = avTracks();
   for (int i = 0; i < 5; ++i)
     full.push_back({10 + i, QStringLiteral("video")});
@@ -100,9 +124,10 @@ int main() {
 
   TimelineInterval leftTrim{QStringLiteral("left-trim"), 0, 5.0, 10.0};
   QVector<TimelineInterval> left{{QStringLiteral("left"), 0, 2.0, 6.0}};
-  clampTrimToNeighbors(&leftTrim, left);
+  const double leftTrimDelta = clampTrimToNeighbors(&leftTrim, left);
   expectNear(leftTrim.start, 8.0, "trim-left starts after neighbor");
   expectNear(leftTrim.duration, 7.0, "trim-left preserves original right edge");
+  expectNear(leftTrimDelta, 3.0, "trim-left reports source-in delta");
 
   TimelineInterval bilateralTrim{QStringLiteral("bilateral"), 0, 5.0, 10.0};
   QVector<TimelineInterval> both{

@@ -31,6 +31,7 @@ constexpr int kTileWidth = 80;
 constexpr int kTileHeight = 58;
 constexpr int kWaveSampleRate = 200;
 constexpr int kMaxBuckets = 60000;
+constexpr int kMaxFilmCacheKeys = 32;
 
 QString numberKey(double value) {
   return QString::number(value, 'g', 17);
@@ -42,6 +43,11 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
                 const std::function<void(const QByteArray &)> &consumeOutput = {}) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
+  QObject::connect(&process, &QProcess::stateChanged, &process,
+                   [control](QProcess::ProcessState state) {
+                     if (state == QProcess::NotRunning)
+                       control->runningPid.store(0, std::memory_order_release);
+                   });
 
   bool interrupted = QThread::currentThread()->isInterruptionRequested();
   if (!interrupted)
@@ -73,8 +79,7 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
   process.readAllStandardError();
   const bool succeeded = started && !interrupted &&
                          process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
-  if (started)
-    control->runningPid.store(0, std::memory_order_release);
+  control->runningPid.store(0, std::memory_order_release);
   return succeeded;
 }
 
@@ -301,15 +306,12 @@ TimelineMediaCache::TimelineMediaCache(QObject *parent)
 }
 
 TimelineMediaCache::~TimelineMediaCache() {
+  m_thread.requestInterruption();
   const qint64 runningPid = m_processControl->runningPid.load(std::memory_order_acquire);
   if (runningPid > 0)
     ::kill(static_cast<pid_t>(runningPid), SIGKILL);
-  m_thread.requestInterruption();
   m_thread.quit();
-  if (!m_thread.wait(1000)) {
-    m_thread.terminate();
-    m_thread.wait(100);
-  }
+  m_thread.wait();
   m_worker = nullptr;
 }
 
@@ -324,7 +326,7 @@ void TimelineMediaCache::requestFilmstrip(const QString &path,
   const QString baseKey = filmBaseKey(path, sourceIn, duration);
   const QString key = filmKey(path, sourceIn, duration, job.tileCount);
   m_lastFilmTileCount.insert(baseKey, job.tileCount);
-  if (m_filmMem.contains(key) || m_pendingFilms.contains(key))
+  if (m_filmMem.contains(key) || m_pendingFilms.contains(key) || m_failedFilms.contains(key))
     return;
 
   m_pendingFilms.insert(key);
@@ -337,7 +339,7 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
     return;
 
   const QString key = pathKey(path);
-  if (m_waveMem.contains(key) || m_pendingWaves.contains(key))
+  if (m_waveMem.contains(key) || m_pendingWaves.contains(key) || m_failedWaves.contains(key))
     return;
 
   m_pendingWaves.insert(key);
@@ -421,11 +423,21 @@ void TimelineMediaCache::pump() {
                 pixmaps.reserve(images.size());
                 for (const QImage &image : images)
                   pixmaps.push_back(QPixmap::fromImage(image));
-                if (!pixmaps.isEmpty())
+                if (!pixmaps.isEmpty()) {
                   self->m_filmMem.insert(key, std::move(pixmaps));
+                  self->m_filmInsertionOrder.enqueue(key);
+                  while (self->m_filmMem.size() > kMaxFilmCacheKeys &&
+                         !self->m_filmInsertionOrder.isEmpty()) {
+                    const QString oldest = self->m_filmInsertionOrder.dequeue();
+                    self->m_filmMem.remove(oldest);
+                  }
+                } else {
+                  self->m_failedFilms.insert(key);
+                }
                 self->m_pendingFilms.remove(key);
                 self->m_busy = false;
-                emit self->mediaReady();
+                if (!self->m_failedFilms.contains(key))
+                  emit self->mediaReady();
                 self->pump();
               },
               Qt::QueuedConnection);
@@ -457,9 +469,12 @@ void TimelineMediaCache::pump() {
                   return;
                 if (!peaks.isEmpty())
                   self->m_waveMem.insert(key, std::move(peaks));
+                else
+                  self->m_failedWaves.insert(key);
                 self->m_pendingWaves.remove(key);
                 self->m_busy = false;
-                emit self->mediaReady();
+                if (!self->m_failedWaves.contains(key))
+                  emit self->mediaReady();
                 self->pump();
               },
               Qt::QueuedConnection);

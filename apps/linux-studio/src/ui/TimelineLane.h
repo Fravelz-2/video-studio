@@ -18,6 +18,7 @@ struct TimelineInterval {
 struct TimelineTrackRef {
   int id = 0;
   QString type = QStringLiteral("video");
+  bool locked = false;
 };
 
 struct LaneResolve {
@@ -113,10 +114,20 @@ inline LaneResolve resolveLane(const TimelineInterval &incoming,
   LaneResolve r;
   r.start = incoming.start;
   r.trackId = preferredTrackId;
-  if (trackFreeFor(incoming, occupied, preferredTrackId))
+  bool preferredLocked = false;
+  int fallbackTrackId = -1;
+  for (const TimelineTrackRef &t : tracks) {
+    if (t.type != type)
+      continue;
+    if (!t.locked && fallbackTrackId < 0)
+      fallbackTrackId = t.id;
+    if (t.id == preferredTrackId)
+      preferredLocked = t.locked;
+  }
+  if (!preferredLocked && trackFreeFor(incoming, occupied, preferredTrackId))
     return r;
   for (const TimelineTrackRef &t : tracks) {
-    if (t.type != type || t.id == preferredTrackId)
+    if (t.type != type || t.id == preferredTrackId || t.locked)
       continue;
     if (trackFreeFor(incoming, occupied, t.id)) {
       r.trackId = t.id;
@@ -128,14 +139,16 @@ inline LaneResolve resolveLane(const TimelineInterval &incoming,
     r.createdTrack = true;
     return r;
   }
-  r.trackId = preferredTrackId;
-  r.start = magnetStartOnTrack(incoming, occupied, preferredTrackId);
+  r.trackId = fallbackTrackId;
+  if (fallbackTrackId >= 0)
+    r.start = magnetStartOnTrack(incoming, occupied, fallbackTrackId);
   return r;
 }
 
-inline void clampTrimToNeighbors(TimelineInterval *clip, const QVector<TimelineInterval> &occupied) {
+inline double clampTrimToNeighbors(TimelineInterval *clip,
+                                   const QVector<TimelineInterval> &occupied) {
   if (!clip)
-    return;
+    return 0;
   constexpr double eps = 1e-3;
   constexpr double minDuration = 0.05;
   const double originalStart = clip->start;
@@ -174,5 +187,6 @@ inline void clampTrimToNeighbors(TimelineInterval *clip, const QVector<TimelineI
 
   clip->start = newStart;
   clip->duration = newEnd - newStart;
+  return newStart - originalStart;
 }
 

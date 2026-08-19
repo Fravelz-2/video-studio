@@ -145,38 +145,51 @@ QVector<TimelineInterval> TimelineWidget::intervalsExcept(const QString &id) con
 QVector<TimelineTrackRef> TimelineWidget::trackRefs() const {
   QVector<TimelineTrackRef> out;
   for (const TimelineTrack &t : m_tracks)
-    out.push_back({t.id, t.type});
+    out.push_back({t.id, t.type, t.locked});
   return out;
 }
 
 void TimelineWidget::applyLaneResolve(const QString &clipId, int preferredTrack, double start) {
-  TimelineClip *clip = nullptr;
-  for (TimelineClip &c : m_clips) {
-    if (c.id == clipId)
-      clip = &c;
+  int clipIndex = -1;
+  for (int i = 0; i < m_clips.size(); ++i) {
+    if (m_clips[i].id == clipId) {
+      clipIndex = i;
+      break;
+    }
   }
-  if (!clip)
+  if (clipIndex < 0)
     return;
-  const QString ty = trackType(preferredTrack >= 0 ? preferredTrack : clip->track);
-  TimelineInterval incoming{clip->id, clip->track, start, clip->duration};
-  const LaneResolve r = resolveLane(incoming, intervalsExcept(clip->id), trackRefs(), ty,
-                                    preferredTrack >= 0 ? preferredTrack : clip->track,
+  const TimelineClip clipBeforeResolve = m_clips.at(clipIndex);
+  const int requestedTrack = preferredTrack >= 0 ? preferredTrack : clipBeforeResolve.track;
+  const QString ty = trackType(requestedTrack);
+  TimelineInterval incoming{clipBeforeResolve.id, clipBeforeResolve.track, start,
+                            clipBeforeResolve.duration};
+  const LaneResolve r = resolveLane(incoming, intervalsExcept(clipBeforeResolve.id), trackRefs(), ty,
+                                    requestedTrack,
                                     kMaxTracksPerType, nextTrackId());
+  if (r.trackId < 0)
+    return;
   if (r.createdTrack)
     addTrackInternal(ty, false);
-  clip->track = r.trackId;
-  clip->start = r.start;
-  if (!clip->linkedId.isEmpty()) {
-    for (TimelineClip &o : m_clips) {
-      if (o.id != clip->linkedId)
+  m_clips[clipIndex].track = r.trackId;
+  m_clips[clipIndex].start = r.start;
+  if (!clipBeforeResolve.linkedId.isEmpty()) {
+    for (int i = 0; i < m_clips.size(); ++i) {
+      if (m_clips[i].id != clipBeforeResolve.linkedId)
         continue;
-      TimelineInterval ain{o.id, o.track, r.start, o.duration};
-      const LaneResolve ar = resolveLane(ain, intervalsExcept(o.id), trackRefs(), trackType(o.track),
-                                         o.track, kMaxTracksPerType, nextTrackId());
+      const TimelineClip linkedBeforeResolve = m_clips.at(i);
+      TimelineInterval ain{linkedBeforeResolve.id, linkedBeforeResolve.track, r.start,
+                           linkedBeforeResolve.duration};
+      const LaneResolve ar =
+          resolveLane(ain, intervalsExcept(linkedBeforeResolve.id), trackRefs(),
+                      trackType(linkedBeforeResolve.track), linkedBeforeResolve.track,
+                      kMaxTracksPerType, nextTrackId());
+      if (ar.trackId < 0)
+        break;
       if (ar.createdTrack)
-        addTrackInternal(trackType(o.track), false);
-      o.track = ar.trackId;
-      o.start = ar.start;
+        addTrackInternal(trackType(linkedBeforeResolve.track), false);
+      m_clips[i].track = ar.trackId;
+      m_clips[i].start = ar.start;
       break;
     }
   }
@@ -223,7 +236,7 @@ void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
 }
 
 void TimelineWidget::requestVisibleFilmstrips() {
-  if (!m_media)
+  if (!m_media || m_dragMode != DragMode::None)
     return;
   for (const TimelineClip &c : m_clips) {
     if (!isVideoTrack(c.track))
@@ -1152,7 +1165,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int h = vs::theme::clipBodyH;
     const bool selected = c.id == m_selectedId;
     const QString ty = trackType(c.track);
-    if (ty != QLatin1String("video"))
+    if (ty != QLatin1String("video") && m_dragMode == DragMode::None)
       m_media->requestWaveform(c.path);
     p.fillRect(x, y, w, h, clipColor(ty));
     const int x0 = qMax(clipLeft, labelW);
@@ -1184,12 +1197,16 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       if (!tiles.isEmpty()) {
         const int tw = vs::theme::filmstripTileW;
         for (int i = 0; i < tiles.size(); ++i) {
-          const int tx = x + 1 + i * tw;
+          const int tx = clipLeft + 1 + i * tw;
+          const int drawLeft = qMax(tx, x + 1);
+          const int drawRight = qMin(tx + tw, x + w - 1);
+          if (drawLeft >= drawRight)
+            continue;
           if (tx >= x + w - 1)
             break;
-          const int dw = qMin(tw, x + w - 1 - tx);
-          p.drawPixmap(QRect(tx, y + 1, dw, h - 2), tiles[i],
-                       QRect(0, 0, dw, tiles[i].height()));
+          const int sourceLeft = qMax(0, drawLeft - tx);
+          p.drawPixmap(QRect(drawLeft, y + 1, drawRight - drawLeft, h - 2), tiles[i],
+                       QRect(sourceLeft, 0, drawRight - drawLeft, tiles[i].height()));
         }
       } else {
         const QPixmap thumb = m_thumbs.value(c.path);
@@ -1496,7 +1513,8 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
   const bool emitClips = m_dragMoved && (m_dragMode == DragMode::ClipMove ||
                                          m_dragMode == DragMode::TrimLeft ||
                                          m_dragMode == DragMode::TrimRight);
-  if (m_dragMode == DragMode::ClipMove && !m_dragId.isEmpty()) {
+  bool laneResolveEmitted = false;
+  if (m_dragMoved && m_dragMode == DragMode::ClipMove && !m_dragId.isEmpty()) {
     int preferred = -1;
     double start = 0;
     for (const TimelineClip &c : m_clips) {
@@ -1507,6 +1525,7 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
       }
     }
     applyLaneResolve(m_dragId, preferred, start);
+    laneResolveEmitted = true;
   }
   if (emitClips &&
       (m_dragMode == DragMode::TrimLeft || m_dragMode == DragMode::TrimRight)) {
@@ -1514,8 +1533,9 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
       if (c.id != m_dragId && (m_trimLinkedId.isEmpty() || c.id != m_trimLinkedId))
         continue;
       TimelineInterval iv{c.id, c.track, c.start, c.duration};
-      clampTrimToNeighbors(&iv, intervalsExcept(c.id));
+      const double sourceDelta = clampTrimToNeighbors(&iv, intervalsExcept(c.id));
       c.start = iv.start;
+      c.sourceIn += sourceDelta;
       c.duration = iv.duration;
     }
   }
@@ -1523,7 +1543,7 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
   m_dragId.clear();
   m_snapGuide = -1;
   m_dragMoved = false;
-  if (emitClips)
+  if (emitClips && !laneResolveEmitted)
     emit clipsChanged();
   update();
 }
