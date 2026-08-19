@@ -85,6 +85,8 @@ add_executable(video-studio
   src/preview/MpvWidget.h
   src/ui/AutomatePanel.cpp
   src/ui/AutomatePanel.h
+  src/ui/TimelineMediaCache.cpp
+  src/ui/TimelineMediaCache.h
   src/ui/TimelineWidget.cpp
   src/ui/TimelineWidget.h
   src/ui/CanvasOverlay.cpp
