@@ -8,8 +8,6 @@
 #include <QFile>
 #include <QImage>
 #include <QMetaObject>
-#include <QMutex>
-#include <QMutexLocker>
 #include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
@@ -17,13 +15,15 @@
 #include <QtEndian>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <signal.h>
+#include <sys/types.h>
 
 struct TimelineProcessControl {
-  QMutex mutex;
-  QProcess *process = nullptr;
+  std::atomic<qint64> runningPid{0};
 };
 
 namespace {
@@ -42,16 +42,14 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
                 const std::function<void(const QByteArray &)> &consumeOutput = {}) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
-  {
-    QMutexLocker locker(&control->mutex);
-    control->process = &process;
-  }
 
   bool interrupted = QThread::currentThread()->isInterruptionRequested();
   if (!interrupted)
     process.start(program, arguments);
 
   bool started = !interrupted && process.waitForStarted(5000);
+  if (started)
+    control->runningPid.store(process.processId(), std::memory_order_release);
   QElapsedTimer timer;
   timer.start();
   while (started && process.state() != QProcess::NotRunning) {
@@ -75,11 +73,8 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
   process.readAllStandardError();
   const bool succeeded = started && !interrupted &&
                          process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
-  {
-    QMutexLocker locker(&control->mutex);
-    if (control->process == &process)
-      control->process = nullptr;
-  }
+  if (started)
+    control->runningPid.store(0, std::memory_order_release);
   return succeeded;
 }
 
@@ -306,16 +301,12 @@ TimelineMediaCache::TimelineMediaCache(QObject *parent)
 }
 
 TimelineMediaCache::~TimelineMediaCache() {
+  const qint64 runningPid = m_processControl->runningPid.load(std::memory_order_acquire);
+  if (runningPid > 0)
+    ::kill(static_cast<pid_t>(runningPid), SIGKILL);
   m_thread.requestInterruption();
-  {
-    QMutexLocker locker(&m_processControl->mutex);
-    if (m_processControl->process &&
-        m_processControl->process->state() != QProcess::NotRunning) {
-      m_processControl->process->kill();
-    }
-  }
   m_thread.quit();
-  if (!m_thread.wait(400)) {
+  if (!m_thread.wait(1000)) {
     m_thread.terminate();
     m_thread.wait(100);
   }
