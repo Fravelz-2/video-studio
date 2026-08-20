@@ -1109,6 +1109,18 @@ const TimelineClip *TimelineWidget::clipUnderPlayhead() const {
   return nullptr;
 }
 
+int TimelineWidget::sequenceTrackId() const {
+  QVector<TimelineInterval> intervals;
+  intervals.reserve(m_clips.size());
+  for (const TimelineClip &c : m_clips)
+    intervals.push_back({c.id, c.track, c.start, c.duration});
+  return ::sequenceTrackId(intervals, trackRefs());
+}
+
+bool TimelineWidget::playheadInGap(double t) const {
+  return playheadInGap(t, sequenceTrackId());
+}
+
 bool TimelineWidget::playheadInGap(double t, int trackId) const {
   if (m_clips.isEmpty())
     return true;
@@ -1191,31 +1203,12 @@ double TimelineWidget::mappedSourceTime(double t, int trackId) const {
 }
 
 double TimelineWidget::concatDuration() const {
-  double sum = 0;
-  for (const TimelineClip &c : m_clips) {
-    if (c.track == 0)
-      sum += qMax(0.0, c.duration);
-  }
-  return sum;
+  // Corte clock / title anim: timeline time including empty spans (background).
+  return spanSeconds();
 }
 
 double TimelineWidget::concatTimeAt(double t) const {
-  QVector<TimelineClip> video;
-  for (const TimelineClip &c : m_clips) {
-    if (c.track == 0)
-      video.push_back(c);
-  }
-  std::sort(video.begin(), video.end(),
-            [](const TimelineClip &a, const TimelineClip &b) { return a.start < b.start; });
-  double concat = 0;
-  for (const TimelineClip &c : video) {
-    if (t + 1e-9 < c.start)
-      return concat;
-    if (t + 1e-9 < c.start + c.duration)
-      return concat + qMax(0.0, t - c.start);
-    concat += qMax(0.0, c.duration);
-  }
-  return concat;
+  return qBound(0.0, t, concatDuration());
 }
 
 double TimelineWidget::nextClipStart(double t, int trackId) const {

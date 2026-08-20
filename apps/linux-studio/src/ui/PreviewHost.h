@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QColor>
+#include <QPixmap>
+#include <QString>
 #include <QWidget>
 
 class MpvWidget;
@@ -9,6 +12,25 @@ class QLabel;
 class QDragEnterEvent;
 class QDropEvent;
 class QDragMoveEvent;
+
+class GapBackgroundLayer : public QWidget {
+  Q_OBJECT
+public:
+  explicit GapBackgroundLayer(QWidget *parent = nullptr);
+  void setBackground(const QString &type, const QColor &c1, const QColor &c2, double angle,
+                     const QPixmap &image, const QString &fit);
+
+protected:
+  void paintEvent(QPaintEvent *event) override;
+
+private:
+  QString m_type = QStringLiteral("color");
+  QColor m_c1 = Qt::black;
+  QColor m_c2 = QColor(0x1a, 0x1a, 0x2e);
+  double m_angle = 180.0;
+  QPixmap m_image;
+  QString m_fit = QStringLiteral("cover");
+};
 
 class PreviewHost : public QWidget {
   Q_OBJECT
@@ -21,6 +43,8 @@ public:
   void setGapVisible(bool on);
   void setPlayerVisible(bool on);
   void setAspect(const QString &aspect);
+  void setGapBackground(const QString &type, const QString &color, const QString &color2,
+                         double angle, const QString &imagePath, const QString &fit);
 
 signals:
   void assetDropped(const QString &assetId);
@@ -43,9 +67,7 @@ private:
   QWidget *m_emptyWrap = nullptr;
   QLabel *m_emptyTitle = nullptr;
   QLabel *m_emptyHint = nullptr;
-  QWidget *m_gapWrap = nullptr;
-  QLabel *m_gapTitle = nullptr;
-  QLabel *m_gapHint = nullptr;
+  GapBackgroundLayer *m_gapWrap = nullptr;
   bool m_playerVisible = true;
   bool m_gapMode = false;
 };

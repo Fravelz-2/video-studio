@@ -34,8 +34,11 @@ void PreviewController::follow() {
   }
   *following = true;
   const double t = timeline->playhead();
-  const TimelineClip *c = timeline->clipUnderPlayhead();
+  // Hueco = pista de secuencia (misma regla que el timer), no “cualquier clip bajo cabezal”.
+  const int seqTrack = timeline->sequenceTrackId();
+  const TimelineClip *c = timeline->clipAtTime(t, seqTrack);
   const bool gap = c == nullptr;
+  const bool gapClock = isGapPlaybackActive && isGapPlaybackActive();
   if (host) {
     host->setPlayerVisible(!gap);
     host->setGapVisible(gap);
@@ -43,9 +46,11 @@ void PreviewController::follow() {
   if (setEmpty)
     setEmpty(false);
   if (gap) {
-    preview->stopPlayback();
-    if (!isGapPlaybackActive || !isGapPlaybackActive())
+    // Solo stop al entrar al hueco. Con reloj activo no thrash (reload cada ~33 ms).
+    if (!gapClock) {
+      preview->stopPlayback();
       preview->setPaused(true);
+    }
     updateClocks();
     return;
   }
@@ -100,18 +105,16 @@ void PreviewController::skip(double seconds) {
 
 void PreviewController::playPause() {
   if (following && *following && timeline && timeline->playheadInGap(timeline->playhead())) {
-    const double next = timeline->nextClipStart(timeline->playhead(), 0);
-    if (next >= 0.0) {
+    if (isGapPlaybackActive && isGapPlaybackActive()) {
+      if (stopGapPlayback)
+        stopGapPlayback();
       if (sequencePlaying)
-        *sequencePlaying = true;
-      timeline->setPlayhead(next + vs::sequenceAdvanceEpsilon());
-      follow();
-      if (preview)
-        preview->setPaused(false);
+        *sequencePlaying = false;
       return;
     }
-    if (sequencePlaying)
-      *sequencePlaying = false;
+    if (startGapPlayback)
+      startGapPlayback();
+    follow();
     return;
   }
   if (preview)
@@ -134,7 +137,9 @@ void PreviewController::onPosition(double s) {
   if (!preview || (scrubbing && *scrubbing))
     return;
   const double dur = preview->duration();
-  if (dur > 0 && scrub) {
+  // En Secuencia el scrub lo gobierna el span del timeline (MainWindow), no mpv.
+  const bool sequenceFollow = following && *following;
+  if (!sequenceFollow && dur > 0 && scrub) {
     const int v = static_cast<int>((s / dur) * 1000.0);
     if (v != scrub->value())
       scrub->setValue(v);
@@ -147,25 +152,33 @@ void PreviewController::onPosition(double s) {
       const double srcEnd = vs::clipSourceEnd(c->sourceIn, c->duration, speed);
       if (s >= srcEnd - 0.05) {
         const double endT = c->start + c->duration;
-        const double next = timeline->nextClipStart(c->start, c->track);
+        const double span = timeline->spanSeconds();
         if (updatingPlayhead)
           *updatingPlayhead = true;
         timeline->setPlayhead(endT);
         if (updatingPlayhead)
           *updatingPlayhead = false;
-        if (next >= 0.0 && wantsSequencePlay) {
+        if (vs::shouldContinueSequencePastClip(wantsSequencePlay, endT, span)) {
           if (updatingPlayhead)
             *updatingPlayhead = true;
-          // Close empty spans: jump to the next clip (do not play black).
-          timeline->setPlayhead(next + vs::sequenceAdvanceEpsilon());
+          // Hueco intermedio o cola hasta span: reproducir fondo.
+          timeline->setPlayhead(endT + vs::sequenceAdvanceEpsilon());
           if (updatingPlayhead)
             *updatingPlayhead = false;
+          if (timeline->playheadInGap(timeline->playhead())) {
+            // stop del clip mientras el reloj de hueco aún no está activo.
+            follow();
+            if (startGapPlayback)
+              startGapPlayback();
+            updateClocks();
+            return;
+          }
           follow();
           preview->setPaused(false);
           updateClocks();
           return;
         }
-        // Fin de secuencia o clip sin play: pausar y limpiar intención.
+        // Fin real del span (o sin play): pausar.
         if (sequencePlaying)
           *sequencePlaying = false;
         preview->setPaused(true);
@@ -183,6 +196,11 @@ void PreviewController::onPosition(double s) {
         refreshTitleAnim();
     }
   }
+  // En Secuencia el scrub/Corte siguen el cabezal: sync en cada tick de mpv.
+  if (sequenceFollow) {
+    updateClocks();
+    return;
+  }
   if (lastShownPos && lastShownDur && int(s) == int(*lastShownPos) && int(dur) == int(*lastShownDur))
     return;
   if (lastShownPos)
@@ -198,7 +216,7 @@ void PreviewController::updateClocks() {
   const bool inGap =
       timeline && following && *following && timeline->playheadInGap(timeline->playhead());
   if (inGap) {
-    transport->setSourceClock(QStringLiteral("Negro"));
+    transport->setSourceClock(QStringLiteral("Fondo"));
   } else {
     const double srcPos = preview ? preview->position() : 0.0;
     const double srcDur = preview ? preview->duration() : 0.0;

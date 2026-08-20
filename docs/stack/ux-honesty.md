@@ -13,13 +13,13 @@ Una affordance = un comportamiento del engine. Export = concat FFmpeg de pista 0
 | Lo que se ve | Lo que es |
 | --- | --- |
 | Preview (modo Medio) | Un archivo en libmpv (proxy o master): el clip bajo el cabezal |
-| Preview (modo Secuencia) | Recorre pista 0 saltando espacios vacíos; clip bajo el cabezal en mpv |
-| Export | Un solo MP4: concat track 0 **sin** espacios vacíos (clips pegados); look, texto canvas, máscara/360 por clip, SRT opcional, xfade/slide si `effects` lo piden |
+| Preview (modo Secuencia) | Recorre pista 0 **reproduciendo el fondo** en huecos; clip bajo el cabezal en mpv |
+| Export | Un solo MP4: concat track 0 **con** segmentos de fondo en huecos; look, texto canvas, máscara/360 por clip, SRT opcional, xfade/slide si `effects` lo piden |
 | Timeline | Recorte lineal con A/V vinculado; +V/+A en export (overlay/mix), preview de un archivo salvo modo Secuencia |
 
 ## KEEP / roadmap / DEFER
 
-- **KEEP:** rail 5 módulos (Medios / Textos / Efectos / Grabar / Auto), biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad por clip (0.5×–2×) en Inspector y export, presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize**, DnD de asset/título al preview, máscara rect/elipse por clip (preview + `geq` en export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = concat **sin** huecos (`concatTimeAt` / `concatDuration`).
+- **KEEP:** rail 6 módulos (Medios / Fondo / Textos / Efectos / Grabar / Auto), biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad por clip (0.5×–2×) en Inspector y export, presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize**, DnD de asset/título al preview, máscara rect/elipse por clip (preview + `geq` en export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), fondo de composición (`composition.background`: color / degradado / imagen / vídeo) en huecos vacíos (preview + export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = tiempo de timeline **con** huecos (`concatTimeAt` / `concatDuration` ≈ span).
 - **KEEP en progreso (agregar capacidad, no quitar UI):** transiciones Fundido/Deslizamiento/Negro/Barrido en export (xfade); preview = fundido de salida ≈ 0,5 s en el clip saliente (slide/wipe completos solo en export); animaciones de título en export y opacidad en canvas durante play; feather de máscara en `geq` + corona soft en overlay.
 - **No reintroducir:** pistas Superposición/Música vacías; canvas forma/imagen/lower-third sin export; tab Inspector FX genérico; Rot sin apply; Photo/Mock; plantillas de proyecto falsas; UI de máscara/360 sin filtro real.
 - **DEFER de producto:** compositor multi-clip WYSIWYG, keyframes, LUTs 3D, máscaras polígono libres, export esférico 360 completo (solo reframe plano), tema claro, Geist, mockups 3D, `QTranslator`.
@@ -32,11 +32,11 @@ Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 300, zinc `#000000` / `#141
 
 libmpv carga **un** archivo: el clip bajo el cabezal (pista 0 o audio / pista extra seleccionada).
 
-- Tiempo de fuente = `sourceIn + (playhead − start)`. Reloj **Fuente** = posición en el archivo; reloj **Corte** = tiempo concatenado de pista 0 (**sin huecos**): `concatTimeAt` / `concatDuration`.
-- Espacio vacío (sin hatch ni etiqueta): al pulsar Play se salta al siguiente clip. En reproducción de secuencia se saltan huecos.
+- Tiempo de fuente = `sourceIn + (playhead − start)`. Reloj **Fuente** = posición en el archivo (o «Fondo» en hueco); reloj **Corte** = tiempo de timeline **con huecos**: `concatTimeAt` / `concatDuration` (span).
+- Espacio vacío (sin hatch ni etiqueta): al pulsar Play se **reproduce el fondo** de composición hasta el siguiente clip **o hasta el span** (cola tras el último clip). En reproducción de secuencia los huecos avanzan con el timer / vídeo de fondo; la secuencia **no** pausa al borde del último medio si el span continúa.
 - IDs de clip: UUID al añadir y al partir (mismo archivo dos veces = dos ids).
 - `pollProxies` no pisa el preview si hay clips en la línea de tiempo o `m_followingTimeline`.
-- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = archivo fuente (modo Medio) o tiempo de timeline en hueco.
+- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = tiempo de timeline completo (modo Secuencia: 0…span) o archivo fuente (modo Medio).
 - Look + `v360` se aplican vía `vf` de libmpv (`setVideoFilter`).
 
 ## Timeline

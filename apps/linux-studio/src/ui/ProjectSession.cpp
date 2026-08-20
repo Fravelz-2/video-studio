@@ -105,8 +105,23 @@ QString encode(const ProjectDocument &doc) {
     look.insert(QStringLiteral("temperature"), doc.look.temperature);
   if (qAbs(doc.look.tint) > 1e-3)
     look.insert(QStringLiteral("tint"), doc.look.tint);
+  QJsonObject background;
+  background.insert(QStringLiteral("type"), doc.background.type);
+  background.insert(QStringLiteral("color"), doc.background.color);
+  if (doc.background.type == QLatin1String("gradient")) {
+    background.insert(QStringLiteral("color2"), doc.background.color2);
+    background.insert(QStringLiteral("angle"), doc.background.angle);
+  }
+  if (doc.background.type == QLatin1String("image") ||
+      doc.background.type == QLatin1String("video")) {
+    if (!doc.background.path.isEmpty())
+      background.insert(QStringLiteral("path"), doc.background.path);
+    if (!doc.background.fit.isEmpty() && doc.background.fit != QLatin1String("cover"))
+      background.insert(QStringLiteral("fit"), doc.background.fit);
+  }
   QJsonObject composition;
   composition.insert(QStringLiteral("look"), look);
+  composition.insert(QStringLiteral("background"), background);
   if (!doc.aspect.isEmpty() && doc.aspect != QLatin1String("16:9"))
     composition.insert(QStringLiteral("aspect"), doc.aspect);
   QJsonObject root;
@@ -213,6 +228,15 @@ ProjectDocument decode(const QString &json) {
     doc.look.tint = look.value(QStringLiteral("tint")).toDouble(0.0);
   }
   doc.aspect = composition.value(QStringLiteral("aspect")).toString(QStringLiteral("16:9"));
+  const QJsonObject bg = composition.value(QStringLiteral("background")).toObject();
+  if (!bg.isEmpty()) {
+    doc.background.type = bg.value(QStringLiteral("type")).toString(QStringLiteral("color"));
+    doc.background.color = bg.value(QStringLiteral("color")).toString(QStringLiteral("#000000"));
+    doc.background.color2 = bg.value(QStringLiteral("color2")).toString(QStringLiteral("#1a1a2e"));
+    doc.background.angle = bg.value(QStringLiteral("angle")).toDouble(180.0);
+    doc.background.path = bg.value(QStringLiteral("path")).toString();
+    doc.background.fit = bg.value(QStringLiteral("fit")).toString(QStringLiteral("cover"));
+  }
   for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
     const QJsonObject o = v.toObject();
     CanvasElement el;

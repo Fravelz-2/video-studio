@@ -16,10 +16,11 @@ namespace mainwindow_detail {
 
 enum RailPage : int {
   RailMedios = 0,
-  RailTextos = 1,
-  RailEfectos = 2,
-  RailGrabar = 3,
-  RailAuto = 4,
+  RailFondo = 1,
+  RailTextos = 2,
+  RailEfectos = 3,
+  RailGrabar = 4,
+  RailAuto = 5,
 };
 
 inline bool focusIsTextInput() {

@@ -28,4 +28,13 @@ inline bool pauseAfterFileLoad(bool liveFollow, bool sequencePlaying) {
 /// Epsilon al saltar al inicio del siguiente clip en modo Secuencia (evita reentrar el borde).
 inline double sequenceAdvanceEpsilon() { return 1e-3; }
 
+/// Tras el fin de un clip: seguir la secuencia por el hueco (fondo) hasta el span,
+/// no pausar en el borde del último medio.
+inline bool shouldContinueSequencePastClip(bool wantsSequencePlay, double clipEnd,
+                                           double spanSeconds) {
+  if (!wantsSequencePlay)
+    return false;
+  return clipEnd + sequenceAdvanceEpsilon() < spanSeconds;
+}
+
 } // namespace vs

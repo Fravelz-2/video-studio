@@ -7,6 +7,7 @@ Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars P
 ```
 MainWindow (+ Shell / Preview / Project TUs)
   ├─ MediaLibraryPanel ──► EngineBridge.import / list_assets
+  ├─ BackgroundPanel   ──► composition.background (huecos preview/export)
   ├─ AutomatePanel     ──► EngineBridge.enqueue / jobs
   ├─ TimelineWidget (+ Edit / Paint TUs) ──► JSON ──► EngineBridge.save/load_project
   ├─ PreviewHost + MpvWidget + TransportBar + CanvasOverlay  (libmpv, no engine)
@@ -43,7 +44,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | --- | --- |
 | Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
 | Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h` |
-| Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
+| Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h` (pistas +V/+A, mute/lock, marcadores) |
 | Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
@@ -56,6 +57,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Status bar | `StudioStatusBar.*` |
 | Captura pantalla | `CapturePanel.*` (módulo Grabar del rail; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
 | Efectos / transiciones | `MotionPanel.*` (guarda `effects` en el clip; export concat aún no aplica xfade) |
+| Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
 | ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` |
@@ -88,7 +90,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 
 ## Rail
 
-Medios / Textos / Efectos / Grabar / Auto.
+Medios / Fondo / Textos / Efectos / Grabar / Auto.
 
 ## Datos runtime
 

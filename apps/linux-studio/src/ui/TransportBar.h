@@ -25,6 +25,7 @@ public:
   void setSourceClock(const QString &text);
   void setCutClock(const QString &text);
   void setProxyBadge(const QString &text);
+  void setScrubRepresentsSequence(bool sequence);
 
 signals:
   void playPauseClicked();

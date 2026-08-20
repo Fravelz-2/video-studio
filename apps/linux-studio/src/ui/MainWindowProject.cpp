@@ -136,6 +136,12 @@ void MainWindow::updateExportRangeLabel() {
   const bool hasClips = !m_timeline->clips().isEmpty();
   if (m_rangeBar)
     m_rangeBar->setVisible(hasClips);
+  if (m_createRangeBtn)
+    m_createRangeBtn->setVisible(hasClips);
+  if (m_clearRangeBtn)
+    m_clearRangeBtn->setVisible(hasClips);
+  if (m_exportClipBtn)
+    m_exportClipBtn->setVisible(hasClips);
   const bool hasRange = m_timeline->hasWorkArea();
   if (m_createRangeBtn)
     m_createRangeBtn->setEnabled(hasClips && !hasRange);
@@ -659,6 +665,7 @@ QString MainWindow::timelineJson() const {
   doc.look.temperature = m_lookTemperature;
   doc.look.tint = m_lookTint;
   doc.look.preset = m_lookPreset;
+  doc.background = m_background;
   doc.aspect = m_projectAspect;
   doc.ui = uiLayoutJson();
   return ProjectSession::encode(doc);
@@ -682,6 +689,7 @@ void MainWindow::restoreTimeline(const QString &json) {
       m_inspector->setLook(m_lookBrightness, m_lookContrast, m_lookSaturation, m_lookTemperature,
                            m_lookTint, m_lookPreset);
   }
+  setProjectBackground(doc.background, false);
   if (m_timeline) {
     if (!doc.tracks.isEmpty())
       m_timeline->setTracks(doc.tracks);
@@ -735,6 +743,7 @@ void MainWindow::resetEditState() {
   m_lookTemperature = 0.0;
   m_lookTint = 0.0;
   m_lookPreset.clear();
+  setProjectBackground(ProjectBackground{}, false);
   setProjectAspect(QStringLiteral("16:9"), false);
   m_previewPath.clear();
   m_workPreviewPath.clear();

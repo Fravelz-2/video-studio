@@ -69,7 +69,7 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   root->setSpacing(6);
   m_scrub = new ScrubSlider(this);
   m_scrub->setRange(0, 1000);
-  m_scrub->setAccessibleName(QStringLiteral("Posición de la fuente"));
+  setScrubRepresentsSequence(true);
   auto *row = new QHBoxLayout();
   row->setSpacing(6);
   m_play = new IconButton(QStringLiteral(":/icons/play.svg"), this);
@@ -211,6 +211,18 @@ void TransportBar::setProxyBadge(const QString &text) {
     m_badge->setText(text);
 }
 
+void TransportBar::setScrubRepresentsSequence(bool sequence) {
+  if (!m_scrub)
+    return;
+  if (sequence) {
+    m_scrub->setAccessibleName(QStringLiteral("Posición de la secuencia"));
+    m_scrub->setToolTip(QStringLiteral("Posición en la línea de tiempo (0 … duración del proyecto)"));
+  } else {
+    m_scrub->setAccessibleName(QStringLiteral("Posición de la fuente"));
+    m_scrub->setToolTip(QStringLiteral("Posición en el archivo de la fuente"));
+  }
+}
+
 void TransportBar::setPreviewModeSequence(bool on) {
   if (!m_modeSequence || !m_modeMedia)
     return;
@@ -218,6 +230,7 @@ void TransportBar::setPreviewModeSequence(bool on) {
   const QSignalBlocker blockMed(m_modeMedia);
   m_modeSequence->setChecked(on);
   m_modeMedia->setChecked(!on);
+  setScrubRepresentsSequence(on);
 }
 
 void TransportBar::setAspect(const QString &aspect) {

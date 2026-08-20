@@ -194,14 +194,16 @@ void MainWindow::buildMenus() {
   auto *view = menuBar()->addMenu(QStringLiteral("Ver"));
   view->addAction(QStringLiteral("Medios"), this, [this] { showModule(mainwindow_detail::RailMedios); })
       ->setShortcut(Qt::Key_1);
-  view->addAction(QStringLiteral("Textos"), this, [this] { showModule(mainwindow_detail::RailTextos); })
+  view->addAction(QStringLiteral("Fondo"), this, [this] { showModule(mainwindow_detail::RailFondo); })
       ->setShortcut(Qt::Key_2);
-  view->addAction(QStringLiteral("Efectos"), this, [this] { showModule(mainwindow_detail::RailEfectos); })
+  view->addAction(QStringLiteral("Textos"), this, [this] { showModule(mainwindow_detail::RailTextos); })
       ->setShortcut(Qt::Key_3);
-  view->addAction(QStringLiteral("Grabar"), this, [this] { showModule(mainwindow_detail::RailGrabar); })
+  view->addAction(QStringLiteral("Efectos"), this, [this] { showModule(mainwindow_detail::RailEfectos); })
       ->setShortcut(Qt::Key_4);
-  view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(mainwindow_detail::RailAuto); })
+  view->addAction(QStringLiteral("Grabar"), this, [this] { showModule(mainwindow_detail::RailGrabar); })
       ->setShortcut(Qt::Key_5);
+  view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(mainwindow_detail::RailAuto); })
+      ->setShortcut(Qt::Key_6);
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
   m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
@@ -278,7 +280,7 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
       QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
       QStringLiteral("Menú clip"), QStringLiteral("Vincular / desvincular A/V"),
-      QStringLiteral("1–5"), QStringLiteral("Medios / Textos / Efectos / Grabar / Auto"),
+      QStringLiteral("1–6"), QStringLiteral("Medios / Fondo / Textos / Efectos / Grabar / Auto"),
       QStringLiteral("Ctrl+N / Ctrl+Mayús+O"), QStringLiteral("Proyecto nuevo / abrir"),
       QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
       QStringLiteral("F11"), QStringLiteral("Pantalla completa"),

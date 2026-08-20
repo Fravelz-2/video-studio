@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/PreviewController.h"
+#include "ui/ProjectSession.h"
 
 #include <QJsonObject>
 #include <QMainWindow>
@@ -28,6 +29,7 @@ class CanvasOverlay;
 class InspectorPanel;
 class StudioSidePanels;
 class MotionPanel;
+class BackgroundPanel;
 class CapturePanel;
 class PreviewHost;
 class TransportBar;
@@ -128,7 +130,10 @@ private:
   void loadSidecarsAsync();
   void bindPreviewController();
   bool isEmptySequencePreview() const;
+  /// Hueco o secuencia vacía: reloj/timer de fondo (no play sobre clip).
   bool usesTimelineClockPlayback() const;
+  /// Modo Secuencia: scrub y Corte siguen el span del timeline.
+  bool usesSequenceTimelineScrub() const;
   void updateEmptySequenceTransport();
   void stopGapTimer();
   void stopEmptySequencePlayback();
@@ -144,6 +149,7 @@ private:
   MediaLibraryPanel *m_mediaLibrary = nullptr;
   CapturePanel *m_capture = nullptr;
   MotionPanel *m_motion = nullptr;
+  BackgroundPanel *m_backgroundPanel = nullptr;
   PreviewHost *m_previewHost = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
@@ -204,9 +210,12 @@ private:
   double m_lookTemperature = 0.0;
   double m_lookTint = 0.0;
   QString m_lookPreset;
+  ProjectBackground m_background;
   QString m_projectAspect = QStringLiteral("16:9");
   void syncClipOverlay();
   void syncInspectorFromClip(const QString &id);
+  void applyGapBackgroundPreview();
+  void setProjectBackground(const ProjectBackground &bg, bool markDirty = true);
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;

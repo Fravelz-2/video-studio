@@ -107,6 +107,8 @@ add_executable(video-studio
   src/ui/StudioSidePanels.h
   src/ui/MotionPanel.cpp
   src/ui/MotionPanel.h
+  src/ui/BackgroundPanel.cpp
+  src/ui/BackgroundPanel.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
   src/ui/CapturePreviewFrame.cpp
@@ -199,6 +201,15 @@ target_include_directories(timeline_math_test PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME timeline_math_test COMMAND timeline_math_test)
+
+add_executable(aspect_ratio_test
+  tests/aspect_ratio_test.cpp
+)
+target_include_directories(aspect_ratio_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(aspect_ratio_test PRIVATE Qt6::Core)
+add_test(NAME aspect_ratio_test COMMAND aspect_ratio_test)
 
 add_executable(preview_effects_test
   tests/preview_effects_test.cpp

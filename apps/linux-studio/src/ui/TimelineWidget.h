@@ -78,7 +78,10 @@ public:
   void linkSelected();
   const TimelineClip *clipAtTime(double t, int trackId) const;
   const TimelineClip *clipUnderPlayhead() const;
-  bool playheadInGap(double t, int trackId = 0) const;
+  /// Pista de secuencia (0 si hay clips; si no, primera video con clips).
+  int sequenceTrackId() const;
+  bool playheadInGap(double t) const;
+  bool playheadInGap(double t, int trackId) const;
   double mappedSourceTime(double t, int trackId = 0) const;
   double concatDuration() const;
   /// Visible length: ≥ minSpan when empty, else furthest clip/marker/work area + pad.

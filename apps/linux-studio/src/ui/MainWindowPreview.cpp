@@ -15,6 +15,7 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
+#include "ui/BackgroundPanel.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -210,6 +211,60 @@ void MainWindow::syncClipOverlay() {
 
 void MainWindow::onMixChanged(double /*voice*/) { applyPreviewVolume(); }
 
+void MainWindow::setProjectBackground(const ProjectBackground &bg, bool markDirty) {
+  m_background = bg;
+  if (m_background.type.isEmpty())
+    m_background.type = QStringLiteral("color");
+  if (m_background.color.isEmpty())
+    m_background.color = QStringLiteral("#000000");
+  if (m_backgroundPanel)
+    m_backgroundPanel->setBackground(m_background);
+  applyGapBackgroundPreview();
+  if (markDirty) {
+    m_dirty = true;
+    m_savedOnce = false;
+    syncChrome();
+  }
+}
+
+void MainWindow::applyGapBackgroundPreview() {
+  if (!m_previewHost)
+    return;
+  const QString imgPath =
+      m_background.type == QLatin1String("image") ? m_background.path : QString();
+  m_previewHost->setGapBackground(m_background.type, m_background.color, m_background.color2,
+                                  m_background.angle, imgPath, m_background.fit);
+  if (!m_timeline || !m_preview)
+    return;
+  const bool inGap = m_timeline->clips().isEmpty() ||
+                     m_timeline->playheadInGap(m_timeline->playhead());
+  if (!inGap) {
+    m_preview->setLoop(false);
+    return;
+  }
+  if (m_background.type == QLatin1String("video") && !m_background.path.isEmpty() &&
+      QFileInfo::exists(m_background.path)) {
+    m_previewHost->setPlayerVisible(true);
+    m_previewHost->setGapVisible(false);
+    m_preview->setLoop(true);
+    m_preview->setSpeed(1.0);
+    m_preview->setPauseOnLoad(!m_emptySeqPlaying && !m_sequencePlaying);
+    if (m_previewPath != m_background.path || m_preview->duration() <= 0.0) {
+      m_previewPath = m_background.path;
+      m_preview->loadFile(m_background.path);
+    }
+    if (m_emptySeqPlaying || m_sequencePlaying)
+      m_preview->setPaused(false);
+    else
+      m_preview->setPaused(true);
+    m_preview->setVolume(0.0);
+  } else {
+    m_preview->setLoop(false);
+    m_previewHost->setPlayerVisible(false);
+    m_previewHost->setGapVisible(true);
+  }
+}
+
 void MainWindow::setPreviewEmptyVisible(bool on) {
   if (m_previewHost)
     m_previewHost->setEmptyVisible(on);
@@ -246,7 +301,7 @@ void MainWindow::onTimelinePlayhead(double /*s*/) {
 }
 
 void MainWindow::onScrub(int value) {
-  if (usesTimelineClockPlayback()) {
+  if (usesSequenceTimelineScrub()) {
     const double span = m_timeline->spanSeconds();
     const double seqPos = qBound(0.0, (value / 1000.0) * span, span);
     m_updatingPlayheadFromPreview = true;
@@ -268,11 +323,15 @@ void MainWindow::onPlayPause() {
       stopEmptySequencePlayback();
       return;
     }
-    // Espacio vacío con clips: saltar al siguiente (no marcar / reproducir negro).
+    // Hueco con clips: reproducir fondo (no saltar al siguiente clip).
     if (!isEmptySequencePreview() && m_timeline &&
         m_timeline->playheadInGap(m_timeline->playhead())) {
       m_previewCtl.playPause();
       updatePlayIcon(m_sequencePlaying);
+      if (m_sequencePlaying && m_timeline->sequenceTrackId() != 0 && m_studioStatus) {
+        m_studioStatus->setNotice(
+            QStringLiteral("Secuencia en pista extra — el export usa la pista 0"));
+      }
       return;
     }
     const double span = m_timeline->spanSeconds();
@@ -294,6 +353,10 @@ void MainWindow::onPlayPause() {
     m_previewCtl.playPause();
     m_sequencePlaying = play;
     updatePlayIcon(play);
+    if (play && m_timeline && m_timeline->sequenceTrackId() != 0 && m_studioStatus) {
+      m_studioStatus->setNotice(
+          QStringLiteral("Secuencia en pista extra — el export usa la pista 0"));
+    }
     return;
   }
   m_previewCtl.playPause();
@@ -422,17 +485,25 @@ void MainWindow::followTimelinePreview() {
     }
     updateEmptySequenceTransport();
     applyPreviewVolume();
+    applyGapBackgroundPreview();
     return;
   }
   if (!m_timeline->playheadInGap(m_timeline->playhead()))
     stopGapTimer();
   m_previewCtl.follow();
+  applyGapBackgroundPreview();
   if (m_transport) {
     m_transport->setPreviewModeSequence(true);
     const TimelineClip *c = m_timeline->clipUnderPlayhead();
     if (!c) {
-      m_transport->setFileCaption(QStringLiteral("Secuencia"));
-      m_transport->setProxyBadge(QString());
+      if (m_timeline->sequenceTrackId() != 0) {
+        m_transport->setFileCaption(
+            QStringLiteral("Secuencia · pista extra (export = pista 0)"));
+        m_transport->setProxyBadge(QStringLiteral("Pista extra"));
+      } else {
+        m_transport->setFileCaption(QStringLiteral("Secuencia"));
+        m_transport->setProxyBadge(QString());
+      }
     } else if (c->track != 0) {
       m_transport->setFileCaption(
           QStringLiteral("Secuencia · %1 · vista de pista extra (export = pista 0)")
@@ -448,11 +519,12 @@ void MainWindow::followTimelinePreview() {
   }
   applyPreviewVolume();
   syncTitleAnimPreview();
+  updateEmptySequenceTransport();
 }
 
 void MainWindow::skipTimeline(double seconds) {
   m_previewCtl.skip(seconds);
-  if (usesTimelineClockPlayback())
+  if (usesSequenceTimelineScrub())
     updateEmptySequenceTransport();
 }
 
@@ -468,6 +540,10 @@ bool MainWindow::usesTimelineClockPlayback() const {
   return m_timeline->playheadInGap(m_timeline->playhead());
 }
 
+bool MainWindow::usesSequenceTimelineScrub() const {
+  return m_previewSequenceMode && m_timeline;
+}
+
 void MainWindow::stopGapTimer() {
   m_emptySeqPlaying = false;
   if (m_emptySeqTimer)
@@ -481,7 +557,7 @@ void MainWindow::stopEmptySequencePlayback() {
 }
 
 void MainWindow::updateEmptySequenceTransport() {
-  if (!usesTimelineClockPlayback() || !m_timeline || !m_transport)
+  if (!usesSequenceTimelineScrub() || !m_timeline || !m_transport)
     return;
   const double t = m_timeline->playhead();
   const double span = qMax(0.01, m_timeline->spanSeconds());
@@ -489,7 +565,9 @@ void MainWindow::updateEmptySequenceTransport() {
     sec = qMax(0.0, sec);
     return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
   };
-  m_transport->setSourceClock(QString());
+  // Fuente lo pone updateClocks (archivo / Fondo); solo vaciar en secuencia vacía.
+  if (isEmptySequencePreview())
+    m_transport->setSourceClock(QString());
   m_transport->setCutClock(
       QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
   if (m_scrub) {
@@ -518,20 +596,20 @@ void MainWindow::tickEmptySequence() {
   m_updatingPlayheadFromPreview = true;
   m_timeline->setPlayhead(t);
   m_updatingPlayheadFromPreview = false;
-  if (!isEmptySequencePreview()) {
+  if (!isEmptySequencePreview() && !m_timeline->playheadInGap(m_timeline->playhead())) {
+    // Entró a un clip: follow completo una vez y el reloj de hueco cede a mpv.
     followTimelinePreview();
-    if (!m_timeline->playheadInGap(m_timeline->playhead()) && m_preview) {
-      stopGapTimer();
-      if (m_sequencePlaying)
-        m_preview->setPaused(false);
-      updatePlayIcon(m_sequencePlaying);
-    } else {
-      updateEmptySequenceTransport();
-      updatePlayIcon(true);
-    }
-  } else {
-    updateEmptySequenceTransport();
+    stopGapTimer();
+    if (m_preview && m_sequencePlaying)
+      m_preview->setPaused(false);
+    updatePlayIcon(m_sequencePlaying);
+    return;
   }
+  // Sigue en hueco / vacío: solo cabezal + relojes (sin follow→stop cada tick).
+  updateEmptySequenceTransport();
+  syncTitleAnimPreview();
+  if (m_emptySeqPlaying)
+    updatePlayIcon(true);
 }
 
 void MainWindow::bindPreviewController() {
@@ -558,6 +636,7 @@ void MainWindow::bindPreviewController() {
     if (m_emptySeqTimer)
       m_emptySeqTimer->start();
     updatePlayIcon(true);
+    applyGapBackgroundPreview();
     updateEmptySequenceTransport();
   };
   m_previewCtl.stopGapTimer = [this] { stopGapTimer(); };
@@ -565,6 +644,10 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.isGapPlaybackActive = [this] { return m_emptySeqPlaying; };
   m_previewCtl.refreshPreviewFilters = [this] { applyLookPreview(); };
   m_previewCtl.refreshTitleAnim = [this] { syncTitleAnimPreview(); };
+  m_previewCtl.onClocks = [this] {
+    if (usesSequenceTimelineScrub())
+      updateEmptySequenceTransport();
+  };
 }
 
 void MainWindow::loadSidecarsAsync() {
@@ -657,6 +740,9 @@ void MainWindow::applyPreviewVolume() {
     if (c && m_timeline->trackMuted(c->track))
       vol = 0.0;
     else if (c && c->track == 0 && m_timeline->trackMuted(0))
+      vol = 0.0;
+    else if ((!c || m_timeline->playheadInGap(m_timeline->playhead())) &&
+             m_background.type == QLatin1String("video"))
       vol = 0.0;
   }
   m_preview->setVolume(vol);

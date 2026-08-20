@@ -147,6 +147,9 @@ fn clip_source_in(c: &serde_json::Value) -> f64 {
 
 #[derive(Debug, Clone)]
 pub enum ConcatPiece<'a> {
+    Background {
+        duration: f64,
+    },
     Media {
         clip: &'a serde_json::Value,
         source_in: f64,
@@ -154,29 +157,46 @@ pub enum ConcatPiece<'a> {
     },
 }
 
-/// Track-0 export: media only, **gaps closed** (empty timeline space is not marked or encoded).
-/// Optional `range` trims to I/O; still skips empty spans inside the range.
-pub fn concat_pieces_closed<'a>(
+/// Track-0 export: media with **background-filled gaps** (empty timeline time is encoded).
+/// Optional `range` trims to I/O; gaps inside the range are filled. `tail_end` extends past the
+/// last clip (e.g. minSpanSeconds) when no explicit range is set.
+pub fn concat_pieces_with_gaps<'a>(
     clips: &'a [serde_json::Value],
     range: Option<(f64, f64)>,
+    tail_end: Option<f64>,
 ) -> Vec<ConcatPiece<'a>> {
     let video = concat_video_clips(clips);
+    let (range_in, range_out) = match range {
+        Some((ri, ro)) if ro > ri + 0.04 => (ri, ro),
+        _ => {
+            let last_end = video
+                .last()
+                .map(|c| clip_timeline_start(c) + clip_timeline_duration(c))
+                .unwrap_or(0.0);
+            let end = tail_end.unwrap_or(last_end).max(last_end);
+            (0.0, end)
+        }
+    };
+    if range_out <= range_in + 0.02 {
+        return Vec::new();
+    }
+
     let mut out = Vec::new();
+    let mut cursor = range_in;
     for c in video {
         let clip_start = clip_timeline_start(c);
         let clip_dur = clip_timeline_duration(c);
         let clip_end = clip_start + clip_dur;
-
-        let (visible_start, visible_end) = match range {
-            Some((ri, ro)) if ro > ri + 0.04 => {
-                if clip_end <= ri + 0.001 || clip_start >= ro - 0.001 {
-                    continue;
-                }
-                (clip_start.max(ri), clip_end.min(ro))
-            }
-            _ => (clip_start, clip_end),
-        };
-
+        if clip_end <= range_in + 0.001 || clip_start >= range_out - 0.001 {
+            continue;
+        }
+        let visible_start = clip_start.max(range_in);
+        let visible_end = clip_end.min(range_out);
+        if visible_start > cursor + 0.02 {
+            out.push(ConcatPiece::Background {
+                duration: visible_start - cursor,
+            });
+        }
         if visible_end > visible_start + 0.02 {
             let source_in = clip_source_in(c) + (visible_start - clip_start);
             out.push(ConcatPiece::Media {
@@ -184,9 +204,27 @@ pub fn concat_pieces_closed<'a>(
                 source_in,
                 duration: visible_end - visible_start,
             });
+            cursor = visible_end;
         }
     }
+    if range_out > cursor + 0.02 {
+        out.push(ConcatPiece::Background {
+            duration: range_out - cursor,
+        });
+    }
     out
+}
+
+/// Legacy: media only, gaps closed (kept for tests / callers that want closed concat).
+#[allow(dead_code)]
+pub fn concat_pieces_closed<'a>(
+    clips: &'a [serde_json::Value],
+    range: Option<(f64, f64)>,
+) -> Vec<ConcatPiece<'a>> {
+    concat_pieces_with_gaps(clips, range, None)
+        .into_iter()
+        .filter(|p| matches!(p, ConcatPiece::Media { .. }))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -647,8 +685,19 @@ impl Engine {
                 None
             }
         });
-        let pieces = concat_pieces_closed(&clips_v, export_range);
+        let pieces = {
+            let min_span = v
+                .get("timelineSettings")
+                .and_then(|t| t.get("minSpanSeconds"))
+                .and_then(|x| x.as_f64());
+            concat_pieces_with_gaps(&clips_v, export_range, min_span)
+        };
         let (export_w, export_h_dim) = composite::aspect_dimensions(aspect, export_h);
+        let background = v
+            .get("composition")
+            .and_then(|c| c.get("background"))
+            .cloned()
+            .unwrap_or(serde_json::json!({"type": "color", "color": "#000000"}));
 
         let mut files: Vec<PathBuf> = Vec::new();
         let mut concat_map: Vec<composite::ConcatClip> = Vec::new();
@@ -687,6 +736,27 @@ impl Engine {
                 return Err(crate::proc::cancelled_error());
             }
             match piece {
+                ConcatPiece::Background { duration: dur } => {
+                    let seg = work.join(format!("s{i}.mp4"));
+                    clips::export_background_segment(
+                        &background,
+                        *dur,
+                        &seg,
+                        export_w,
+                        export_h_dim,
+                    )?;
+                    if !files.is_empty() {
+                        // Hard cut into/out of background; keep pending for next media.
+                        transition_after.push(None);
+                    }
+                    files.push(seg);
+                    // Sentinel source_in so SRT remap skips this span but advances offset.
+                    concat_map.push(composite::ConcatClip {
+                        source_in: -1.0,
+                        duration: *dur,
+                    });
+                    seg_durs.push(*dur);
+                }
                 ConcatPiece::Media {
                     clip: c,
                     source_in,
@@ -724,7 +794,7 @@ impl Engine {
                     let sph_vf = c.get("spherical").and_then(|s| {
                         composite::spherical_v360_vf(s, export_w, export_h_dim)
                     });
-                    // Same raster as black gaps so concat is one continuous stream.
+                    // Same raster as background gaps so concat is one continuous stream.
                     let fit = format!(
                         "scale={export_w}:{export_h_dim}:force_original_aspect_ratio=decrease,\
                          pad={export_w}:{export_h_dim}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p"
@@ -1193,9 +1263,37 @@ mod tests {
         assert!(pieces.iter().all(|p| matches!(p, ConcatPiece::Media { .. })));
         match &pieces[0] {
             ConcatPiece::Media { duration, .. } => assert!((*duration - 3.7).abs() < 0.001),
+            _ => panic!("expected media"),
         }
         match &pieces[1] {
             ConcatPiece::Media { duration, .. } => assert!((*duration - 2.0).abs() < 0.001),
+            _ => panic!("expected media"),
+        }
+    }
+
+    #[test]
+    fn concat_pieces_with_gaps_fills_empty_spans() {
+        let clips = vec![
+            serde_json::json!({"track": 0, "start": 0.8, "sourceIn": 0.0, "duration": 3.7, "path": "/tmp/a.mp4"}),
+            serde_json::json!({"track": 0, "start": 10.0, "sourceIn": 0.0, "duration": 2.0, "path": "/tmp/b.mp4"}),
+        ];
+        let pieces = concat_pieces_with_gaps(&clips, None, Some(12.0));
+        assert_eq!(pieces.len(), 4);
+        match &pieces[0] {
+            ConcatPiece::Background { duration } => assert!((*duration - 0.8).abs() < 0.001),
+            _ => panic!("expected leading background"),
+        }
+        match &pieces[1] {
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 3.7).abs() < 0.001),
+            _ => panic!("expected media"),
+        }
+        match &pieces[2] {
+            ConcatPiece::Background { duration } => assert!((*duration - 5.5).abs() < 0.001),
+            _ => panic!("expected mid background"),
+        }
+        match &pieces[3] {
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 2.0).abs() < 0.001),
+            _ => panic!("expected media"),
         }
     }
 
@@ -1208,10 +1306,32 @@ mod tests {
         let pieces = concat_pieces_closed(&clips, Some((10.0, 30.0)));
         assert_eq!(pieces.len(), 2);
         match &pieces[0] {
-            ConcatPiece::Media { duration, .. } => assert!((*duration - 10.0).abs() < 0.001),
+            ConcatPiece::Media { source_in, duration, .. } => {
+                assert!((*source_in - 10.0).abs() < 0.001);
+                assert!((*duration - 10.0).abs() < 0.001);
+            }
+            _ => panic!("expected media"),
         }
         match &pieces[1] {
-            ConcatPiece::Media { duration, .. } => assert!((*duration - 5.0).abs() < 0.001),
+            ConcatPiece::Media { source_in, duration, .. } => {
+                assert!((*source_in - 0.0).abs() < 0.001);
+                assert!((*duration - 5.0).abs() < 0.001);
+            }
+            _ => panic!("expected media"),
+        }
+    }
+
+    #[test]
+    fn concat_pieces_with_gaps_fills_inside_export_range() {
+        let clips = vec![
+            serde_json::json!({"track": 0, "start": 0.0, "sourceIn": 0.0, "duration": 20.0, "path": "/tmp/a.mp4"}),
+            serde_json::json!({"track": 0, "start": 25.0, "sourceIn": 0.0, "duration": 10.0, "path": "/tmp/b.mp4"}),
+        ];
+        let pieces = concat_pieces_with_gaps(&clips, Some((10.0, 30.0)), None);
+        assert_eq!(pieces.len(), 3);
+        match &pieces[1] {
+            ConcatPiece::Background { duration } => assert!((*duration - 5.0).abs() < 0.001),
+            _ => panic!("expected gap background"),
         }
     }
 }

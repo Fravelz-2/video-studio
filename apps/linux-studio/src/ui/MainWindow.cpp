@@ -15,6 +15,7 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
+#include "ui/BackgroundPanel.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -143,6 +144,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   const QVector<Mod> modules = {
       {QStringLiteral(":/icons/film.svg"), QStringLiteral("Medios"),
        QStringLiteral("Archivos del proyecto")},
+      {QStringLiteral(":/icons/image.svg"), QStringLiteral("Fondo"),
+       QStringLiteral("Color, degradado, imagen o vídeo de fondo")},
       {QStringLiteral(":/icons/type.svg"), QStringLiteral("Textos"),
        QStringLiteral("Títulos y subtítulos")},
       {QStringLiteral(":/icons/blend.svg"), QStringLiteral("Efectos"),
@@ -209,7 +212,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_canvas = m_previewHost->overlay();
   m_previewHost->setEmptyText(
       QStringLiteral("Sin clip"),
-      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 5)."));
+      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 6)."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
     m_previewHost->setEmptyText(m_preview->error(),
@@ -229,8 +232,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_automate = new AutomatePanel(m_leftStack);
   m_side = new StudioSidePanels(m_leftStack);
   m_motion = new MotionPanel(m_leftStack);
+  m_backgroundPanel = new BackgroundPanel(m_leftStack);
   m_capture = new CapturePanel(m_leftStack);
   m_leftStack->addWidget(mediaInner);
+  m_leftStack->addWidget(m_backgroundPanel);
   m_leftStack->addWidget(m_side);
   m_leftStack->addWidget(m_motion);
   m_leftStack->addWidget(m_capture);
@@ -299,44 +304,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_markerGo->setPopupMode(QToolButton::InstantPopup);
   m_markerGo->setMenu(new QMenu(m_markerGo));
   m_markerGo->setCursor(Qt::PointingHandCursor);
-  tlTools->addWidget(m_toolSelect);
-  tlTools->addWidget(m_toolRazor);
-  tlTools->addWidget(m_toolSnap);
-  tlTools->addWidget(m_toolMarker);
-  tlTools->addWidget(m_markerGo);
-  tlTools->addWidget(addAtHead);
-  tlTools->addWidget(addVideoTrackBtn);
-  tlTools->addWidget(addAudioTrackBtn);
-  tlTools->addStretch();
-  tlTools->addWidget(zoomOut);
-  tlTools->addWidget(zoomIn);
-  auto *rangeBar = new QWidget(tlWrap);
-  rangeBar->setObjectName(QStringLiteral("TimelineRangeBar"));
-  auto *rangeRow = new QHBoxLayout(rangeBar);
-  rangeRow->setContentsMargins(0, 0, 0, 0);
-  rangeRow->setSpacing(8);
-  m_timeline = new TimelineWidget(tlWrap);
-  m_timeline->setMinimumHeight(m_timeline->preferredHeight());
-  m_timeline->setEmptyHint(
-      QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
-  m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
-  m_createRangeBtn = new QPushButton(QStringLiteral("Crear rango"), rangeBar);
-  m_createRangeBtn->setCursor(Qt::PointingHandCursor);
-  m_createRangeBtn->setToolTip(
-      QStringLiteral("Añade un rango de exportación desde el cabezal (ajusta los extremos después)"));
-  m_clearRangeBtn = new QPushButton(QStringLiteral("Limpiar rango"), rangeBar);
-  m_clearRangeBtn->setEnabled(false);
-  m_clearRangeBtn->setCursor(Qt::PointingHandCursor);
-  m_clearRangeBtn->setToolTip(QStringLiteral("Quita la selección de exportación"));
-  m_exportClipBtn = new QPushButton(QStringLiteral("Exportar clip"), rangeBar);
-  m_exportClipBtn->setObjectName(QStringLiteral("AccentButton"));
-  m_exportClipBtn->setEnabled(false);
-  m_exportClipBtn->setCursor(Qt::PointingHandCursor);
-  m_exportClipBtn->setToolTip(
-      QStringLiteral("Exporta solo el tramo marcado (también I / O en el cabezal)"));
-  auto *minSpanLabel = new QLabel(QStringLiteral("Duración mín.:"), rangeBar);
+  auto *minSpanLabel = new QLabel(QStringLiteral("Duración mín.:"), tlWrap);
   minSpanLabel->setObjectName(QStringLiteral("MutedLabel"));
-  m_minSpanSpin = new QDoubleSpinBox(rangeBar);
+  m_minSpanSpin = new QDoubleSpinBox(tlWrap);
   m_minSpanSpin->setRange(0.5, 300.0);
   m_minSpanSpin->setDecimals(1);
   m_minSpanSpin->setSingleStep(0.5);
@@ -345,12 +315,52 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_minSpanSpin->setToolTip(
       QStringLiteral("Duración mínima del timeline cuando no hay clips (editable, default 10 s)"));
   m_minSpanSpin->setFixedWidth(88);
-  rangeRow->addWidget(minSpanLabel);
-  rangeRow->addWidget(m_minSpanSpin);
+  m_createRangeBtn = new QPushButton(QStringLiteral("Crear rango"), tlWrap);
+  m_createRangeBtn->setCursor(Qt::PointingHandCursor);
+  m_createRangeBtn->setToolTip(
+      QStringLiteral("Añade un rango de exportación desde el cabezal (ajusta los extremos después)"));
+  m_createRangeBtn->setVisible(false);
+  m_clearRangeBtn = new QPushButton(QStringLiteral("Limpiar rango"), tlWrap);
+  m_clearRangeBtn->setEnabled(false);
+  m_clearRangeBtn->setCursor(Qt::PointingHandCursor);
+  m_clearRangeBtn->setToolTip(QStringLiteral("Quita la selección de exportación"));
+  m_clearRangeBtn->setVisible(false);
+  m_exportClipBtn = new QPushButton(QStringLiteral("Exportar clip"), tlWrap);
+  m_exportClipBtn->setObjectName(QStringLiteral("AccentButton"));
+  m_exportClipBtn->setEnabled(false);
+  m_exportClipBtn->setCursor(Qt::PointingHandCursor);
+  m_exportClipBtn->setToolTip(
+      QStringLiteral("Exporta solo el tramo marcado (también I / O en el cabezal)"));
+  m_exportClipBtn->setVisible(false);
+  tlTools->addWidget(m_toolSelect);
+  tlTools->addWidget(m_toolRazor);
+  tlTools->addWidget(m_toolSnap);
+  tlTools->addWidget(m_toolMarker);
+  tlTools->addWidget(m_markerGo);
+  tlTools->addWidget(addAtHead);
+  tlTools->addWidget(addVideoTrackBtn);
+  tlTools->addWidget(addAudioTrackBtn);
+  tlTools->addSpacing(12);
+  tlTools->addWidget(minSpanLabel);
+  tlTools->addWidget(m_minSpanSpin);
+  tlTools->addStretch();
+  tlTools->addWidget(m_createRangeBtn);
+  tlTools->addWidget(m_clearRangeBtn);
+  tlTools->addWidget(m_exportClipBtn);
+  tlTools->addWidget(zoomOut);
+  tlTools->addWidget(zoomIn);
+  // Strip a ancho completo y alineado con el timeline (mismas coords X / pps).
+  auto *rangeBar = new QWidget(tlWrap);
+  rangeBar->setObjectName(QStringLiteral("TimelineRangeBar"));
+  auto *rangeRow = new QHBoxLayout(rangeBar);
+  rangeRow->setContentsMargins(0, 0, 0, 0);
+  rangeRow->setSpacing(0);
+  m_timeline = new TimelineWidget(tlWrap);
+  m_timeline->setMinimumHeight(m_timeline->preferredHeight());
+  m_timeline->setEmptyHint(
+      QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
+  m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
   rangeRow->addWidget(m_rangeStrip, 1);
-  rangeRow->addWidget(m_createRangeBtn);
-  rangeRow->addWidget(m_clearRangeBtn);
-  rangeRow->addWidget(m_exportClipBtn);
   m_rangeBar = rangeBar;
   m_rangeBar->setVisible(false);
   tlLay->addLayout(tlTools);
@@ -421,6 +431,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_dirty = true;
     m_savedOnce = false;
   });
+  if (m_backgroundPanel) {
+    m_backgroundPanel->setBackground(m_background);
+    connect(m_backgroundPanel, &BackgroundPanel::backgroundChanged, this,
+            [this](const ProjectBackground &bg) { setProjectBackground(bg, true); });
+  }
   connect(m_exportClipBtn, &QPushButton::clicked, this, &MainWindow::onExportClip);
   connect(m_createRangeBtn, &QPushButton::clicked, this, [this] {
     if (m_timeline)
@@ -435,7 +450,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_dirty = true;
     m_savedOnce = false;
     syncChrome();
-    if (usesTimelineClockPlayback())
+    if (usesSequenceTimelineScrub())
       updateEmptySequenceTransport();
   });
   connect(m_minSpanSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double v) {

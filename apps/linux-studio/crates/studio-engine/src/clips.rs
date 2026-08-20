@@ -45,9 +45,9 @@ pub fn highlight_windows(input: &Path, max_clips: usize) -> Result<Vec<(f64, f64
     Ok(windows)
 }
 
-/// Solid black video + silent audio (utility; timeline export closes gaps instead).
-#[allow(dead_code)]
-pub fn export_black_segment(
+/// Solid / gradient / still / looped-video segment + silent audio for timeline gaps.
+pub fn export_background_segment(
+    bg: &serde_json::Value,
     duration: f64,
     output: &Path,
     width: i32,
@@ -56,15 +56,63 @@ pub fn export_black_segment(
     let dur = duration.max(0.05);
     let w = width.max(2);
     let h = height.max(2);
-    let color = format!("color=c=black:s={w}x{h}:d={dur:.3},format=yuv420p");
-    // lavfi sources: keep software encode (HW upload from color filter is brittle).
+    let bg_type = bg
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or("color");
+    let color = bg
+        .get("color")
+        .and_then(|c| c.as_str())
+        .unwrap_or("#000000");
+    let color2 = bg
+        .get("color2")
+        .and_then(|c| c.as_str())
+        .unwrap_or("#1a1a2e");
+    let fit = bg
+        .get("fit")
+        .and_then(|f| f.as_str())
+        .unwrap_or("cover");
+    let path = bg.get("path").and_then(|p| p.as_str()).unwrap_or("");
+
+    let hex = |s: &str| s.trim().trim_start_matches('#').to_ascii_lowercase();
+    let c0 = hex(color);
+    let c1 = hex(color2);
+
+    let scale_pad = if fit == "contain" {
+        format!(
+            "scale={w}:{h}:force_original_aspect_ratio=decrease,\
+             pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:0x{c0},setsar=1,format=yuv420p"
+        )
+    } else {
+        format!(
+            "scale={w}:{h}:force_original_aspect_ratio=increase,\
+             crop={w}:{h},setsar=1,format=yuv420p"
+        )
+    };
+
     let mut cmd = crate::proc::command(ffmpeg());
+    cmd.arg("-y");
+
+    match bg_type {
+        "gradient" => {
+            let lavfi = format!(
+                "gradients=s={w}x{h}:c0=0x{c0}:c1=0x{c1}:x0=0:y0=0:x1=0:y1={h}:d={dur:.3},format=yuv420p"
+            );
+            cmd.args(["-f", "lavfi", "-i", &lavfi]);
+        }
+        "image" if !path.is_empty() && Path::new(path).exists() => {
+            cmd.args(["-loop", "1", "-i", path, "-vf", &scale_pad]);
+        }
+        "video" if !path.is_empty() && Path::new(path).exists() => {
+            cmd.args(["-stream_loop", "-1", "-i", path, "-vf", &scale_pad, "-an"]);
+        }
+        _ => {
+            let lavfi = format!("color=c=0x{c0}:s={w}x{h}:d={dur:.3},format=yuv420p");
+            cmd.args(["-f", "lavfi", "-i", &lavfi]);
+        }
+    }
+
     cmd.args([
-        "-y",
-        "-f",
-        "lavfi",
-        "-i",
-        &color,
         "-f",
         "lavfi",
         "-i",
@@ -79,13 +127,29 @@ pub fn export_black_segment(
         "-c:a",
         "aac",
         "-shortest",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
         output.to_str().unwrap_or(""),
     ]);
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        return Err(EngineError::Msg("black gap export failed".into()));
+        return Err(EngineError::Msg("background gap export failed".into()));
     }
     Ok(())
+}
+
+/// Solid black video + silent audio (utility wrapper).
+#[allow(dead_code)]
+pub fn export_black_segment(
+    duration: f64,
+    output: &Path,
+    width: i32,
+    height: i32,
+) -> Result<(), EngineError> {
+    let bg = serde_json::json!({"type": "color", "color": "#000000"});
+    export_background_segment(&bg, duration, output, width, height)
 }
 
 pub fn export_clip(

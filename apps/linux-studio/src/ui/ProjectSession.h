@@ -16,6 +16,16 @@ struct ProjectLook {
   double tint = 0.0;        // -1..1
 };
 
+/// Composition background for empty timeline gaps (preview + export).
+struct ProjectBackground {
+  QString type = QStringLiteral("color"); // color | gradient | image | video
+  QString color = QStringLiteral("#000000");
+  QString color2 = QStringLiteral("#1a1a2e");
+  double angle = 180.0;
+  QString path;
+  QString fit = QStringLiteral("cover"); // cover | contain
+};
+
 struct ProjectDocument {
   QVector<TimelineClip> clips;
   QVector<TimelineTrack> tracks;
@@ -28,6 +38,7 @@ struct ProjectDocument {
   double minSpanSeconds = 10.0;
   ProjectLook look;
   bool hasLook = false;
+  ProjectBackground background;
   QString aspect = QStringLiteral("16:9");
   QJsonObject ui;
 };

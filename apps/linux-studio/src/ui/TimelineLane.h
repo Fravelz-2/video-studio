@@ -107,6 +107,25 @@ inline double magnetStartOnTrack(const TimelineInterval &incoming,
   return best;
 }
 
+/// Pista de secuencia efectiva: 0 si hay clips ahí (programa/export); si no, primera
+/// pista video con clips (orden de tracks); si no hay vídeo, 0.
+inline int sequenceTrackId(const QVector<TimelineInterval> &clips,
+                           const QVector<TimelineTrackRef> &tracks) {
+  for (const TimelineInterval &c : clips) {
+    if (c.track == 0)
+      return 0;
+  }
+  for (const TimelineTrackRef &t : tracks) {
+    if (t.type != QLatin1String("video"))
+      continue;
+    for (const TimelineInterval &c : clips) {
+      if (c.track == t.id)
+        return t.id;
+    }
+  }
+  return 0;
+}
+
 inline LaneResolve resolveLane(const TimelineInterval &incoming,
                                const QVector<TimelineInterval> &occupied,
                                const QVector<TimelineTrackRef> &tracks, const QString &type,

@@ -36,6 +36,13 @@ int main() {
   expectNear(vs::timelineFromSource(1.0, 2.0, 6.0, 2.0), 3.0, 1e-9,
              "timeline from source con 2x");
 
+  expect(vs::shouldContinueSequencePastClip(true, 4.7, 10.0),
+         "clip acaba antes del span → seguir hueco");
+  expect(!vs::shouldContinueSequencePastClip(true, 9.999, 10.0),
+         "clip acaba en el span → no seguir");
+  expect(!vs::shouldContinueSequencePastClip(false, 4.7, 10.0),
+         "sin sequencePlaying → no seguir");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

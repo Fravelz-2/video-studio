@@ -138,6 +138,33 @@ int main() {
   expectNear(bilateralTrim.start, 8.0, "bilateral trim clamps left edge");
   expectNear(bilateralTrim.duration, 4.0, "bilateral trim clamps both edges");
 
+  // sequenceTrackId: programa (0) gana; si vacío, primera video con clips.
+  QVector<TimelineTrackRef> multiV{
+      {0, QStringLiteral("video")},
+      {3, QStringLiteral("video")},
+      {2, QStringLiteral("audio")},
+  };
+  expectInt(sequenceTrackId({}, multiV), 0, "empty clips -> track 0");
+  QVector<TimelineInterval> onZero{{QStringLiteral("v0"), 0, 1.0, 4.0}};
+  expectInt(sequenceTrackId(onZero, multiV), 0, "clips on 0 -> track 0");
+  QVector<TimelineInterval> onlyExtra{{QStringLiteral("vx"), 3, 1.0, 4.0}};
+  expectInt(sequenceTrackId(onlyExtra, multiV), 3, "only extra video -> that track");
+  QVector<TimelineInterval> audioOnly{{QStringLiteral("a"), 2, 0.0, 2.0}};
+  expectInt(sequenceTrackId(audioOnly, multiV), 0, "audio only -> track 0");
+
+  // Play desde hueco: next clip en pista efectiva (layout como captura).
+  const int seq = sequenceTrackId(onlyExtra, multiV);
+  expectInt(seq, 3, "seq track for gap jump");
+  double next = -1.0;
+  const double playhead = 0.0;
+  for (const TimelineInterval &c : onlyExtra) {
+    if (c.track != seq)
+      continue;
+    if (c.start > playhead + 1e-3 && (next < 0 || c.start < next))
+      next = c.start;
+  }
+  expectNear(next, 1.0, "Play en hueco salta al clip en pista extra");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;
