@@ -1,4 +1,5 @@
 #include "ui/PreviewController.h"
+#include "ui/PreviewEffects.h"
 #include "ui/PreviewHost.h"
 #include "ui/SequencePlayback.h"
 #include "ui/TimelineWidget.h"
@@ -72,6 +73,8 @@ void PreviewController::follow() {
   }
   if (wantPlay)
     preview->setPaused(false);
+  if (refreshPreviewFilters)
+    refreshPreviewFilters();
   if (transport)
     transport->setProxyBadge(path.contains(QStringLiteral("/proxies/"))
                                  ? QStringLiteral("Vista previa")
@@ -176,6 +179,8 @@ void PreviewController::onPosition(double s) {
       timeline->setPlayhead(qBound(c->start, tl, c->start + c->duration));
       if (updatingPlayhead)
         *updatingPlayhead = false;
+      if (refreshTitleAnim)
+        refreshTitleAnim();
     }
   }
   if (lastShownPos && lastShownDur && int(s) == int(*lastShownPos) && int(dur) == int(*lastShownDur))

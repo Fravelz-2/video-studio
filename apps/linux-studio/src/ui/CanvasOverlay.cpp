@@ -1,4 +1,5 @@
 #include "ui/CanvasOverlay.h"
+#include "ui/PreviewEffects.h"
 #include "ui/Theme.h"
 
 #include <QMouseEvent>
@@ -32,6 +33,14 @@ void CanvasOverlay::setSelected(const QString &id) {
 void CanvasOverlay::setMaskEdit(const ClipMask &mask) {
   m_mask = mask;
   setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
+void CanvasOverlay::setTitleAnim(double t, double totalDur, bool animIn, bool animOut) {
+  const double next = vs::titleAnimAlpha(t, totalDur, animIn, animOut);
+  if (qAbs(next - m_titleOpacity) < 0.01)
+    return;
+  m_titleOpacity = next;
   update();
 }
 
@@ -201,6 +210,8 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
 
   if (m_mask.enabled) {
     const QRect mr = maskPixelRect();
+    const double featherPx =
+        m_mask.feather * qMin(double(width()), double(height()));
     QPainterPath full;
     full.addRect(rect());
     QPainterPath hole;
@@ -208,10 +219,23 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
       hole.addRect(mr);
     else
       hole.addEllipse(mr);
-    QPainterPath dim = full.subtracted(m_mask.invert ? hole.subtracted(full) : hole);
     if (m_mask.invert) {
-      QPainterPath inv = hole;
-      p.fillPath(inv, QColor(0, 0, 0, 120));
+      p.fillPath(hole, QColor(0, 0, 0, 120));
+    } else if (m_mask.feather > 0.001 && featherPx > 0.5) {
+      // Soft edge: outer dim solid, then lighter bands approaching the hole.
+      const int rings = qBound(2, int(featherPx / 2.5), 6);
+      for (int i = rings; i >= 1; --i) {
+        const double pad = featherPx * (double(i) / double(rings));
+        QPainterPath soft;
+        const QRect expanded = mr.adjusted(int(-pad), int(-pad), int(pad), int(pad));
+        if (m_mask.kind == QLatin1String("rect"))
+          soft.addRect(expanded);
+        else
+          soft.addEllipse(expanded);
+        const int alpha = qBound(30, int(130.0 * (double(i) / double(rings))), 140);
+        p.fillPath(full.subtracted(soft), QColor(0, 0, 0, alpha));
+      }
+      p.fillPath(full.subtracted(hole), QColor(0, 0, 0, 35));
     } else {
       p.fillPath(full.subtracted(hole), QColor(0, 0, 0, 120));
     }
@@ -227,6 +251,7 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
       p.drawRect(handleRect(mr, t));
   }
 
+  p.setOpacity(m_titleOpacity);
   for (const CanvasElement &el : m_elements) {
     if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
       continue;
@@ -262,6 +287,7 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
         p.drawRect(handleRect(r, t));
     }
   }
+  p.setOpacity(1.0);
 }
 
 void CanvasOverlay::mousePressEvent(QMouseEvent *e) {

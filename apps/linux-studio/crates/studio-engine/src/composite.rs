@@ -145,28 +145,29 @@ pub fn clip_mask_vf(mask: &Value) -> Option<String> {
     let ry = (h * 0.5).max(0.005);
     let soft = feather.max(0.001);
 
-    let inside = if kind == "rect" {
+    // alpha 0..1 with soft edge; invert flips.
+    // Non-invert: 1 deep inside, linear falloff over `soft` near the boundary, 0 outside.
+    let alpha = if invert {
+        if kind == "rect" {
+            format!(
+                "clip(1-min(min((X-W*{x:.4})/(W*{soft:.4})\\,(W*{x2:.4}-X)/(W*{soft:.4}))\\,min((Y-H*{y:.4})/(H*{soft:.4})\\,(H*{y2:.4}-Y)/(H*{soft:.4})))\\,0\\,1)",
+                x2 = x + w,
+                y2 = y + h
+            )
+        } else {
+            format!(
+                "clip((hypot((X-W*{cx:.4})/(W*{rx:.4})\\,(Y-H*{cy:.4})/(H*{ry:.4}))-1)/{soft:.4}\\,0\\,1)"
+            )
+        }
+    } else if kind == "rect" {
         format!(
-            "between(X\\,W*{x:.4}\\,W*{x2:.4})*between(Y\\,H*{y:.4}\\,H*{y2:.4})",
+            "clip(min(min((X-W*{x:.4})/(W*{soft:.4})\\,(W*{x2:.4}-X)/(W*{soft:.4}))\\,min((Y-H*{y:.4})/(H*{soft:.4})\\,(H*{y2:.4}-Y)/(H*{soft:.4})))\\,0\\,1)",
             x2 = x + w,
             y2 = y + h
         )
     } else {
         format!(
-            "lt(hypot((X-W*{cx:.4})/(W*{rx:.4})\\,(Y-H*{cy:.4})/(H*{ry:.4}))\\,1)"
-        )
-    };
-
-    // alpha 0..1 with soft edge; invert flips.
-    let alpha = if invert {
-        format!("if({inside}\\,0\\,clip((hypot((X-W*{cx:.4})/(W*{rx:.4})\\,(Y-H*{cy:.4})/(H*{ry:.4}))-1)/{soft:.4}+1\\,0\\,1))")
-    } else if kind == "rect" {
-        format!(
-            "if({inside}\\,1\\,0)"
-        )
-    } else {
-        format!(
-            "clip(1-hypot((X-W*{cx:.4})/(W*{rx:.4})\\,(Y-H*{cy:.4})/(H*{ry:.4}))\\,0\\,1)"
+            "clip((1-hypot((X-W*{cx:.4})/(W*{rx:.4})\\,(Y-H*{cy:.4})/(H*{ry:.4})))/{soft:.4}\\,0\\,1)"
         )
     };
 
@@ -511,11 +512,29 @@ mod tests {
             "x": 0.2,
             "y": 0.2,
             "w": 0.6,
-            "h": 0.6
+            "h": 0.6,
+            "feather": 0.05
         });
         let vf = clip_mask_vf(&mask).unwrap();
         assert!(vf.contains("geq="));
         assert!(vf.contains("hypot"));
+        assert!(vf.contains("0.0500") || vf.contains("/0.05"));
+    }
+
+    #[test]
+    fn clip_mask_rect_uses_feather() {
+        let mask = serde_json::json!({
+            "kind": "rect",
+            "x": 0.1,
+            "y": 0.1,
+            "w": 0.8,
+            "h": 0.8,
+            "feather": 0.08
+        });
+        let vf = clip_mask_vf(&mask).unwrap();
+        assert!(vf.contains("geq="));
+        assert!(vf.contains("0.0800") || vf.contains("/0.08"));
+        assert!(!vf.contains("if(between"));
     }
 
     #[test]

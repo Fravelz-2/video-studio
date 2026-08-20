@@ -112,6 +112,7 @@ private:
                          const QString &masterPath = QString(), double startTime = -1,
                          int trackId = -1);
   void applyLookPreview();
+  void syncTitleAnimPreview();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);
   void lockPreview(bool on);

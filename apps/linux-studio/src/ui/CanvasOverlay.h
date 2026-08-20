@@ -35,6 +35,9 @@ public:
   void setMaskEdit(const ClipMask &mask);
   ClipMask maskEdit() const { return m_mask; }
 
+  /// Title fade-in/out opacity during preview (matches export XFADE_SECS).
+  void setTitleAnim(double t, double totalDur, bool animIn, bool animOut);
+
   /// Optional 360 pan when no text/mask handle is under the pointer.
   void setSphericalEdit(bool on);
   bool sphericalEdit() const { return m_sphericalEdit; }
@@ -73,6 +76,7 @@ private:
   QPointF m_last;
   ClipMask m_mask;
   bool m_sphericalEdit = false;
+  double m_titleOpacity = 1.0;
   static constexpr double kMinSize = 0.04;
   static constexpr int kHandle = 8;
 };

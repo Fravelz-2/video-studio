@@ -23,6 +23,7 @@
 #include "preview/MpvWidget.h"
 #include "ui/ProjectSession.h"
 #include "ui/SequencePlayback.h"
+#include "ui/PreviewEffects.h"
 
 #include <cmath>
 #include <QApplication>
@@ -109,13 +110,13 @@ void MainWindow::applyLookPreview() {
     return;
   QStringList parts;
   ClipSpherical sph;
+  const TimelineClip *under = nullptr;
   if (m_timeline) {
     // Prefer selected clip; else clip under playhead.
     sph = m_timeline->selectedClipSpherical();
-    if (!sph.enabled) {
-      if (const TimelineClip *c = m_timeline->clipUnderPlayhead())
-        sph = c->spherical;
-    }
+    under = m_timeline->clipUnderPlayhead();
+    if (!sph.enabled && under)
+      sph = under->spherical;
   }
   if (sph.enabled) {
     parts << QStringLiteral("v360=input=e:yaw=%1:pitch=%2:d_fov=%3:interp=linear")
@@ -140,7 +141,40 @@ void MainWindow::applyLookPreview() {
                  .arg(bs, 0, 'f', 3)
                  .arg(gm, 0, 'f', 3);
   }
+  // Outgoing transition cue (export xfade ≈ 0.5s). Slide/wipe share fade-out in preview.
+  if (under) {
+    const QString tid = vs::outgoingTransitionId(under->effects);
+    if (!tid.isEmpty()) {
+      const double speed = under->speed > 0.01 ? under->speed : 1.0;
+      const double st =
+          vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed);
+      const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
+      if (tid == QLatin1String("fadeblack")) {
+        parts << QStringLiteral("fade=t=out:st=%1:d=%2:c=black")
+                     .arg(st, 0, 'f', 3)
+                     .arg(d, 0, 'f', 3);
+      } else {
+        parts << QStringLiteral("fade=t=out:st=%1:d=%2").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
+      }
+    }
+  }
   m_preview->setVideoFilter(parts.join(QLatin1Char(',')));
+}
+
+void MainWindow::syncTitleAnimPreview() {
+  if (!m_canvas || !m_timeline)
+    return;
+  bool animIn = false;
+  bool animOut = false;
+  for (const TimelineClip &c : m_timeline->clips()) {
+    if (c.effects.contains(QLatin1String("anim-in")))
+      animIn = true;
+    if (c.effects.contains(QLatin1String("anim-out")))
+      animOut = true;
+  }
+  const double total = m_timeline->concatDuration();
+  const double t = m_timeline->concatTimeAt(m_timeline->playhead());
+  m_canvas->setTitleAnim(t, total > 0.01 ? total : m_timeline->spanSeconds(), animIn, animOut);
 }
 
 void MainWindow::syncInspectorFromClip(const QString &id) {
@@ -413,6 +447,7 @@ void MainWindow::followTimelinePreview() {
     }
   }
   applyPreviewVolume();
+  syncTitleAnimPreview();
 }
 
 void MainWindow::skipTimeline(double seconds) {
@@ -528,6 +563,8 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.stopGapTimer = [this] { stopGapTimer(); };
   m_previewCtl.stopGapPlayback = [this] { stopEmptySequencePlayback(); };
   m_previewCtl.isGapPlaybackActive = [this] { return m_emptySeqPlaying; };
+  m_previewCtl.refreshPreviewFilters = [this] { applyLookPreview(); };
+  m_previewCtl.refreshTitleAnim = [this] { syncTitleAnimPreview(); };
 }
 
 void MainWindow::loadSidecarsAsync() {

@@ -36,6 +36,10 @@ public:
   /// Pausa usuario / skip: detiene reloj y cancela sequencePlaying.
   std::function<void()> stopGapPlayback;
   std::function<bool()> isGapPlaybackActive;
+  /// Reaplica look + transition fade vf.
+  std::function<void()> refreshPreviewFilters;
+  /// Actualiza opacidad de títulos / máscara preview según playhead.
+  std::function<void()> refreshTitleAnim;
 
   void follow();
   void skip(double seconds);

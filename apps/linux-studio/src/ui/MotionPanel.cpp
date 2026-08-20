@@ -43,8 +43,8 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
 
   m_hint = new QLabel(
       QStringLiteral("La transición se marca en el borde derecho del clip (F / → / B / W). "
-                     "Se aplica al exportar entre este clip y el siguiente; "
-                     "en el preview aún no hay xfade."),
+                     "En preview: fundido de salida ≈ 0,5 s (también para Deslizamiento/Barrido). "
+                     "Slide/wipe completos solo al exportar."),
       this);
   m_hint->setObjectName(QStringLiteral("MutedLabel"));
   m_hint->setWordWrap(true);
@@ -64,7 +64,8 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(anima);
 
   auto *animaHint = new QLabel(
-      QStringLiteral("La entrada/salida en fundido anima los títulos del canvas en el export."),
+      QStringLiteral("La entrada/salida en fundido atenúa los títulos en preview y en el export "
+                     "(≈ 0,5 s al inicio/fin del corte)."),
       this);
   animaHint->setObjectName(QStringLiteral("MutedLabel"));
   animaHint->setWordWrap(true);

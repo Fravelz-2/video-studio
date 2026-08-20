@@ -20,7 +20,7 @@ Una affordance = un comportamiento del engine. Export = concat FFmpeg de pista 0
 ## KEEP / roadmap / DEFER
 
 - **KEEP:** rail 5 módulos (Medios / Textos / Efectos / Grabar / Auto), biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad por clip (0.5×–2×) en Inspector y export, presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize**, DnD de asset/título al preview, máscara rect/elipse por clip (preview + `geq` en export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = concat **sin** huecos (`concatTimeAt` / `concatDuration`).
-- **KEEP en progreso (agregar capacidad, no quitar UI):** transiciones Fundido/Deslizamiento/Negro/Barrido en export (preview aún sin xfade); animaciones de título; preview de secuencia (saltos de clip/hueco, sin xfade); feather de máscara más fiel preview↔FFmpeg.
+- **KEEP en progreso (agregar capacidad, no quitar UI):** transiciones Fundido/Deslizamiento/Negro/Barrido en export (xfade); preview = fundido de salida ≈ 0,5 s en el clip saliente (slide/wipe completos solo en export); animaciones de título en export y opacidad en canvas durante play; feather de máscara en `geq` + corona soft en overlay.
 - **No reintroducir:** pistas Superposición/Música vacías; canvas forma/imagen/lower-third sin export; tab Inspector FX genérico; Rot sin apply; Photo/Mock; plantillas de proyecto falsas; UI de máscara/360 sin filtro real.
 - **DEFER de producto:** compositor multi-clip WYSIWYG, keyframes, LUTs 3D, máscaras polígono libres, export esférico 360 completo (solo reframe plano), tema claro, Geist, mockups 3D, `QTranslator`.
 
@@ -56,10 +56,10 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-
 
 ## Efectos
 
-- Rail Efectos: Fundido / Deslizamiento / Fundido a negro / Barrido / Corte seco; se aplican en el **export** (xfade). Badge en timeline. Preview de transición: pendiente.
-- Animaciones de título (entrada/salida en fundido) en export cuando hay elemento texto.
+- Rail Efectos: Fundido / Deslizamiento / Fundido a negro / Barrido / Corte seco; se aplican en el **export** (xfade). Badge en timeline. Preview: fundido de salida ≈ 0,5 s en el clip saliente (slide/wipe ≈ mismo fundido).
+- Animaciones de título (entrada/salida en fundido) en export y opacidad del canvas en preview.
 - Velocidad por clip en Inspector Clip; preview follow y export respetan `speed`.
-- Máscara por clip (rect/elipse, feather, invert): overlay en preview + `clip_mask_vf` en export.
+- Máscara por clip (rect/elipse, feather, invert): overlay soft en preview + `clip_mask_vf` soft en export.
 - 360: flag «Es 360» + yaw/pitch/fov; pan en preview; export `spherical_v360_vf` → plano.
 
 ## Automate
@@ -75,7 +75,7 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-
 ## Inspector / canvas
 
 - Tabs: Texto (contenido + color `#RRGGBB`), Transformar (X Y W H, sin Rot), Color (presets Neutral/Vivid/Cálido/Frío + B/C/S + temperatura/tinte), Clip (in/out + velocidad + máscara + 360 + A/V vinculado + Desvincular).
-- `setTarget` rellena texto, fill y rect. Canvas pinta `text`/`title` con estilos y handles de resize en el seleccionado. Sin elementos / máscara / 360: overlay transparente al ratón.
+- `setTarget` rellena texto, fill y rect. Canvas pinta `text`/`title` con estilos, handles de resize y opacidad de animación de título. Sin elementos / máscara / 360: overlay transparente al ratón.
 - Arrastrar título desde Textos (`application/x-studio-text-preset`) crea elemento bajo el cursor.
 
 ## Atajos / preview

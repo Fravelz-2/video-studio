@@ -199,3 +199,12 @@ target_include_directories(timeline_math_test PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME timeline_math_test COMMAND timeline_math_test)
+
+add_executable(preview_effects_test
+  tests/preview_effects_test.cpp
+)
+target_include_directories(preview_effects_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(preview_effects_test PRIVATE Qt6::Core)
+add_test(NAME preview_effects_test COMMAND preview_effects_test)
