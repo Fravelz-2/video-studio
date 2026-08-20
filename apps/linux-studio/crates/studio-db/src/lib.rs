@@ -4,7 +4,7 @@ use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -103,6 +103,19 @@ impl StudioDb {
                   words_json TEXT NOT NULL DEFAULT '[]',
                   FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
                 );
+                ",
+            )?;
+            self.conn
+                .pragma_update(None, "user_version", 1)?;
+        }
+        let ver: i32 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if ver < 2 {
+            self.conn.execute_batch(
+                "
+                CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+                CREATE INDEX IF NOT EXISTS idx_job_steps_job_id ON job_steps(job_id);
                 ",
             )?;
             self.conn
@@ -431,6 +444,16 @@ impl StudioDb {
             params![now, id],
         )?;
         Ok(())
+    }
+
+    /// Jobs still consuming CPU / holding the worker (queued or running).
+    pub fn count_active_jobs(&self) -> Result<u64, DbError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM jobs WHERE status IN ('queued','running')",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n as u64)
     }
 
     pub fn list_jobs_json(&self, project_id: &str) -> Result<String, DbError> {

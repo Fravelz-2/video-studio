@@ -35,6 +35,27 @@ QString encode(const ProjectDocument &doc) {
         fx.append(e);
       o.insert(QStringLiteral("effects"), fx);
     }
+    if (c.speed > 0.01 && qAbs(c.speed - 1.0) > 1e-3)
+      o.insert(QStringLiteral("speed"), c.speed);
+    if (c.mask.enabled) {
+      QJsonObject m;
+      m.insert(QStringLiteral("kind"), c.mask.kind);
+      m.insert(QStringLiteral("x"), c.mask.rect.x());
+      m.insert(QStringLiteral("y"), c.mask.rect.y());
+      m.insert(QStringLiteral("w"), c.mask.rect.width());
+      m.insert(QStringLiteral("h"), c.mask.rect.height());
+      m.insert(QStringLiteral("feather"), c.mask.feather);
+      m.insert(QStringLiteral("invert"), c.mask.invert);
+      o.insert(QStringLiteral("mask"), m);
+    }
+    if (c.spherical.enabled) {
+      QJsonObject s;
+      s.insert(QStringLiteral("enabled"), true);
+      s.insert(QStringLiteral("yaw"), c.spherical.yaw);
+      s.insert(QStringLiteral("pitch"), c.spherical.pitch);
+      s.insert(QStringLiteral("fov"), c.spherical.fov);
+      o.insert(QStringLiteral("spherical"), s);
+    }
     clips.append(o);
   }
   QJsonArray trackArr;
@@ -56,6 +77,11 @@ QString encode(const ProjectDocument &doc) {
     o.insert(QStringLiteral("y"), el.rect.y());
     o.insert(QStringLiteral("w"), el.rect.width());
     o.insert(QStringLiteral("h"), el.rect.height());
+    if (!el.style.isEmpty() && el.style != QLatin1String("plain"))
+      o.insert(QStringLiteral("style"), el.style);
+    if (!el.fill.isEmpty() && el.fill != QLatin1String("white") &&
+        el.fill != QLatin1String("#ffffff") && el.fill != QLatin1String("#FFFFFF"))
+      o.insert(QStringLiteral("fill"), el.fill);
     els.append(o);
   }
   QJsonArray markerArr;
@@ -67,11 +93,18 @@ QString encode(const ProjectDocument &doc) {
   }
   QJsonObject mix;
   mix.insert(QStringLiteral("voice"), doc.voiceMix);
+  // music = volumen de pistas de audio extra en export (sin control UI dedicado).
   mix.insert(QStringLiteral("music"), 100);
   QJsonObject look;
   look.insert(QStringLiteral("brightness"), doc.look.brightness);
   look.insert(QStringLiteral("contrast"), doc.look.contrast);
   look.insert(QStringLiteral("saturation"), doc.look.saturation);
+  if (!doc.look.preset.isEmpty())
+    look.insert(QStringLiteral("preset"), doc.look.preset);
+  if (qAbs(doc.look.temperature) > 1e-3)
+    look.insert(QStringLiteral("temperature"), doc.look.temperature);
+  if (qAbs(doc.look.tint) > 1e-3)
+    look.insert(QStringLiteral("tint"), doc.look.tint);
   QJsonObject composition;
   composition.insert(QStringLiteral("look"), look);
   if (!doc.aspect.isEmpty() && doc.aspect != QLatin1String("16:9"))
@@ -145,6 +178,27 @@ ProjectDocument decode(const QString &json) {
     c.linkedId = o.value(QStringLiteral("linkedId")).toString();
     for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
       c.effects.append(ev.toString());
+    c.speed = o.value(QStringLiteral("speed")).toDouble(1.0);
+    if (c.speed < 0.25)
+      c.speed = 1.0;
+    const QJsonObject mask = o.value(QStringLiteral("mask")).toObject();
+    if (!mask.isEmpty()) {
+      c.mask.enabled = true;
+      c.mask.kind = mask.value(QStringLiteral("kind")).toString(QStringLiteral("ellipse"));
+      c.mask.rect = QRectF(mask.value(QStringLiteral("x")).toDouble(0.15),
+                           mask.value(QStringLiteral("y")).toDouble(0.15),
+                           mask.value(QStringLiteral("w")).toDouble(0.7),
+                           mask.value(QStringLiteral("h")).toDouble(0.7));
+      c.mask.feather = mask.value(QStringLiteral("feather")).toDouble(0.0);
+      c.mask.invert = mask.value(QStringLiteral("invert")).toBool(false);
+    }
+    const QJsonObject sph = o.value(QStringLiteral("spherical")).toObject();
+    if (!sph.isEmpty() && sph.value(QStringLiteral("enabled")).toBool(false)) {
+      c.spherical.enabled = true;
+      c.spherical.yaw = sph.value(QStringLiteral("yaw")).toDouble(0.0);
+      c.spherical.pitch = sph.value(QStringLiteral("pitch")).toDouble(0.0);
+      c.spherical.fov = sph.value(QStringLiteral("fov")).toDouble(90.0);
+    }
     doc.clips.push_back(c);
   }
   const QJsonObject composition = root.value(QStringLiteral("composition")).toObject();
@@ -154,6 +208,9 @@ ProjectDocument decode(const QString &json) {
     doc.look.brightness = look.value(QStringLiteral("brightness")).toDouble(0.0);
     doc.look.contrast = look.value(QStringLiteral("contrast")).toDouble(1.0);
     doc.look.saturation = look.value(QStringLiteral("saturation")).toDouble(1.0);
+    doc.look.preset = look.value(QStringLiteral("preset")).toString();
+    doc.look.temperature = look.value(QStringLiteral("temperature")).toDouble(0.0);
+    doc.look.tint = look.value(QStringLiteral("tint")).toDouble(0.0);
   }
   doc.aspect = composition.value(QStringLiteral("aspect")).toString(QStringLiteral("16:9"));
   for (const QJsonValue &v : root.value(QStringLiteral("canvas")).toArray()) {
@@ -164,6 +221,8 @@ ProjectDocument decode(const QString &json) {
     if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
       continue;
     el.text = o.value(QStringLiteral("text")).toString();
+    el.style = o.value(QStringLiteral("style")).toString(QStringLiteral("plain"));
+    el.fill = o.value(QStringLiteral("fill")).toString();
     el.rect = QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
                      o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
     doc.canvas.push_back(el);

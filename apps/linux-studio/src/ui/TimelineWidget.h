@@ -1,11 +1,13 @@
 #pragma once
 
-#include <QWidget>
-#include <QVector>
-#include <QPixmap>
 #include <QHash>
+#include <QSet>
+#include <QPixmap>
+#include <QVector>
+#include <QWidget>
 
 #include "ui/TimelineLane.h"
+#include "ui/TimelineTypes.h"
 
 class QScrollBar;
 class TimelineMediaCache;
@@ -15,40 +17,6 @@ class QDragMoveEvent;
 class QDragLeaveEvent;
 class QDropEvent;
 class QMimeData;
-
-struct TimelineTrack {
-  int id = 0;
-  QString type = QStringLiteral("video"); // video | audio
-  bool muted = false;
-  bool locked = false;
-};
-
-struct TimelineClip {
-  QString id;
-  QString label;
-  QString path;
-  QString masterPath;
-  int track = 0;
-  double start = 0;       // timeline position (seconds)
-  double sourceIn = 0;    // in-point in source media
-  double duration = 1;
-  double mediaDuration = 0; // 0 = unknown
-  QString linkedId;
-  QStringList effects;
-};
-
-struct TimelineMarker {
-  double time = 0;
-  QString label;
-};
-
-struct TimelineEditSnapshot {
-  QVector<TimelineClip> clips;
-  QVector<TimelineTrack> tracks;
-  QVector<TimelineMarker> markers;
-  double workA = 0;
-  double workB = -1;
-};
 
 /// Performant timeline: paints only visible clips (culling), O(n) layout.
 class TimelineWidget : public QWidget {
@@ -128,6 +96,11 @@ public:
   void trimClipEdges(const QString &id, double newStart, double newDuration);
   void toggleClipEffect(const QString &effect, bool on);
   void setSelectedClipTransition(const QString &effect);
+  void setSelectedClipSpeed(double speed);
+  void setSelectedClipMask(const ClipMask &mask, bool recordUndo = true);
+  void setSelectedClipSpherical(const ClipSpherical &sph, bool recordUndo = true);
+  ClipMask selectedClipMask() const;
+  ClipSpherical selectedClipSpherical() const;
   QStringList selectedClipEffects() const;
   void undo();
   void redo();
@@ -200,9 +173,12 @@ private:
   void showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip);
   void showGapContextMenu(const QPoint &globalPos);
   void showMarkerContextMenu(const QPoint &globalPos, int index);
-  void requestVisibleFilmstrips();
+  void scheduleVisibleMedia();
   double dropPreviewDuration(const QMimeData *mime) const;
+  void startAsyncDurationProbe(const QString &assetId, const QString &path) const;
   static double probeMediaDuration(const QString &path);
+
+  mutable QSet<QString> m_dropProbePending;
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;

@@ -21,8 +21,12 @@ static STATE: Mutex<Option<GlobalState>> = Mutex::new(None);
 static CURRENT_PROJECT: Mutex<Option<String>> = Mutex::new(None);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
 fn set_last_error(msg: impl Into<String>) {
+    let mut s = msg.into();
+    if s.trim().is_empty() {
+        s = "unknown engine error".into();
+    }
     if let Ok(mut g) = LAST_ERROR.lock() {
-        *g = Some(msg.into());
+        *g = Some(s);
     }
 }
 
@@ -47,7 +51,13 @@ fn set_current_project(id: Option<String>) {
 }
 
 fn with_engine<T>(f: impl FnOnce(&Engine) -> Result<T, EngineError>) -> Option<T> {
-    let engine = engine_from_global()?;
+    let engine = match engine_from_global() {
+        Some(e) => e,
+        None => {
+            set_last_error("engine not initialized");
+            return None;
+        }
+    };
     match f(&engine) {
         Ok(v) => Some(v),
         Err(e) => {
@@ -525,4 +535,28 @@ pub extern "C" fn studio_engine_list_projects_json() -> *mut c_char {
     with_engine(|eng| eng.list_projects_json())
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::*;
+
+    #[test]
+    fn set_last_error_rejects_empty() {
+        set_last_error("   ");
+        let g = LAST_ERROR.lock().unwrap();
+        assert_eq!(g.as_deref(), Some("unknown engine error"));
+    }
+
+    #[test]
+    fn with_engine_sets_error_when_uninitialized() {
+        // Ensure global state cleared for this process slice.
+        if let Ok(mut g) = STATE.lock() {
+            *g = None;
+        }
+        let out: Option<i32> = with_engine(|_| Ok(1));
+        assert!(out.is_none());
+        let g = LAST_ERROR.lock().unwrap();
+        assert_eq!(g.as_deref(), Some("engine not initialized"));
+    }
 }

@@ -9,8 +9,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 use studio_domain::PresetId;
 use studio_engine::Engine;
 use uuid::Uuid;
@@ -28,6 +29,8 @@ pub struct AppState {
     pub token: String,
     pub exports: Arc<Mutex<HashMap<String, ExportEntry>>>,
     pub export_busy: Arc<AtomicBool>,
+    /// Unix seconds of last HTTP activity (idle exit).
+    pub last_activity_unix: Arc<AtomicU64>,
 }
 
 impl AppState {
@@ -37,8 +40,27 @@ impl AppState {
             token: token.into(),
             exports: Arc::new(Mutex::new(HashMap::new())),
             export_busy: Arc::new(AtomicBool::new(false)),
+            last_activity_unix: Arc::new(AtomicU64::new(now_unix())),
         }
     }
+
+    pub fn touch_activity(&self) {
+        self.last_activity_unix.store(now_unix(), Ordering::Relaxed);
+    }
+
+    pub fn has_busy_work(&self) -> bool {
+        if self.export_busy.load(Ordering::Relaxed) {
+            return true;
+        }
+        self.engine.has_active_jobs().unwrap_or(false)
+    }
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 pub fn router(state: AppState) -> Router {
@@ -59,12 +81,18 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/projects/{id}/captions", get(project_captions))
         .route("/v1/exports/{id}", get(export_status))
         .route("/v1/exports/{id}/cancel", post(export_cancel))
-        .layer(DefaultBodyLimit::max(512 * 1024 * 1024))
+        .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             require_bearer,
-        ));
+        ))
+        .layer(middleware::from_fn_with_state(state.clone(), touch_activity));
     authed.with_state(state)
+}
+
+async fn touch_activity(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    st.touch_activity();
+    next.run(req).await
 }
 
 async fn require_bearer(State(st): State<AppState>, req: Request, next: Next) -> Response {
@@ -73,8 +101,7 @@ async fn require_bearer(State(st): State<AppState>, req: Request, next: Next) ->
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let expected = format!("Bearer {}", st.token);
-    if header != expected {
+    if !crate::auth::bearer_matches(header, &st.token) {
         return err(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     next.run(req).await
@@ -192,7 +219,8 @@ async fn import_asset(
     let prefer = body.prefer_copy.unwrap_or(false);
     let path = body.path.clone();
     match tokio::task::spawn_blocking(move || {
-        engine.import_master(&id, std::path::Path::new(&path), prefer)
+        // API: hardlink → copy only (never symlink) to avoid TOCTOU escapes.
+        engine.import_master_ex(&id, std::path::Path::new(&path), prefer, false)
     })
     .await
     {
@@ -245,7 +273,11 @@ async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart
     if let Err(e) = std::fs::write(&tmp, &data) {
         return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
-    match tokio::task::spawn_blocking(move || engine.import_master(&project_id, &tmp, true)).await {
+    match tokio::task::spawn_blocking(move || {
+        engine.import_master_ex(&project_id, &tmp, true, false)
+    })
+    .await
+    {
         Ok(Ok((asset, mode))) => {
             studio_engine::enqueue_proxy(asset.id.clone());
             (
@@ -802,6 +834,72 @@ mod tests {
         .await;
         // queued jobs are not in review; the route is wired and fail-closed
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn export_rejects_outside_master_path() {
+        let (eng, dir) = temp_engine();
+        let p = eng.create_project("esc").unwrap();
+        let outside = dir
+            .parent()
+            .unwrap()
+            .join(format!("studio-http-escape-{}.bin", std::process::id()));
+        std::fs::write(&outside, b"x").unwrap();
+        let app = router(AppState::new(eng, "t"));
+        let (hk, hv) = authed("t");
+        let body = serde_json::json!({
+            "timeline": {
+                "clips": [{
+                    "id": "c1",
+                    "masterPath": outside.to_string_lossy(),
+                    "timelineStart": 0.0,
+                    "sourceIn": 0.0,
+                    "duration": 1.0,
+                    "track": 0
+                }]
+            }
+        });
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{}/export", p.id))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+        let export_id = body_json(res).await["id"].as_str().unwrap().to_string();
+        let mut status = String::new();
+        let mut error = String::new();
+        for _ in 0..50 {
+            let res = call(
+                app.clone(),
+                Request::builder()
+                    .uri(format!("/v1/exports/{export_id}"))
+                    .header(hk.clone(), hv.clone())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(res.status(), StatusCode::OK);
+            let v = body_json(res).await;
+            status = v["status"].as_str().unwrap_or("").to_string();
+            error = v["error"].as_str().unwrap_or("").to_string();
+            if status != "running" && status != "queued" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(status, "error");
+        assert!(
+            error.contains("data_root") || error.contains("fuera"),
+            "{error}"
+        );
+        let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

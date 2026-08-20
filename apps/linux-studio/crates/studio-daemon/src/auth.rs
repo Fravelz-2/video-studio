@@ -37,39 +37,85 @@ pub fn load_or_create_token() -> Result<String, String> {
         if t.is_empty() {
             return Err(format!("token vacío: {}", path.display()));
         }
+        ensure_token_mode_0600(&path)?;
         return Ok(t);
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let token = uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
+    let token =
+        uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
     fs::write(&path, format!("{token}\n")).map_err(|e| e.to_string())?;
+    ensure_token_mode_0600(&path)?;
+    eprintln!("token API escrito en {}", path.display());
+    Ok(token)
+}
+
+fn ensure_token_mode_0600(path: &std::path::Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     }
-    eprintln!("token API escrito en {}", path.display());
-    Ok(token)
+    let _ = path;
+    Ok(())
+}
+
+/// Constant-time equality for bearer tokens (same length required).
+pub fn bearer_matches(header: &str, expected_token: &str) -> bool {
+    let expected = format!("Bearer {expected_token}");
+    ct_eq(header.as_bytes(), expected.as_bytes())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 pub fn parse_bind(raw: &str) -> Result<SocketAddr, String> {
     let addr: SocketAddr = raw
         .parse()
         .map_err(|e| format!("VIDEO_STUDIO_API_BIND inválido: {e}"))?;
+    assert_loopback_addr(addr)?;
+    Ok(addr)
+}
+
+pub fn assert_loopback_addr(addr: SocketAddr) -> Result<(), String> {
     if !addr.ip().is_loopback() {
         return Err("la API solo acepta bind loopback (127.0.0.1 / ::1)".into());
     }
-    Ok(addr)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
     #[test]
     fn parse_bind_rejects_non_loopback() {
         assert!(parse_bind("0.0.0.0:9473").is_err());
         assert!(parse_bind("127.0.0.1:9473").is_ok());
+    }
+
+    #[test]
+    fn assert_loopback_ok() {
+        let a = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9473);
+        assert!(assert_loopback_addr(a).is_ok());
+        let b = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9473);
+        assert!(assert_loopback_addr(b).is_err());
+    }
+
+    #[test]
+    fn bearer_ct_eq() {
+        assert!(bearer_matches("Bearer secret", "secret"));
+        assert!(!bearer_matches("Bearer wrong", "secret"));
+        assert!(!bearer_matches("Bearer secre", "secret"));
     }
 }

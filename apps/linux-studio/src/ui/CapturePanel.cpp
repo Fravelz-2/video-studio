@@ -29,7 +29,7 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
                                  QStringLiteral("Pantalla con wf-recorder, gpu-screen-recorder o ffmpeg"),
                                  this));
   auto *intro = new QLabel(
-      QStringLiteral("Graba la pantalla. Al terminar, el archivo entra en Medios."),
+      QStringLiteral("Graba la pantalla. Al terminar, el archivo se importa y se abre Auto."),
       this);
   intro->setObjectName(QStringLiteral("MutedLabel"));
   intro->setWordWrap(true);

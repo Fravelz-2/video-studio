@@ -5,10 +5,10 @@ Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars P
 ## Grafo
 
 ```
-MainWindow
+MainWindow (+ Shell / Preview / Project TUs)
   ├─ MediaLibraryPanel ──► EngineBridge.import / list_assets
   ├─ AutomatePanel     ──► EngineBridge.enqueue / jobs
-  ├─ TimelineWidget    ──► JSON ──► EngineBridge.save/load_project
+  ├─ TimelineWidget (+ Edit / Paint TUs) ──► JSON ──► EngineBridge.save/load_project
   ├─ PreviewHost + MpvWidget + TransportBar + CanvasOverlay  (libmpv, no engine)
   ├─ InspectorPanel + StudioSidePanels
   ├─ MotionPanel       ──► TimelineClip.effects (aún no xfade en export)
@@ -41,14 +41,15 @@ MainWindow
 
 | Tarea | Abrir |
 | --- | --- |
-| Layout, rail, menús | `src/ui/MainWindow.cpp`, `MainWindow.h` |
-| JSON proyecto save/load | `src/ui/ProjectSession.*` |
-| Preview / playhead / proxies / scrub | `src/ui/PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*` |
+| Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
+| Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h` |
+| Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
+| Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
+| Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h` (pistas +V/+A, mute/lock, marcadores) |
 | Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
-| Timeline NLE | `TimelineWidget.*` (pistas extra +V/+A, mute/lock, marcadores) |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |
 | Inspector | `InspectorPanel.*` |
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |

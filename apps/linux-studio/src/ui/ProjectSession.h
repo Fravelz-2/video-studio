@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/CanvasOverlay.h"
-#include "ui/TimelineWidget.h"
+#include "ui/TimelineTypes.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -11,6 +11,9 @@ struct ProjectLook {
   double brightness = 0.0;
   double contrast = 1.0;
   double saturation = 1.0;
+  QString preset;           // neutral | vivid | warm | cool | empty
+  double temperature = 0.0; // -1..1
+  double tint = 0.0;        // -1..1
 };
 
 struct ProjectDocument {

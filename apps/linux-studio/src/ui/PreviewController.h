@@ -31,6 +31,9 @@ public:
   std::function<void(bool)> setEmpty;
   std::function<void()> onClocks;
   std::function<void()> startGapPlayback;
+  /// Solo detiene el reloj del hueco; conserva sequencePlaying (transición a clip).
+  std::function<void()> stopGapTimer;
+  /// Pausa usuario / skip: detiene reloj y cancela sequencePlaying.
   std::function<void()> stopGapPlayback;
   std::function<bool()> isGapPlaybackActive;
 

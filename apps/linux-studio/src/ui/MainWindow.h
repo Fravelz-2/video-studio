@@ -4,6 +4,7 @@
 
 #include <QJsonObject>
 #include <QMainWindow>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -177,6 +178,7 @@ private:
   IconButton *m_toolMarker = nullptr;
   QToolButton *m_markerGo = nullptr;
   TimelineRangeStrip *m_rangeStrip = nullptr;
+  QWidget *m_rangeBar = nullptr;
   QPushButton *m_createRangeBtn = nullptr;
   QPushButton *m_exportClipBtn = nullptr;
   QPushButton *m_clearRangeBtn = nullptr;
@@ -198,11 +200,17 @@ private:
   double m_lookBrightness = 0.0;
   double m_lookContrast = 1.0;
   double m_lookSaturation = 1.0;
+  double m_lookTemperature = 0.0;
+  double m_lookTint = 0.0;
+  QString m_lookPreset;
   QString m_projectAspect = QStringLiteral("16:9");
+  void syncClipOverlay();
+  void syncInspectorFromClip(const QString &id);
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
   bool m_updatingPlayheadFromPreview = false;
   int m_lastProxyPendingCount = -1;
+  QSet<QString> m_pendingThumbIds;
   PreviewController m_previewCtl;
 };

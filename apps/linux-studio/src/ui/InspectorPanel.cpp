@@ -2,13 +2,17 @@
 #include "ui/PanelHeader.h"
 #include "ui/Theme.h"
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
+#include <initializer_list>
 
 InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
@@ -25,7 +29,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_textPage = new QWidget(m_tabs);
   auto *tf = new QFormLayout(m_textPage);
   m_text = new QLineEdit(m_textPage);
+  m_fill = new QLineEdit(m_textPage);
+  m_fill->setPlaceholderText(QStringLiteral("#ffffff"));
+  m_fill->setToolTip(QStringLiteral("Color del texto (#RRGGBB), también en export"));
   tf->addRow(QStringLiteral("Texto"), m_text);
+  tf->addRow(QStringLiteral("Color"), m_fill);
   m_tabs->addTab(m_textPage, QStringLiteral("Texto"));
 
   m_xfPage = new QWidget(m_tabs);
@@ -54,6 +62,13 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
 
   m_colorPage = new QWidget(m_tabs);
   auto *cf = new QFormLayout(m_colorPage);
+  m_lookPreset = new QComboBox(m_colorPage);
+  m_lookPreset->addItem(QStringLiteral("Personalizado"), QString());
+  m_lookPreset->addItem(QStringLiteral("Neutral"), QStringLiteral("neutral"));
+  m_lookPreset->addItem(QStringLiteral("Vivid"), QStringLiteral("vivid"));
+  m_lookPreset->addItem(QStringLiteral("Cálido"), QStringLiteral("warm"));
+  m_lookPreset->addItem(QStringLiteral("Frío"), QStringLiteral("cool"));
+  cf->addRow(QStringLiteral("Preset"), m_lookPreset);
   auto colorSpin = [&](QDoubleSpinBox *&s, double a, double b, double v) {
     s = new QDoubleSpinBox(m_colorPage);
     s->setRange(a, b);
@@ -64,10 +79,15 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   colorSpin(m_brightness, -1.0, 1.0, 0.0);
   colorSpin(m_contrast, 0.25, 2.0, 1.0);
   colorSpin(m_saturation, 0.0, 2.0, 1.0);
+  colorSpin(m_temperature, -1.0, 1.0, 0.0);
+  colorSpin(m_tint, -1.0, 1.0, 0.0);
   cf->addRow(QStringLiteral("Brillo"), m_brightness);
   cf->addRow(QStringLiteral("Contraste"), m_contrast);
   cf->addRow(QStringLiteral("Saturación"), m_saturation);
-  auto *lookHint = new QLabel(QStringLiteral("Look global del export (no es por clip)."), m_colorPage);
+  cf->addRow(QStringLiteral("Temperatura"), m_temperature);
+  cf->addRow(QStringLiteral("Tinte"), m_tint);
+  auto *lookHint =
+      new QLabel(QStringLiteral("Look global del export (preview + FFmpeg)."), m_colorPage);
   lookHint->setObjectName(QStringLiteral("MutedLabel"));
   lookHint->setWordWrap(true);
   cf->addRow(lookHint);
@@ -83,6 +103,63 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipLink->setObjectName(QStringLiteral("MutedLabel"));
   m_clipLink->setWordWrap(true);
   cl->addWidget(m_clipLink);
+  m_clipSpeed = new QComboBox(m_clipPage);
+  m_clipSpeed->addItem(QStringLiteral("0.5×"), 0.5);
+  m_clipSpeed->addItem(QStringLiteral("1×"), 1.0);
+  m_clipSpeed->addItem(QStringLiteral("1.5×"), 1.5);
+  m_clipSpeed->addItem(QStringLiteral("2×"), 2.0);
+  m_clipSpeed->setCurrentIndex(1);
+  m_clipSpeed->setEnabled(false);
+  m_clipSpeed->setAccessibleName(QStringLiteral("Velocidad del clip"));
+  auto *speedLabel = new QLabel(QStringLiteral("Velocidad (export y preview del clip)"), m_clipPage);
+  speedLabel->setObjectName(QStringLiteral("MutedLabel"));
+  cl->addWidget(speedLabel);
+  cl->addWidget(m_clipSpeed);
+
+  m_maskOn = new QCheckBox(QStringLiteral("Máscara"), m_clipPage);
+  m_maskKind = new QComboBox(m_clipPage);
+  m_maskKind->addItem(QStringLiteral("Elipse"), QStringLiteral("ellipse"));
+  m_maskKind->addItem(QStringLiteral("Rectángulo"), QStringLiteral("rect"));
+  m_maskFeather = new QDoubleSpinBox(m_clipPage);
+  m_maskFeather->setRange(0.0, 0.25);
+  m_maskFeather->setSingleStep(0.01);
+  m_maskFeather->setDecimals(2);
+  m_maskInvert = new QCheckBox(QStringLiteral("Invertir"), m_clipPage);
+  cl->addWidget(m_maskOn);
+  cl->addWidget(m_maskKind);
+  cl->addWidget(new QLabel(QStringLiteral("Suavizado"), m_clipPage));
+  cl->addWidget(m_maskFeather);
+  cl->addWidget(m_maskInvert);
+  auto *maskHint = new QLabel(
+      QStringLiteral("Arrastra la máscara en el preview. Se aplica en export."), m_clipPage);
+  maskHint->setObjectName(QStringLiteral("MutedLabel"));
+  maskHint->setWordWrap(true);
+  cl->addWidget(maskHint);
+
+  m_sphOn = new QCheckBox(QStringLiteral("Es 360 (equirect)"), m_clipPage);
+  m_sphYaw = new QDoubleSpinBox(m_clipPage);
+  m_sphYaw->setRange(-180, 180);
+  m_sphYaw->setSuffix(QStringLiteral("°"));
+  m_sphPitch = new QDoubleSpinBox(m_clipPage);
+  m_sphPitch->setRange(-90, 90);
+  m_sphPitch->setSuffix(QStringLiteral("°"));
+  m_sphFov = new QDoubleSpinBox(m_clipPage);
+  m_sphFov->setRange(30, 150);
+  m_sphFov->setValue(90);
+  m_sphFov->setSuffix(QStringLiteral("°"));
+  cl->addWidget(m_sphOn);
+  auto *sphForm = new QFormLayout();
+  sphForm->addRow(QStringLiteral("Yaw"), m_sphYaw);
+  sphForm->addRow(QStringLiteral("Pitch"), m_sphPitch);
+  sphForm->addRow(QStringLiteral("FOV"), m_sphFov);
+  cl->addLayout(sphForm);
+  auto *sphHint = new QLabel(
+      QStringLiteral("Arrastra en el preview para mirar; rueda = FOV. Export = reframe plano."),
+      m_clipPage);
+  sphHint->setObjectName(QStringLiteral("MutedLabel"));
+  sphHint->setWordWrap(true);
+  cl->addWidget(sphHint);
+
   m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular audio"), m_clipPage);
   m_unlinkBtn->setEnabled(false);
   m_unlinkBtn->setToolTip(QStringLiteral("El ripple ya no mueve el par A/V"));
@@ -95,6 +172,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_tabs->addTab(m_clipPage, QStringLiteral("Clip"));
   connect(m_unlinkBtn, &QPushButton::clicked, this, &InspectorPanel::unlinkRequested);
   connect(m_linkBtn, &QPushButton::clicked, this, &InspectorPanel::linkRequested);
+  connect(m_clipSpeed, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+    if (m_blockSpeed || !m_clipSpeed || m_clipSpeed->currentData().isNull())
+      return;
+    emit clipSpeedChanged(m_clipSpeed->currentData().toDouble());
+  });
 
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
@@ -109,18 +191,114 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
     if (!m_id.isEmpty() && !m_blockXf)
       emit textChanged(m_id, t);
   });
-  auto emitLook = [this] {
+  connect(m_fill, &QLineEdit::textChanged, this, [this](const QString &t) {
+    if (!m_id.isEmpty() && !m_blockXf)
+      emit fillChanged(m_id, t.trimmed());
+  });
+  connect(m_lookPreset, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
     if (m_blockLook)
       return;
-    emit lookChanged(m_brightness->value(), m_contrast->value(), m_saturation->value());
+    applyPreset(m_lookPreset->currentData().toString());
+    emitLook();
+  });
+  auto onLookSpin = [this] {
+    if (m_blockLook)
+      return;
+    if (m_lookPreset) {
+      QSignalBlocker b(m_lookPreset);
+      m_lookPreset->setCurrentIndex(0);
+    }
+    emitLook();
   };
-  connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
-  connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
-  connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitLook);
+  connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
+  connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
+  connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
+  connect(m_temperature, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
+  connect(m_tint, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
+
+  connect(m_maskOn, &QCheckBox::toggled, this, [this](bool) { emitMask(); });
+  connect(m_maskKind, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+    emitMask();
+  });
+  connect(m_maskFeather, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
+    emitMask();
+  });
+  connect(m_maskInvert, &QCheckBox::toggled, this, [this](bool) { emitMask(); });
+
+  connect(m_sphOn, &QCheckBox::toggled, this, [this](bool) { emitSpherical(); });
+  connect(m_sphYaw, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
+    emitSpherical();
+  });
+  connect(m_sphPitch, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
+    emitSpherical();
+  });
+  connect(m_sphFov, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
+    emitSpherical();
+  });
   syncEnabled();
 }
 
-void InspectorPanel::setLook(double brightness, double contrast, double saturation) {
+void InspectorPanel::emitLook() {
+  emit lookChanged(m_brightness->value(), m_contrast->value(), m_saturation->value(),
+                   m_temperature->value(), m_tint->value(),
+                   m_lookPreset ? m_lookPreset->currentData().toString() : QString());
+}
+
+void InspectorPanel::applyPreset(const QString &id) {
+  m_blockLook = true;
+  if (id == QLatin1String("neutral")) {
+    m_brightness->setValue(0.0);
+    m_contrast->setValue(1.0);
+    m_saturation->setValue(1.0);
+    m_temperature->setValue(0.0);
+    m_tint->setValue(0.0);
+  } else if (id == QLatin1String("vivid")) {
+    m_brightness->setValue(0.04);
+    m_contrast->setValue(1.15);
+    m_saturation->setValue(1.35);
+    m_temperature->setValue(0.05);
+    m_tint->setValue(0.0);
+  } else if (id == QLatin1String("warm")) {
+    m_brightness->setValue(0.02);
+    m_contrast->setValue(1.05);
+    m_saturation->setValue(1.1);
+    m_temperature->setValue(0.45);
+    m_tint->setValue(0.05);
+  } else if (id == QLatin1String("cool")) {
+    m_brightness->setValue(0.0);
+    m_contrast->setValue(1.05);
+    m_saturation->setValue(1.05);
+    m_temperature->setValue(-0.4);
+    m_tint->setValue(-0.05);
+  }
+  m_blockLook = false;
+}
+
+void InspectorPanel::emitMask() {
+  if (m_blockMask)
+    return;
+  ClipMask m;
+  m.enabled = m_maskOn && m_maskOn->isChecked();
+  m.kind = m_maskKind ? m_maskKind->currentData().toString() : QStringLiteral("ellipse");
+  m.feather = m_maskFeather ? m_maskFeather->value() : 0.0;
+  m.invert = m_maskInvert && m_maskInvert->isChecked();
+  // Keep rect from timeline; MainWindow merges.
+  emit maskChanged(m);
+}
+
+void InspectorPanel::emitSpherical() {
+  if (m_blockSph)
+    return;
+  ClipSpherical s;
+  s.enabled = m_sphOn && m_sphOn->isChecked();
+  s.yaw = m_sphYaw ? m_sphYaw->value() : 0.0;
+  s.pitch = m_sphPitch ? m_sphPitch->value() : 0.0;
+  s.fov = m_sphFov ? m_sphFov->value() : 90.0;
+  emit sphericalChanged(s);
+}
+
+void InspectorPanel::setLook(double brightness, double contrast, double saturation,
+                             double temperature, double tint, const QString &preset) {
   m_blockLook = true;
   if (m_brightness)
     m_brightness->setValue(brightness);
@@ -128,6 +306,20 @@ void InspectorPanel::setLook(double brightness, double contrast, double saturati
     m_contrast->setValue(contrast);
   if (m_saturation)
     m_saturation->setValue(saturation);
+  if (m_temperature)
+    m_temperature->setValue(temperature);
+  if (m_tint)
+    m_tint->setValue(tint);
+  if (m_lookPreset) {
+    int idx = 0;
+    for (int i = 0; i < m_lookPreset->count(); ++i) {
+      if (m_lookPreset->itemData(i).toString() == preset) {
+        idx = i;
+        break;
+      }
+    }
+    m_lookPreset->setCurrentIndex(idx);
+  }
   m_blockLook = false;
 }
 
@@ -139,7 +331,8 @@ void InspectorPanel::setContextTitle(const QString &title, const QString &subtit
 }
 
 void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double start,
-                                     double sourceIn, double duration) {
+                                     double sourceIn, double duration, double speed,
+                                     const ClipMask &mask, const ClipSpherical &sph) {
   if (m_clipMeta) {
     if (id.isEmpty())
       m_clipMeta->setText(QStringLiteral("Ningún clip seleccionado"));
@@ -158,6 +351,51 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
     else
       m_clipLink->setText(QStringLiteral("Audio desvinculado."));
   }
+  if (m_clipSpeed) {
+    m_blockSpeed = true;
+    m_clipSpeed->setEnabled(!id.isEmpty());
+    int idx = 1;
+    for (int i = 0; i < m_clipSpeed->count(); ++i) {
+      if (qAbs(m_clipSpeed->itemData(i).toDouble() - speed) < 0.05) {
+        idx = i;
+        break;
+      }
+    }
+    m_clipSpeed->setCurrentIndex(id.isEmpty() ? 1 : idx);
+    m_blockSpeed = false;
+  }
+  m_blockMask = true;
+  if (m_maskOn)
+    m_maskOn->setChecked(mask.enabled);
+  if (m_maskKind) {
+    int ki = m_maskKind->findData(mask.kind);
+    m_maskKind->setCurrentIndex(ki >= 0 ? ki : 0);
+  }
+  if (m_maskFeather)
+    m_maskFeather->setValue(mask.feather);
+  if (m_maskInvert)
+    m_maskInvert->setChecked(mask.invert);
+  for (QWidget *w : std::initializer_list<QWidget *>{m_maskOn, m_maskKind, m_maskFeather, m_maskInvert}) {
+    if (w)
+      w->setEnabled(!id.isEmpty());
+  }
+  m_blockMask = false;
+
+  m_blockSph = true;
+  if (m_sphOn)
+    m_sphOn->setChecked(sph.enabled);
+  if (m_sphYaw)
+    m_sphYaw->setValue(sph.yaw);
+  if (m_sphPitch)
+    m_sphPitch->setValue(sph.pitch);
+  if (m_sphFov)
+    m_sphFov->setValue(sph.fov > 1 ? sph.fov : 90.0);
+  for (QWidget *w : std::initializer_list<QWidget *>{m_sphOn, m_sphYaw, m_sphPitch, m_sphFov}) {
+    if (w)
+      w->setEnabled(!id.isEmpty());
+  }
+  m_blockSph = false;
+
   if (m_unlinkBtn)
     m_unlinkBtn->setEnabled(!id.isEmpty() && linkedAv);
   if (m_linkBtn)
@@ -167,12 +405,14 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
 }
 
 void InspectorPanel::setTarget(const QString &id, const QString &kind, const QString &text,
-                              const QRectF &rect) {
+                               const QRectF &rect, const QString &fill) {
   Q_UNUSED(kind);
   m_blockXf = true;
   m_id = id;
   if (m_text)
     m_text->setText(text);
+  if (m_fill)
+    m_fill->setText(fill.isEmpty() ? QStringLiteral("#ffffff") : fill);
   if (!rect.isNull() && rect.isValid()) {
     if (m_x)
       m_x->setValue(rect.x());
@@ -193,6 +433,8 @@ void InspectorPanel::syncEnabled() {
   const bool on = !m_id.isEmpty();
   if (m_text)
     m_text->setEnabled(on);
+  if (m_fill)
+    m_fill->setEnabled(on);
   for (QDoubleSpinBox *s : {m_x, m_y, m_w, m_h}) {
     if (s)
       s->setEnabled(on);

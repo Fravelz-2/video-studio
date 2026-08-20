@@ -222,36 +222,37 @@ impl Engine {
         let seg_dir = output.with_extension("segs");
         std::fs::create_dir_all(&seg_dir)?;
         let mut lines = String::new();
+        let t0 = std::time::Instant::now();
+        let mut encoder_used = String::from("libx264");
         for (i, r) in keep.iter().enumerate() {
             let seg = seg_dir.join(format!("s{i}.mp4"));
             let dur = (r.end - r.start).max(0.05);
-            let status = crate::proc::run_status({
-                let mut cmd = crate::proc::command(
-                    std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
-                );
-                cmd.args([
-                    "-y",
-                    "-ss",
-                    &format!("{:.3}", r.start),
-                    "-i",
-                    input.to_str().unwrap_or(""),
-                    "-t",
-                    &format!("{dur:.3}"),
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
-                    "-crf",
-                    "23",
-                    "-c:a",
-                    "aac",
-                    seg.to_str().unwrap_or(""),
-                ]);
-                cmd
-            })?;
-            if !status.success() {
+            let Some(enc) = encode::first_working_encoder(|encoder| {
+                let _ = std::fs::remove_file(&seg);
+                let status = crate::proc::run_status({
+                    let mut cmd = crate::proc::command(
+                        std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
+                    );
+                    cmd.args([
+                        "-y",
+                        "-ss",
+                        &format!("{:.3}", r.start),
+                        "-i",
+                        input.to_str().unwrap_or(""),
+                        "-t",
+                        &format!("{dur:.3}"),
+                    ]);
+                    for arg in encode::video_encode_args(encoder, None) {
+                        cmd.arg(arg);
+                    }
+                    cmd.args(["-c:a", "aac", seg.to_str().unwrap_or("")]);
+                    cmd
+                });
+                matches!(status, Ok(s) if s.success())
+            }) else {
                 return Err(EngineError::Msg("segment trim failed".into()));
-            }
+            };
+            encoder_used = enc;
             lines.push_str(&paths::concat_file_line(&seg));
         }
         std::fs::write(&list, lines)?;
@@ -276,6 +277,11 @@ impl Engine {
         if !status.success() {
             return Err(EngineError::Msg("concat failed".into()));
         }
+        eprintln!(
+            "silence_cut_video encoder={encoder_used} segments={} wall_ms={}",
+            keep.len(),
+            t0.elapsed().as_millis()
+        );
         Ok(())
     }
 
@@ -459,6 +465,10 @@ impl Engine {
 
     pub fn list_jobs_json(&self, project_id: &str) -> Result<String, EngineError> {
         self.with_db(|db| Ok(db.list_jobs_json(project_id)?))
+    }
+
+    pub fn has_active_jobs(&self) -> Result<bool, EngineError> {
+        self.with_db(|db| Ok(db.count_active_jobs()? > 0))
     }
 
     pub fn start_job_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {

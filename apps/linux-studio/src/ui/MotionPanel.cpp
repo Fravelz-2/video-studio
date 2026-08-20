@@ -35,13 +35,16 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   };
   addChoice(QStringLiteral("fade"), QStringLiteral("Fundido"));
   addChoice(QStringLiteral("slide"), QStringLiteral("Deslizamiento"));
+  addChoice(QStringLiteral("fadeblack"), QStringLiteral("Fundido a negro"));
+  addChoice(QStringLiteral("wipe"), QStringLiteral("Barrido"));
   addChoice(QString(), QStringLiteral("Corte seco"));
   trans->setContentLayout(btns);
   lay->addWidget(trans);
 
   m_hint = new QLabel(
-      QStringLiteral("El export concatena en corte seco. Fundido y deslizamiento no se aplican "
-                     "aún (haría falta xfade en el filtergraph)."),
+      QStringLiteral("La transición se marca en el borde derecho del clip (F / → / B / W). "
+                     "Se aplica al exportar entre este clip y el siguiente; "
+                     "en el preview aún no hay xfade."),
       this);
   m_hint->setObjectName(QStringLiteral("MutedLabel"));
   m_hint->setWordWrap(true);
@@ -61,7 +64,7 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(anima);
 
   auto *animaHint = new QLabel(
-      QStringLiteral("Las animaciones de título no se pintan: preview y export usan texto estático."),
+      QStringLiteral("La entrada/salida en fundido anima los títulos del canvas en el export."),
       this);
   animaHint->setObjectName(QStringLiteral("MutedLabel"));
   animaHint->setWordWrap(true);
@@ -84,14 +87,12 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
 void MotionPanel::applyEnabled(bool on) {
   if (!m_group)
     return;
-  for (QAbstractButton *b : m_group->buttons()) {
-    const QString id = b->property("effectId").toString();
-    b->setEnabled(on && id.isEmpty());
-  }
+  for (QAbstractButton *b : m_group->buttons())
+    b->setEnabled(on);
   if (m_animIn)
-    m_animIn->setEnabled(false);
+    m_animIn->setEnabled(on);
   if (m_animOut)
-    m_animOut->setEnabled(false);
+    m_animOut->setEnabled(on);
 }
 
 void MotionPanel::setClipContext(bool hasClip, const QStringList &effects) {
@@ -108,11 +109,22 @@ void MotionPanel::setClipContext(bool hasClip, const QStringList &effects) {
     wanted = QStringLiteral("fade");
   else if (effects.contains(QStringLiteral("slide")))
     wanted = QStringLiteral("slide");
+  else if (effects.contains(QStringLiteral("fadeblack")))
+    wanted = QStringLiteral("fadeblack");
+  else if (effects.contains(QStringLiteral("wipe")))
+    wanted = QStringLiteral("wipe");
 
   m_group->setExclusive(false);
   for (QAbstractButton *b : m_group->buttons()) {
     const bool match = b->property("effectId").toString() == wanted;
     b->setChecked(hasClip && match);
+  }
+  // Corte seco when no transition
+  if (hasClip && wanted.isEmpty()) {
+    for (QAbstractButton *b : m_group->buttons()) {
+      if (b->property("effectId").toString().isEmpty())
+        b->setChecked(true);
+    }
   }
   m_group->setExclusive(true);
 

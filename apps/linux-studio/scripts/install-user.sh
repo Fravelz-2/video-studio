@@ -39,10 +39,22 @@ install -Dm755 "${DAEMON_SRC}" "${LOCAL_BIN}/video-studio-daemon"
 
 UNIT_DIR="${HOME}/.config/systemd/user"
 mkdir -p "${UNIT_DIR}"
+cat > "${UNIT_DIR}/video-studio-daemon.socket" <<EOF
+[Unit]
+Description=Video Studio API socket (n8n)
+
+[Socket]
+ListenStream=127.0.0.1:9473
+Accept=no
+
+[Install]
+WantedBy=sockets.target
+EOF
 cat > "${UNIT_DIR}/video-studio-daemon.service" <<EOF
 [Unit]
 Description=Video Studio API local (n8n)
-After=default.target
+Requires=video-studio-daemon.socket
+After=video-studio-daemon.socket
 
 [Service]
 Type=simple
@@ -50,11 +62,13 @@ ExecStart=${LOCAL_BIN}/video-studio-daemon
 Restart=on-failure
 RestartSec=2
 Environment=PYTHON_BIN=${HOME}/.local/share/video-studio/venv/bin/python3
-
-[Install]
-WantedBy=default.target
+# Idle exit (15m) is built into the daemon when socket-activated.
+# Override: Environment=VIDEO_STUDIO_DAEMON_IDLE_SECS=300
 EOF
 systemctl --user daemon-reload 2>/dev/null || true
+# Migrate: stop always-on service; keep only socket listening.
+systemctl --user disable --now video-studio-daemon.service 2>/dev/null || true
+systemctl --user enable --now video-studio-daemon.socket 2>/dev/null || true
 
 SHARE="${HOME}/.local/share/video-studio"
 mkdir -p "${SHARE}/python" "${SHARE}/music"
@@ -79,7 +93,8 @@ EOF
 update-desktop-database "${APPS}" 2>/dev/null || true
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
 echo "OK: ${APPS}/video-studio.desktop"
-echo "API: ${LOCAL_BIN}/video-studio-daemon  (systemctl --user enable --now video-studio-daemon)"
+echo "API: socket 127.0.0.1:9473 → systemctl --user enable --now video-studio-daemon.socket"
+echo "     (el proceso solo arranca con tráfico; idle ~15m)"
 echo "Docs: ${ROOT}/docs/n8n-local.md"
 echo ""
 echo "==> sidecars (Whisper, OpenCV, bed.mp3)"

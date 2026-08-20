@@ -24,7 +24,7 @@ void ExportWorker::run() {
   const QString path = EngineBridge::exportTimeline(json, m_height, m_captionsSrt);
   if (path.isEmpty()) {
     const QString err = EngineBridge::lastError();
-    emit failed(err.isEmpty() ? QStringLiteral("Export Studio falló.") : err);
+    emit failed(err.isEmpty() ? QStringLiteral("La exportación falló.") : err);
     return;
   }
   emit finished(path);

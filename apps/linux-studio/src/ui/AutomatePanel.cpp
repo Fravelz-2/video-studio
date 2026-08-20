@@ -84,17 +84,13 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_asrBanner->setObjectName(QStringLiteral("MutedLabel"));
   m_asrBanner->setWordWrap(true);
   m_asrBanner->setVisible(false);
-  m_assetLabel = new QLabel(QStringLiteral("Ningún recurso seleccionado"));
+  m_assetLabel = new QLabel(
+      QStringLiteral("Suelta un vídeo arriba o selecciónalo en Medios."));
   m_assetLabel->setObjectName(QStringLiteral("MutedLabel"));
   m_assetLabel->setWordWrap(true);
-  m_empty = new QLabel(
-      QStringLiteral("Selecciona un vídeo importado en la biblioteca\no importa uno nuevo."));
-  m_empty->setObjectName(QStringLiteral("EmptyHint"));
-  m_empty->setWordWrap(true);
   assetLay->addWidget(m_dropZone);
   assetLay->addWidget(m_asrBanner);
   assetLay->addWidget(m_assetLabel);
-  assetLay->addWidget(m_empty);
   assetSec->setContentLayout(assetLay);
   lay->addWidget(assetSec);
 
@@ -278,7 +274,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 void AutomatePanel::setSelectedAssetId(const QString &assetId, const QString &displayName) {
   m_assetId = assetId;
   if (assetId.isEmpty()) {
-    m_assetLabel->setText(QStringLiteral("Ningún recurso seleccionado"));
+    m_assetLabel->setText(QStringLiteral("Suelta un vídeo arriba o selecciónalo en Medios."));
     if (m_dropZone)
       m_dropZone->clearAsset();
   } else {
@@ -291,7 +287,6 @@ void AutomatePanel::setSelectedAssetId(const QString &assetId, const QString &di
 }
 
 void AutomatePanel::updateEmptyState() {
-  m_empty->setVisible(m_assetId.isEmpty());
   m_jobsEmpty->setVisible(m_jobs->count() == 0);
   m_jobs->setVisible(m_jobs->count() > 0);
   const bool hasReview = hasAwaitingReview();
@@ -649,12 +644,16 @@ void AutomatePanel::refreshJobs() {
                             status == QLatin1String("awaiting_review") ||
                             status == QLatin1String("failed") || status == QLatin1String("done") ||
                             status == QLatin1String("cancelled");
-    if (cardWorthy && (cardJobId.isEmpty() || id == cur || id == m_activeJobId)) {
+    // Card follows selection (cur) or active job — never an arbitrary later row.
+    const bool isPreferred = !cur.isEmpty() ? id == cur : id == m_activeJobId;
+    if (cardWorthy && isPreferred) {
       activePct = pct;
       activeText = line;
       activePreset = preset;
       activeStatusEs = statusEs;
       cardJobId = id;
+      stepText.clear();
+      activeError.clear();
       if (!stepEs.isEmpty())
         stepText = QStringLiteral("Paso: %1").arg(stepEs);
       if (status == QLatin1String("failed") && !error.isEmpty()) {

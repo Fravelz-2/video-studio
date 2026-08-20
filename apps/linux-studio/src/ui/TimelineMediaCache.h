@@ -22,8 +22,10 @@ public:
 
   void requestFilmstrip(const QString &path, double sourceIn, double duration, int tileCount);
   void requestWaveform(const QString &path);
-  QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration);
-  QVector<qint8> waveformPeaks(const QString &path);
+  /// RAM-only; never does disk I/O (safe from paintEvent).
+  QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;
+  /// RAM-only; never does disk I/O (safe from paintEvent).
+  QVector<qint8> waveformPeaks(const QString &path) const;
   void invalidatePath(const QString &path);
   void invalidateFilmstrip(const QString &path, double sourceIn, double duration);
 
@@ -40,7 +42,8 @@ private:
 
   struct WaveJob {
     QString path;
-    qint64 timeoutMs = 15000;
+    /// 0 = probe duration on the worker thread before generating peaks.
+    qint64 timeoutMs = 0;
   };
 
   static QString ffmpegBin();
@@ -51,6 +54,7 @@ private:
   bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration, int tileCount);
   bool tryLoadWaveformFromDisk(const QString &path);
   void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
+  /// Blocking ffprobe — call only from the media worker thread.
   static qint64 probeDurationMs(const QString &path);
   void pump();
 

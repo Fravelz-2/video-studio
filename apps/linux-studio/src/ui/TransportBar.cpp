@@ -80,11 +80,11 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_play->setAccessibleName(QStringLiteral("Reproducir o pausar"));
   auto *back = new IconButton(QStringLiteral(":/icons/skip-back.svg"), this);
   back->setVariant(IconButton::Muted);
-  back->setToolTip(QStringLiteral("−5 s"));
+  back->setToolTip(QStringLiteral("−5 s (J = −1 s)"));
   back->setAccessibleName(QStringLiteral("Retroceder 5 segundos"));
   auto *fwd = new IconButton(QStringLiteral(":/icons/skip-forward.svg"), this);
   fwd->setVariant(IconButton::Muted);
-  fwd->setToolTip(QStringLiteral("+5 s"));
+  fwd->setToolTip(QStringLiteral("+5 s (L no avanza; J = −1 s)"));
   fwd->setAccessibleName(QStringLiteral("Avanzar 5 segundos"));
   m_loop = new IconButton(QStringLiteral(":/icons/repeat.svg"), this);
   m_loop->setVariant(IconButton::Muted);
@@ -123,7 +123,8 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_modeSequence->setCheckable(true);
   m_modeSequence->setChecked(true);
   m_modeSequence->setCursor(Qt::PointingHandCursor);
-  m_modeSequence->setToolTip(QStringLiteral("Seguir el clip bajo el cabezal"));
+  m_modeSequence->setToolTip(
+      QStringLiteral("Reproducir la secuencia de pista 0 (clip bajo el cabezal)"));
   m_modeMedia = new QToolButton(this);
   m_modeMedia->setObjectName(QStringLiteral("PreviewModeButton"));
   m_modeMedia->setProperty("segment", QStringLiteral("right"));
@@ -184,10 +185,15 @@ void TransportBar::setFileCaption(const QString &name) {
     return;
   }
   if (name == QLatin1String("__sequence__")) {
-    m_fileCaption->setText(QStringLiteral("Viendo la secuencia"));
+    m_fileCaption->setText(
+        QStringLiteral("Secuencia · recorre pista 0"));
     return;
   }
-  m_fileCaption->setText(QStringLiteral("Viendo %1, no la secuencia").arg(name));
+  if (name.startsWith(QLatin1String("Secuencia")) || name.startsWith(QLatin1String("Hueco"))) {
+    m_fileCaption->setText(name);
+    return;
+  }
+  m_fileCaption->setText(QStringLiteral("Medio · %1 (no es el corte exportable)").arg(name));
 }
 
 void TransportBar::setSourceClock(const QString &text) {

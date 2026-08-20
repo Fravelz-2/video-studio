@@ -49,6 +49,20 @@ pub fn proxy_encoder_candidates() -> Vec<String> {
     }
 }
 
+/// Run `attempt` for each encoder candidate until one succeeds.
+/// Returns the encoder label that worked.
+pub fn first_working_encoder<F>(mut attempt: F) -> Option<String>
+where
+    F: FnMut(&str) -> bool,
+{
+    for enc in proxy_encoder_candidates() {
+        if attempt(&enc) {
+            return Some(enc);
+        }
+    }
+    None
+}
+
 /// Append video encode args for the given encoder label.
 pub fn push_video_encode_args(args: &mut Vec<String>, encoder: &str) {
     match encoder {
@@ -155,5 +169,17 @@ mod tests {
     fn proxy_candidates_end_with_software() {
         let c = proxy_encoder_candidates();
         assert_eq!(c.last().map(String::as_str), Some("libx264"));
+    }
+
+    #[test]
+    fn first_working_encoder_tries_until_ok() {
+        let mut seen = Vec::new();
+        let used = first_working_encoder(|enc| {
+            seen.push(enc.to_string());
+            enc == "libx264"
+        });
+        assert_eq!(used.as_deref(), Some("libx264"));
+        assert!(!seen.is_empty());
+        assert_eq!(seen.last().map(String::as_str), Some("libx264"));
     }
 }

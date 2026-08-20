@@ -66,7 +66,6 @@ private:
   QString m_lastJobsJson;
   DropZoneWidget *m_dropZone = nullptr;
   QLabel *m_assetLabel = nullptr;
-  QLabel *m_empty = nullptr;
   QLabel *m_jobsEmpty = nullptr;
   QLabel *m_reviewEmpty = nullptr;
   QLabel *m_asrBanner = nullptr;

@@ -108,7 +108,7 @@ void MpvWidget::handleMpvEvents() {
         setVolume(0);
         setPaused(false);
       } else {
-        setPaused(true);
+        setPaused(m_pauseOnLoad);
       }
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       auto *prop = static_cast<mpv_event_property *>(event->data);
@@ -269,14 +269,22 @@ void MpvWidget::setVideoEq(double brightness, double contrast, double saturation
   const bool identity = qAbs(brightness) < 0.001 && qAbs(contrast - 1.0) < 0.001 &&
                         qAbs(saturation - 1.0) < 0.001;
   if (identity) {
+    setVideoFilter(QString());
+    return;
+  }
+  setVideoFilter(QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
+                     .arg(brightness, 0, 'f', 3)
+                     .arg(contrast, 0, 'f', 3)
+                     .arg(saturation, 0, 'f', 3));
+}
+
+void MpvWidget::setVideoFilter(const QString &vf) {
+  if (!m_mpv)
+    return;
+  if (vf.isEmpty()) {
     mpv_set_property_string(m_mpv, "vf", "");
     return;
   }
-  const QString vf =
-      QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
-          .arg(brightness, 0, 'f', 3)
-          .arg(contrast, 0, 'f', 3)
-          .arg(saturation, 0, 'f', 3);
   const QByteArray utf8 = vf.toUtf8();
   mpv_set_property_string(m_mpv, "vf", utf8.constData());
 }

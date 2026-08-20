@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/LibraryScanner.h"
+
 #include <QWidget>
 
 class QLineEdit;
@@ -19,6 +21,7 @@ signals:
 
 private:
   void rebuild();
+  void applyScan(quint64 gen, const LibraryScanResult &scan);
 
   QLineEdit *m_search = nullptr;
   QLabel *m_source = nullptr;
@@ -26,4 +29,5 @@ private:
   QWidget *m_body = nullptr;
   QVBoxLayout *m_bodyLay = nullptr;
   QString m_query;
+  quint64 m_scanGen = 0;
 };

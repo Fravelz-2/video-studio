@@ -5,6 +5,7 @@
 class QPlainTextEdit;
 class QSlider;
 class QLabel;
+class QComboBox;
 
 /// Títulos de canvas, subtítulos SRT y volumen de voz (preview y export).
 class StudioSidePanels : public QTabWidget {
@@ -17,9 +18,11 @@ public:
   QString captionsText() const;
   int voiceMix() const;
   void setVoiceMix(int pct);
+  QString titleStyle() const;
 
 signals:
   void captionsChanged(const QString &srt);
+  void captionsLoadRequested();
   void elementAddRequested(const QString &kind);
   void mixChanged(double voicePct);
 
@@ -28,4 +31,5 @@ private:
   QLabel *m_srtError = nullptr;
   QSlider *m_voice = nullptr;
   QLabel *m_voiceValue = nullptr;
+  QComboBox *m_titleStyle = nullptr;
 };

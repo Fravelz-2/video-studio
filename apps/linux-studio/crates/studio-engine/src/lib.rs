@@ -5,6 +5,7 @@ mod composite;
 mod encode;
 mod engine;
 mod ffi;
+mod fs_guard;
 mod jobs;
 mod lock;
 mod paths;
@@ -18,6 +19,7 @@ use thiserror::Error;
 pub use engine::{
     extra_audio_exportable, muted_track_ids, silence_muxed_video_audio, Engine, ImportMode,
 };
+pub use fs_guard::{ensure_under_root, sanitize_project_id, validate_media_path};
 pub use ffi::*;
 pub use jobs::enqueue_proxy;
 pub use lock::{try_acquire_worker_lock, worker_lock_held_by_other, WorkerLock};
@@ -363,6 +365,38 @@ mod tests {
             .collect();
         assert!(!keys.iter().any(|k| k == "bed-music"), "{keys:?}");
         assert!(keys.iter().any(|k| k == "copywriting"), "{keys:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn export_rejects_master_outside_data_root() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-escape-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let outside = std::env::temp_dir().join(format!("studio-escape-src-{stamp}.bin"));
+        std::fs::write(&outside, b"not-under-root").unwrap();
+        let tl = serde_json::json!({
+            "clips": [{
+                "id": "c1",
+                "masterPath": outside.to_string_lossy(),
+                "timelineStart": 0.0,
+                "sourceIn": 0.0,
+                "duration": 1.0,
+                "track": 0
+            }]
+        });
+        let err = eng
+            .export_timeline(&tl.to_string(), 720, "")
+            .expect_err("outside path");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("data_root") || msg.contains("fuera"),
+            "{msg}"
+        );
+        let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

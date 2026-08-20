@@ -1,0 +1,627 @@
+#include "ui/MainWindow.h"
+#include "ui/MainWindowHelpers.h"
+#include "ui/AutomatePanel.h"
+#include "ui/TimelineWidget.h"
+#include "ui/TimelineRangeStrip.h"
+#include "ui/CanvasOverlay.h"
+#include "ui/InspectorPanel.h"
+#include "ui/StudioSidePanels.h"
+#include "ui/ProjectsDialog.h"
+#include "ui/ExportDialog.h"
+#include "ui/ExportWorker.h"
+#include "ui/PreviewHost.h"
+#include "ui/TransportBar.h"
+#include "ui/StudioStatusBar.h"
+#include "ui/MediaLibraryPanel.h"
+#include "ui/CapturePanel.h"
+#include "ui/MotionPanel.h"
+#include "ui/RailButton.h"
+#include "ui/IconButton.h"
+#include "ui/IconHelper.h"
+#include "ui/Theme.h"
+#include "engine/EngineBridge.h"
+#include "preview/MpvWidget.h"
+#include "ui/ProjectSession.h"
+#include "ui/SequencePlayback.h"
+
+#include <cmath>
+#include <QApplication>
+#include <QAbstractButton>
+#include <QAction>
+#include <QActionGroup>
+#include <QButtonGroup>
+#include <QCloseEvent>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDoubleSpinBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QEvent>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QRectF>
+#include <QAbstractSpinBox>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextEdit>
+#include <QPointer>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QProcess>
+#include <QCoreApplication>
+#include <QTemporaryFile>
+#include <QSettings>
+#include <QMimeData>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSizePolicy>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QStyle>
+#include <QTimer>
+#include <QToolButton>
+#include <QThread>
+#include <QVBoxLayout>
+#include <QComboBox>
+#include <QDialog>
+#include <QGridLayout>
+#include <QMenu>
+#include <QWidget>
+#include <QUuid>
+#include <QPixmap>
+#include <QSvgWidget>
+#include <QtGlobal>
+#include <thread>
+
+void MainWindow::lockPreview(bool on) { m_previewLocked = on; }
+
+void MainWindow::applyCaptionsPreview(const QString &srtBody) {
+  if (!m_preview)
+    return;
+  if (srtBody.trimmed().isEmpty()) {
+    m_preview->setSubtitleFile(QString());
+    return;
+  }
+  const QString tmpPath =
+      EngineBridge::dataRoot() + QStringLiteral("/tmp/preview_captions.srt");
+  QDir().mkpath(QFileInfo(tmpPath).absolutePath());
+  QFile f(tmpPath);
+  if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    f.write(srtBody.toUtf8());
+    f.close();
+    m_preview->setSubtitleFile(tmpPath);
+  }
+}
+
+void MainWindow::applyLookPreview() {
+  if (!m_preview)
+    return;
+  QStringList parts;
+  ClipSpherical sph;
+  if (m_timeline) {
+    // Prefer selected clip; else clip under playhead.
+    sph = m_timeline->selectedClipSpherical();
+    if (!sph.enabled) {
+      if (const TimelineClip *c = m_timeline->clipUnderPlayhead())
+        sph = c->spherical;
+    }
+  }
+  if (sph.enabled) {
+    parts << QStringLiteral("v360=input=e:yaw=%1:pitch=%2:d_fov=%3:interp=linear")
+                 .arg(sph.yaw, 0, 'f', 2)
+                 .arg(sph.pitch, 0, 'f', 2)
+                 .arg(sph.fov, 0, 'f', 2);
+  }
+  const bool eqId = qAbs(m_lookBrightness) < 0.001 && qAbs(m_lookContrast - 1.0) < 0.001 &&
+                     qAbs(m_lookSaturation - 1.0) < 0.001;
+  if (!eqId) {
+    parts << QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
+                 .arg(m_lookBrightness, 0, 'f', 3)
+                 .arg(m_lookContrast, 0, 'f', 3)
+                 .arg(m_lookSaturation, 0, 'f', 3);
+  }
+  if (qAbs(m_lookTemperature) >= 0.01 || qAbs(m_lookTint) >= 0.01) {
+    const double rs = qBound(-0.5, m_lookTemperature * 0.18, 0.5);
+    const double bs = qBound(-0.5, -m_lookTemperature * 0.18, 0.5);
+    const double gm = qBound(-0.5, m_lookTint * 0.12, 0.5);
+    parts << QStringLiteral("colorbalance=rs=%1:bs=%2:gm=%3")
+                 .arg(rs, 0, 'f', 3)
+                 .arg(bs, 0, 'f', 3)
+                 .arg(gm, 0, 'f', 3);
+  }
+  m_preview->setVideoFilter(parts.join(QLatin1Char(',')));
+}
+
+void MainWindow::syncInspectorFromClip(const QString &id) {
+  if (!m_inspector || !m_timeline)
+    return;
+  double start = 0, src = 0, dur = 0, speed = 1.0;
+  bool linked = false;
+  ClipMask mask;
+  ClipSpherical sph;
+  for (const TimelineClip &c : m_timeline->clips()) {
+    if (c.id == id) {
+      linked = !c.linkedId.isEmpty();
+      start = c.start;
+      src = c.sourceIn;
+      dur = c.duration;
+      speed = c.speed > 0.01 ? c.speed : 1.0;
+      mask = c.mask;
+      sph = c.spherical;
+      break;
+    }
+  }
+  m_inspector->setTimelineClip(id, linked, start, src, dur, speed, mask, sph);
+}
+
+void MainWindow::syncClipOverlay() {
+  if (!m_canvas || !m_timeline)
+    return;
+  const ClipMask mask = m_timeline->selectedClipMask();
+  m_canvas->setMaskEdit(mask);
+  const ClipSpherical sph = m_timeline->selectedClipSpherical();
+  m_canvas->setSphericalEdit(sph.enabled);
+}
+
+void MainWindow::onMixChanged(double /*voice*/) { applyPreviewVolume(); }
+
+void MainWindow::setPreviewEmptyVisible(bool on) {
+  if (m_previewHost)
+    m_previewHost->setEmptyVisible(on);
+}
+
+void MainWindow::loadPreview(const QString &path, bool /*preserveTransport*/) {
+  if (path.isEmpty() || !m_preview)
+    return;
+  // Tras stop en hueco duration=0: hay que volver a loadfile aunque la ruta coincida.
+  if (path == m_previewPath && m_preview->duration() > 0.0)
+    return;
+  if (isEmptySequencePreview())
+    return;
+  if (m_previewSequenceMode && !m_previewLocked && !m_followingTimeline)
+    return;
+  m_previewPath = path;
+  if (m_previewHost)
+    m_previewHost->setPlayerVisible(true);
+  m_preview->setPauseOnLoad(
+      vs::pauseAfterFileLoad(false, m_followingTimeline && m_sequencePlaying));
+  m_preview->loadFile(path);
+  applyLookPreview();
+  if (m_side)
+    applyCaptionsPreview(m_side->captionsText());
+  setPreviewEmptyVisible(false);
+  if (m_transport)
+    m_transport->setFileCaption(QFileInfo(path).fileName());
+}
+
+void MainWindow::onTimelinePlayhead(double /*s*/) {
+  if (m_updatingPlayheadFromPreview)
+    return;
+  followTimelinePreview();
+}
+
+void MainWindow::onScrub(int value) {
+  if (usesTimelineClockPlayback()) {
+    const double span = m_timeline->spanSeconds();
+    const double seqPos = qBound(0.0, (value / 1000.0) * span, span);
+    m_updatingPlayheadFromPreview = true;
+    m_timeline->setPlayhead(seqPos);
+    m_updatingPlayheadFromPreview = false;
+    if (isEmptySequencePreview())
+      updateEmptySequenceTransport();
+    else
+      followTimelinePreview();
+    return;
+  }
+  m_previewCtl.onScrub(value);
+}
+
+void MainWindow::onPlayPause() {
+  if (usesTimelineClockPlayback()) {
+    if (m_emptySeqPlaying) {
+      m_sequencePlaying = false;
+      stopEmptySequencePlayback();
+      return;
+    }
+    // Espacio vacío con clips: saltar al siguiente (no marcar / reproducir negro).
+    if (!isEmptySequencePreview() && m_timeline &&
+        m_timeline->playheadInGap(m_timeline->playhead())) {
+      m_previewCtl.playPause();
+      updatePlayIcon(m_sequencePlaying);
+      return;
+    }
+    const double span = m_timeline->spanSeconds();
+    if (m_timeline->playhead() >= span - 0.03)
+      m_timeline->setPlayhead(0.0);
+    m_sequencePlaying = true;
+    m_emptySeqPlaying = true;
+    if (m_emptySeqTimer)
+      m_emptySeqTimer->start();
+    updatePlayIcon(true);
+    if (isEmptySequencePreview())
+      updateEmptySequenceTransport();
+    else
+      followTimelinePreview();
+    return;
+  }
+  if (m_previewSequenceMode && m_preview) {
+    const bool play = m_preview->paused();
+    m_previewCtl.playPause();
+    m_sequencePlaying = play;
+    updatePlayIcon(play);
+    return;
+  }
+  m_previewCtl.playPause();
+}
+
+void MainWindow::onSkipBack() { skipTimeline(-5.0); }
+
+void MainWindow::onSkipForward() { skipTimeline(5.0); }
+
+void MainWindow::updatePlayIcon(bool playing) {
+  if (!m_playBtn)
+    return;
+  m_playBtn->setIconResource(playing ? QStringLiteral(":/icons/pause.svg")
+                                       : QStringLiteral(":/icons/play.svg"));
+}
+
+void MainWindow::pollProxies() {
+  const int proxyN = EngineBridge::proxyPendingCount();
+  // Skip full library rebuild when proxy pressure unchanged (JSON short-circuit still helps).
+  const bool proxyChanged = m_lastProxyPendingCount < 0 || proxyN != m_lastProxyPendingCount;
+  if (proxyChanged)
+    refreshAssets();
+  else if (m_mediaLibrary)
+    m_mediaLibrary->setProxyPendingCount(proxyN);
+  updateStatus();
+  if (m_automate)
+    m_automate->refreshJobs();
+  if (m_timeline && !m_timeline->clips().isEmpty()) {
+    if (m_lastProxyPendingCount >= 0 && proxyN < m_lastProxyPendingCount)
+      m_timeline->refreshVisibleMediaPreviews();
+    m_lastProxyPendingCount = proxyN;
+  } else {
+    m_lastProxyPendingCount = proxyN;
+  }
+  if (m_previewLocked || m_exportBusy || m_followingTimeline ||
+      m_previewSequenceMode ||
+      (m_timeline && !m_timeline->clips().isEmpty()) ||
+      (m_automate && m_automate->hasAwaitingReview()))
+    return;
+  if (m_mediaLibrary) {
+    const QString id = m_mediaLibrary->currentAssetId();
+    if (!id.isEmpty() && m_preview)
+      loadPreview(EngineBridge::scrubPath(id));
+  }
+}
+
+void MainWindow::onPosition(double s) {
+  if (isEmptySequencePreview())
+    return;
+  if (m_emptySeqPlaying && m_timeline && m_timeline->playheadInGap(m_timeline->playhead()))
+    return;
+  m_previewCtl.onPosition(s);
+}
+
+void MainWindow::onDuration(double s) {
+  if (m_pendingSourceSeek >= 0.0 && m_preview) {
+    m_preview->seek(m_pendingSourceSeek);
+    m_pendingSourceSeek = -1.0;
+    if (m_sequencePlaying)
+      m_preview->setPaused(false);
+  }
+  updateTransportClocks();
+  if (s <= 0.5 || !m_timeline || m_pendingDurationIds.isEmpty())
+    return;
+  auto clips = m_timeline->clips();
+  QStringList updatedIds;
+  bool changed = false;
+  for (TimelineClip &c : clips) {
+    if (m_pendingDurationIds.contains(c.id)) {
+      if (qAbs(c.duration - 10.0) < 0.05)
+        c.duration = s;
+      c.mediaDuration = s;
+      updatedIds.append(c.id);
+      changed = true;
+    }
+  }
+  if (changed) {
+    m_timeline->setClips(clips);
+    for (const QString &id : updatedIds) {
+      for (const TimelineClip &c : m_timeline->clips()) {
+        if (c.id == id) {
+          m_timeline->invalidateMediaForClip(c);
+          break;
+        }
+      }
+      const auto currentClips = m_timeline->clips();
+      for (const TimelineClip &c : currentClips) {
+        if (c.id != id)
+          continue;
+        m_timeline->applyLaneResolve(c.id, c.track, c.start);
+        break;
+      }
+    }
+    m_timeline->refreshVisibleMediaPreviews();
+  }
+  m_pendingDurationIds.clear();
+}
+
+void MainWindow::followTimelinePreview() {
+  if (!m_previewSequenceMode) {
+    stopEmptySequencePlayback();
+    if (m_transport)
+      m_transport->setPreviewModeSequence(false);
+    applyPreviewVolume();
+    return;
+  }
+  if (!m_timeline || m_timeline->clips().isEmpty()) {
+    stopEmptySequencePlayback();
+    m_followingTimeline = true;
+    if (m_preview) {
+      m_preview->stopPlayback();
+      m_preview->setSubtitleFile(QString());
+    }
+    m_previewPath.clear();
+    if (m_previewHost) {
+      m_previewHost->setPlayerVisible(false);
+      m_previewHost->setGapVisible(true);
+      m_previewHost->setEmptyText(QStringLiteral("Secuencia vacía"),
+                                 QStringLiteral("Añade clips a la línea de tiempo."));
+    }
+    setPreviewEmptyVisible(true);
+    if (m_transport) {
+      m_transport->setPreviewModeSequence(true);
+      m_transport->setFileCaption(QStringLiteral("__sequence__"));
+      m_transport->setProxyBadge(QString());
+    }
+    updateEmptySequenceTransport();
+    applyPreviewVolume();
+    return;
+  }
+  if (!m_timeline->playheadInGap(m_timeline->playhead()))
+    stopGapTimer();
+  m_previewCtl.follow();
+  if (m_transport) {
+    m_transport->setPreviewModeSequence(true);
+    const TimelineClip *c = m_timeline->clipUnderPlayhead();
+    if (!c) {
+      m_transport->setFileCaption(QStringLiteral("Secuencia"));
+      m_transport->setProxyBadge(QString());
+    } else if (c->track != 0) {
+      m_transport->setFileCaption(
+          QStringLiteral("Secuencia · %1 · vista de pista extra (export = pista 0)")
+              .arg(c->label));
+      m_transport->setProxyBadge(QStringLiteral("Pista extra"));
+    } else {
+      const QString badge = c->path.contains(QStringLiteral("/proxies/"))
+                                ? QStringLiteral("Vista previa")
+                                : QString();
+      m_transport->setFileCaption(QStringLiteral("Secuencia · %1").arg(c->label));
+      m_transport->setProxyBadge(badge);
+    }
+  }
+  applyPreviewVolume();
+}
+
+void MainWindow::skipTimeline(double seconds) {
+  m_previewCtl.skip(seconds);
+  if (usesTimelineClockPlayback())
+    updateEmptySequenceTransport();
+}
+
+bool MainWindow::isEmptySequencePreview() const {
+  return m_previewSequenceMode && m_timeline && m_timeline->clips().isEmpty();
+}
+
+bool MainWindow::usesTimelineClockPlayback() const {
+  if (!m_previewSequenceMode || !m_timeline)
+    return false;
+  if (m_timeline->clips().isEmpty())
+    return true;
+  return m_timeline->playheadInGap(m_timeline->playhead());
+}
+
+void MainWindow::stopGapTimer() {
+  m_emptySeqPlaying = false;
+  if (m_emptySeqTimer)
+    m_emptySeqTimer->stop();
+}
+
+void MainWindow::stopEmptySequencePlayback() {
+  m_sequencePlaying = false;
+  stopGapTimer();
+  updatePlayIcon(false);
+}
+
+void MainWindow::updateEmptySequenceTransport() {
+  if (!usesTimelineClockPlayback() || !m_timeline || !m_transport)
+    return;
+  const double t = m_timeline->playhead();
+  const double span = qMax(0.01, m_timeline->spanSeconds());
+  auto fmt = [](double sec) {
+    sec = qMax(0.0, sec);
+    return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
+  };
+  m_transport->setSourceClock(QString());
+  m_transport->setCutClock(
+      QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
+  if (m_scrub) {
+    const QSignalBlocker block(m_scrub);
+    m_scrub->setValue(static_cast<int>(qBound(0.0, (t / span) * 1000.0, 1000.0)));
+  }
+}
+
+void MainWindow::tickEmptySequence() {
+  if (!usesTimelineClockPlayback() || !m_timeline || !m_emptySeqPlaying) {
+    stopEmptySequencePlayback();
+    return;
+  }
+  const double speed =
+      m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
+  const double span = m_timeline->spanSeconds();
+  double t = m_timeline->playhead() + 0.033 * speed;
+  if (t >= span - 0.001) {
+    if (m_transport && m_transport->loopButton() && m_transport->loopButton()->isChecked()) {
+      t = 0.0;
+    } else {
+      t = span;
+      stopEmptySequencePlayback();
+    }
+  }
+  m_updatingPlayheadFromPreview = true;
+  m_timeline->setPlayhead(t);
+  m_updatingPlayheadFromPreview = false;
+  if (!isEmptySequencePreview()) {
+    followTimelinePreview();
+    if (!m_timeline->playheadInGap(m_timeline->playhead()) && m_preview) {
+      stopGapTimer();
+      if (m_sequencePlaying)
+        m_preview->setPaused(false);
+      updatePlayIcon(m_sequencePlaying);
+    } else {
+      updateEmptySequenceTransport();
+      updatePlayIcon(true);
+    }
+  } else {
+    updateEmptySequenceTransport();
+  }
+}
+
+void MainWindow::bindPreviewController() {
+  m_previewCtl.timeline = m_timeline;
+  m_previewCtl.preview = m_preview;
+  m_previewCtl.host = m_previewHost;
+  m_previewCtl.transport = m_transport;
+  m_previewCtl.scrub = m_scrub;
+  m_previewCtl.previewPath = &m_previewPath;
+  m_previewCtl.following = &m_followingTimeline;
+  m_previewCtl.updatingPlayhead = &m_updatingPlayheadFromPreview;
+  m_previewCtl.scrubbing = &m_scrubbing;
+  m_previewCtl.sequencePlaying = &m_sequencePlaying;
+  m_previewCtl.pendingSeek = &m_pendingSourceSeek;
+  m_previewCtl.lastShownPos = &m_lastShownPos;
+  m_previewCtl.lastShownDur = &m_lastShownDur;
+  m_previewCtl.loadFile = [this](const QString &path) { loadPreview(path); };
+  m_previewCtl.setEmpty = [this](bool on) { setPreviewEmptyVisible(on); };
+  m_previewCtl.startGapPlayback = [this] {
+    if (m_emptySeqPlaying)
+      return;
+    m_sequencePlaying = true;
+    m_emptySeqPlaying = true;
+    if (m_emptySeqTimer)
+      m_emptySeqTimer->start();
+    updatePlayIcon(true);
+    updateEmptySequenceTransport();
+  };
+  m_previewCtl.stopGapTimer = [this] { stopGapTimer(); };
+  m_previewCtl.stopGapPlayback = [this] { stopEmptySequencePlayback(); };
+  m_previewCtl.isGapPlaybackActive = [this] { return m_emptySeqPlaying; };
+}
+
+void MainWindow::loadSidecarsAsync() {
+  const QString script = mainwindow_detail::findSetupSidecarsScript();
+  if (script.isEmpty()) {
+    QMessageBox::warning(this, QStringLiteral("Sidecars"),
+                         QStringLiteral("No se encontró el instalador.\n"
+                                        "Desde el repo: cd apps/linux-studio && ./scripts/setup-sidecars.sh"));
+    return;
+  }
+  auto *proc = new QProcess(this);
+  proc->setProcessChannelMode(QProcess::MergedChannels);
+  connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+          [this, proc](int code, QProcess::ExitStatus) {
+            const QString out = QString::fromUtf8(proc->readAll().trimmed());
+            if (code == 0) {
+              QSettings().setValue(QStringLiteral("onboarding/done"), true);
+              QMessageBox::information(
+                  this, QStringLiteral("Sidecars"),
+                  QStringLiteral("Sidecars instalados. Abre Ayuda → Doctor para verificar."));
+              onDoctor();
+            } else {
+              QMessageBox::warning(this, QStringLiteral("Sidecars"),
+                                   out.isEmpty() ? QStringLiteral("La instalación falló.") : out);
+            }
+            proc->deleteLater();
+          });
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Instalando sidecars…"));
+  proc->start(QStringLiteral("bash"), {script});
+}
+
+void MainWindow::updateTransportClocks() { m_previewCtl.updateClocks(); }
+
+void MainWindow::applyClipThumb(const QString &mediaPath) {
+  if (!m_timeline || mediaPath.isEmpty())
+    return;
+  for (const QJsonValue &v :
+       QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
+    const QJsonObject o = v.toObject();
+    const QString id = o.value(QStringLiteral("id")).toString();
+    const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
+    const QString master = o.value(QStringLiteral("master_path")).toString();
+    const QString proxy = o.value(QStringLiteral("proxy_path")).toString();
+    if (mediaPath != master && mediaPath != proxy && mediaPath != o.value(QStringLiteral("path")).toString())
+      continue;
+    if (!thumb.isEmpty() && QFileInfo::exists(thumb)) {
+      const QPixmap px(thumb);
+      m_timeline->setClipThumb(mediaPath, px);
+      if (!master.isEmpty() && master != mediaPath)
+        m_timeline->setClipThumb(master, px);
+      return;
+    }
+    if (id.isEmpty())
+      return;
+    if (m_pendingThumbIds.contains(id))
+      return;
+    m_pendingThumbIds.insert(id);
+    QPointer<MainWindow> self(this);
+    const QString pathCopy = mediaPath;
+    const QString masterCopy = master;
+    std::thread([self, id, pathCopy, masterCopy] {
+      const QString generatedThumb = EngineBridge::generateAssetThumb(id);
+      QMetaObject::invokeMethod(
+          qApp,
+          [self, id, pathCopy, masterCopy, generatedThumb] {
+            if (!self)
+              return;
+            self->m_pendingThumbIds.remove(id);
+            if (!self->m_timeline || generatedThumb.isEmpty() ||
+                !QFileInfo::exists(generatedThumb))
+              return;
+            const QPixmap px(generatedThumb);
+            self->m_timeline->setClipThumb(pathCopy, px);
+            if (!masterCopy.isEmpty() && masterCopy != pathCopy)
+              self->m_timeline->setClipThumb(masterCopy, px);
+          },
+          Qt::QueuedConnection);
+    }).detach();
+    return;
+  }
+}
+
+void MainWindow::applyPreviewVolume() {
+  if (!m_preview)
+    return;
+  double vol = m_side ? m_side->voiceMix() : 100.0;
+  if (m_timeline) {
+    const TimelineClip *c = m_timeline->clipUnderPlayhead();
+    if (c && m_timeline->trackMuted(c->track))
+      vol = 0.0;
+    else if (c && c->track == 0 && m_timeline->trackMuted(0))
+      vol = 0.0;
+  }
+  m_preview->setVolume(vol);
+}
+

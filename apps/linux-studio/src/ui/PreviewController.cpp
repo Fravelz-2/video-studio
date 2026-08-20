@@ -1,5 +1,6 @@
 #include "ui/PreviewController.h"
 #include "ui/PreviewHost.h"
+#include "ui/SequencePlayback.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TransportBar.h"
 #include "preview/MpvWidget.h"
@@ -47,11 +48,21 @@ void PreviewController::follow() {
     updateClocks();
     return;
   }
-  if (stopGapPlayback)
+  // Salir del hueco: solo detener el reloj; no cancelar sequencePlaying.
+  if (!vs::leaveGapClearsSequencePlaying()) {
+    if (stopGapTimer)
+      stopGapTimer();
+  } else if (stopGapPlayback) {
     stopGapPlayback();
+  }
   const QString path = c->path;
   const double src = timeline->mappedSourceTime(t, c->track);
-  if (path != *previewPath) {
+  const bool wantPlay = sequencePlaying && *sequencePlaying;
+  const double clipSpeed = c->speed > 0.01 ? c->speed : 1.0;
+  preview->setSpeed(clipSpeed);
+  preview->setPauseOnLoad(vs::pauseAfterFileLoad(false, wantPlay));
+  // Tras stop en hueco, duration=0 aunque previewPath coincida: hay que recargar.
+  if (path != *previewPath || preview->duration() <= 0.0) {
     if (pendingSeek)
       *pendingSeek = src;
     if (loadFile)
@@ -59,9 +70,11 @@ void PreviewController::follow() {
   } else if (qAbs(preview->position() - src) > 0.12) {
     preview->seek(src);
   }
+  if (wantPlay)
+    preview->setPaused(false);
   if (transport)
     transport->setProxyBadge(path.contains(QStringLiteral("/proxies/"))
-                                 ? QStringLiteral("Proxy")
+                                 ? QStringLiteral("Vista previa")
                                  : QString());
   updateClocks();
 }
@@ -71,6 +84,8 @@ void PreviewController::skip(double seconds) {
     return;
   if (following)
     *following = true;
+  if (sequencePlaying)
+    *sequencePlaying = false;
   if (stopGapPlayback)
     stopGapPlayback();
   double t = timeline->playhead() + seconds;
@@ -82,13 +97,18 @@ void PreviewController::skip(double seconds) {
 
 void PreviewController::playPause() {
   if (following && *following && timeline && timeline->playheadInGap(timeline->playhead())) {
-    if (isGapPlaybackActive && isGapPlaybackActive()) {
-      if (stopGapPlayback)
-        stopGapPlayback();
+    const double next = timeline->nextClipStart(timeline->playhead(), 0);
+    if (next >= 0.0) {
+      if (sequencePlaying)
+        *sequencePlaying = true;
+      timeline->setPlayhead(next + vs::sequenceAdvanceEpsilon());
+      follow();
+      if (preview)
+        preview->setPaused(false);
       return;
     }
-    if (startGapPlayback)
-      startGapPlayback();
+    if (sequencePlaying)
+      *sequencePlaying = false;
     return;
   }
   if (preview)
@@ -120,7 +140,9 @@ void PreviewController::onPosition(double s) {
   if (following && *following && timeline) {
     const TimelineClip *c = timeline->clipUnderPlayhead();
     if (c) {
-      if (s >= c->sourceIn + c->duration - 0.05) {
+      const double speed = c->speed > 0.01 ? c->speed : 1.0;
+      const double srcEnd = vs::clipSourceEnd(c->sourceIn, c->duration, speed);
+      if (s >= srcEnd - 0.05) {
         const double endT = c->start + c->duration;
         const double next = timeline->nextClipStart(c->start, c->track);
         if (updatingPlayhead)
@@ -128,19 +150,11 @@ void PreviewController::onPosition(double s) {
         timeline->setPlayhead(endT);
         if (updatingPlayhead)
           *updatingPlayhead = false;
-        if (next >= 0.0 && next > endT + 0.02 && wantsSequencePlay) {
-          preview->setPaused(true);
-          preview->stopPlayback();
-          if (startGapPlayback)
-            startGapPlayback();
-          follow();
-          updateClocks();
-          return;
-        }
         if (next >= 0.0 && wantsSequencePlay) {
           if (updatingPlayhead)
             *updatingPlayhead = true;
-          timeline->setPlayhead(next + 1e-3);
+          // Close empty spans: jump to the next clip (do not play black).
+          timeline->setPlayhead(next + vs::sequenceAdvanceEpsilon());
           if (updatingPlayhead)
             *updatingPlayhead = false;
           follow();
@@ -148,14 +162,15 @@ void PreviewController::onPosition(double s) {
           updateClocks();
           return;
         }
-        if (!wantsSequencePlay) {
-          preview->setPaused(true);
-        }
+        // Fin de secuencia o clip sin play: pausar y limpiar intención.
+        if (sequencePlaying)
+          *sequencePlaying = false;
+        preview->setPaused(true);
         follow();
         updateClocks();
         return;
       }
-      const double tl = c->start + (s - c->sourceIn);
+      const double tl = vs::timelineFromSource(c->start, c->sourceIn, s, speed);
       if (updatingPlayhead)
         *updatingPlayhead = true;
       timeline->setPlayhead(qBound(c->start, tl, c->start + c->duration));

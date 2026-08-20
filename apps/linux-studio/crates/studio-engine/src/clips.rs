@@ -1,11 +1,30 @@
 //! Extra Automate steps (highlights, clips, bed music, packs).
 
+use crate::encode;
 use crate::EngineError;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn ffmpeg() -> String {
     std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into())
+}
+
+/// Re-encode with HW candidates when possible; falls back to libx264.
+/// Complex filter_complex graphs that cannot use `video_encode_args` should call
+/// `encode::first_working_encoder` with `push_video_encode_args` instead.
+fn run_video_reencode(
+    mut build: impl FnMut(&str) -> Command,
+    err: &str,
+) -> Result<(), EngineError> {
+    let used = encode::first_working_encoder(|enc| {
+        let status = crate::proc::run_status(build(enc));
+        matches!(status, Ok(s) if s.success())
+    });
+    if used.is_some() {
+        Ok(())
+    } else {
+        Err(EngineError::Msg(err.into()))
+    }
 }
 
 /// Speech-density peaks via ffmpeg silencedetect inverse (simple windows).
@@ -26,7 +45,8 @@ pub fn highlight_windows(input: &Path, max_clips: usize) -> Result<Vec<(f64, f64
     Ok(windows)
 }
 
-/// Solid black video + silent audio for timeline gaps.
+/// Solid black video + silent audio (utility; timeline export closes gaps instead).
+#[allow(dead_code)]
 pub fn export_black_segment(
     duration: f64,
     output: &Path,
@@ -37,6 +57,7 @@ pub fn export_black_segment(
     let w = width.max(2);
     let h = height.max(2);
     let color = format!("color=c=black:s={w}x{h}:d={dur:.3},format=yuv420p");
+    // lavfi sources: keep software encode (HW upload from color filter is brittle).
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args([
         "-y",
@@ -50,12 +71,11 @@ pub fn export_black_segment(
         "anullsrc=channel_layout=stereo:sample_rate=48000",
         "-t",
         &format!("{dur:.3}"),
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
+    ]);
+    for arg in encode::video_encode_args("libx264", None) {
+        cmd.arg(arg);
+    }
+    cmd.args([
         "-c:a",
         "aac",
         "-shortest",
@@ -75,7 +95,27 @@ pub fn export_clip(
     output: &Path,
     extra_vf: Option<&str>,
 ) -> Result<(), EngineError> {
-    let vf_on = extra_vf.map(|s| !s.is_empty()).unwrap_or(false);
+    export_clip_with_speed(input, start, end, output, extra_vf, 1.0)
+}
+
+/// `speed` > 1 fast-forwards: consumes `(end-start)` of source into shorter output via setpts/atempo.
+/// Callers that store timeline duration `D` at speed `S` should pass source span `end = start + D*S`
+/// and `speed = S` so the encoded segment lasts `D`.
+pub fn export_clip_with_speed(
+    input: &Path,
+    start: f64,
+    end: f64,
+    output: &Path,
+    extra_vf: Option<&str>,
+    speed: f64,
+) -> Result<(), EngineError> {
+    let speed = if speed.is_finite() && speed > 0.01 {
+        speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    let need_speed = (speed - 1.0).abs() > 0.01;
+    let vf_on = extra_vf.map(|s| !s.is_empty()).unwrap_or(false) || need_speed;
     let dur = (end - start).max(0.1);
     if !vf_on {
         let mut copy = crate::proc::command(ffmpeg());
@@ -98,53 +138,66 @@ pub fn export_clip(
         }
         let _ = std::fs::remove_file(output);
     }
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.args([
-        "-y",
-        "-ss",
-        &format!("{start:.3}"),
-        "-i",
-        input.to_str().unwrap_or(""),
-        "-t",
-        &format!("{dur:.3}"),
-    ]);
-    if let Some(vf) = extra_vf {
-        if !vf.is_empty() {
-            cmd.args(["-vf", vf]);
-        }
+    let mut vf_parts: Vec<String> = Vec::new();
+    if need_speed {
+        vf_parts.push(format!("setpts=PTS/{speed:.6}"));
     }
-    cmd.args([
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "aac",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
-        let mut cmd2 = crate::proc::command(ffmpeg());
-        cmd2.args([
-            "-y",
-            "-ss",
-            &format!("{start:.3}"),
-            "-i",
-            input.to_str().unwrap_or(""),
-            "-t",
-            &format!("{dur:.3}"),
-            "-c:a",
-            "aac",
-            output.to_str().unwrap_or(""),
-        ]);
-        let status2 = crate::proc::run_status(cmd2)?;
-        if !status2.success() {
-            return Err(EngineError::Msg("clip export failed".into()));
-        }
+    if let Some(extra) = extra_vf.filter(|s| !s.is_empty()) {
+        vf_parts.push(extra.to_string());
     }
-    Ok(())
+    let vf_joined = vf_parts.join(",");
+    let vf = if vf_joined.is_empty() {
+        None
+    } else {
+        Some(vf_joined.as_str())
+    };
+    let af = if need_speed {
+        Some(atempo_filter(speed))
+    } else {
+        None
+    };
+    let out = output.to_path_buf();
+    let inp = input.to_path_buf();
+    run_video_reencode(
+        |enc| {
+            let _ = std::fs::remove_file(&out);
+            let mut cmd = crate::proc::command(ffmpeg());
+            cmd.args([
+                "-y",
+                "-ss",
+                &format!("{start:.3}"),
+                "-i",
+                inp.to_str().unwrap_or(""),
+                "-t",
+                &format!("{dur:.3}"),
+            ]);
+            for arg in encode::video_encode_args(enc, vf) {
+                cmd.arg(arg);
+            }
+            if let Some(ref a) = af {
+                cmd.args(["-af", a.as_str()]);
+            }
+            cmd.args(["-c:a", "aac", out.to_str().unwrap_or("")]);
+            cmd
+        },
+        "clip export failed",
+    )
+}
+
+fn atempo_filter(speed: f64) -> String {
+    // atempo accepts 0.5–2.0; chain for wider range.
+    let mut remaining = speed;
+    let mut parts = Vec::new();
+    while remaining > 2.0 + 1e-6 {
+        parts.push("atempo=2.0".to_string());
+        remaining /= 2.0;
+    }
+    while remaining < 0.5 - 1e-6 {
+        parts.push("atempo=0.5".to_string());
+        remaining /= 0.5;
+    }
+    parts.push(format!("atempo={remaining:.6}"));
+    parts.join(",")
 }
 
 /// Mix main timeline audio with extra audio/music clips positioned on the timeline.
@@ -224,19 +277,6 @@ pub fn overlay_video_clips(
         return Ok(());
     }
 
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.arg("-y").arg("-i").arg(base);
-    for (path, _, source_in, dur) in extras {
-        cmd.args([
-            "-ss",
-            &format!("{source_in:.3}"),
-            "-t",
-            &format!("{dur:.3}"),
-            "-i",
-            path.to_str().unwrap_or(""),
-        ]);
-    }
-
     let mut filter = String::new();
     let mut prev = String::from("[0:v]");
     for (i, (_, start, _, dur)) in extras.iter().enumerate() {
@@ -257,25 +297,42 @@ pub fn overlay_video_clips(
     }
 
     let map_v = prev.clone();
-    cmd.args([
-        "-filter_complex",
-        &filter,
-        "-map",
-        &map_v,
-        "-map",
-        "0:a?",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "copy",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
+    let filter_owned = filter;
+    let out = output.to_path_buf();
+    let base_owned = base.to_path_buf();
+    let extras_owned: Vec<_> = extras.to_vec();
+    // filter_complex overlay: use push_video_encode_args (no vf merge).
+    let used = encode::first_working_encoder(|enc| {
+        let _ = std::fs::remove_file(&out);
+        let mut cmd = crate::proc::command(ffmpeg());
+        cmd.arg("-y").arg("-i").arg(&base_owned);
+        for (path, _, source_in, dur) in &extras_owned {
+            cmd.args([
+                "-ss",
+                &format!("{source_in:.3}"),
+                "-t",
+                &format!("{dur:.3}"),
+                "-i",
+                path.to_str().unwrap_or(""),
+            ]);
+        }
+        cmd.args([
+            "-filter_complex",
+            &filter_owned,
+            "-map",
+            &map_v,
+            "-map",
+            "0:a?",
+        ]);
+        let mut enc_args = Vec::new();
+        encode::push_video_encode_args(&mut enc_args, enc);
+        for a in enc_args {
+            cmd.arg(a);
+        }
+        cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
+        matches!(crate::proc::run_status(cmd), Ok(s) if s.success())
+    });
+    if used.is_none() {
         let _ = std::fs::remove_file(output);
         return Err(EngineError::Msg(
             "superposición de pistas de vídeo extra falló".into(),
@@ -363,25 +420,23 @@ pub fn fit_vertical(
         "scale=1080:1920:force_original_aspect_ratio=increase,\
          crop=1080:1920:min(max(iw*{face_x:.6}-540\\,0)\\,iw-1080):0"
     );
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.args([
-        "-y",
-        "-i",
-        input.to_str().unwrap_or(""),
-        "-vf",
-        &vf,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "copy",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
+    let out = output.to_path_buf();
+    let inp = input.to_path_buf();
+    if run_video_reencode(
+        |enc| {
+            let _ = std::fs::remove_file(&out);
+            let mut cmd = crate::proc::command(ffmpeg());
+            cmd.args(["-y", "-i", inp.to_str().unwrap_or("")]);
+            for arg in encode::video_encode_args(enc, Some(&vf)) {
+                cmd.arg(arg);
+            }
+            cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
+            cmd
+        },
+        "fit-vertical failed",
+    )
+    .is_err()
+    {
         std::fs::copy(input, output)?;
     }
     Ok(face_x)
@@ -428,28 +483,22 @@ pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<(), Engi
         .replace(':', "\\:")
         .replace('\'', "\\'");
     let vf = format!("subtitles='{srt_esc}'");
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.args([
-        "-y",
-        "-i",
-        input.to_str().unwrap_or(""),
-        "-vf",
-        &vf,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "copy",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
-        return Err(EngineError::Msg("quemar subtítulos falló".into()));
-    }
-    Ok(())
+    let out = output.to_path_buf();
+    let inp = input.to_path_buf();
+    // subtitles filter is CPU-side; try HW encode after filter, fall back to libx264.
+    run_video_reencode(
+        |enc| {
+            let _ = std::fs::remove_file(&out);
+            let mut cmd = crate::proc::command(ffmpeg());
+            cmd.args(["-y", "-i", inp.to_str().unwrap_or("")]);
+            for arg in encode::video_encode_args(enc, Some(&vf)) {
+                cmd.arg(arg);
+            }
+            cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
+            cmd
+        },
+        "quemar subtítulos falló",
+    )
 }
 
 pub fn noise_reduce(input: &Path, output: &Path) -> Result<(), EngineError> {
@@ -484,25 +533,23 @@ pub fn light_zoom(
     let shift = ((face_x - 0.5) * 0.12).clamp(-0.06, 0.06);
     let crop_x = format!("(iw-iw/1.06)/2+iw*{shift:.4}");
     let vf = format!("scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06:{crop_x}:0");
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.args([
-        "-y",
-        "-i",
-        input.to_str().unwrap_or(""),
-        "-vf",
-        &vf,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "23",
-        "-c:a",
-        "copy",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
+    let out = output.to_path_buf();
+    let inp = input.to_path_buf();
+    if run_video_reencode(
+        |enc| {
+            let _ = std::fs::remove_file(&out);
+            let mut cmd = crate::proc::command(ffmpeg());
+            cmd.args(["-y", "-i", inp.to_str().unwrap_or("")]);
+            for arg in encode::video_encode_args(enc, Some(&vf)) {
+                cmd.arg(arg);
+            }
+            cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
+            cmd
+        },
+        "light-zoom failed",
+    )
+    .is_err()
+    {
         std::fs::copy(input, output)?;
     }
     Ok(())
@@ -662,6 +709,13 @@ mod tests {
         assert!(face_meta_is_center(&p));
         write_face_meta(Some(&p), 0.4, "face").unwrap();
         assert!(!face_meta_is_center(&p));
+    }
+
+    #[test]
+    fn atempo_chains_beyond_2x() {
+        let f = atempo_filter(4.0);
+        assert!(f.contains("atempo=2.0"));
+        assert!(f.contains("atempo=2.000000") || f.ends_with("atempo=2.000000") || f.contains("atempo=2."));
     }
 }
 

@@ -6,6 +6,9 @@ class MpvWidget;
 class CanvasOverlay;
 class AspectGuideOverlay;
 class QLabel;
+class QDragEnterEvent;
+class QDropEvent;
+class QDragMoveEvent;
 
 class PreviewHost : public QWidget {
   Q_OBJECT
@@ -19,9 +22,16 @@ public:
   void setPlayerVisible(bool on);
   void setAspect(const QString &aspect);
 
+signals:
+  void assetDropped(const QString &assetId);
+  void textPresetDropped(const QPointF &normPos);
+
 protected:
   void resizeEvent(QResizeEvent *event) override;
   void showEvent(QShowEvent *event) override;
+  void dragEnterEvent(QDragEnterEvent *event) override;
+  void dragMoveEvent(QDragMoveEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
 
 private:
   void syncOverlayGeometry();
@@ -35,6 +45,7 @@ private:
   QLabel *m_emptyHint = nullptr;
   QWidget *m_gapWrap = nullptr;
   QLabel *m_gapTitle = nullptr;
+  QLabel *m_gapHint = nullptr;
   bool m_playerVisible = true;
   bool m_gapMode = false;
 };

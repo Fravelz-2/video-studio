@@ -2,7 +2,7 @@
 
 Offline desktop app: **Qt 6 C++** UI + **Rust** engine. This branch does not contain the Next.js web app (`main`).
 
-Chrome tokens and product contract: [ux-honesty.md](ux-honesty.md) (`src/ui/Theme.h` + `resources/theme.qss`). Distro packages: [install.md](../../apps/linux-studio/docs/install.md).
+Chrome tokens and product contract: [ux-honesty.md](ux-honesty.md) (`src/ui/Theme.h` + `resources/theme.qss`). Code practices / layers: [linux-studio-code-practices.md](linux-studio-code-practices.md). Distro packages: [install.md](../../apps/linux-studio/docs/install.md).
 
 ## Build (Arch / Fedora / Debian)
 
@@ -22,7 +22,7 @@ chmod +x scripts/build-release.sh
 Data: `~/.local/share/video-studio/`  
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 
-API local (n8n): [n8n-local.md](../../apps/linux-studio/docs/n8n-local.md) — `video-studio-daemon` en `127.0.0.1:9473`.
+API local (n8n): [n8n-local.md](../../apps/linux-studio/docs/n8n-local.md) — `video-studio-daemon` en `127.0.0.1:9473` (loopback + Bearer; body 64 MiB; masters de export bajo `data_root`). Threat model: [linux-studio-security-design](../superpowers/specs/2026-08-20-linux-studio-security-design.md).
 
 ## Doctor y smokes
 
@@ -46,6 +46,22 @@ Ayuda → Doctor (entorno) inside the app shows the same checks.
 | Main thread jank | ≤16 ms (no heavy work on UI thread) |
 | Export | VAAPI/NVENC if available; else libx264 |
 | Import | hardlink → symlink → copy; proxies async |
+
+### Checklist post-P0 (manual)
+
+1. Timeline play with 5+ clips: no freeze on first paint; `TimelineWidget::paintEvent took … ms` warnings should be rare (rate-limited if >16 ms).
+2. Scrub on a ready 540p proxy: playback/scrub feels ≥30 fps.
+3. Drop asset from library: drop preview appears immediately (duration may refine async); UI stays responsive.
+4. Add clip without existing thumb: timeline stays responsive while thumb generates in background.
+5. Automate silence-cut / doctor: with VAAPI/NVENC, stderr shows `silence_cut_video encoder=h264_…`; without HW, `libx264`.
+
+### Backlog P1/P2 (not in P0)
+
+- Daemon HTTP: wrap remaining SQLite GET handlers in `spawn_blocking`; stream multipart import to disk.
+- Optional WAL checkpoint.
+- LRU for `m_waveMem` / timeline thumbs; multi-worker job queue; parallel silence-cut segments.
+
+Done (2026-08-20 CapCut-lite P0/P1/P2 slice): proxy poll skips library rebuild when pending count unchanged; `ResourcesTab` disk scan async; SQLite indexes `jobs(status)`, `job_steps(job_id)`.
 
 ## Import policy
 

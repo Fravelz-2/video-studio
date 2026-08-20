@@ -348,11 +348,8 @@ void TimelineMediaCache::requestFilmstrip(const QString &path,
   }
   if (m_filmMem.contains(key) || m_pendingFilms.contains(key))
     return;
-  if (tryLoadFilmstripFromDisk(path, sourceIn, duration, job.tileCount)) {
-    emit mediaReady();
-    return;
-  }
 
+  // Disk load + ffmpeg run on the worker thread (never block the UI / paint).
   m_pendingFilms.insert(key);
   m_films.enqueue(std::move(job));
   pump();
@@ -373,26 +370,20 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
   }
   if (m_waveMem.contains(key) || m_pendingWaves.contains(key))
     return;
-  if (tryLoadWaveformFromDisk(path)) {
-    emit mediaReady();
-    return;
-  }
 
   m_pendingWaves.insert(key);
-  m_waves.enqueue(WaveJob{path, probeDurationMs(path)});
+  m_waves.enqueue(WaveJob{path, 0});
   pump();
 }
 
 QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path,
                                                double sourceIn,
-                                               double duration) {
+                                               double duration) const {
   const QString baseKey = filmBaseKey(path, sourceIn, duration);
   const int requestedTileCount = m_lastFilmTileCount.value(baseKey);
   if (requestedTileCount > 0) {
     const QString requestedKey = filmKey(path, sourceIn, duration, requestedTileCount);
     if (m_filmMem.contains(requestedKey))
-      return m_filmMem.value(requestedKey);
-    if (tryLoadFilmstripFromDisk(path, sourceIn, duration, requestedTileCount))
       return m_filmMem.value(requestedKey);
   }
 
@@ -400,17 +391,12 @@ QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path,
     const QString key = filmKey(path, sourceIn, duration, tileCount);
     if (m_filmMem.contains(key))
       return m_filmMem.value(key);
-    if (tryLoadFilmstripFromDisk(path, sourceIn, duration, tileCount))
-      return m_filmMem.value(key);
   }
   return {};
 }
 
-QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) {
-  const QString key = pathKey(path);
-  if (!m_waveMem.contains(key))
-    tryLoadWaveformFromDisk(path);
-  return m_waveMem.value(key);
+QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
+  return m_waveMem.value(pathKey(path));
 }
 
 void TimelineMediaCache::invalidatePath(const QString &path) {
@@ -642,7 +628,18 @@ void TimelineMediaCache::pump() {
           if (QDir().mkpath(directory)) {
             const QString outputPath =
                 QDir(directory).filePath(key + QStringLiteral(".peaks"));
-            peaks = generateWaveform(job.path, program, outputPath, job.timeoutMs, control);
+            // Prefer disk cache; otherwise probe duration on this worker thread.
+            if (QFile::exists(outputPath)) {
+              peaks = loadPeaks(outputPath);
+              if (peaks.isEmpty())
+                QFile::remove(outputPath);
+            }
+            if (peaks.isEmpty()) {
+              qint64 timeoutMs = job.timeoutMs;
+              if (timeoutMs <= 0)
+                timeoutMs = probeDurationMs(job.path);
+              peaks = generateWaveform(job.path, program, outputPath, timeoutMs, control);
+            }
           }
           if (!self)
             return;

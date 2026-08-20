@@ -105,51 +105,6 @@ pub fn mix_percents(mix: &serde_json::Value) -> (f64, f64) {
     (voice, music)
 }
 
-/// Trim track-0 clips to a timeline range [range_in, range_out] (seconds).
-pub fn trim_clips_to_timeline_range(
-    clips: &[serde_json::Value],
-    range_in: f64,
-    range_out: f64,
-) -> Vec<serde_json::Value> {
-    if range_out <= range_in + 0.04 {
-        return clips.to_vec();
-    }
-    let mut out = Vec::new();
-    for c in clips {
-        let track = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
-        if track != 0 {
-            continue;
-        }
-        let start = c
-            .get("timelineStart")
-            .or_else(|| c.get("start"))
-            .and_then(|s| s.as_f64())
-            .unwrap_or(0.0);
-        let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
-        let end = start + dur;
-        if end <= range_in + 0.001 || start >= range_out - 0.001 {
-            continue;
-        }
-        let clip_in = start.max(range_in);
-        let clip_out = end.min(range_out);
-        let new_dur = (clip_out - clip_in).max(0.05);
-        let source_in = c
-            .get("sourceIn")
-            .or_else(|| c.get("in"))
-            .and_then(|s| s.as_f64())
-            .unwrap_or(0.0);
-        let new_source_in = source_in + (clip_in - start);
-        let mut nc = c.clone();
-        if let Some(obj) = nc.as_object_mut() {
-            obj.insert("start".into(), serde_json::json!(clip_in));
-            obj.insert("sourceIn".into(), serde_json::json!(new_source_in));
-            obj.insert("duration".into(), serde_json::json!(new_dur));
-        }
-        out.push(nc);
-    }
-    out
-}
-
 /// Track-0 clips in timeline order. Extra video tracks are overlays, not concat.
 pub fn concat_video_clips(clips: &[serde_json::Value]) -> Vec<&serde_json::Value> {
     let mut video: Vec<&serde_json::Value> = clips
@@ -197,77 +152,40 @@ pub enum ConcatPiece<'a> {
         source_in: f64,
         duration: f64,
     },
-    Black {
-        duration: f64,
-    },
 }
 
-/// Track-0 export sequence: real clips plus black gaps on the timeline.
-pub fn concat_pieces_with_gaps(
-    clips: &[serde_json::Value],
+/// Track-0 export: media only, **gaps closed** (empty timeline space is not marked or encoded).
+/// Optional `range` trims to I/O; still skips empty spans inside the range.
+pub fn concat_pieces_closed<'a>(
+    clips: &'a [serde_json::Value],
     range: Option<(f64, f64)>,
-) -> Vec<ConcatPiece<'_>> {
+) -> Vec<ConcatPiece<'a>> {
     let video = concat_video_clips(clips);
-
-    let (range_start, range_end) = match range {
-        Some((ri, ro)) if ro > ri + 0.04 => (ri, ro),
-        _ => {
-            let end = video
-                .iter()
-                .map(|c| clip_timeline_start(c) + clip_timeline_duration(c))
-                .fold(0.0_f64, f64::max);
-            (0.0, end)
-        }
-    };
-
-    if range_end <= range_start + 0.04 {
-        return Vec::new();
-    }
-
     let mut out = Vec::new();
-    let mut cursor = range_start;
-
     for c in video {
         let clip_start = clip_timeline_start(c);
         let clip_dur = clip_timeline_duration(c);
         let clip_end = clip_start + clip_dur;
 
-        if clip_end <= range_start + 0.001 {
-            continue;
-        }
-        if clip_start >= range_end - 0.001 {
-            break;
-        }
-
-        let visible_start = clip_start.max(range_start);
-        let visible_end = clip_end.min(range_end);
-
-        if visible_start > cursor + 0.02 {
-            out.push(ConcatPiece::Black {
-                duration: visible_start - cursor,
-            });
-        }
+        let (visible_start, visible_end) = match range {
+            Some((ri, ro)) if ro > ri + 0.04 => {
+                if clip_end <= ri + 0.001 || clip_start >= ro - 0.001 {
+                    continue;
+                }
+                (clip_start.max(ri), clip_end.min(ro))
+            }
+            _ => (clip_start, clip_end),
+        };
 
         if visible_end > visible_start + 0.02 {
-            let trim_start = visible_start.max(clip_start);
-            let piece_dur = visible_end - trim_start;
-            let source_in = clip_source_in(c) + (trim_start - clip_start);
+            let source_in = clip_source_in(c) + (visible_start - clip_start);
             out.push(ConcatPiece::Media {
                 clip: c,
                 source_in,
-                duration: piece_dur,
+                duration: visible_end - visible_start,
             });
         }
-
-        cursor = cursor.max(visible_end);
     }
-
-    if range_end > cursor + 0.02 {
-        out.push(ConcatPiece::Black {
-            duration: range_end - cursor,
-        });
-    }
-
     out
 }
 
@@ -388,13 +306,24 @@ impl Engine {
         Ok(meta)
     }
 
-    /// Import policy: hardlink → symlink → copy (never silent multi‑GB copy preferred).
+    /// Import: hardlink → optional symlink → copy. `allow_symlink=false` for API (no TOCTOU).
     pub fn import_master(
         &self,
         project_id: &str,
         source: &Path,
         prefer_copy: bool,
     ) -> Result<(AssetRef, ImportMode), EngineError> {
+        self.import_master_ex(project_id, source, prefer_copy, true)
+    }
+
+    pub fn import_master_ex(
+        &self,
+        project_id: &str,
+        source: &Path,
+        prefer_copy: bool,
+        allow_symlink: bool,
+    ) -> Result<(AssetRef, ImportMode), EngineError> {
+        let project_id = crate::fs_guard::sanitize_project_id(project_id)?;
         if !source.is_file() {
             return Err(EngineError::Msg(format!(
                 "not a file: {}",
@@ -417,7 +346,7 @@ impl Engine {
             ImportMode::Copy
         } else if std::fs::hard_link(source, &dest).is_ok() {
             ImportMode::Hardlink
-        } else {
+        } else if allow_symlink {
             #[cfg(unix)]
             {
                 if std::os::unix::fs::symlink(source, &dest).is_ok() {
@@ -432,6 +361,9 @@ impl Engine {
                 std::fs::copy(source, &dest)?;
                 ImportMode::Copy
             }
+        } else {
+            std::fs::copy(source, &dest)?;
+            ImportMode::Copy
         };
 
         let asset = AssetRef {
@@ -647,12 +579,19 @@ impl Engine {
             Ok(())
         })?;
 
-        let _ = std::fs::remove_file(&master);
+        if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&master)) {
+            let _ = std::fs::remove_file(p);
+        }
         if let Some(proxy_path) = proxy {
-            let _ = std::fs::remove_file(proxy_path);
+            if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&proxy_path))
+            {
+                let _ = std::fs::remove_file(p);
+            }
         }
         let thumb = self.data_root.join("thumbs").join(format!("{id}.jpg"));
-        let _ = std::fs::remove_file(thumb);
+        if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, &thumb) {
+            let _ = std::fs::remove_file(p);
+        }
         Ok(())
     }
 
@@ -708,22 +647,16 @@ impl Engine {
                 None
             }
         });
-        let min_span = v
-            .get("timelineSettings")
-            .and_then(|ts| ts.get("minSpanSeconds"))
-            .and_then(|s| s.as_f64())
-            .unwrap_or(10.0)
-            .clamp(0.5, 300.0);
-        let effective_range = match export_range {
-            Some(r) => Some(r),
-            None if clips_v.is_empty() => Some((0.0, min_span)),
-            None => None,
-        };
-        let pieces = concat_pieces_with_gaps(&clips_v, effective_range);
+        let pieces = concat_pieces_closed(&clips_v, export_range);
         let (export_w, export_h_dim) = composite::aspect_dimensions(aspect, export_h);
 
         let mut files: Vec<PathBuf> = Vec::new();
         let mut concat_map: Vec<composite::ConcatClip> = Vec::new();
+        let mut seg_durs: Vec<f64> = Vec::new();
+        let mut pending_transition: Option<&'static str> = None;
+        let mut transition_after: Vec<Option<&'static str>> = Vec::new();
+        let mut title_anim_in = false;
+        let mut title_anim_out = false;
         let data_root = self.data_root.clone();
         let work = data_root
             .join("tmp")
@@ -754,15 +687,6 @@ impl Engine {
                 return Err(crate::proc::cancelled_error());
             }
             match piece {
-                ConcatPiece::Black { duration } => {
-                    let seg = work.join(format!("g{i}.mp4"));
-                    clips::export_black_segment(*duration, &seg, export_w, export_h_dim)?;
-                    files.push(seg);
-                    concat_map.push(composite::ConcatClip {
-                        source_in: 0.0,
-                        duration: *duration,
-                    });
-                }
                 ConcatPiece::Media {
                     clip: c,
                     source_in,
@@ -773,29 +697,66 @@ impl Engine {
                         .or_else(|| c.get("path"))
                         .and_then(|p| p.as_str())
                         .unwrap_or("");
-                    if path.is_empty() || !Path::new(path).is_file() {
+                    if path.is_empty() {
                         continue;
                     }
+                    let raw = Path::new(path);
+                    if !raw.exists() {
+                        continue;
+                    }
+                    let path = crate::fs_guard::validate_media_path(&data_root, raw)?;
                     let effects = c
                         .get("effects")
                         .and_then(|e| e.as_array())
                         .cloned()
                         .unwrap_or_default();
                     let effects_refs: Vec<serde_json::Value> = effects;
-                    let clip_vf = composite::clip_effects_vf(&effects_refs);
+                    if composite::effects_have(&effects_refs, "anim-in") {
+                        title_anim_in = true;
+                    }
+                    if composite::effects_have(&effects_refs, "anim-out") {
+                        title_anim_out = true;
+                    }
+                    let clip_fx = composite::clip_effects_vf(&effects_refs);
+                    let mask_vf = c
+                        .get("mask")
+                        .and_then(|m| composite::clip_mask_vf(m));
+                    let sph_vf = c.get("spherical").and_then(|s| {
+                        composite::spherical_v360_vf(s, export_w, export_h_dim)
+                    });
+                    // Same raster as black gaps so concat is one continuous stream.
+                    let fit = format!(
+                        "scale={export_w}:{export_h_dim}:force_original_aspect_ratio=decrease,\
+                         pad={export_w}:{export_h_dim}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p"
+                    );
+                    // Order: spherical reframe → fit → clip FX → mask
+                    let clip_vf = composite::chain_vf(&[sph_vf, Some(fit), clip_fx, mask_vf]);
+                    let speed = c
+                        .get("speed")
+                        .and_then(|s| s.as_f64())
+                        .filter(|s| s.is_finite() && *s > 0.01)
+                        .unwrap_or(1.0)
+                        .clamp(0.25, 4.0);
+                    let source_end = source_in + dur * speed;
                     let seg = work.join(format!("s{i}.mp4"));
-                    clips::export_clip(
-                        Path::new(path),
+                    clips::export_clip_with_speed(
+                        &path,
                         *source_in,
-                        source_in + dur,
+                        source_end,
                         &seg,
-                        clip_vf.as_deref(),
+                        Some(clip_vf.as_str()),
+                        speed,
                     )?;
+                    if !files.is_empty() {
+                        transition_after.push(pending_transition.take());
+                    }
                     files.push(seg);
                     concat_map.push(composite::ConcatClip {
                         source_in: *source_in,
                         duration: *dur,
                     });
+                    seg_durs.push(*dur);
+                    pending_transition = composite::clip_transition(&effects_refs);
                 }
             }
         }
@@ -803,15 +764,14 @@ impl Engine {
             return Err(EngineError::Msg("timeline sin clips exportables".into()));
         }
 
-        let list = work.join("list.txt");
-        let mut lines = String::new();
-        for f in &files {
-            lines.push_str(&paths::concat_file_line(f));
-        }
-        std::fs::write(&list, lines)?;
-
+        let rough_dur: f64 = seg_durs.iter().sum();
         let canvas_refs_dup = canvas_refs.clone();
-        let text_vf_dup = composite::canvas_text_vf(&canvas_refs_dup);
+        let text_vf_dup = composite::canvas_text_vf_ex(
+            &canvas_refs_dup,
+            rough_dur,
+            title_anim_in,
+            title_anim_out,
+        );
         let vf_final = composite::chain_vf(&[
             Some(composite::aspect_scale_vf(aspect, export_h)),
             composite::look_vf(&look),
@@ -825,42 +785,118 @@ impl Engine {
         let concat_out = work.join("concat.mp4");
         let mut last_err = String::from("export studio concat failed");
         let mut concat_ok = false;
-        for enc in encode::proxy_encoder_candidates() {
-            let mut cmd = crate::proc::command(
-                std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
+        let use_xfade = transition_after.iter().any(|t| t.is_some());
+        // Multi-segment (incl. black gaps): filter_complex concat → one continuous MP4.
+        // Demuxer path is only for a single pre-sized segment.
+        let use_filter_chain = use_xfade || files.len() > 1;
+
+        if use_filter_chain {
+            let Some((chain_fc, out_dur)) =
+                composite::build_segment_chain_filter(&seg_durs, &transition_after)
+            else {
+                return Err(EngineError::Msg("concat chain vacío".into()));
+            };
+            let text_vf = composite::canvas_text_vf_ex(
+                &canvas_refs_dup,
+                out_dur,
+                title_anim_in,
+                title_anim_out,
             );
-            cmd.args([
-                "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
-                "-i",
-                list.to_str().unwrap_or(""),
+            let post = composite::chain_vf(&[
+                // Segments already match export size; keep look + text only.
+                composite::look_vf(&look),
+                text_vf,
             ]);
-            for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
-                cmd.arg(arg);
+            let fc = if post.is_empty() {
+                format!("{chain_fc};[vout]copy[vfinal]")
+            } else {
+                format!("{chain_fc};[vout]{post}[vfinal]")
+            };
+            for enc in ["libx264"] {
+                let mut cmd = crate::proc::command(
+                    std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
+                );
+                cmd.arg("-y");
+                for f in &files {
+                    cmd.arg("-i").arg(f);
+                }
+                let a_map = if silence_muxed_video_audio(&muted_tracks) {
+                    let fc_mute = format!("{fc};[aout]volume=0[aout_m]");
+                    cmd.args(["-filter_complex", &fc_mute, "-map", "[vfinal]", "-map", "[aout_m]"]);
+                    true
+                } else {
+                    cmd.args(["-filter_complex", &fc, "-map", "[vfinal]", "-map", "[aout]"]);
+                    false
+                };
+                let _ = a_map;
+                let mut enc_args = Vec::new();
+                encode::push_video_encode_args(&mut enc_args, enc);
+                for arg in enc_args {
+                    cmd.arg(arg);
+                }
+                cmd.args([
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "128k",
+                    concat_out.to_str().unwrap_or(""),
+                ]);
+                let status = crate::proc::run_status(cmd)?;
+                if crate::proc::is_cancelled() {
+                    return Err(crate::proc::cancelled_error());
+                }
+                if status.success() {
+                    concat_ok = true;
+                    break;
+                }
+                let _ = std::fs::remove_file(&concat_out);
+                last_err = format!("export studio filter concat failed ({enc})");
             }
-            if silence_muxed_video_audio(&muted_tracks) {
-                cmd.args(["-af", "volume=0"]);
+        } else {
+            let list = work.join("list.txt");
+            let mut lines = String::new();
+            for f in &files {
+                lines.push_str(&paths::concat_file_line(f));
             }
-            cmd.args([
-                "-c:a",
-                "aac",
-                "-b:a",
-                "128k",
-                concat_out.to_str().unwrap_or(""),
-            ]);
-            let status = crate::proc::run_status(cmd)?;
-            if crate::proc::is_cancelled() {
-                return Err(crate::proc::cancelled_error());
+            std::fs::write(&list, lines)?;
+
+            for enc in encode::proxy_encoder_candidates() {
+                let mut cmd = crate::proc::command(
+                    std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
+                );
+                cmd.args([
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    list.to_str().unwrap_or(""),
+                ]);
+                for arg in encode::video_encode_args(&enc, Some(&vf_final)) {
+                    cmd.arg(arg);
+                }
+                if silence_muxed_video_audio(&muted_tracks) {
+                    cmd.args(["-af", "volume=0"]);
+                }
+                cmd.args([
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "128k",
+                    concat_out.to_str().unwrap_or(""),
+                ]);
+                let status = crate::proc::run_status(cmd)?;
+                if crate::proc::is_cancelled() {
+                    return Err(crate::proc::cancelled_error());
+                }
+                if status.success() {
+                    concat_ok = true;
+                    break;
+                }
+                let _ = std::fs::remove_file(&concat_out);
+                last_err = format!("export studio concat failed ({enc})");
             }
-            if status.success() {
-                concat_ok = true;
-                break;
-            }
-            let _ = std::fs::remove_file(&concat_out);
-            last_err = format!("export studio concat failed ({enc})");
         }
         if !concat_ok {
             return Err(EngineError::Msg(last_err));
@@ -878,9 +914,14 @@ impl Engine {
                 .or_else(|| c.get("path"))
                 .and_then(|p| p.as_str())
                 .unwrap_or("");
-            if path.is_empty() || !Path::new(path).is_file() {
+            if path.is_empty() {
                 continue;
             }
+            let raw = Path::new(path);
+            if !raw.exists() {
+                continue;
+            }
+            let path = crate::fs_guard::validate_media_path(&data_root, raw)?;
             let timeline_start = c
                 .get("timelineStart")
                 .or_else(|| c.get("start"))
@@ -892,7 +933,7 @@ impl Engine {
                 .and_then(|s| s.as_f64())
                 .unwrap_or(0.0);
             let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
-            overlay_extras.push((PathBuf::from(path), timeline_start, source_in, dur));
+            overlay_extras.push((path, timeline_start, source_in, dur));
         }
         overlay_extras.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         let picture = if overlay_extras.is_empty() {
@@ -939,12 +980,17 @@ impl Engine {
                 .or_else(|| c.get("path"))
                 .and_then(|p| p.as_str())
                 .unwrap_or("");
-            if path.is_empty() || !Path::new(path).is_file() {
+            if path.is_empty() {
                 continue;
             }
             if video_paths.contains(path) {
                 continue;
             }
+            let raw = Path::new(path);
+            if !raw.exists() {
+                continue;
+            }
+            let path = crate::fs_guard::validate_media_path(&data_root, raw)?;
             let timeline_start = c
                 .get("timelineStart")
                 .or_else(|| c.get("start"))
@@ -956,7 +1002,7 @@ impl Engine {
                 .or_else(|| c.get("in"))
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
-            audio_extras.push((PathBuf::from(path), timeline_start, clip_start, dur));
+            audio_extras.push((path, timeline_start, clip_start, dur));
             let _ = i;
         }
 
@@ -1124,22 +1170,6 @@ mod tests {
     }
 
     #[test]
-    fn trim_clips_to_timeline_range_crops_track_zero() {
-        let clips = vec![
-            serde_json::json!({"track": 0, "start": 0.0, "sourceIn": 0.0, "duration": 20.0}),
-            serde_json::json!({"track": 0, "start": 25.0, "sourceIn": 0.0, "duration": 10.0}),
-            serde_json::json!({"track": 2, "start": 5.0, "sourceIn": 0.0, "duration": 10.0}),
-        ];
-        let trimmed = trim_clips_to_timeline_range(&clips, 10.0, 30.0);
-        assert_eq!(trimmed.len(), 2);
-        assert!((trimmed[0]["start"].as_f64().unwrap() - 10.0).abs() < 0.001);
-        assert!((trimmed[0]["sourceIn"].as_f64().unwrap() - 10.0).abs() < 0.001);
-        assert!((trimmed[0]["duration"].as_f64().unwrap() - 10.0).abs() < 0.001);
-        assert!((trimmed[1]["start"].as_f64().unwrap() - 25.0).abs() < 0.001);
-        assert!((trimmed[1]["duration"].as_f64().unwrap() - 5.0).abs() < 0.001);
-    }
-
-    #[test]
     fn concat_video_clips_skips_extra_tracks_and_sorts() {
         let clips = vec![
             serde_json::json!({"track": 0, "timelineStart": 2.0}),
@@ -1153,44 +1183,35 @@ mod tests {
     }
 
     #[test]
-    fn concat_pieces_with_gaps_inserts_black_between_clips() {
+    fn concat_pieces_closed_skips_empty_spans() {
         let clips = vec![
-            serde_json::json!({"track": 0, "start": 0.0, "sourceIn": 0.0, "duration": 10.0, "path": "/tmp/a.mp4"}),
-            serde_json::json!({"track": 0, "start": 15.0, "sourceIn": 0.0, "duration": 5.0, "path": "/tmp/b.mp4"}),
+            serde_json::json!({"track": 0, "start": 0.8, "sourceIn": 0.0, "duration": 3.7, "path": "/tmp/a.mp4"}),
+            serde_json::json!({"track": 0, "start": 10.0, "sourceIn": 0.0, "duration": 2.0, "path": "/tmp/b.mp4"}),
         ];
-        let pieces = concat_pieces_with_gaps(&clips, None);
-        assert_eq!(pieces.len(), 3);
+        let pieces = concat_pieces_closed(&clips, None);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|p| matches!(p, ConcatPiece::Media { .. })));
         match &pieces[0] {
-            ConcatPiece::Media { duration, .. } => assert!((*duration - 10.0).abs() < 0.001),
-            _ => panic!("expected media"),
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 3.7).abs() < 0.001),
         }
         match &pieces[1] {
-            ConcatPiece::Black { duration } => assert!((*duration - 5.0).abs() < 0.001),
-            _ => panic!("expected black gap"),
-        }
-        match &pieces[2] {
-            ConcatPiece::Media { duration, .. } => assert!((*duration - 5.0).abs() < 0.001),
-            _ => panic!("expected media"),
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 2.0).abs() < 0.001),
         }
     }
 
     #[test]
-    fn concat_pieces_with_gaps_respects_export_range() {
+    fn concat_pieces_closed_respects_export_range_without_filling_gaps() {
         let clips = vec![
             serde_json::json!({"track": 0, "start": 0.0, "sourceIn": 0.0, "duration": 20.0, "path": "/tmp/a.mp4"}),
             serde_json::json!({"track": 0, "start": 25.0, "sourceIn": 0.0, "duration": 10.0, "path": "/tmp/b.mp4"}),
         ];
-        let pieces = concat_pieces_with_gaps(&clips, Some((10.0, 30.0)));
-        assert!(pieces.iter().any(|p| matches!(p, ConcatPiece::Black { duration } if (*duration - 5.0).abs() < 0.001)));
-    }
-
-    #[test]
-    fn concat_pieces_with_gaps_empty_timeline_with_range() {
-        let pieces = concat_pieces_with_gaps(&[], Some((0.0, 10.0)));
-        assert_eq!(pieces.len(), 1);
+        let pieces = concat_pieces_closed(&clips, Some((10.0, 30.0)));
+        assert_eq!(pieces.len(), 2);
         match &pieces[0] {
-            ConcatPiece::Black { duration } => assert!((*duration - 10.0).abs() < 0.001),
-            _ => panic!("expected black segment for empty timeline"),
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 10.0).abs() < 0.001),
+        }
+        match &pieces[1] {
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 5.0).abs() < 0.001),
         }
     }
 }

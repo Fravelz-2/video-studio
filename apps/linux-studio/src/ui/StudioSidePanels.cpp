@@ -2,7 +2,11 @@
 #include "ui/PanelHeader.h"
 #include "ui/Theme.h"
 
+#include <QComboBox>
+#include <QDrag>
 #include <QLabel>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -10,6 +14,31 @@
 #include <QtGlobal>
 #include <QVBoxLayout>
 #include <QWidget>
+
+namespace {
+
+class TextPresetDragLabel : public QLabel {
+public:
+  explicit TextPresetDragLabel(QWidget *parent = nullptr) : QLabel(parent) {
+    setText(QStringLiteral("Arrastrar título al preview"));
+    setObjectName(QStringLiteral("MutedLabel"));
+    setCursor(Qt::OpenHandCursor);
+    setAlignment(Qt::AlignCenter);
+  }
+
+protected:
+  void mousePressEvent(QMouseEvent *event) override {
+    if (event->button() != Qt::LeftButton)
+      return;
+    auto *drag = new QDrag(this);
+    auto *mime = new QMimeData;
+    mime->setData(QStringLiteral("application/x-studio-text-preset"), QByteArray("text"));
+    drag->setMimeData(mime);
+    drag->exec(Qt::CopyAction);
+  }
+};
+
+} // namespace
 
 StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   vs::theme::polishTabWidget(this);
@@ -19,8 +48,20 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   elLay->setContentsMargins(8, 8, 8, 8);
   elLay->addWidget(new PanelHeader(QStringLiteral("Título"),
                                    QStringLiteral("Un título de texto en el canvas")));
+  m_titleStyle = new QComboBox(el);
+  m_titleStyle->addItem(QStringLiteral("Simple"), QStringLiteral("plain"));
+  m_titleStyle->addItem(QStringLiteral("Negrita"), QStringLiteral("bold"));
+  m_titleStyle->addItem(QStringLiteral("Sombra"), QStringLiteral("shadow"));
+  m_titleStyle->addItem(QStringLiteral("Caja"), QStringLiteral("box"));
+  m_titleStyle->setCurrentIndex(0);
+  auto *styleHint = new QLabel(QStringLiteral("Estilo al añadir (también en export)"), el);
+  styleHint->setObjectName(QStringLiteral("MutedLabel"));
+  styleHint->setWordWrap(true);
+  elLay->addWidget(styleHint);
+  elLay->addWidget(m_titleStyle);
   auto *addBtn = new QPushButton(QStringLiteral("Añadir título"), el);
   elLay->addWidget(addBtn);
+  elLay->addWidget(new TextPresetDragLabel(el));
   elLay->addStretch();
   addTab(el, QStringLiteral("Títulos"));
   connect(addBtn, &QPushButton::clicked, this, [this] {
@@ -31,23 +72,31 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *cl = new QVBoxLayout(cap);
   cl->setContentsMargins(8, 8, 8, 8);
   cl->addWidget(new PanelHeader(QStringLiteral("Subtítulos"),
-                                QStringLiteral("SRT del job activo o edición manual")));
+                                QStringLiteral("SRT del job activo → preview y export")));
   m_captions = new QPlainTextEdit(cap);
   m_captions->setPlaceholderText(QStringLiteral("Subtítulos SRT…"));
   m_srtError = new QLabel(cap);
   m_srtError->setObjectName(QStringLiteral("MutedLabel"));
   m_srtError->setWordWrap(true);
   m_srtError->hide();
-  auto *autoCap = new QPushButton(QStringLiteral("Cargar SRT del job"), cap);
+  auto *autoCap = new QPushButton(QStringLiteral("Aplicar SRT del job"), cap);
+  autoCap->setObjectName(QStringLiteral("AccentButton"));
+  autoCap->setToolTip(QStringLiteral("Carga el SRT del job Automate activo y lo muestra en preview"));
+  auto *capHint = new QLabel(
+      QStringLiteral("Un clic: trae el SRT del último job con subtítulos y lo quema en preview."),
+      cap);
+  capHint->setObjectName(QStringLiteral("MutedLabel"));
+  capHint->setWordWrap(true);
   cl->addWidget(m_captions, 1);
   cl->addWidget(m_srtError);
+  cl->addWidget(capHint);
   cl->addWidget(autoCap);
   addTab(cap, QStringLiteral("Subtítulos"));
   connect(m_captions, &QPlainTextEdit::textChanged, this, [this] {
     emit captionsChanged(m_captions->toPlainText());
   });
   connect(autoCap, &QPushButton::clicked, this, [this] {
-    emit captionsChanged(QStringLiteral("__auto_asr__"));
+    emit captionsLoadRequested();
   });
 
   auto *au = new QWidget(this);
@@ -89,6 +138,12 @@ void StudioSidePanels::setCaptionsError(const QString &err) {
 
 QString StudioSidePanels::captionsText() const {
   return m_captions ? m_captions->toPlainText() : QString();
+}
+
+QString StudioSidePanels::titleStyle() const {
+  if (!m_titleStyle)
+    return QStringLiteral("plain");
+  return m_titleStyle->currentData().toString();
 }
 
 int StudioSidePanels::voiceMix() const { return m_voice ? m_voice->value() : 100; }

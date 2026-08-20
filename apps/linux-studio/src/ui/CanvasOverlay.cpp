@@ -3,7 +3,10 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPaintEvent>
+#include <QWheelEvent>
+#include <QtMath>
 
 CanvasOverlay::CanvasOverlay(QWidget *parent) : QWidget(parent) {
   setAttribute(Qt::WA_TransparentForMouseEvents, true);
@@ -11,9 +14,30 @@ CanvasOverlay::CanvasOverlay(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
 }
 
+bool CanvasOverlay::acceptMouse() const {
+  return !m_elements.isEmpty() || m_mask.enabled || m_sphericalEdit;
+}
+
 void CanvasOverlay::setElements(const QVector<CanvasElement> &els) {
   m_elements = els;
-  setAttribute(Qt::WA_TransparentForMouseEvents, m_elements.isEmpty());
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
+void CanvasOverlay::setSelected(const QString &id) {
+  m_selected = id;
+  update();
+}
+
+void CanvasOverlay::setMaskEdit(const ClipMask &mask) {
+  m_mask = mask;
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
+void CanvasOverlay::setSphericalEdit(bool on) {
+  m_sphericalEdit = on;
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
   update();
 }
 
@@ -27,7 +51,7 @@ void CanvasOverlay::undo() {
   if (m_undo.isEmpty())
     return;
   m_elements = m_undo.takeLast();
-  setAttribute(Qt::WA_TransparentForMouseEvents, m_elements.isEmpty());
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
   update();
 }
 
@@ -38,22 +62,93 @@ QRect CanvasOverlay::elementRect(const CanvasElement &el) const {
                int(el.rect.width() * w), int(el.rect.height() * h));
 }
 
+QRect CanvasOverlay::maskPixelRect() const {
+  const int w = qMax(1, width());
+  const int h = qMax(1, height());
+  return QRect(int(m_mask.rect.x() * w), int(m_mask.rect.y() * h),
+               int(m_mask.rect.width() * w), int(m_mask.rect.height() * h));
+}
+
+QRect CanvasOverlay::handleRect(const QRect &r, HitTarget corner) const {
+  const int s = kHandle;
+  switch (corner) {
+  case HitTarget::HandleNW:
+  case HitTarget::MaskNW:
+    return QRect(r.left() - s / 2, r.top() - s / 2, s, s);
+  case HitTarget::HandleNE:
+  case HitTarget::MaskNE:
+    return QRect(r.right() - s / 2, r.top() - s / 2, s, s);
+  case HitTarget::HandleSW:
+  case HitTarget::MaskSW:
+    return QRect(r.left() - s / 2, r.bottom() - s / 2, s, s);
+  case HitTarget::HandleSE:
+  case HitTarget::MaskSE:
+    return QRect(r.right() - s / 2, r.bottom() - s / 2, s, s);
+  default:
+    return {};
+  }
+}
+
 CanvasOverlay::HitTarget CanvasOverlay::hitTest(const QPoint &pos) const {
+  if (m_mask.enabled) {
+    const QRect mr = maskPixelRect();
+    for (HitTarget t : {HitTarget::MaskNW, HitTarget::MaskNE, HitTarget::MaskSW, HitTarget::MaskSE}) {
+      if (handleRect(mr, t).contains(pos))
+        return t;
+    }
+    if (mr.contains(pos))
+      return HitTarget::MaskBody;
+  }
+
   for (int i = m_elements.size() - 1; i >= 0; --i) {
-    if (elementRect(m_elements[i]).contains(pos))
+    const CanvasElement &el = m_elements[i];
+    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
+      continue;
+    const QRect r = elementRect(el);
+    if (el.id == m_selected) {
+      for (HitTarget t :
+           {HitTarget::HandleNW, HitTarget::HandleNE, HitTarget::HandleSW, HitTarget::HandleSE}) {
+        if (handleRect(r, t).contains(pos))
+          return t;
+      }
+    }
+    if (r.contains(pos))
       return HitTarget::Body;
   }
+  if (m_sphericalEdit)
+    return HitTarget::Spherical;
   return HitTarget::None;
 }
 
 void CanvasOverlay::updateCursorFromHit(HitTarget hit) {
   if (m_dragging) {
-    setCursor(Qt::ClosedHandCursor);
+    if (m_dragTarget == HitTarget::Spherical)
+      setCursor(Qt::ClosedHandCursor);
+    else if (m_dragTarget == HitTarget::Body || m_dragTarget == HitTarget::MaskBody)
+      setCursor(Qt::ClosedHandCursor);
+    else
+      setCursor(Qt::SizeFDiagCursor);
     return;
   }
   switch (hit) {
   case HitTarget::Body:
+  case HitTarget::MaskBody:
     setCursor(Qt::PointingHandCursor);
+    break;
+  case HitTarget::HandleNW:
+  case HitTarget::HandleSE:
+  case HitTarget::MaskNW:
+  case HitTarget::MaskSE:
+    setCursor(Qt::SizeFDiagCursor);
+    break;
+  case HitTarget::HandleNE:
+  case HitTarget::HandleSW:
+  case HitTarget::MaskNE:
+  case HitTarget::MaskSW:
+    setCursor(Qt::SizeBDiagCursor);
+    break;
+  case HitTarget::Spherical:
+    setCursor(Qt::OpenHandCursor);
     break;
   default:
     setCursor(Qt::ArrowCursor);
@@ -61,18 +156,110 @@ void CanvasOverlay::updateCursorFromHit(HitTarget hit) {
   }
 }
 
+void CanvasOverlay::applyResize(QRectF &rect, HitTarget handle, const QPointF &n) {
+  QRectF r = rect;
+  switch (handle) {
+  case HitTarget::HandleNW:
+  case HitTarget::MaskNW:
+    r.setTopLeft(n);
+    break;
+  case HitTarget::HandleNE:
+  case HitTarget::MaskNE:
+    r.setTopRight(n);
+    break;
+  case HitTarget::HandleSW:
+  case HitTarget::MaskSW:
+    r.setBottomLeft(n);
+    break;
+  case HitTarget::HandleSE:
+  case HitTarget::MaskSE:
+    r.setBottomRight(n);
+    break;
+  default:
+    return;
+  }
+  if (r.width() < kMinSize) {
+    if (handle == HitTarget::HandleNW || handle == HitTarget::HandleSW ||
+        handle == HitTarget::MaskNW || handle == HitTarget::MaskSW)
+      r.setLeft(r.right() - kMinSize);
+    else
+      r.setRight(r.left() + kMinSize);
+  }
+  if (r.height() < kMinSize) {
+    if (handle == HitTarget::HandleNW || handle == HitTarget::HandleNE ||
+        handle == HitTarget::MaskNW || handle == HitTarget::MaskNE)
+      r.setTop(r.bottom() - kMinSize);
+    else
+      r.setBottom(r.top() + kMinSize);
+  }
+  rect = r.normalized();
+}
+
 void CanvasOverlay::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
+
+  if (m_mask.enabled) {
+    const QRect mr = maskPixelRect();
+    QPainterPath full;
+    full.addRect(rect());
+    QPainterPath hole;
+    if (m_mask.kind == QLatin1String("rect"))
+      hole.addRect(mr);
+    else
+      hole.addEllipse(mr);
+    QPainterPath dim = full.subtracted(m_mask.invert ? hole.subtracted(full) : hole);
+    if (m_mask.invert) {
+      QPainterPath inv = hole;
+      p.fillPath(inv, QColor(0, 0, 0, 120));
+    } else {
+      p.fillPath(full.subtracted(hole), QColor(0, 0, 0, 120));
+    }
+    p.setPen(QPen(vs::theme::accent(), 1, Qt::DashLine));
+    p.setBrush(Qt::NoBrush);
+    if (m_mask.kind == QLatin1String("rect"))
+      p.drawRect(mr);
+    else
+      p.drawEllipse(mr);
+    p.setBrush(vs::theme::accent());
+    p.setPen(Qt::NoPen);
+    for (HitTarget t : {HitTarget::MaskNW, HitTarget::MaskNE, HitTarget::MaskSW, HitTarget::MaskSE})
+      p.drawRect(handleRect(mr, t));
+  }
+
   for (const CanvasElement &el : m_elements) {
     if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
       continue;
     const QRect r = elementRect(el);
-    p.setPen(Qt::white);
+    if (el.style == QLatin1String("box") || el.style == QLatin1String("bold") ||
+        el.style == QLatin1String("plain") || el.style.isEmpty()) {
+      QColor box(0, 0, 0, el.style == QLatin1String("box") ? 200 : 120);
+      p.setBrush(box);
+      p.setPen(Qt::NoPen);
+      p.drawRoundedRect(r.adjusted(-4, -2, 4, 2), 4, 4);
+    }
+    QColor fill = Qt::white;
+    if (!el.fill.isEmpty())
+      fill = QColor(el.fill);
+    if (el.style == QLatin1String("shadow")) {
+      p.setPen(QColor(0, 0, 0, 180));
+      p.drawText(r.translated(2, 2), Qt::AlignCenter,
+                 el.text.isEmpty() ? QStringLiteral("Texto") : el.text);
+    }
+    QFont f = p.font();
+    f.setBold(el.style == QLatin1String("bold"));
+    p.setFont(f);
+    p.setPen(fill);
     p.drawText(r, Qt::AlignCenter, el.text.isEmpty() ? QStringLiteral("Texto") : el.text);
     if (el.id == m_selected) {
       p.setPen(QPen(vs::theme::danger(), 1, Qt::DashLine));
+      p.setBrush(Qt::NoBrush);
       p.drawRect(r);
+      p.setBrush(vs::theme::danger());
+      p.setPen(Qt::NoPen);
+      for (HitTarget t :
+           {HitTarget::HandleNW, HitTarget::HandleNE, HitTarget::HandleSW, HitTarget::HandleSE})
+        p.drawRect(handleRect(r, t));
     }
   }
 }
@@ -81,23 +268,49 @@ void CanvasOverlay::mousePressEvent(QMouseEvent *e) {
   const HitTarget hit = hitTest(e->pos());
   const QPointF n(double(e->pos().x()) / qMax(1, width()),
                   double(e->pos().y()) / qMax(1, height()));
+  m_dragTarget = HitTarget::None;
+  m_dragging = false;
+
+  if (hit == HitTarget::MaskBody || hit == HitTarget::MaskNW || hit == HitTarget::MaskNE ||
+      hit == HitTarget::MaskSW || hit == HitTarget::MaskSE) {
+    m_dragging = true;
+    m_dragTarget = hit;
+    m_last = n;
+    updateCursorFromHit(hit);
+    return;
+  }
+
+  if (hit == HitTarget::Spherical) {
+    m_dragging = true;
+    m_dragTarget = HitTarget::Spherical;
+    m_last = n;
+    updateCursorFromHit(hit);
+    return;
+  }
+
   m_selected.clear();
   for (int i = m_elements.size() - 1; i >= 0; --i) {
     if (m_elements[i].kind != QLatin1String("text") &&
         m_elements[i].kind != QLatin1String("title"))
       continue;
-    if (m_elements[i].rect.contains(n)) {
-      m_selected = m_elements[i].id;
-      if (hit == HitTarget::Body)
-        beginEdit();
-      m_dragging = hit == HitTarget::Body;
-      m_last = n;
-      emit selectionChanged(m_selected);
-      update();
-      updateCursorFromHit(hit);
-      return;
-    }
+    const QRect r = elementRect(m_elements[i]);
+    if (!r.adjusted(-kHandle, -kHandle, kHandle, kHandle).contains(e->pos()))
+      continue;
+    m_selected = m_elements[i].id;
+    beginEdit();
+    m_dragging = true;
+    // Re-test with selection so corner handles resolve correctly.
+    m_dragTarget = hitTest(e->pos());
+    if (m_dragTarget == HitTarget::None || m_dragTarget == HitTarget::Spherical ||
+        m_dragTarget == HitTarget::MaskBody || m_dragTarget >= HitTarget::MaskNW)
+      m_dragTarget = HitTarget::Body;
+    m_last = n;
+    emit selectionChanged(m_selected);
+    update();
+    updateCursorFromHit(m_dragTarget);
+    return;
   }
+
   emit selectionChanged({});
   update();
   updateCursorFromHit(HitTarget::None);
@@ -105,26 +318,71 @@ void CanvasOverlay::mousePressEvent(QMouseEvent *e) {
 
 void CanvasOverlay::mouseMoveEvent(QMouseEvent *e) {
   const HitTarget hit = hitTest(e->pos());
-  updateCursorFromHit(hit);
-  if (!m_dragging || m_selected.isEmpty())
+  if (!m_dragging)
+    updateCursorFromHit(hit);
+  else
+    updateCursorFromHit(m_dragTarget);
+
+  if (!m_dragging)
     return;
   const QPointF n(double(e->pos().x()) / qMax(1, width()),
                   double(e->pos().y()) / qMax(1, height()));
   const QPointF d = n - m_last;
-  m_last = n;
+
+  if (m_dragTarget == HitTarget::Spherical) {
+    emit sphericalDelta(d.x() * 180.0, -d.y() * 90.0, 0.0);
+    m_last = n;
+    return;
+  }
+
+  if (m_dragTarget == HitTarget::MaskBody) {
+    m_mask.rect.translate(d);
+    m_last = n;
+    emit maskChanged(m_mask);
+    update();
+    return;
+  }
+  if (m_dragTarget == HitTarget::MaskNW || m_dragTarget == HitTarget::MaskNE ||
+      m_dragTarget == HitTarget::MaskSW || m_dragTarget == HitTarget::MaskSE) {
+    applyResize(m_mask.rect, m_dragTarget, n);
+    m_last = n;
+    emit maskChanged(m_mask);
+    update();
+    return;
+  }
+
+  if (m_selected.isEmpty())
+    return;
   for (CanvasElement &el : m_elements) {
-    if (el.id == m_selected) {
+    if (el.id != m_selected)
+      continue;
+    if (m_dragTarget == HitTarget::Body) {
       el.rect.translate(d);
-      emit elementMoved(el.id, el.rect);
-      break;
+      m_last = n;
+    } else {
+      applyResize(el.rect, m_dragTarget, n);
+      m_last = n;
     }
+    emit elementMoved(el.id, el.rect);
+    break;
   }
   update();
 }
 
 void CanvasOverlay::mouseReleaseEvent(QMouseEvent *e) {
   m_dragging = false;
+  m_dragTarget = HitTarget::None;
   updateCursorFromHit(hitTest(e->pos()));
+}
+
+void CanvasOverlay::wheelEvent(QWheelEvent *e) {
+  if (!m_sphericalEdit) {
+    e->ignore();
+    return;
+  }
+  const double delta = e->angleDelta().y() > 0 ? -5.0 : 5.0;
+  emit sphericalDelta(0.0, 0.0, delta);
+  e->accept();
 }
 
 void CanvasOverlay::leaveEvent(QEvent *) { setCursor(Qt::ArrowCursor); }

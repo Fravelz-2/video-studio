@@ -43,6 +43,9 @@ pkg_check_modules(MPV REQUIRED mpv)
 add_executable(video-studio
   src/main.cpp
   src/ui/MainWindow.cpp
+  src/ui/MainWindowShell.cpp
+  src/ui/MainWindowPreview.cpp
+  src/ui/MainWindowProject.cpp
   src/ui/MainWindow.h
   src/ui/ProjectSession.cpp
   src/ui/ProjectSession.h
@@ -91,6 +94,8 @@ add_executable(video-studio
   src/ui/TimelineMediaCache.cpp
   src/ui/TimelineMediaCache.h
   src/ui/TimelineWidget.cpp
+  src/ui/TimelineWidgetEdit.cpp
+  src/ui/TimelinePaint.cpp
   src/ui/TimelineWidget.h
   src/ui/TimelineRangeStrip.cpp
   src/ui/TimelineRangeStrip.h
@@ -178,3 +183,19 @@ target_include_directories(timeline_lane_test PRIVATE
 )
 target_link_libraries(timeline_lane_test PRIVATE Qt6::Core)
 add_test(NAME timeline_lane_test COMMAND timeline_lane_test)
+add_executable(sequence_playback_test
+  tests/sequence_playback_test.cpp
+)
+target_include_directories(sequence_playback_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(sequence_playback_test PRIVATE Qt6::Core)
+add_test(NAME sequence_playback_test COMMAND sequence_playback_test)
+
+add_executable(timeline_math_test
+  tests/timeline_math_test.cpp
+)
+target_include_directories(timeline_math_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+add_test(NAME timeline_math_test COMMAND timeline_math_test)

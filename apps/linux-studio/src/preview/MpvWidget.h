@@ -20,11 +20,15 @@ public:
   void seek(double seconds);
   void setPaused(bool paused);
   void togglePause();
+  /// Si false, FILE_LOADED no fuerza pausa (reproducción de secuencia entre clips).
+  void setPauseOnLoad(bool pause) { m_pauseOnLoad = pause; }
   void setLoop(bool on);
   void setVolume(double percent); // 0–100
   void setSpeed(double rate);
   void setSubtitleFile(const QString &path);
   void setVideoEq(double brightness, double contrast, double saturation);
+  /// Full libmpv `vf` chain (empty clears). Prefer this when combining look + v360.
+  void setVideoFilter(const QString &vf);
   double duration() const { return m_duration; }
   double position() const { return m_position; }
   bool paused() const { return m_paused; }
@@ -53,6 +57,7 @@ private:
   double m_duration = 0;
   double m_position = 0;
   bool m_paused = true;
+  bool m_pauseOnLoad = true;
   bool m_liveFollow = false;
   class QTimer *m_liveTimer = nullptr;
   QString m_error;

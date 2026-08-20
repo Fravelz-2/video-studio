@@ -3,13 +3,18 @@
 #include "ui/AspectGuideOverlay.h"
 #include "ui/CanvasOverlay.h"
 
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QVBoxLayout>
 
 PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   setMinimumHeight(280);
+  setAcceptDrops(true);
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(0, 0, 0, 0);
   m_preview = new MpvWidget(this);
@@ -35,11 +40,18 @@ PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   m_gapWrap->setAttribute(Qt::WA_TransparentForMouseEvents);
   auto *gapLay = new QVBoxLayout(m_gapWrap);
   gapLay->setAlignment(Qt::AlignCenter);
-  m_gapTitle = new QLabel(m_gapWrap);
-  m_gapTitle->setObjectName(QStringLiteral("MutedLabel"));
+  m_gapTitle = new QLabel(QString(), m_gapWrap);
+  m_gapTitle->setObjectName(QStringLiteral("EmptyTitle"));
   m_gapTitle->setAlignment(Qt::AlignCenter);
+  m_gapTitle->setWordWrap(true);
   m_gapTitle->hide();
+  m_gapHint = new QLabel(QString(), m_gapWrap);
+  m_gapHint->setObjectName(QStringLiteral("EmptyHint"));
+  m_gapHint->setAlignment(Qt::AlignCenter);
+  m_gapHint->setWordWrap(true);
+  m_gapHint->hide();
   gapLay->addWidget(m_gapTitle);
+  gapLay->addWidget(m_gapHint);
   m_gapWrap->hide();
   m_emptyWrap->raise();
   m_gapWrap->raise();
@@ -94,4 +106,35 @@ void PreviewHost::syncOverlayGeometry() {
   m_emptyWrap->setGeometry(r);
   if (m_gapWrap)
     m_gapWrap->setGeometry(r);
+}
+
+void PreviewHost::dragEnterEvent(QDragEnterEvent *event) {
+  if (event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset")) ||
+      event->mimeData()->hasFormat(QStringLiteral("application/x-studio-text-preset")))
+    event->acceptProposedAction();
+}
+
+void PreviewHost::dragMoveEvent(QDragMoveEvent *event) {
+  if (event->mimeData()->hasFormat(QStringLiteral("application/x-studio-asset")) ||
+      event->mimeData()->hasFormat(QStringLiteral("application/x-studio-text-preset")))
+    event->acceptProposedAction();
+}
+
+void PreviewHost::dropEvent(QDropEvent *event) {
+  const QMimeData *mime = event->mimeData();
+  if (mime->hasFormat(QStringLiteral("application/x-studio-asset"))) {
+    const QByteArray id = mime->data(QStringLiteral("application/x-studio-asset"));
+    if (!id.isEmpty()) {
+      emit assetDropped(QString::fromUtf8(id));
+      event->acceptProposedAction();
+      return;
+    }
+  }
+  if (mime->hasFormat(QStringLiteral("application/x-studio-text-preset"))) {
+    const QRect r = m_preview ? m_preview->geometry() : rect();
+    const QPoint p = event->position().toPoint() - r.topLeft();
+    const QPointF n(double(p.x()) / qMax(1, r.width()), double(p.y()) / qMax(1, r.height()));
+    emit textPresetDropped(n);
+    event->acceptProposedAction();
+  }
 }

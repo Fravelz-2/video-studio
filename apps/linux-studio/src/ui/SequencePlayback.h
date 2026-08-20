@@ -1,0 +1,31 @@
+#pragma once
+
+#include "ui/TimelineMath.h"
+
+namespace vs {
+
+/// Al salir de un hueco hacia un clip: solo detener el reloj del hueco.
+/// La intención de reproducir la secuencia debe mantenerse.
+inline bool leaveGapClearsSequencePlaying() { return false; }
+
+/// pauseChanged de mpv no debe anular la secuencia si aún queremos reproducir
+/// (pauses transitorias de loadfile / límites de clip).
+inline bool mpvPauseClearsSequencePlaying(bool gapClockActive, bool sequencePlaying) {
+  if (gapClockActive)
+    return false;
+  if (sequencePlaying)
+    return false;
+  return true;
+}
+
+/// Tras FILE_LOADED: pausar salvo follow en vivo o reproducción de secuencia activa.
+inline bool pauseAfterFileLoad(bool liveFollow, bool sequencePlaying) {
+  if (liveFollow)
+    return false;
+  return !sequencePlaying;
+}
+
+/// Epsilon al saltar al inicio del siguiente clip en modo Secuencia (evita reentrar el borde).
+inline double sequenceAdvanceEpsilon() { return 1e-3; }
+
+} // namespace vs

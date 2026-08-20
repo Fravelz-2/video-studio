@@ -18,7 +18,12 @@ QString EngineBridge::version() {
   return v ? QString::fromUtf8(v) : QString();
 }
 
-QString EngineBridge::lastError() { return takeCString(studio_engine_last_error()); }
+QString EngineBridge::lastError() {
+  const QString s = takeCString(studio_engine_last_error());
+  if (s.isEmpty())
+    return QStringLiteral("Error desconocido del motor");
+  return s;
+}
 
 QString EngineBridge::dataRoot() { return takeCString(studio_engine_data_root()); }
 

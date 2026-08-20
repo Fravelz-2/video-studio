@@ -1,14 +1,17 @@
 #include "ui/ResourcesTab.h"
 #include "ui/LibraryScanner.h"
 
+#include <QCoreApplication>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSet>
-#include <QSet>
 #include <QVBoxLayout>
+
+#include <thread>
 
 ResourcesTab::ResourcesTab(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
@@ -50,7 +53,35 @@ void ResourcesTab::setSearchQuery(const QString &query) {
 void ResourcesTab::reload() { rebuild(); }
 
 void ResourcesTab::rebuild() {
-  const LibraryScanResult scan = LibraryScanner::scan();
+  m_source->setText(QStringLiteral("Fuente: disco local · escaneando…"));
+  while (QLayoutItem *item = m_bodyLay->takeAt(0)) {
+    if (item->widget())
+      item->widget()->deleteLater();
+    delete item;
+  }
+  m_tip->setVisible(true);
+  m_tip->setText(QStringLiteral("Escaneando…"));
+  m_bodyLay->addStretch();
+
+  const quint64 gen = ++m_scanGen;
+  QPointer<ResourcesTab> self(this);
+  std::thread([self, gen] {
+    const LibraryScanResult scan = LibraryScanner::scan();
+    QMetaObject::invokeMethod(
+        qApp,
+        [self, gen, scan] {
+          if (!self)
+            return;
+          self->applyScan(gen, scan);
+        },
+        Qt::QueuedConnection);
+  }).detach();
+}
+
+void ResourcesTab::applyScan(quint64 gen, const LibraryScanResult &scan) {
+  if (gen != m_scanGen)
+    return;
+
   m_source->setText(QStringLiteral("Fuente: disco local · %1").arg(scan.root));
 
   while (QLayoutItem *item = m_bodyLay->takeAt(0)) {

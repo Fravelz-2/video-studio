@@ -24,7 +24,9 @@ const struct {
 } kSections[] = {
     {"audio", "Audio", "Efectos de Sonidos"},
     {"fondos", "Fondos", "Fondos"},
-    {"overlays", "Superposiciones", "Plantillas"},
+    {"overlays", "Overlays en disco", "Plantillas"},
+    {"overlays", "Overlays en disco", "Overlays"},
+    {"overlays", "Overlays en disco", "Superposiciones"},
     {"green", "Pantalla verde", "Pantalla verde"},
 };
 
@@ -128,7 +130,7 @@ LibraryScanResult LibraryScanner::scan() {
   const QDir rootDir(result.root);
   if (!rootDir.exists()) {
     result.tip = QStringLiteral(
-        "Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, Plantillas, "
+        "Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, Overlays, "
         "Pantalla verde")
                      .arg(result.root);
     return result;
