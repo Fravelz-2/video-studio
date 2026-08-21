@@ -3,9 +3,11 @@
 #include <QSplitter>
 #include <QSplitterHandle>
 
+class QMouseEvent;
+
 /// QSplitter whose sash is opaque, 12px, and shows a resize cursor.
-/// App-wide `QWidget { background: transparent }` makes the stock handle
-/// pass-through on Wayland, so the gutter looks draggable but isn't.
+/// Stock QSplitterHandle drags via mapFromGlobal(globalPosition()), which
+/// does not track the pointer on Wayland. Drag uses local pos instead.
 class StudioSplitter : public QSplitter {
 public:
   explicit StudioSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);
@@ -26,7 +28,14 @@ protected:
   void changeEvent(QEvent *event) override;
   void enterEvent(QEnterEvent *event) override;
   void leaveEvent(QEvent *event) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
   void applyOpaqueHitTarget();
+  int pick(const QPoint &p) const;
+
+  bool m_dragging = false;
+  int m_mouseOffset = 0;
 };

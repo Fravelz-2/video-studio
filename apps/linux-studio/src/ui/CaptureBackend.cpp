@@ -1,5 +1,6 @@
 #include "ui/CaptureBackend.h"
 
+#include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QStringList>
@@ -71,25 +72,61 @@ static bool ffmpegHasPipewire() {
   return QString::fromUtf8(p.readAll()).contains(QLatin1String("pipewire"), Qt::CaseInsensitive);
 }
 
-CaptureCaps probeCaptureCaps() {
+CaptureCaps assembleCaptureCaps(const CaptureProbeInput &in) {
   CaptureCaps c;
-  c.wfRecorder = hasBin(QStringLiteral("wf-recorder"));
-  c.wlScreenrec = hasBin(QStringLiteral("wl-screenrec"));
-  c.gpuScreenRecorder = hasBin(QStringLiteral("gpu-screen-recorder"));
-  c.ffmpeg = hasBin(QStringLiteral("ffmpeg"));
-  c.ffmpegPipewire = c.ffmpeg && ffmpegHasPipewire();
+  c.wayland = in.wayland;
+  c.x11 = in.x11 && !in.wayland;
+  c.wfRecorder = in.wfRecorder;
+  if (in.wfRecorder)
+    return c;
+  c.wlScreenrec = in.wlScreenrec;
+  c.gpuScreenRecorder = in.gpuScreenRecorder;
+  c.ffmpeg = in.ffmpeg;
+  c.ffmpegPipewire = in.ffmpegPipewire;
+  c.gstPipewire = in.gstPipewire;
+  c.gstTheoraMux = in.gstTheoraMux;
+  return c;
+}
+
+namespace {
+
+CaptureCaps g_capsCache;
+bool g_capsCacheValid = false;
+
+CaptureCaps probeCaptureCapsUncached() {
+  CaptureProbeInput in;
+  in.wfRecorder = hasBin(QStringLiteral("wf-recorder"));
   const QString session = qEnvironmentVariable("XDG_SESSION_TYPE").toLower();
-  c.wayland = session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
-  c.x11 = !c.wayland &&
-          (session == QLatin1String("x11") || !qEnvironmentVariable("DISPLAY").isEmpty());
+  in.wayland = session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
+  in.x11 = !in.wayland &&
+           (session == QLatin1String("x11") || !qEnvironmentVariable("DISPLAY").isEmpty());
+  if (in.wfRecorder)
+    return assembleCaptureCaps(in);
+
+  in.wlScreenrec = hasBin(QStringLiteral("wl-screenrec"));
+  in.gpuScreenRecorder = hasBin(QStringLiteral("gpu-screen-recorder"));
+  in.ffmpeg = hasBin(QStringLiteral("ffmpeg"));
+  in.ffmpegPipewire = in.ffmpeg && ffmpegHasPipewire();
   if (hasBin(QStringLiteral("gst-launch-1.0")) && hasBin(QStringLiteral("gst-inspect-1.0"))) {
-    c.gstPipewire =
+    in.gstPipewire =
         runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("pipewiresrc")});
-    c.gstTheoraMux =
+    in.gstTheoraMux =
         runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("theoraenc")}) &&
         runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("oggmux")});
   }
-  return c;
+  return assembleCaptureCaps(in);
+}
+
+} // namespace
+
+void invalidateCaptureCapsCache() { g_capsCacheValid = false; }
+
+CaptureCaps probeCaptureCaps(bool force) {
+  if (!force && g_capsCacheValid)
+    return g_capsCache;
+  g_capsCache = probeCaptureCapsUncached();
+  g_capsCacheValid = true;
+  return g_capsCache;
 }
 
 QString captureMissingHint() {
@@ -167,6 +204,94 @@ void appendCaptureOutputArgs(CaptureKind kind, QStringList *args, const QString 
   }
 }
 
+namespace {
+
+bool g_forceSoftwareEncode = false;
+
+QString captureVaapiDevicePath() {
+  const QString env = qEnvironmentVariable("VAAPI_DEVICE");
+  if (!env.isEmpty())
+    return env;
+  return QStringLiteral("/dev/dri/renderD128");
+}
+
+} // namespace
+
+void preferSoftwareCaptureEncode() { g_forceSoftwareEncode = true; }
+
+CaptureEncodeCaps detectCaptureEncodeCaps() {
+  CaptureEncodeCaps caps;
+  caps.vaapiDevice = captureVaapiDevicePath();
+  caps.vaapi = !g_forceSoftwareEncode && QFile::exists(caps.vaapiDevice);
+  return caps;
+}
+
+QString captureEncodeLabel(CaptureKind kind, const CaptureEncodeCaps &caps) {
+  switch (kind) {
+  case CaptureKind::WfRecorder:
+  case CaptureKind::WlScreenrec:
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+    return (caps.vaapi && !caps.vaapiDevice.isEmpty()) ? QStringLiteral("h264_vaapi")
+                                                       : QStringLiteral("libx264");
+  case CaptureKind::GpuScreenRecorder:
+  case CaptureKind::PortalGst:
+  case CaptureKind::None:
+    break;
+  }
+  return {};
+}
+
+void appendCaptureEncodeArgs(CaptureKind kind, const CaptureEncodeCaps &caps, QStringList *args) {
+  if (!args)
+    return;
+  const bool vaapi = caps.vaapi && !caps.vaapiDevice.isEmpty();
+  switch (kind) {
+  case CaptureKind::WfRecorder:
+  case CaptureKind::WlScreenrec:
+    args->append(QStringLiteral("-r"));
+    args->append(QStringLiteral("30"));
+    if (vaapi) {
+      args->append(QStringLiteral("-c"));
+      args->append(QStringLiteral("h264_vaapi"));
+      args->append(QStringLiteral("-d"));
+      args->append(caps.vaapiDevice);
+    } else {
+      args->append(QStringLiteral("-c"));
+      args->append(QStringLiteral("libx264"));
+      args->append(QStringLiteral("-p"));
+      args->append(QStringLiteral("preset=ultrafast"));
+    }
+    return;
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+    args->append(QStringLiteral("-r"));
+    args->append(QStringLiteral("30"));
+    if (vaapi) {
+      args->append(QStringLiteral("-vaapi_device"));
+      args->append(caps.vaapiDevice);
+      args->append(QStringLiteral("-vf"));
+      args->append(QStringLiteral("format=nv12,hwupload"));
+      args->append(QStringLiteral("-c:v"));
+      args->append(QStringLiteral("h264_vaapi"));
+    } else {
+      args->append(QStringLiteral("-c:v"));
+      args->append(QStringLiteral("libx264"));
+      args->append(QStringLiteral("-preset"));
+      args->append(QStringLiteral("ultrafast"));
+      if (kind == CaptureKind::X11Ffmpeg) {
+        args->append(QStringLiteral("-pix_fmt"));
+        args->append(QStringLiteral("yuv420p"));
+      }
+    }
+    return;
+  case CaptureKind::GpuScreenRecorder:
+  case CaptureKind::PortalGst:
+  case CaptureKind::None:
+    return;
+  }
+}
+
 QString screenPreviewProgram() {
   const QString session = qEnvironmentVariable("XDG_SESSION_TYPE").toLower();
   const bool wayland =
@@ -178,12 +303,16 @@ QString screenPreviewProgram() {
 
 QStringList screenPreviewArgs(const QString &outputName, const QString &pngPath) {
   QStringList args;
+  args << QStringLiteral("-t") << QStringLiteral("jpeg");
+  args << QStringLiteral("-s") << QStringLiteral("0.25");
   if (!outputName.isEmpty()) {
     args << QStringLiteral("-o") << outputName;
   }
   args << pngPath;
   return args;
 }
+
+int screenLivePreviewIntervalMs() { return 1000; }
 
 QString captureKindLabel(CaptureKind kind) {
   switch (kind) {

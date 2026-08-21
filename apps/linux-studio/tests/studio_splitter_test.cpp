@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QSplitterHandle>
 #include <QTest>
@@ -61,6 +62,35 @@ int main(int argc, char **argv) {
     const QList<int> after = split.sizes();
     expect(after.size() >= 2 && (after[0] != before[0] || after[1] != before[1]),
            "drag changes sizes");
+
+    // Wayland: globalPosition often stays put while local pos moves. The sash
+    // must follow event->position() mapped into the splitter, not mapFromGlobal.
+    split.setSizes({200, 200});
+    app.processEvents();
+    const QList<int> beforeLocal = split.sizes();
+    const QPoint local = h->rect().center();
+    const QPointF globalStuck = h->mapToGlobal(local);
+    {
+      QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(local), globalStuck,
+                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(h, &press);
+    }
+    {
+      const QPointF localMoved = QPointF(local) + QPointF(0, 40);
+      QMouseEvent move(QEvent::MouseMove, localMoved, localMoved, globalStuck, Qt::NoButton,
+                       Qt::LeftButton, Qt::NoModifier);
+      QApplication::sendEvent(h, &move);
+    }
+    {
+      QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local), QPointF(local), globalStuck,
+                          Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent(h, &release);
+    }
+    app.processEvents();
+    const QList<int> afterLocal = split.sizes();
+    expect(afterLocal.size() >= 2 &&
+               (afterLocal[0] != beforeLocal[0] || afterLocal[1] != beforeLocal[1]),
+           "drag with stuck globalPosition changes sizes");
   }
 
   if (g_fails) {

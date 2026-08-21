@@ -39,6 +39,7 @@ signals:
 private:
   void syncVisible();
   void ensureCamera();
+  void ensureScreenPlayer();
   void setPlaceholder(const QString &title, const QString &subtitle);
   void tickLiveCapture();
   void loadGrimResult();

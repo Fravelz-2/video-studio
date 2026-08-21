@@ -58,16 +58,10 @@ CapturePreviewFrame::CapturePreviewFrame(CapturePreviewRole role, QWidget *paren
     m_live->hide();
     lay->addWidget(m_live, 1);
 
-    m_player = new MpvWidget(this);
-    m_player->setObjectName(QStringLiteral("PreviewWell"));
-    m_player->setMinimumSize(16, 16);
-    m_player->hide();
-    lay->addWidget(m_player, 1);
-
     m_liveTempPath = QDir::temp().filePath(
-        QStringLiteral("video-studio-screen-%1.png").arg(quintptr(this), 0, 16));
+        QStringLiteral("video-studio-screen-%1.jpg").arg(quintptr(this), 0, 16));
     m_liveTimer = new QTimer(this);
-    m_liveTimer->setInterval(500);
+    m_liveTimer->setInterval(screenLivePreviewIntervalMs());
     connect(m_liveTimer, &QTimer::timeout, this, &CapturePreviewFrame::tickLiveCapture);
     m_grim = new QProcess(this);
     connect(m_grim, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
@@ -180,7 +174,7 @@ void CapturePreviewFrame::applyLivePixmap(const QPixmap &px) {
     return;
   m_hasLiveFrame = true;
   const QSize area = m_live->size().expandedTo(QSize(8, 8));
-  m_live->setPixmap(px.scaled(area, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+  m_live->setPixmap(px.scaled(area, Qt::KeepAspectRatio, Qt::FastTransformation));
   syncVisible();
 }
 
@@ -191,11 +185,23 @@ void CapturePreviewFrame::startScreenPreview(const QString &path) {
   // Miniatura en vivo ya cubre el pozo; no abrir mpv sobre el .ts creciente.
   if (m_hasLiveFrame || !m_liveOutput.isEmpty())
     return;
+  ensureScreenPlayer();
   if (!m_player)
     return;
   m_playerLoaded = true;
   m_player->loadGrowingFile(path);
   syncVisible();
+}
+
+void CapturePreviewFrame::ensureScreenPlayer() {
+  if (m_player || m_role != CapturePreviewRole::Screen)
+    return;
+  m_player = new MpvWidget(this);
+  m_player->setObjectName(QStringLiteral("PreviewWell"));
+  m_player->setMinimumSize(16, 16);
+  m_player->hide();
+  if (auto *lay = qobject_cast<QVBoxLayout *>(layout()))
+    lay->addWidget(m_player, 1);
 }
 
 void CapturePreviewFrame::stopScreenPreview() {
@@ -247,8 +253,12 @@ void CapturePreviewFrame::setCameraEnabled(bool on) {
   m_cameraOn = on;
   if (on) {
     ensureCamera();
-    if (m_camera)
-      m_camera->start();
+    if (m_camera) {
+      QTimer::singleShot(0, this, [this] {
+        if (m_cameraOn && m_camera)
+          m_camera->start();
+      });
+    }
     setPlaceholder(QStringLiteral("Vista de cámara"), QStringLiteral("En vivo"));
   } else {
     if (m_camera)

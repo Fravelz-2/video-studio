@@ -2,6 +2,7 @@
 #include "ui/Theme.h"
 
 #include <QEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPalette>
@@ -83,4 +84,39 @@ void StudioSplitterHandle::enterEvent(QEnterEvent *event) {
 void StudioSplitterHandle::leaveEvent(QEvent *event) {
   QSplitterHandle::leaveEvent(event);
   update();
+}
+
+int StudioSplitterHandle::pick(const QPoint &p) const {
+  return orientation() == Qt::Horizontal ? p.x() : p.y();
+}
+
+void StudioSplitterHandle::mousePressEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton) {
+    m_dragging = true;
+    m_mouseOffset = pick(event->position().toPoint());
+    event->accept();
+    update();
+    return;
+  }
+  QSplitterHandle::mousePressEvent(event);
+}
+
+void StudioSplitterHandle::mouseMoveEvent(QMouseEvent *event) {
+  if (!m_dragging) {
+    QSplitterHandle::mouseMoveEvent(event);
+    return;
+  }
+  const int pos = pick(mapToParent(event->position().toPoint())) - m_mouseOffset;
+  moveSplitter(closestLegalPosition(pos));
+  event->accept();
+}
+
+void StudioSplitterHandle::mouseReleaseEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && m_dragging) {
+    m_dragging = false;
+    event->accept();
+    update();
+    return;
+  }
+  QSplitterHandle::mouseReleaseEvent(event);
 }

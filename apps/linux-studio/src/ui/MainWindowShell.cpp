@@ -407,6 +407,11 @@ void MainWindow::showModule(int index) {
     m_leftStack->setCurrentIndex(page);
   }
   enterStillMode(index == mainwindow_detail::RailFoto);
+  if (m_onCaptureRail) {
+    if (m_preview)
+      m_preview->setPaused(true);
+    stopEmptySequencePlayback();
+  }
   setRailActive(index);
 }
 

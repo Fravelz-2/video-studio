@@ -30,8 +30,30 @@ struct CaptureChoice {
   QString program;
 };
 
+struct CaptureEncodeCaps {
+  bool vaapi = false;
+  QString vaapiDevice;
+};
+
+/// Flags ya conocidos (PATH / sesión / probes caros). `assembleCaptureCaps` descarta
+/// ffmpeg/gst si `wfRecorder` es true para no pagar `ffmpeg -devices` ni gst-inspect.
+struct CaptureProbeInput {
+  bool wfRecorder = false;
+  bool wlScreenrec = false;
+  bool gpuScreenRecorder = false;
+  bool ffmpeg = false;
+  bool ffmpegPipewire = false;
+  bool gstPipewire = false;
+  bool gstTheoraMux = false;
+  bool wayland = false;
+  bool x11 = false;
+};
+
 CaptureChoice chooseCaptureBackend(const CaptureCaps &caps);
-CaptureCaps probeCaptureCaps();
+CaptureCaps assembleCaptureCaps(const CaptureProbeInput &in);
+/// Probe de bins + sesión. Cacheado; `force` ignora la cache.
+CaptureCaps probeCaptureCaps(bool force = false);
+void invalidateCaptureCapsCache();
 QString captureMissingHint();
 QString captureKindLabel(CaptureKind kind);
 /// Extensión del archivo de captura. `.ts` (mpegts) permite vista previa mientras crece.
@@ -48,10 +70,17 @@ int clampCaptureCountdown(int seconds);
 QString capturePrimaryActionText(CaptureUiPhase phase, bool hasSource);
 /// Añade `-o` / `-w` al grabador. `outputName` vacío = compositor o pantalla completa.
 void appendCaptureOutputArgs(CaptureKind kind, QStringList *args, const QString &outputName);
+/// Codec/fps: `-r 30` + VAAPI o libx264 ultrafast. No-op para gpu-screen-recorder / portal.
+void appendCaptureEncodeArgs(CaptureKind kind, const CaptureEncodeCaps &caps, QStringList *args);
+CaptureEncodeCaps detectCaptureEncodeCaps();
+void preferSoftwareCaptureEncode();
+QString captureEncodeLabel(CaptureKind kind, const CaptureEncodeCaps &caps);
 
 /// Miniatura grim/Qt solo mientras se graba; no al abrir el panel ni en cuenta atrás.
 bool captureScreenLivePreviewActive(CaptureUiPhase phase);
 /// Miniatura en vivo (Wayland): `grim` si está en PATH; vacío en X11 (usar QScreen::grabWindow).
 QString screenPreviewProgram();
-/// Args de grim: `-o <salida>` opcional + ruta PNG de salida.
+/// Args de grim: JPEG escalado (`-t jpeg -s 0.25`) + `-o <salida>` opcional + ruta de salida.
 QStringList screenPreviewArgs(const QString &outputName, const QString &pngPath);
+/// Intervalo del timer de miniatura en vivo (ms).
+int screenLivePreviewIntervalMs();

@@ -141,15 +141,131 @@ int main(int argc, char **argv) {
   }
 
   {
-    const QStringList args =
-        screenPreviewArgs(QStringLiteral("eDP-1"), QStringLiteral("/tmp/cap.png"));
-    expect(args == QStringList({QStringLiteral("-o"), QStringLiteral("eDP-1"),
-                                QStringLiteral("/tmp/cap.png")}),
-           "grim args pin output and png path");
-    const QStringList bare = screenPreviewArgs(QString(), QStringLiteral("/tmp/cap.png"));
-    expect(bare == QStringList({QStringLiteral("/tmp/cap.png")}),
-           "grim without output only writes png");
+    QStringList args;
+    appendCaptureOutputArgs(CaptureKind::WfRecorder, &args, QStringLiteral("DP-1"));
+    CaptureEncodeCaps sw;
+    appendCaptureEncodeArgs(CaptureKind::WfRecorder, sw, &args);
+    args << QStringLiteral("-f") << QStringLiteral("out.ts");
+    expect(args == QStringList({QStringLiteral("-o"), QStringLiteral("DP-1"), QStringLiteral("-r"),
+                                QStringLiteral("30"), QStringLiteral("-c"), QStringLiteral("libx264"),
+                                QStringLiteral("-p"), QStringLiteral("preset=ultrafast"),
+                                QStringLiteral("-f"), QStringLiteral("out.ts")}),
+           "wf-recorder software encode after -o and before -f");
+    expect(captureEncodeLabel(CaptureKind::WfRecorder, sw) == QStringLiteral("libx264"),
+           "software encode label is libx264");
   }
+  {
+    QStringList args;
+    appendCaptureOutputArgs(CaptureKind::WfRecorder, &args, QStringLiteral("DP-1"));
+    CaptureEncodeCaps va;
+    va.vaapi = true;
+    va.vaapiDevice = QStringLiteral("/dev/dri/renderD128");
+    appendCaptureEncodeArgs(CaptureKind::WfRecorder, va, &args);
+    expect(args == QStringList({QStringLiteral("-o"), QStringLiteral("DP-1"), QStringLiteral("-r"),
+                                QStringLiteral("30"), QStringLiteral("-c"), QStringLiteral("h264_vaapi"),
+                                QStringLiteral("-d"), QStringLiteral("/dev/dri/renderD128")}),
+           "wf-recorder VAAPI uses -c h264_vaapi -d device");
+    expect(captureEncodeLabel(CaptureKind::WfRecorder, va) == QStringLiteral("h264_vaapi"),
+           "VAAPI encode label is h264_vaapi");
+  }
+  {
+    QStringList args;
+    CaptureEncodeCaps sw;
+    appendCaptureEncodeArgs(CaptureKind::PipeWireFfmpeg, sw, &args);
+    expect(args == QStringList({QStringLiteral("-r"), QStringLiteral("30"), QStringLiteral("-c:v"),
+                                QStringLiteral("libx264"), QStringLiteral("-preset"),
+                                QStringLiteral("ultrafast")}),
+           "ffmpeg pipewire software is libx264 ultrafast at 30 fps");
+  }
+  {
+    QStringList args;
+    CaptureEncodeCaps va;
+    va.vaapi = true;
+    va.vaapiDevice = QStringLiteral("/dev/dri/renderD128");
+    appendCaptureEncodeArgs(CaptureKind::PipeWireFfmpeg, va, &args);
+    expect(args == QStringList({QStringLiteral("-r"), QStringLiteral("30"),
+                                QStringLiteral("-vaapi_device"), QStringLiteral("/dev/dri/renderD128"),
+                                QStringLiteral("-vf"), QStringLiteral("format=nv12,hwupload"),
+                                QStringLiteral("-c:v"), QStringLiteral("h264_vaapi")}),
+           "ffmpeg pipewire VAAPI uploads nv12");
+  }
+  {
+    QStringList args;
+    CaptureEncodeCaps sw;
+    appendCaptureEncodeArgs(CaptureKind::X11Ffmpeg, sw, &args);
+    expect(args.contains(QStringLiteral("yuv420p")), "x11 software keeps yuv420p");
+    expect(args.contains(QStringLiteral("-r")), "x11 encode pins 30 fps");
+  }
+  {
+    QStringList args{QStringLiteral("-y")};
+    CaptureEncodeCaps va;
+    va.vaapi = true;
+    va.vaapiDevice = QStringLiteral("/dev/dri/renderD128");
+    appendCaptureEncodeArgs(CaptureKind::GpuScreenRecorder, va, &args);
+    expect(args == QStringList({QStringLiteral("-y")}),
+           "gpu-screen-recorder encode args stay empty");
+  }
+  {
+    preferSoftwareCaptureEncode();
+    const CaptureEncodeCaps forced = detectCaptureEncodeCaps();
+    expect(!forced.vaapi, "prefer software disables VAAPI for later recordings");
+    expect(captureEncodeLabel(CaptureKind::WfRecorder, forced) == QStringLiteral("libx264"),
+           "forced software label is libx264");
+  }
+  {
+    const QStringList args =
+        screenPreviewArgs(QStringLiteral("eDP-1"), QStringLiteral("/tmp/cap.jpg"));
+    expect(args == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"),
+                                QStringLiteral("-s"), QStringLiteral("0.25"),
+                                QStringLiteral("-o"), QStringLiteral("eDP-1"),
+                                QStringLiteral("/tmp/cap.jpg")}),
+           "grim args scale jpeg and pin output");
+    const QStringList bare = screenPreviewArgs(QString(), QStringLiteral("/tmp/cap.jpg"));
+    expect(bare == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"),
+                                QStringLiteral("-s"), QStringLiteral("0.25"),
+                                QStringLiteral("/tmp/cap.jpg")}),
+           "grim without output still scales jpeg");
+    expect(screenLivePreviewIntervalMs() == 1000, "live thumb ticks at 1 Hz");
+  }
+  {
+    CaptureProbeInput wfSkip;
+    wfSkip.wfRecorder = true;
+    wfSkip.ffmpeg = true;
+    wfSkip.ffmpegPipewire = true;
+    wfSkip.gstPipewire = true;
+    wfSkip.gstTheoraMux = true;
+    wfSkip.wayland = true;
+    const CaptureCaps assembled = assembleCaptureCaps(wfSkip);
+    expect(assembled.wfRecorder, "wf-recorder probe keeps wfRecorder");
+    expect(assembled.wayland, "wf-recorder probe keeps session wayland");
+    expect(!assembled.x11, "wf-recorder probe does not set x11 on wayland");
+    expect(!assembled.ffmpeg, "wf-recorder skips ffmpeg PATH probe");
+    expect(!assembled.ffmpegPipewire, "wf-recorder skips ffmpeg -devices");
+    expect(!assembled.gstPipewire, "wf-recorder skips gst pipewiresrc");
+    expect(!assembled.gstTheoraMux, "wf-recorder skips gst theora/ogg");
+    expectKind(assembled, CaptureKind::WfRecorder, "assembled wf caps still choose wf-recorder");
+  }
+  {
+    CaptureProbeInput noWf;
+    noWf.ffmpeg = true;
+    noWf.ffmpegPipewire = true;
+    noWf.wayland = true;
+    const CaptureCaps assembled = assembleCaptureCaps(noWf);
+    expect(!assembled.wfRecorder, "without wf-recorder flag stays off");
+    expect(assembled.ffmpeg, "without wf-recorder ffmpeg PATH is kept");
+    expect(assembled.ffmpegPipewire, "without wf-recorder pipewire demuxer is kept");
+    expectKind(assembled, CaptureKind::PipeWireFfmpeg, "assembled ffmpeg+pipewire chooses ffmpeg");
+  }
+  {
+    CaptureProbeInput gstOnly;
+    gstOnly.gstPipewire = true;
+    gstOnly.gstTheoraMux = true;
+    gstOnly.wayland = true;
+    const CaptureCaps assembled = assembleCaptureCaps(gstOnly);
+    expect(assembled.gstPipewire && assembled.gstTheoraMux, "gst flags kept when wf is absent");
+    expectKind(assembled, CaptureKind::PortalGst, "assembled gst caps choose portal");
+  }
+
   {
     const QString prog = screenPreviewProgram();
     const bool wayland = qEnvironmentVariable("XDG_SESSION_TYPE").toLower() == QLatin1String("wayland") ||
