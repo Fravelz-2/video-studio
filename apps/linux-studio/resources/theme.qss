@@ -249,10 +249,21 @@ QScrollBar::handle:horizontal {
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
-QSplitter::handle { background: transparent; }
-QSplitter::handle:hover { background: {{border}}; }
-QSplitter::handle:horizontal { width: {{regionGap}}px; }
-QSplitter::handle:vertical { height: {{regionGap}}px; }
+/* Opaque fill: `transparent` makes Wayland skip hit-testing the sash. */
+QSplitterHandle, QSplitter::handle {
+  background-color: {{bg}};
+}
+QSplitterHandle:hover, QSplitter::handle:hover {
+  background-color: {{border}};
+}
+QSplitter::handle:horizontal {
+  width: {{regionGap}}px;
+  min-width: {{regionGap}}px;
+}
+QSplitter::handle:vertical {
+  height: {{regionGap}}px;
+  min-height: {{regionGap}}px;
+}
 
 QToolTip {
   background: {{elevated}};
@@ -386,10 +397,63 @@ QWidget#CapturePreviewFrame {
   border: 1px solid {{border}};
   border-radius: 8px;
 }
+QFrame#CaptureCard {
+  background: {{elevated}};
+  border: 1px solid {{border}};
+  border-radius: 12px;
+}
+QLabel#CaptureCardTitle {
+  color: {{fg}};
+  font-weight: 600;
+}
+QLabel#CaptureIdleTitle {
+  color: {{muted}};
+  font-weight: 600;
+}
+QLabel#CaptureCountdown {
+  color: {{fg}};
+  font-size: 56px;
+  font-weight: 700;
+}
+QPushButton#CaptureChip {
+  background: transparent;
+  color: {{fg}};
+  border: 1px solid {{border}};
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-height: 18px;
+  font-weight: 500;
+}
+QPushButton#CaptureChip:checked {
+  color: {{accent}};
+  border-color: {{accent}};
+  background: {{accentSoft}};
+}
+QPushButton#CaptureGhost {
+  background: {{panel}};
+  color: {{fg}};
+  border: 1px solid {{border}};
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-height: 16px;
+}
+QPushButton#DangerButton {
+  background-color: {{danger}};
+  color: #14080a;
+  border: none;
+  font-weight: 600;
+}
+QPushButton#DangerButton:hover { background-color: #ff8a90; }
 QVideoWidget#CaptureCamOverlay {
   background: #000;
-  border: 2px solid {{accent}};
-  border-radius: 6px;
+  border: none;
+  border-radius: 8px;
+}
+QLabel#CapturePaneLabel {
+  color: {{fg}};
+  background: {{panel}};
+  padding: 2px 8px;
+  border-radius: 4px;
 }
 QPushButton#LinkButton {
   background: transparent;

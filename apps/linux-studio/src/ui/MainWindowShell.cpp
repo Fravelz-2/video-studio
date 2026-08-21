@@ -15,6 +15,10 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
+#include "ui/StillPanel.h"
+#include "ui/StillWorkspace.h"
+#include "ui/StillCanvas.h"
+#include "ui/StillTypes.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -82,6 +86,8 @@
 #include <QPixmap>
 #include <QSvgWidget>
 #include <QtGlobal>
+#include <QImage>
+#include <algorithm>
 #include <thread>
 
 QWidget *MainWindow::wrapRegion(QWidget *inner) {
@@ -122,6 +128,32 @@ void MainWindow::buildMenus() {
   m_actRedo = edit->addAction(QStringLiteral("Rehacer"));
   m_actRedo->setShortcut(QKeySequence::Redo);
   connect(m_actRedo, &QAction::triggered, this, &MainWindow::onRedo);
+  edit->addSeparator();
+  auto *actCopy = edit->addAction(QStringLiteral("Copiar"));
+  actCopy->setShortcut(QKeySequence::Copy);
+  connect(actCopy, &QAction::triggered, this, [this] {
+    if (m_timeline)
+      m_timeline->copySelected();
+  });
+  auto *actPaste = edit->addAction(QStringLiteral("Pegar en el cabezal"));
+  actPaste->setShortcut(QKeySequence::Paste);
+  connect(actPaste, &QAction::triggered, this, [this] {
+    if (!m_timeline)
+      return;
+    if (m_timeline->pasteAtPlayhead()) {
+      m_dirty = true;
+      m_savedOnce = false;
+    }
+  });
+  auto *actDup = edit->addAction(QStringLiteral("Duplicar"));
+  actDup->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+  connect(actDup, &QAction::triggered, this, [this] {
+    if (!m_timeline)
+      return;
+    m_timeline->duplicateSelected();
+    m_dirty = true;
+    m_savedOnce = false;
+  });
   edit->addSeparator();
   auto *actPlay = edit->addAction(QStringLiteral("Reproducir / Pausa"));
   actPlay->setShortcut(Qt::Key_Space);
@@ -204,6 +236,8 @@ void MainWindow::buildMenus() {
       ->setShortcut(Qt::Key_5);
   view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(mainwindow_detail::RailAuto); })
       ->setShortcut(Qt::Key_6);
+  view->addAction(QStringLiteral("Foto"), this, [this] { showModule(mainwindow_detail::RailFoto); })
+      ->setShortcut(Qt::Key_7);
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
   m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
@@ -275,12 +309,15 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("V / B / Esc"), QStringLiteral("Seleccionar / cuchilla / volver"),
       QStringLiteral("S"), QStringLiteral("Cortar en el cabezal"),
       QStringLiteral("Supr"), QStringLiteral("Borrar con ripple (acerca clips siguientes)"),
+      QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copiar / pegar en el cabezal"),
+      QStringLiteral("Ctrl+D"), QStringLiteral("Duplicar selección"),
+      QStringLiteral("Ctrl+clic / Mayús+clic"), QStringLiteral("Añadir a selección / rango en pista"),
       QStringLiteral("M"), QStringLiteral("Añadir marcador"),
       QStringLiteral("I / O"), QStringLiteral("Entrada / salida de zona de trabajo"),
       QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
       QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
       QStringLiteral("Menú clip"), QStringLiteral("Vincular / desvincular A/V"),
-      QStringLiteral("1–6"), QStringLiteral("Medios / Fondo / Textos / Efectos / Grabar / Auto"),
+      QStringLiteral("1–7"), QStringLiteral("Medios / Fondo / Textos / Efectos / Grabar / Auto / Foto"),
       QStringLiteral("Ctrl+N / Ctrl+Mayús+O"), QStringLiteral("Proyecto nuevo / abrir"),
       QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
       QStringLiteral("F11"), QStringLiteral("Pantalla completa"),
@@ -365,10 +402,11 @@ void MainWindow::showModule(int index) {
     m_mediaLibrary->switchToProjectTab();
   if (m_leftStack) {
     int page = mainwindow_detail::RailMedios;
-    if (index >= mainwindow_detail::RailMedios && index <= mainwindow_detail::RailAuto)
+    if (index >= mainwindow_detail::RailMedios && index <= mainwindow_detail::RailFoto)
       page = index;
     m_leftStack->setCurrentIndex(page);
   }
+  enterStillMode(index == mainwindow_detail::RailFoto);
   setRailActive(index);
 }
 
@@ -559,5 +597,218 @@ void MainWindow::persistSplitters() {
     settings.setValue(QStringLiteral("ui/center"), m_centerSplit->saveState());
   if (m_verticalSplit)
     settings.setValue(QStringLiteral("ui/vertical"), m_verticalSplit->saveState());
+}
+
+void MainWindow::enterStillMode(bool on) {
+  if (m_onStillRail == on && m_centerModeStack &&
+      m_centerModeStack->currentIndex() == (on ? 1 : 0))
+    return;
+  m_onStillRail = on;
+  if (m_centerModeStack)
+    m_centerModeStack->setCurrentIndex(on ? 1 : 0);
+  if (m_timelinePanel) {
+    if (on)
+      m_timelinePanel->hide();
+    else if (m_actTimeline)
+      m_timelinePanel->setVisible(m_actTimeline->isChecked());
+  }
+  if (m_rightPanel) {
+    if (on)
+      m_rightPanel->hide();
+    else if (m_actInspectorPanel)
+      m_rightPanel->setVisible(m_actInspectorPanel->isChecked());
+  }
+  if (on) {
+    if (m_preview)
+      m_preview->setPaused(true);
+    stopEmptySequencePlayback();
+    refreshStillAssets();
+  }
+}
+
+void MainWindow::refreshStillAssets() {
+  if (!m_stillPanel)
+    return;
+  QVector<QPair<QString, QString>> rows;
+  const QJsonArray arr =
+      QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array();
+  for (const QJsonValue &v : arr) {
+    const QJsonObject o = v.toObject();
+    const QString id = o.value(QStringLiteral("id")).toString();
+    if (id.isEmpty())
+      continue;
+    const QString name = o.value(QStringLiteral("original_name")).toString(id);
+    rows.push_back({id, name});
+  }
+  m_stillPanel->setAssets(rows);
+  const QString sel = m_stillPanel->selectedAsset();
+  if (!sel.isEmpty()) {
+    const double dur = EngineBridge::assetDuration(sel);
+    if (m_stillWorkspace)
+      m_stillWorkspace->setScrubRange(dur > 0 ? dur : 60.0);
+    m_stillPanel->setTime(m_stillPanel->timeSec(), dur > 0 ? dur : 60.0);
+  }
+}
+
+void MainWindow::stillGrabAt(double atSec) {
+  if (!m_stillPanel || !m_stillWorkspace)
+    return;
+  const QString assetId = m_stillPanel->selectedAsset();
+  if (assetId.isEmpty()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Elige una fuente en Foto"));
+    return;
+  }
+  if (m_stillWorkspace)
+    m_stillWorkspace->setScrubTime(atSec);
+  m_stillPanel->setTime(atSec, -1.0);
+  const QString path = EngineBridge::extractFrame(assetId, atSec);
+  if (path.isEmpty()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(EngineBridge::lastError());
+    return;
+  }
+  QImage img(path);
+  if (img.isNull()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No se pudo cargar el fotograma"));
+    return;
+  }
+  m_stillWorkspace->canvas()->setBaseImage(img);
+  m_stillWorkspace->setExportEnabled(true);
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Fotograma capturado a %1 s").arg(atSec, 0, 'f', 2));
+}
+
+void MainWindow::stillAddOverlay(const QString &kind) {
+  if (!m_stillWorkspace)
+    return;
+  StillCanvas *c = m_stillWorkspace->canvas();
+  if (c->baseImage().isNull()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Captura un fotograma primero"));
+    return;
+  }
+  auto overlays = c->overlays();
+  vs::StillOverlay o;
+  o.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+  o.kind = kind;
+  if (kind == QLatin1String("text")) {
+    o.text = QStringLiteral("Texto");
+    o.rect = QRectF(0.2, 0.35, 0.6, 0.15);
+    o.fill = QStringLiteral("#ffffff");
+  } else if (kind.startsWith(QLatin1String("mask_"))) {
+    o.rect = QRectF(0.15, 0.1, 0.7, 0.8);
+    o.fill = QStringLiteral("#ffffff");
+    o.opacity = 1.0;
+  } else {
+    o.rect = QRectF(0.25, 0.25, 0.5, 0.4);
+    o.fill = QStringLiteral("#a78bfa");
+    o.opacity = 0.45;
+  }
+  overlays.push_back(o);
+  c->setOverlays(overlays);
+  c->setSelectedOverlay(o.id);
+  if (m_stillPanel)
+    m_stillPanel->setOverlayEditor(o, true);
+}
+
+void MainWindow::stillRemoveOverlay() {
+  if (!m_stillWorkspace)
+    return;
+  StillCanvas *c = m_stillWorkspace->canvas();
+  const QString id = c->selectedOverlay();
+  if (id.isEmpty())
+    return;
+  auto overlays = c->overlays();
+  overlays.erase(std::remove_if(overlays.begin(), overlays.end(),
+                                 [&](const vs::StillOverlay &o) { return o.id == id; }),
+                 overlays.end());
+  c->setOverlays(overlays);
+  c->setSelectedOverlay({});
+  if (m_stillPanel)
+    m_stillPanel->setOverlayEditor({}, false);
+}
+
+void MainWindow::stillApplyOverlayProps() {
+  if (!m_stillPanel || !m_stillWorkspace)
+    return;
+  StillCanvas *c = m_stillWorkspace->canvas();
+  const QString id = c->selectedOverlay();
+  if (id.isEmpty())
+    return;
+  const vs::StillOverlay edited = m_stillPanel->overlayFromEditor();
+  auto overlays = c->overlays();
+  for (vs::StillOverlay &o : overlays) {
+    if (o.id != id)
+      continue;
+    if (o.kind == QLatin1String("text")) {
+      o.text = edited.text;
+      o.style = edited.style;
+    }
+    o.fill = edited.fill;
+    o.opacity = edited.opacity;
+    break;
+  }
+  c->setOverlays(overlays);
+}
+
+void MainWindow::stillAddToMedia() {
+  if (!m_stillWorkspace)
+    return;
+  const QImage baked = m_stillWorkspace->canvas()->bake();
+  if (baked.isNull()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Nada que exportar"));
+    return;
+  }
+  const QString dir = QDir(EngineBridge::dataRoot()).filePath(QStringLiteral("tmp"));
+  QDir().mkpath(dir);
+  const QString out =
+      QDir(dir).filePath(QStringLiteral("still-%1.png")
+                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)));
+  if (!baked.save(out, "PNG")) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No se pudo guardar el PNG"));
+    return;
+  }
+  const QString result = EngineBridge::importFile(out, true);
+  if (result.isEmpty()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(EngineBridge::lastError());
+    return;
+  }
+  refreshAssets();
+  refreshStillAssets();
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Imagen añadida a Medios"));
+}
+
+void MainWindow::stillDownload() {
+  if (!m_stillWorkspace)
+    return;
+  const QImage baked = m_stillWorkspace->canvas()->bake();
+  if (baked.isNull()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Nada que descargar"));
+    return;
+  }
+  const QString path = QFileDialog::getSaveFileName(
+      this, QStringLiteral("Descargar imagen"),
+      QDir::home().filePath(QStringLiteral("miniatura.png")),
+      QStringLiteral("PNG (*.png);;JPEG (*.jpg *.jpeg)"));
+  if (path.isEmpty())
+    return;
+  const char *fmt = path.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) ||
+                            path.endsWith(QLatin1String(".jpeg"), Qt::CaseInsensitive)
+                        ? "JPEG"
+                        : "PNG";
+  if (!baked.save(path, fmt)) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No se pudo guardar"));
+    return;
+  }
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Guardado: %1").arg(QFileInfo(path).fileName()));
 }
 

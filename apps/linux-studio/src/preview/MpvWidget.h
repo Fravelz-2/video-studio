@@ -46,6 +46,7 @@ protected:
 private slots:
   void handleMpvEvents();
   void tickLiveFollow();
+  void reloadLiveFile();
 
 private:
   static void onMpvEvents(void *ctx);
@@ -59,6 +60,10 @@ private:
   bool m_paused = true;
   bool m_pauseOnLoad = true;
   bool m_liveFollow = false;
+  bool m_liveReloadQueued = false;
   class QTimer *m_liveTimer = nullptr;
+  QString m_livePath;
   QString m_error;
+  QString m_lastVf;
+  bool m_lastVfValid = false;
 };

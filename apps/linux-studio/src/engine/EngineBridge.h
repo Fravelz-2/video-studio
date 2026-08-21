@@ -17,6 +17,10 @@ public:
   static QString listAssetsJson();
   static QString scrubPath(const QString &assetId);
   static QString generateAssetThumb(const QString &assetId);
+  /// Frame grab at `atSec`; empty `outPath` → engine tmp. Returns output path or empty.
+  static QString extractFrame(const QString &assetId, double atSec,
+                              const QString &outPath = {});
+  static double assetDuration(const QString &assetId);
   static bool deleteAsset(const QString &assetId);
   static int proxyPendingCount();
   static QString proxyPendingJson();

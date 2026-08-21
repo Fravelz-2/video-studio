@@ -22,8 +22,9 @@ public:
   void setTarget(const QString &id, const QString &kind, const QString &text = {},
                  const QRectF &rect = {}, const QString &fill = {});
   void setTimelineClip(const QString &id, bool linkedAv, double start = 0, double sourceIn = 0,
-                       double duration = 0, double speed = 1.0,
-                       const ClipMask &mask = {}, const ClipSpherical &sph = {});
+                       double duration = 0, double speed = 1.0, double volume = 1.0,
+                       double fadeIn = 0.0, double fadeOut = 0.0, const ClipMask &mask = {},
+                       const ClipSpherical &sph = {});
   void setLook(double brightness, double contrast, double saturation,
                double temperature = 0.0, double tint = 0.0, const QString &preset = {});
   void setContextTitle(const QString &title, const QString &subtitle);
@@ -37,6 +38,7 @@ signals:
   void unlinkRequested();
   void linkRequested();
   void clipSpeedChanged(double speed);
+  void clipAudioChanged(double volume, double fadeIn, double fadeOut);
   void maskChanged(const ClipMask &mask);
   void sphericalChanged(const ClipSpherical &sph);
 
@@ -63,6 +65,9 @@ private:
   QLabel *m_clipMeta = nullptr;
   QLabel *m_clipLink = nullptr;
   QComboBox *m_clipSpeed = nullptr;
+  QDoubleSpinBox *m_clipVolume = nullptr;
+  QDoubleSpinBox *m_clipFadeIn = nullptr;
+  QDoubleSpinBox *m_clipFadeOut = nullptr;
   QPushButton *m_unlinkBtn = nullptr;
   QPushButton *m_linkBtn = nullptr;
   QComboBox *m_lookPreset = nullptr;
@@ -82,6 +87,7 @@ private:
   bool m_blockLook = false;
   bool m_blockXf = false;
   bool m_blockSpeed = false;
+  bool m_blockAudio = false;
   bool m_blockMask = false;
   bool m_blockSph = false;
 };

@@ -1,12 +1,14 @@
 #pragma once
 
 #include <QApplication>
+#include <QAbstractButton>
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QHash>
 #include <QProxyStyle>
 #include <QPushButton>
+#include <QSplitterHandle>
 #include <QString>
 #include <QTabBar>
 #include <QTabWidget>
@@ -109,9 +111,14 @@ public:
     QProxyStyle::polish(widget);
     if (!widget)
       return;
+    if (auto *handle = qobject_cast<QSplitterHandle *>(widget)) {
+      handle->setCursor(handle->orientation() == Qt::Horizontal ? Qt::SplitHCursor
+                                                               : Qt::SplitVCursor);
+      return;
+    }
     const bool clickable = qobject_cast<QPushButton *>(widget) || qobject_cast<QToolButton *>(widget) ||
-                           qobject_cast<QCheckBox *>(widget) || qobject_cast<QComboBox *>(widget) ||
-                           qobject_cast<QTabBar *>(widget);
+                           qobject_cast<QCheckBox *>(widget) || qobject_cast<QAbstractButton *>(widget) ||
+                           qobject_cast<QComboBox *>(widget) || qobject_cast<QTabBar *>(widget);
     if (!clickable)
       return;
     widget->setCursor(widget->isEnabled() ? Qt::PointingHandCursor : Qt::ForbiddenCursor);

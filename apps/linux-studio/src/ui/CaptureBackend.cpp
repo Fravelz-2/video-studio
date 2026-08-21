@@ -3,6 +3,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QtGlobal>
 
 CaptureChoice chooseCaptureBackend(const CaptureCaps &caps) {
   CaptureChoice out;
@@ -97,6 +98,91 @@ QString captureMissingHint() {
       "En Sway/Hyprland instala wf-recorder:\n"
       "  pacman -S wf-recorder\n\n"
       "También sirve gpu-screen-recorder o un ffmpeg compilado con PipeWire.");
+}
+
+QString captureOutputExtension(CaptureKind kind) {
+  switch (kind) {
+  case CaptureKind::PortalGst:
+    return QStringLiteral(".ogv");
+  case CaptureKind::GpuScreenRecorder:
+    return QStringLiteral(".mp4");
+  case CaptureKind::None:
+    return QString();
+  default:
+    return QStringLiteral(".ts");
+  }
+}
+
+QString captureFfmpegMuxer(CaptureKind kind) {
+  switch (kind) {
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+    return QStringLiteral("mpegts");
+  default:
+    return QString();
+  }
+}
+
+bool captureFileReadyForPreview(qint64 bytes) { return bytes >= 24576; }
+
+int clampCaptureCountdown(int seconds) { return qBound(0, seconds, 60); }
+
+bool captureScreenLivePreviewActive(CaptureUiPhase phase) {
+  return phase == CaptureUiPhase::Recording;
+}
+
+QString capturePrimaryActionText(CaptureUiPhase phase, bool hasSource) {
+  switch (phase) {
+  case CaptureUiPhase::Counting:
+    return QStringLiteral("Cancelar");
+  case CaptureUiPhase::Recording:
+    return QStringLiteral("Detener");
+  case CaptureUiPhase::Idle:
+    break;
+  }
+  return hasSource ? QStringLiteral("Grabar pantalla")
+                   : QStringLiteral("Elige una pantalla para grabar");
+}
+
+void appendCaptureOutputArgs(CaptureKind kind, QStringList *args, const QString &outputName) {
+  if (!args)
+    return;
+  switch (kind) {
+  case CaptureKind::WfRecorder:
+  case CaptureKind::WlScreenrec:
+    if (!outputName.isEmpty()) {
+      args->append(QStringLiteral("-o"));
+      args->append(outputName);
+    }
+    return;
+  case CaptureKind::GpuScreenRecorder:
+    args->append(QStringLiteral("-w"));
+    args->append(outputName.isEmpty() ? QStringLiteral("screen") : outputName);
+    return;
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+  case CaptureKind::PortalGst:
+  case CaptureKind::None:
+    return;
+  }
+}
+
+QString screenPreviewProgram() {
+  const QString session = qEnvironmentVariable("XDG_SESSION_TYPE").toLower();
+  const bool wayland =
+      session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
+  if (!wayland)
+    return {};
+  return hasBin(QStringLiteral("grim")) ? QStringLiteral("grim") : QString();
+}
+
+QStringList screenPreviewArgs(const QString &outputName, const QString &pngPath) {
+  QStringList args;
+  if (!outputName.isEmpty()) {
+    args << QStringLiteral("-o") << outputName;
+  }
+  args << pngPath;
+  return args;
 }
 
 QString captureKindLabel(CaptureKind kind) {

@@ -553,6 +553,44 @@ impl Engine {
         self.generate_asset_thumb(asset_id, Path::new(&master))
     }
 
+    /// Single frame at `at_sec` for Still Studio. Writes PNG under tmp/ if `out` is None.
+    pub fn extract_frame_at(
+        &self,
+        asset_id: &str,
+        at_sec: f64,
+        out: Option<&Path>,
+    ) -> Result<PathBuf, EngineError> {
+        let input = self.scrub_path(asset_id)?;
+        if !input.is_file() {
+            return Err(EngineError::Msg("asset media not found".into()));
+        }
+        let dest = match out {
+            Some(p) => p.to_path_buf(),
+            None => {
+                let dir = self.data_root.join("tmp");
+                let _ = std::fs::create_dir_all(&dir);
+                dir.join(format!(
+                    "still-frame-{}-{:.3}.jpg",
+                    asset_id.chars().take(8).collect::<String>(),
+                    at_sec.max(0.0)
+                ))
+            }
+        };
+        if let Some(parent) = dest.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        clips::extract_thumbnail(&input, at_sec.max(0.0), &dest)?;
+        if !dest.is_file() {
+            return Err(EngineError::Msg("extract frame produced no file".into()));
+        }
+        Ok(dest)
+    }
+
+    pub fn asset_duration_sec(&self, asset_id: &str) -> Result<f64, EngineError> {
+        let input = self.scrub_path(asset_id)?;
+        steps::duration_sec(&input)
+    }
+
     pub fn thumb_path(&self, asset_id: &str) -> Option<PathBuf> {
         let p = self
             .data_root
@@ -807,15 +845,36 @@ impl Engine {
                         .filter(|s| s.is_finite() && *s > 0.01)
                         .unwrap_or(1.0)
                         .clamp(0.25, 4.0);
+                    let volume = c
+                        .get("volume")
+                        .and_then(|s| s.as_f64())
+                        .filter(|s| s.is_finite())
+                        .unwrap_or(1.0)
+                        .clamp(0.0, 1.5);
+                    let fade_in = c
+                        .get("fadeIn")
+                        .and_then(|s| s.as_f64())
+                        .filter(|s| s.is_finite())
+                        .unwrap_or(0.0)
+                        .max(0.0);
+                    let fade_out = c
+                        .get("fadeOut")
+                        .and_then(|s| s.as_f64())
+                        .filter(|s| s.is_finite())
+                        .unwrap_or(0.0)
+                        .max(0.0);
                     let source_end = source_in + dur * speed;
                     let seg = work.join(format!("s{i}.mp4"));
-                    clips::export_clip_with_speed(
+                    clips::export_clip_with_speed_audio(
                         &path,
                         *source_in,
                         source_end,
                         &seg,
                         Some(clip_vf.as_str()),
                         speed,
+                        volume,
+                        fade_in,
+                        fade_out,
                     )?;
                     if !files.is_empty() {
                         transition_after.push(pending_transition.take());
@@ -1014,7 +1073,7 @@ impl Engine {
             overlaid
         };
 
-        let mut audio_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
+        let mut audio_extras: Vec<(PathBuf, f64, f64, f64, f64)> = Vec::new();
         let mut audio_clips: Vec<&serde_json::Value> = clips_v
             .iter()
             .filter(|c| {
@@ -1072,7 +1131,13 @@ impl Engine {
                 .or_else(|| c.get("in"))
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
-            audio_extras.push((path, timeline_start, clip_start, dur));
+            let clip_vol = c
+                .get("volume")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.5);
+            audio_extras.push((path, timeline_start, clip_start, dur, clip_vol));
             let _ = i;
         }
 

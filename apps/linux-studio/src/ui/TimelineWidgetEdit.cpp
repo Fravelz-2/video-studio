@@ -1,9 +1,267 @@
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineMediaCache.h"
 
+#include <QHash>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+
+void TimelineWidget::emitSelectionChanged() {
+  emit selectedClipChanged(m_selectedId);
+  update();
+}
+
+bool TimelineWidget::isClipSelected(const QString &id) const {
+  return !id.isEmpty() && (id == m_selectedId || m_selectedIds.contains(id));
+}
+
+QStringList TimelineWidget::selectedClipIds() const {
+  QStringList out;
+  for (const QString &id : m_selectedIds)
+    out.append(id);
+  if (!m_selectedId.isEmpty() && !out.contains(m_selectedId))
+    out.prepend(m_selectedId);
+  return out;
+}
+
+void TimelineWidget::clearSelection() {
+  m_selectedIds.clear();
+  m_selectedId.clear();
+  emitSelectionChanged();
+}
+
+void TimelineWidget::setSelectedClipIds(const QStringList &ids, const QString &primary) {
+  m_selectedIds.clear();
+  for (const QString &id : ids) {
+    if (!id.isEmpty())
+      m_selectedIds.insert(id);
+  }
+  if (!primary.isEmpty() && m_selectedIds.contains(primary))
+    m_selectedId = primary;
+  else if (!m_selectedIds.isEmpty())
+    m_selectedId = *m_selectedIds.constBegin();
+  else
+    m_selectedId.clear();
+  emitSelectionChanged();
+}
+
+void TimelineWidget::selectClip(const QString &id, Qt::KeyboardModifiers mods) {
+  if (id.isEmpty()) {
+    clearSelection();
+    return;
+  }
+  if (mods & Qt::ControlModifier) {
+    if (m_selectedIds.contains(id)) {
+      m_selectedIds.remove(id);
+      if (m_selectedId == id)
+        m_selectedId = m_selectedIds.isEmpty() ? QString() : *m_selectedIds.constBegin();
+    } else {
+      m_selectedIds.insert(id);
+      m_selectedId = id;
+    }
+    emitSelectionChanged();
+    return;
+  }
+  if (mods & Qt::ShiftModifier) {
+    const TimelineClip *anchor = nullptr;
+    const TimelineClip *hit = nullptr;
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == m_selectedId)
+        anchor = &c;
+      if (c.id == id)
+        hit = &c;
+    }
+    if (!hit) {
+      emitSelectionChanged();
+      return;
+    }
+    if (!anchor)
+      anchor = hit;
+    if (anchor->track == hit->track) {
+      const double t0 = qMin(anchor->start, hit->start);
+      const double t1 = qMax(anchor->start + anchor->duration, hit->start + hit->duration);
+      m_selectedIds.clear();
+      for (const TimelineClip &c : m_clips) {
+        if (c.track != hit->track)
+          continue;
+        if (c.start + c.duration > t0 - 0.001 && c.start < t1 + 0.001)
+          m_selectedIds.insert(c.id);
+      }
+      m_selectedId = id;
+    } else {
+      m_selectedIds.clear();
+      m_selectedIds.insert(id);
+      m_selectedId = id;
+    }
+    emitSelectionChanged();
+    return;
+  }
+  m_selectedIds.clear();
+  m_selectedIds.insert(id);
+  m_selectedId = id;
+  emitSelectionChanged();
+}
+
+QSet<QString> TimelineWidget::expandSelectionWithLinks(const QSet<QString> &ids) const {
+  QSet<QString> out = ids;
+  bool grew = true;
+  while (grew) {
+    grew = false;
+    for (const TimelineClip &c : m_clips) {
+      if (!out.contains(c.id) || c.linkedId.isEmpty() || out.contains(c.linkedId))
+        continue;
+      out.insert(c.linkedId);
+      grew = true;
+    }
+  }
+  return out;
+}
+
+QVector<TimelineClip> TimelineWidget::cloneClipsRemapped(const QVector<TimelineClip> &src,
+                                                        double timeDelta) const {
+  QHash<QString, QString> idMap;
+  for (const TimelineClip &c : src)
+    idMap.insert(c.id, QUuid::createUuid().toString(QUuid::WithoutBraces));
+  QVector<TimelineClip> out;
+  out.reserve(src.size());
+  for (TimelineClip c : src) {
+    const QString oldId = c.id;
+    c.id = idMap.value(oldId);
+    if (!c.linkedId.isEmpty() && idMap.contains(c.linkedId))
+      c.linkedId = idMap.value(c.linkedId);
+    else
+      c.linkedId.clear();
+    c.start = qMax(0.0, c.start + timeDelta);
+    out.push_back(c);
+  }
+  return out;
+}
+
+void TimelineWidget::copySelected() {
+  QSet<QString> ids = m_selectedIds;
+  if (!m_selectedId.isEmpty())
+    ids.insert(m_selectedId);
+  ids = expandSelectionWithLinks(ids);
+  m_clipboard.clear();
+  for (const TimelineClip &c : m_clips) {
+    if (ids.contains(c.id))
+      m_clipboard.push_back(c);
+  }
+}
+
+void TimelineWidget::duplicateSelected() {
+  QSet<QString> ids = m_selectedIds;
+  if (!m_selectedId.isEmpty())
+    ids.insert(m_selectedId);
+  ids = expandSelectionWithLinks(ids);
+  if (ids.isEmpty())
+    return;
+  for (const QString &id : ids) {
+    if (clipOrLinkLocked(id))
+      return;
+  }
+  QVector<TimelineClip> src;
+  for (const TimelineClip &c : m_clips) {
+    if (ids.contains(c.id))
+      src.push_back(c);
+  }
+  if (src.isEmpty())
+    return;
+  pushUndo();
+  QVector<TimelineClip> clones = cloneClipsRemapped(src, 0.1);
+  for (const TimelineClip &c : clones)
+    m_clips.push_back(c);
+  std::stable_sort(clones.begin(), clones.end(), [this](const TimelineClip &a, const TimelineClip &b) {
+    const bool av = isVideoTrack(a.track);
+    const bool bv = isVideoTrack(b.track);
+    if (av != bv)
+      return av;
+    return a.start < b.start;
+  });
+  QSet<QString> resolved;
+  QSet<QString> newIds;
+  QString newPrimary;
+  for (const TimelineClip &proto : clones) {
+    newIds.insert(proto.id);
+    if (newPrimary.isEmpty())
+      newPrimary = proto.id;
+    if (resolved.contains(proto.id))
+      continue;
+    double prefStart = proto.start;
+    int prefTrack = proto.track;
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == proto.id) {
+        prefStart = c.start;
+        prefTrack = c.track;
+        break;
+      }
+    }
+    applyLaneResolve(proto.id, prefTrack, prefStart);
+    resolved.insert(proto.id);
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == proto.id && !c.linkedId.isEmpty())
+        resolved.insert(c.linkedId);
+    }
+  }
+  m_selectedIds = newIds;
+  m_selectedId = newPrimary;
+  emitSelectionChanged();
+  emit clipsChanged();
+}
+
+bool TimelineWidget::pasteAtPlayhead() {
+  if (m_clipboard.isEmpty())
+    return false;
+  for (const TimelineClip &c : m_clipboard) {
+    if (trackLocked(c.track))
+      return false;
+  }
+  double minStart = m_clipboard.first().start;
+  for (const TimelineClip &c : m_clipboard)
+    minStart = qMin(minStart, c.start);
+  const double delta = m_playhead - minStart;
+  pushUndo();
+  QVector<TimelineClip> clones = cloneClipsRemapped(m_clipboard, delta);
+  for (const TimelineClip &c : clones)
+    m_clips.push_back(c);
+  std::stable_sort(clones.begin(), clones.end(), [this](const TimelineClip &a, const TimelineClip &b) {
+    const bool av = isVideoTrack(a.track);
+    const bool bv = isVideoTrack(b.track);
+    if (av != bv)
+      return av;
+    return a.start < b.start;
+  });
+  QSet<QString> resolved;
+  QSet<QString> newIds;
+  QString newPrimary;
+  for (const TimelineClip &proto : clones) {
+    newIds.insert(proto.id);
+    if (newPrimary.isEmpty())
+      newPrimary = proto.id;
+    if (resolved.contains(proto.id))
+      continue;
+    double prefStart = proto.start;
+    int prefTrack = proto.track;
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == proto.id) {
+        prefStart = c.start;
+        prefTrack = c.track;
+        break;
+      }
+    }
+    applyLaneResolve(proto.id, prefTrack, prefStart);
+    resolved.insert(proto.id);
+    for (const TimelineClip &c : m_clips) {
+      if (c.id == proto.id && !c.linkedId.isEmpty())
+        resolved.insert(c.linkedId);
+    }
+  }
+  m_selectedIds = newIds;
+  m_selectedId = newPrimary;
+  emitSelectionChanged();
+  emit clipsChanged();
+  return true;
+}
 
 void TimelineWidget::setWorkArea(double a, double b) {
   m_workA = qMin(a, b);
@@ -151,7 +409,7 @@ void TimelineWidget::applySnapshot(const TimelineEditSnapshot &snap) {
   m_workA = snap.workA;
   m_workB = snap.workB;
   m_playhead = clampToSpan(m_playhead);
-  setMinimumHeight(preferredHeight());
+  setMinimumHeight(minimumUsefulHeight());
   updateScrollRange();
   update();
   emit clipsChanged();
@@ -210,51 +468,42 @@ void TimelineWidget::splitAtPlayhead() {
 }
 
 void TimelineWidget::rippleDeleteSelected() {
-  if (m_selectedId.isEmpty())
+  QSet<QString> ids = m_selectedIds;
+  if (!m_selectedId.isEmpty())
+    ids.insert(m_selectedId);
+  ids = expandSelectionWithLinks(ids);
+  if (ids.isEmpty())
     return;
-  if (clipOrLinkLocked(m_selectedId))
-    return;
-  double removedStart = 0;
-  double removedDur = 0;
-  QSet<int> shiftTracks;
-  QString linked;
-  bool found = false;
-  for (const TimelineClip &c : m_clips) {
-    if (c.id != m_selectedId)
-      continue;
-    found = true;
-    removedStart = c.start;
-    removedDur = c.duration;
-    shiftTracks.insert(c.track);
-    linked = c.linkedId;
-    break;
+  for (const QString &id : ids) {
+    if (clipOrLinkLocked(id))
+      return;
   }
-  if (!found)
-    return;
-  QStringList dropIds{m_selectedId};
-  if (!linked.isEmpty())
-    dropIds.append(linked);
-  for (const TimelineClip &c : m_clips) {
-    if (c.id == linked || (!linked.isEmpty() && c.linkedId == m_selectedId)) {
-      shiftTracks.insert(c.track);
-      if (!dropIds.contains(c.id))
-        dropIds.append(c.id);
-    }
-  }
-  pushUndo();
+  QHash<int, QVector<QPair<double, double>>> removedByTrack;
   QVector<TimelineClip> next;
+  next.reserve(m_clips.size());
   for (const TimelineClip &c : m_clips) {
-    if (dropIds.contains(c.id))
+    if (ids.contains(c.id)) {
+      removedByTrack[c.track].append(qMakePair(c.start, c.duration));
       continue;
+    }
     next.push_back(c);
   }
+  if (next.size() == m_clips.size())
+    return;
+  pushUndo();
   for (TimelineClip &c : next) {
-    if (shiftTracks.contains(c.track) && c.start > removedStart + 0.001)
-      c.start = qMax(0.0, c.start - removedDur);
+    double shift = 0;
+    for (const auto &rd : removedByTrack.value(c.track)) {
+      if (rd.first < c.start - 0.001)
+        shift += rd.second;
+    }
+    if (shift > 0.0)
+      c.start = qMax(0.0, c.start - shift);
   }
   m_clips = next;
+  m_selectedIds.clear();
   m_selectedId.clear();
-  update();
+  emitSelectionChanged();
   emit clipsChanged();
 }
 
@@ -386,6 +635,27 @@ void TimelineWidget::setSelectedClipSpeed(double speed) {
     const double sourceSpan = c.duration * old;
     c.speed = s;
     c.duration = qMax(0.05, sourceSpan / s);
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::setSelectedClipAudio(double volume, double fadeIn, double fadeOut) {
+  if (m_selectedId.isEmpty())
+    return;
+  const double vol = qBound(0.0, volume, 1.5);
+  const double fin = qMax(0.0, fadeIn);
+  const double fout = qMax(0.0, fadeOut);
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    if (qAbs(c.volume - vol) < 1e-4 && qAbs(c.fadeIn - fin) < 1e-4 && qAbs(c.fadeOut - fout) < 1e-4)
+      return;
+    pushUndo();
+    c.volume = vol;
+    c.fadeIn = fin;
+    c.fadeOut = fout;
     break;
   }
   emit clipsChanged();

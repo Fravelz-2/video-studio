@@ -3,6 +3,8 @@
 #include <QHash>
 #include <QSet>
 #include <QPixmap>
+#include <QSize>
+#include <QStringList>
 #include <QVector>
 #include <QWidget>
 
@@ -35,6 +37,9 @@ public:
   bool isVideoTrack(int trackId) const;
   int nextTrackId() const;
   int preferredHeight() const;
+  int minimumUsefulHeight() const;
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override;
   QVector<TimelineTrack> tracks() const { return m_tracks; }
   void setPlayhead(double seconds);
   double playhead() const { return m_playhead; }
@@ -74,6 +79,14 @@ public:
   void rippleDeleteSelected();
   void selectClipAt(const QPoint &pos);
   QString selectedClipId() const { return m_selectedId; }
+  QStringList selectedClipIds() const;
+  void setSelectedClipIds(const QStringList &ids, const QString &primary = {});
+  void clearSelection();
+  void selectClip(const QString &id, Qt::KeyboardModifiers mods = {});
+  void copySelected();
+  void duplicateSelected();
+  bool pasteAtPlayhead();
+  bool hasClipboard() const { return !m_clipboard.isEmpty(); }
   void unlinkSelected();
   void linkSelected();
   const TimelineClip *clipAtTime(double t, int trackId) const;
@@ -100,6 +113,7 @@ public:
   void toggleClipEffect(const QString &effect, bool on);
   void setSelectedClipTransition(const QString &effect);
   void setSelectedClipSpeed(double speed);
+  void setSelectedClipAudio(double volume, double fadeIn, double fadeOut);
   void setSelectedClipMask(const ClipMask &mask, bool recordUndo = true);
   void setSelectedClipSpherical(const ClipSpherical &sph, bool recordUndo = true);
   ClipMask selectedClipMask() const;
@@ -180,12 +194,22 @@ private:
   double dropPreviewDuration(const QMimeData *mime) const;
   void startAsyncDurationProbe(const QString &assetId, const QString &path) const;
   static double probeMediaDuration(const QString &path);
+  void invalidateSequenceTrackCache() { m_sequenceTrackDirty = true; }
+  void emitSelectionChanged();
+  bool isClipSelected(const QString &id) const;
+  QSet<QString> expandSelectionWithLinks(const QSet<QString> &ids) const;
+  QVector<TimelineClip> cloneClipsRemapped(const QVector<TimelineClip> &src,
+                                           double timeDelta) const;
 
   mutable QSet<QString> m_dropProbePending;
 
   QVector<TimelineClip> m_clips;
   QVector<TimelineTrack> m_tracks;
+  mutable int m_sequenceTrackCached = 0;
+  mutable bool m_sequenceTrackDirty = true;
   QString m_selectedId;
+  QSet<QString> m_selectedIds;
+  QVector<TimelineClip> m_clipboard;
   DragMode m_dragMode = DragMode::None;
   HitTarget m_lastHit = HitTarget::None;
   QVector<TimelineMarker> m_markers;

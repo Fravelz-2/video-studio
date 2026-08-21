@@ -42,6 +42,9 @@ public:
   void setSphericalEdit(bool on);
   bool sphericalEdit() const { return m_sphericalEdit; }
 
+  /// Directional cue for slide/wipe (empty = none). Real blend only in export.
+  void setTransitionHint(const QString &id);
+
 signals:
   void selectionChanged(const QString &id);
   void elementMoved(const QString &id, QRectF rect);
@@ -77,6 +80,7 @@ private:
   ClipMask m_mask;
   bool m_sphericalEdit = false;
   double m_titleOpacity = 1.0;
+  QString m_transitionHint;
   static constexpr double kMinSize = 0.04;
   static constexpr int kHandle = 8;
 };

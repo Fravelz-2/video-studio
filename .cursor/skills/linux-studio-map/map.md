@@ -12,8 +12,9 @@ MainWindow (+ Shell / Preview / Project TUs)
   ├─ TimelineWidget (+ Edit / Paint TUs) ──► JSON ──► EngineBridge.save/load_project
   ├─ PreviewHost + MpvWidget + TransportBar + CanvasOverlay  (libmpv, no engine)
   ├─ InspectorPanel + StudioSidePanels
-  ├─ MotionPanel       ──► TimelineClip.effects (aún no xfade en export)
-  ├─ CapturePanel      ──► ffmpeg/PipeWire ──► importa ruta al terminar
+  ├─ MotionPanel       ──► TimelineClip.effects → xfade en export; cue fade en preview
+  ├─ CapturePanel + CapturePreviewFrame ──► ffmpeg/PipeWire ──► preview pantalla+cámara; importa al terminar
+  ├─ StillPanel + StillWorkspace ──► extract_frame + bake PNG (Medios / Descargar)
   └─ ExportDialog + ExportWorker ──► EngineBridge.export_timeline
          │
          ▼
@@ -43,7 +44,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Tarea | Abrir |
 | --- | --- |
 | Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
-| Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h` |
+| Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` |
 | Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h` (pistas +V/+A, mute/lock, marcadores) |
@@ -55,12 +56,13 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Inspector | `InspectorPanel.*` |
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |
 | Status bar | `StudioStatusBar.*` |
-| Captura pantalla | `CapturePanel.*` (módulo Grabar del rail; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
-| Efectos / transiciones | `MotionPanel.*` (guarda `effects` en el clip; export concat aún no aplica xfade) |
+| Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
+| Still Studio (Foto) | `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
+| Efectos / transiciones | `MotionPanel.*` (guarda `effects`; export xfade; preview fade cue + hint) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
-| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` |
+| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `asset_duration`) |
 | API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |
 | Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
 | Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
@@ -90,7 +92,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 
 ## Rail
 
-Medios / Fondo / Textos / Efectos / Grabar / Auto.
+Medios / Fondo / Textos / Efectos / Grabar / Auto / Foto.
 
 ## Datos runtime
 

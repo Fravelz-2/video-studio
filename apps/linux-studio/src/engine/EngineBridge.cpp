@@ -61,6 +61,19 @@ QString EngineBridge::generateAssetThumb(const QString &assetId) {
   return takeCString(studio_engine_generate_asset_thumb(utf8.constData()));
 }
 
+QString EngineBridge::extractFrame(const QString &assetId, double atSec,
+                                   const QString &outPath) {
+  const QByteArray id = assetId.toUtf8();
+  const QByteArray out = outPath.toUtf8();
+  return takeCString(studio_engine_extract_frame(id.constData(), atSec,
+                                                 outPath.isEmpty() ? nullptr : out.constData()));
+}
+
+double EngineBridge::assetDuration(const QString &assetId) {
+  const QByteArray utf8 = assetId.toUtf8();
+  return studio_engine_asset_duration(utf8.constData());
+}
+
 bool EngineBridge::deleteAsset(const QString &assetId) {
   const QByteArray utf8 = assetId.toUtf8();
   return studio_engine_delete_asset(utf8.constData()) == 0;

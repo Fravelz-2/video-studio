@@ -170,7 +170,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       continue;
     const int y = header + row * trackH + vs::theme::clipPadTop;
     const int h = vs::theme::clipBodyH;
-    const bool selected = c.id == m_selectedId;
+    const bool selected = isClipSelected(c.id);
     const QString ty = trackType(c.track);
     const QString decodePath = clipDecodePath(c);
     // Paint is RAM-only: scheduleVisibleMedia enqueues filmstrip/waveform work.
@@ -188,15 +188,20 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
         p.setPen(QPen(vs::theme::audio(), 1));
         const int mid = y + h / 2;
         const int amp = qMax(2, h / 2 - 4);
-        for (int xpx = x0 + 1; xpx < x1 - 1; ++xpx) {
-          const double u = double(xpx - clipLeft) / double(qMax(1, clipRight - clipLeft));
+        const int clipW = qMax(1, clipRight - clipLeft);
+        const int step = qMax(2, clipW / 400); // ~≤200 segments on a wide clip
+        QPainterPath wave;
+        for (int xpx = x0 + 1; xpx < x1 - 1; xpx += step) {
+          const double u = double(xpx - clipLeft) / double(clipW);
           const int idx = qMin(i0 + int(u * (i1 - i0)), pairs - 1);
           const int lo = pk[idx * 2];
           const int hi = pk[idx * 2 + 1];
           const int y0 = mid - hi * amp / 127;
           const int y1 = mid - lo * amp / 127;
-          p.drawLine(xpx, y0, xpx, y1);
+          wave.moveTo(xpx, y0);
+          wave.lineTo(xpx, y1);
         }
+        p.drawPath(wave);
       }
     }
     if (ty == QLatin1String("video") && w > 24) {

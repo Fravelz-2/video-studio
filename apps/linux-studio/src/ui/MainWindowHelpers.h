@@ -21,6 +21,7 @@ enum RailPage : int {
   RailEfectos = 3,
   RailGrabar = 4,
   RailAuto = 5,
+  RailFoto = 6,
 };
 
 inline bool focusIsTextInput() {

@@ -38,6 +38,9 @@ struct TimelineClip {
   double duration = 1;
   double mediaDuration = 0; // 0 = unknown
   double speed = 1.0;     // timeline = source_span / speed
+  double volume = 1.0;    // linear gain 0–1.5 (1.0 = unity)
+  double fadeIn = 0.0;    // seconds at clip start
+  double fadeOut = 0.0;   // seconds at clip end
   QString linkedId;
   QStringList effects;
   ClipMask mask;

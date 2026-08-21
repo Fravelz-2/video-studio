@@ -165,6 +165,7 @@ pub fn export_clip(
 /// `speed` > 1 fast-forwards: consumes `(end-start)` of source into shorter output via setpts/atempo.
 /// Callers that store timeline duration `D` at speed `S` should pass source span `end = start + D*S`
 /// and `speed = S` so the encoded segment lasts `D`.
+/// `volume` is linear gain (1.0 = unity). `fade_in` / `fade_out` are seconds of afade at edges.
 pub fn export_clip_with_speed(
     input: &Path,
     start: f64,
@@ -173,15 +174,46 @@ pub fn export_clip_with_speed(
     extra_vf: Option<&str>,
     speed: f64,
 ) -> Result<(), EngineError> {
+    export_clip_with_speed_audio(input, start, end, output, extra_vf, speed, 1.0, 0.0, 0.0)
+}
+
+pub fn export_clip_with_speed_audio(
+    input: &Path,
+    start: f64,
+    end: f64,
+    output: &Path,
+    extra_vf: Option<&str>,
+    speed: f64,
+    volume: f64,
+    fade_in: f64,
+    fade_out: f64,
+) -> Result<(), EngineError> {
     let speed = if speed.is_finite() && speed > 0.01 {
         speed.clamp(0.25, 4.0)
     } else {
         1.0
     };
+    let volume = if volume.is_finite() {
+        volume.clamp(0.0, 1.5)
+    } else {
+        1.0
+    };
+    let fade_in = if fade_in.is_finite() {
+        fade_in.max(0.0)
+    } else {
+        0.0
+    };
+    let fade_out = if fade_out.is_finite() {
+        fade_out.max(0.0)
+    } else {
+        0.0
+    };
     let need_speed = (speed - 1.0).abs() > 0.01;
+    let need_audio = (volume - 1.0).abs() > 0.01 || fade_in > 1e-3 || fade_out > 1e-3;
     let vf_on = extra_vf.map(|s| !s.is_empty()).unwrap_or(false) || need_speed;
     let dur = (end - start).max(0.1);
-    if !vf_on {
+    let out_dur = if need_speed { dur / speed } else { dur };
+    if !vf_on && !need_audio {
         let mut copy = crate::proc::command(ffmpeg());
         copy.args([
             "-y",
@@ -215,10 +247,18 @@ pub fn export_clip_with_speed(
     } else {
         Some(vf_joined.as_str())
     };
-    let af = if need_speed {
-        Some(atempo_filter(speed))
-    } else {
+    let mut af_parts: Vec<String> = Vec::new();
+    if need_speed {
+        af_parts.push(atempo_filter(speed));
+    }
+    if let Some(audio) = clip_audio_af(volume, fade_in, fade_out, out_dur) {
+        af_parts.push(audio);
+    }
+    let af_joined = af_parts.join(",");
+    let af = if af_joined.is_empty() {
         None
+    } else {
+        Some(af_joined)
     };
     let out = output.to_path_buf();
     let inp = input.to_path_buf();
@@ -264,10 +304,49 @@ fn atempo_filter(speed: f64) -> String {
     parts.join(",")
 }
 
+/// Build `-af` chain pieces for clip volume + edge fades (timeline/out duration).
+pub fn clip_audio_af(volume: f64, fade_in: f64, fade_out: f64, out_dur: f64) -> Option<String> {
+    let volume = if volume.is_finite() {
+        volume.clamp(0.0, 1.5)
+    } else {
+        1.0
+    };
+    let fade_in = if fade_in.is_finite() {
+        fade_in.max(0.0)
+    } else {
+        0.0
+    };
+    let fade_out = if fade_out.is_finite() {
+        fade_out.max(0.0)
+    } else {
+        0.0
+    };
+    let out_dur = out_dur.max(0.05);
+    let mut af_parts: Vec<String> = Vec::new();
+    if (volume - 1.0).abs() > 0.01 {
+        af_parts.push(format!("volume={volume:.3}"));
+    }
+    if fade_in > 1e-3 {
+        let d = fade_in.min(out_dur * 0.49);
+        af_parts.push(format!("afade=t=in:st=0:d={d:.3}"));
+    }
+    if fade_out > 1e-3 {
+        let d = fade_out.min(out_dur * 0.49);
+        let st = (out_dur - d).max(0.0);
+        af_parts.push(format!("afade=t=out:st={st:.3}:d={d:.3}"));
+    }
+    if af_parts.is_empty() {
+        None
+    } else {
+        Some(af_parts.join(","))
+    }
+}
+
 /// Mix main timeline audio with extra audio/music clips positioned on the timeline.
+/// Extras: path, timeline_start, clip_start, duration, clip_volume (linear, × music_pct).
 pub fn mix_timeline_audio(
     main_video: &Path,
-    extras: &[(PathBuf, f64, f64, f64)], // path, timeline_start, clip_start, duration
+    extras: &[(PathBuf, f64, f64, f64, f64)],
     voice_pct: f64,
     music_pct: f64,
     output: &Path,
@@ -282,22 +361,23 @@ pub fn mix_timeline_audio(
 
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.arg("-y").arg("-i").arg(main_video);
-    for (path, _, _, _) in extras {
+    for (path, _, _, _, _) in extras {
         cmd.arg("-i").arg(path);
     }
 
     let mut filter = format!("[0:a]volume={voice_vol:.3}[a0]");
     let mut labels = vec!["[a0]".to_string()];
-    for (i, (_, timeline_start, clip_start, dur)) in extras.iter().enumerate() {
+    for (i, (_, timeline_start, clip_start, dur, clip_vol)) in extras.iter().enumerate() {
         let delay_ms = (timeline_start.max(0.0) * 1000.0) as i64;
         let lbl = format!("[a{}]", i + 1);
+        let vol = (music_vol * clip_vol.clamp(0.0, 1.5)).clamp(0.0, 1.5);
         filter.push_str(&format!(
-            ";[{idx}:a]atrim=start={clip_start:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},volume={music_vol:.3}{lbl}",
+            ";[{idx}:a]atrim=start={clip_start:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},volume={vol:.3}{lbl}",
             idx = i + 1,
             clip_start = clip_start,
             dur = dur,
             delay_ms = delay_ms,
-            music_vol = music_vol,
+            vol = vol,
             lbl = lbl
         ));
         labels.push(lbl);
@@ -780,6 +860,15 @@ mod tests {
         let f = atempo_filter(4.0);
         assert!(f.contains("atempo=2.0"));
         assert!(f.contains("atempo=2.000000") || f.ends_with("atempo=2.000000") || f.contains("atempo=2."));
+    }
+
+    #[test]
+    fn clip_audio_af_volume_and_fades() {
+        let af = clip_audio_af(0.5, 0.2, 0.3, 5.0).unwrap();
+        assert!(af.contains("volume=0.500"));
+        assert!(af.contains("afade=t=in:st=0:d=0.200"));
+        assert!(af.contains("afade=t=out:st=4.700:d=0.300"));
+        assert!(clip_audio_af(1.0, 0.0, 0.0, 5.0).is_none());
     }
 }
 

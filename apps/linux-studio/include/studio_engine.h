@@ -17,6 +17,12 @@ char *studio_engine_import_file(const char *path, int prefer_copy);
 char *studio_engine_list_assets_json(void);
 char *studio_engine_scrub_path(const char *asset_id);
 char *studio_engine_generate_asset_thumb(const char *asset_id);
+/// Extract one frame at `at_sec` from asset master/proxy. `out_path` may be null
+/// (writes under data_root/tmp). Returns malloc'd output path, or null on error.
+char *studio_engine_extract_frame(const char *asset_id, double at_sec,
+                                  const char *out_path);
+/// Media duration in seconds (0 on error / unknown).
+double studio_engine_asset_duration(const char *asset_id);
 int studio_engine_delete_asset(const char *asset_id);
 int studio_engine_proxy_pending_count(void);
 char *studio_engine_proxy_pending_json(void);

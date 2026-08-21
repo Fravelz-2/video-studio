@@ -1,9 +1,11 @@
 #pragma once
 
 #include "ui/TimelineMath.h"
+#include "ui/TimelineTypes.h"
 
 #include <QString>
 #include <QStringList>
+#include <QtGlobal>
 
 namespace vs {
 
@@ -64,6 +66,68 @@ inline double transitionFadeSourceStart(double sourceIn, double timelineDuration
   const double srcEnd = clipSourceEnd(sourceIn, timelineDuration, speed);
   const double srcFade = sourceSpanForTimeline(fadeSecs, speed);
   return srcEnd - srcFade;
+}
+
+/// libmpv `geq` mask matching studio-engine `clip_mask_vf` (soft edge toward black).
+inline QString clipMaskVf(const ClipMask &mask) {
+  if (!mask.enabled)
+    return {};
+  const QString kind = mask.kind;
+  if (kind != QLatin1String("rect") && kind != QLatin1String("ellipse"))
+    return {};
+  const double x = mask.rect.x();
+  const double y = mask.rect.y();
+  const double w = qMax(0.01, mask.rect.width());
+  const double h = qMax(0.01, mask.rect.height());
+  const double feather = qBound(0.0, mask.feather, 0.25);
+  const double soft = qMax(0.001, feather);
+  const double cx = x + w * 0.5;
+  const double cy = y + h * 0.5;
+  const double rx = qMax(0.005, w * 0.5);
+  const double ry = qMax(0.005, h * 0.5);
+  const double x2 = x + w;
+  const double y2 = y + h;
+  QString alpha;
+  if (mask.invert) {
+    if (kind == QLatin1String("rect")) {
+      alpha = QStringLiteral(
+                  "clip(1-min(min((X-W*%1)/(W*%2)\\,(W*%3-X)/(W*%2))\\,min((Y-H*%4)/(H*%2)\\,(H*%5-Y)/"
+                  "(H*%2)))\\,0\\,1)")
+                  .arg(x, 0, 'f', 4)
+                  .arg(soft, 0, 'f', 4)
+                  .arg(x2, 0, 'f', 4)
+                  .arg(y, 0, 'f', 4)
+                  .arg(y2, 0, 'f', 4);
+    } else {
+      alpha = QStringLiteral(
+                  "clip((hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4))-1)/%5\\,0\\,1)")
+                  .arg(cx, 0, 'f', 4)
+                  .arg(rx, 0, 'f', 4)
+                  .arg(cy, 0, 'f', 4)
+                  .arg(ry, 0, 'f', 4)
+                  .arg(soft, 0, 'f', 4);
+    }
+  } else if (kind == QLatin1String("rect")) {
+    alpha = QStringLiteral(
+                "clip(min(min((X-W*%1)/(W*%2)\\,(W*%3-X)/(W*%2))\\,min((Y-H*%4)/(H*%2)\\,(H*%5-Y)/"
+                "(H*%2)))\\,0\\,1)")
+                .arg(x, 0, 'f', 4)
+                .arg(soft, 0, 'f', 4)
+                .arg(x2, 0, 'f', 4)
+                .arg(y, 0, 'f', 4)
+                .arg(y2, 0, 'f', 4);
+  } else {
+    alpha = QStringLiteral(
+                "clip((1-hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4)))/%5\\,0\\,1)")
+                .arg(cx, 0, 'f', 4)
+                .arg(rx, 0, 'f', 4)
+                .arg(cy, 0, 'f', 4)
+                .arg(ry, 0, 'f', 4)
+                .arg(soft, 0, 'f', 4);
+  }
+  return QStringLiteral(
+             "geq=lum='lum(X\\,Y)*(%1)':cb='128+(cb(X\\,Y)-128)*(%1)':cr='128+(cr(X\\,Y)-128)*(%1)'")
+      .arg(alpha);
 }
 
 } // namespace vs

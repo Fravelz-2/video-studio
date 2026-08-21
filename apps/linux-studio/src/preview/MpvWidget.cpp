@@ -110,6 +110,15 @@ void MpvWidget::handleMpvEvents() {
       } else {
         setPaused(m_pauseOnLoad);
       }
+    } else if (event->event_id == MPV_EVENT_END_FILE) {
+      auto *end = static_cast<mpv_event_end_file *>(event->data);
+      const bool liveEof = m_liveFollow && end &&
+                           (end->reason == MPV_END_FILE_REASON_EOF ||
+                            end->reason == MPV_END_FILE_REASON_ERROR);
+      if (liveEof && !m_liveReloadQueued && !m_livePath.isEmpty()) {
+        m_liveReloadQueued = true;
+        QTimer::singleShot(250, this, &MpvWidget::reloadLiveFile);
+      }
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       auto *prop = static_cast<mpv_event_property *>(event->data);
       if (prop->format == MPV_FORMAT_DOUBLE) {
@@ -147,10 +156,17 @@ void MpvWidget::loadGrowingFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
   m_liveFollow = true;
+  m_livePath = path;
+  m_liveReloadQueued = false;
   mpv_set_property_string(m_mpv, "cache", "no");
-  mpv_set_property_string(m_mpv, "demuxer-max-bytes", "262144");
+  mpv_set_property_string(m_mpv, "demuxer-max-bytes", "1048576");
   mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "0");
+  mpv_set_property_string(m_mpv, "demuxer-lavf-analyzeduration", "0.5");
+  mpv_set_property_string(m_mpv, "demuxer-lavf-probesize", "32768");
   mpv_set_property_string(m_mpv, "hr-seek", "no");
+  mpv_set_property_string(m_mpv, "video-sync", "desync");
+  mpv_set_property_string(m_mpv, "untimed", "yes");
+  mpv_set_property_string(m_mpv, "mute", "yes");
   setVolume(0);
   const QByteArray utf8 = path.toUtf8();
   const char *cmd[] = {"loadfile", utf8.constData(), "replace", nullptr};
@@ -163,14 +179,26 @@ void MpvWidget::loadGrowingFile(const QString &path) {
   m_liveTimer->start();
 }
 
+void MpvWidget::reloadLiveFile() {
+  m_liveReloadQueued = false;
+  if (!m_liveFollow || m_livePath.isEmpty())
+    return;
+  loadGrowingFile(m_livePath);
+}
+
 void MpvWidget::stopLiveFollow() {
   m_liveFollow = false;
+  m_liveReloadQueued = false;
+  m_livePath.clear();
   if (m_liveTimer)
     m_liveTimer->stop();
   if (!m_mpv)
     return;
   mpv_set_property_string(m_mpv, "cache", "auto");
   mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "1");
+  mpv_set_property_string(m_mpv, "video-sync", "audio");
+  mpv_set_property_string(m_mpv, "untimed", "no");
+  mpv_set_property_string(m_mpv, "mute", "no");
 }
 
 void MpvWidget::tickLiveFollow() {
@@ -281,6 +309,10 @@ void MpvWidget::setVideoEq(double brightness, double contrast, double saturation
 void MpvWidget::setVideoFilter(const QString &vf) {
   if (!m_mpv)
     return;
+  if (m_lastVfValid && vf == m_lastVf)
+    return;
+  m_lastVf = vf;
+  m_lastVfValid = true;
   if (vf.isEmpty()) {
     mpv_set_property_string(m_mpv, "vf", "");
     return;

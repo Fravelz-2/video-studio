@@ -16,10 +16,14 @@
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
 #include "ui/BackgroundPanel.h"
+#include "ui/StillPanel.h"
+#include "ui/StillWorkspace.h"
+#include "ui/StillCanvas.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
 #include "ui/Theme.h"
+#include "ui/StudioSplitter.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 #include "ui/ProjectSession.h"
@@ -48,6 +52,8 @@
 #include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QUuid>
+#include <QMessageBox>
 #include <QRectF>
 #include <QAbstractSpinBox>
 #include <QLineEdit>
@@ -154,6 +160,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
        QStringLiteral("Grabar pantalla")},
       {QStringLiteral(":/icons/bot.svg"), QStringLiteral("Auto"),
        QStringLiteral("Automatizar (presets y cola)")},
+      {QStringLiteral(":/icons/camera.svg"), QStringLiteral("Foto"),
+       QStringLiteral("Fotogramas y miniaturas")},
   };
   for (int i = 0; i < modules.size(); ++i) {
     auto *b = new RailButton(modules[i].icon, modules[i].label, modulesWrap);
@@ -186,13 +194,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   root->addWidget(rail);
 
   auto *mainCol = new QWidget(central);
-  m_verticalSplit = new QSplitter(Qt::Vertical, mainCol);
-  m_verticalSplit->setHandleWidth(vs::theme::regionGap);
-  m_verticalSplit->setChildrenCollapsible(false);
+  m_verticalSplit = new StudioSplitter(Qt::Vertical, mainCol);
 
-  m_centerSplit = new QSplitter(Qt::Horizontal, m_verticalSplit);
-  m_centerSplit->setHandleWidth(vs::theme::regionGap);
-  m_centerSplit->setChildrenCollapsible(false);
+  m_centerSplit = new StudioSplitter(Qt::Horizontal, m_verticalSplit);
   auto *split = m_centerSplit;
 
   auto *mediaInner = new MediaLibraryPanel;
@@ -203,11 +207,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_mediaLibrary, &MediaLibraryPanel::assetDoubleClicked, this,
           &MainWindow::onAssetDoubleClicked);
 
-  auto *previewInner = new QWidget;
-  auto *prevLay = new QVBoxLayout(previewInner);
+  m_previewColumn = new QWidget;
+  auto *prevLay = new QVBoxLayout(m_previewColumn);
   prevLay->setContentsMargins(0, 0, 0, 0);
   prevLay->setSpacing(0);
-  m_previewHost = new PreviewHost(previewInner);
+  m_previewHost = new PreviewHost(m_previewColumn);
   m_preview = m_previewHost->player();
   m_canvas = m_previewHost->overlay();
   m_previewHost->setEmptyText(
@@ -218,7 +222,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_previewHost->setEmptyText(m_preview->error(),
                                 QStringLiteral("Comprueba DISPLAY o Wayland."));
   }
-  m_transport = new TransportBar(previewInner);
+  m_transport = new TransportBar(m_previewColumn);
   m_transport->setPreviewModeSequence(true);
   m_previewSequenceMode = true;
   m_scrub = m_transport->scrub();
@@ -228,26 +232,81 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   prevLay->addWidget(m_transport);
   setProjectAspect(QStringLiteral("16:9"), false);
 
+  m_stillWorkspace = new StillWorkspace;
+  m_centerModeStack = new QStackedWidget;
+  m_centerModeStack->addWidget(m_previewColumn);
+  m_centerModeStack->addWidget(m_stillWorkspace);
+
   m_leftStack = new QStackedWidget;
   m_automate = new AutomatePanel(m_leftStack);
   m_side = new StudioSidePanels(m_leftStack);
   m_motion = new MotionPanel(m_leftStack);
   m_backgroundPanel = new BackgroundPanel(m_leftStack);
   m_capture = new CapturePanel(m_leftStack);
+  m_stillPanel = new StillPanel(m_leftStack);
   m_leftStack->addWidget(mediaInner);
   m_leftStack->addWidget(m_backgroundPanel);
   m_leftStack->addWidget(m_side);
   m_leftStack->addWidget(m_motion);
   m_leftStack->addWidget(m_capture);
   m_leftStack->addWidget(m_automate);
+  m_leftStack->addWidget(m_stillPanel);
   m_mediaPanel = wrapRegion(m_leftStack);
   split->addWidget(m_mediaPanel);
-  split->addWidget(wrapRegion(previewInner));
+  split->addWidget(wrapRegion(m_centerModeStack));
   split->setStretchFactor(1, 1);
 
   m_inspector = new InspectorPanel;
   m_rightPanel = wrapRegion(m_inspector);
   split->addWidget(m_rightPanel);
+
+  connect(m_stillPanel, &StillPanel::assetChosen, this, [this](const QString &id) {
+    if (id.isEmpty())
+      return;
+    const double dur = EngineBridge::assetDuration(id);
+    if (m_stillWorkspace)
+      m_stillWorkspace->setScrubRange(dur > 0 ? dur : 60.0);
+    if (m_stillPanel)
+      m_stillPanel->setTime(m_stillPanel->timeSec(), dur > 0 ? dur : 60.0);
+  });
+  connect(m_stillPanel, &StillPanel::grabRequested, this, &MainWindow::stillGrabAt);
+  connect(m_stillPanel, &StillPanel::cropRatioChanged, this, [this](const QString &ratio) {
+    if (!m_stillWorkspace)
+      return;
+    vs::StillCrop c = m_stillWorkspace->canvas()->crop();
+    c.ratio = ratio;
+    m_stillWorkspace->canvas()->setCrop(c);
+  });
+  connect(m_stillPanel, &StillPanel::lookChanged, this, [this](const vs::StillLook &look) {
+    if (m_stillWorkspace)
+      m_stillWorkspace->canvas()->setLook(look);
+  });
+  connect(m_stillPanel, &StillPanel::addOverlayRequested, this, &MainWindow::stillAddOverlay);
+  connect(m_stillPanel, &StillPanel::removeOverlayRequested, this, &MainWindow::stillRemoveOverlay);
+  connect(m_stillPanel, &StillPanel::overlayPropsChanged, this, &MainWindow::stillApplyOverlayProps);
+  connect(m_stillWorkspace, &StillWorkspace::grabAtScrub, this, [this] {
+    stillGrabAt(m_stillWorkspace ? m_stillWorkspace->scrubTime() : 0.0);
+  });
+  connect(m_stillWorkspace, &StillWorkspace::scrubChanged, this, [this](double t) {
+    if (m_stillPanel)
+      m_stillPanel->setTime(t, -1.0);
+  });
+  connect(m_stillWorkspace, &StillWorkspace::addToMediaRequested, this, &MainWindow::stillAddToMedia);
+  connect(m_stillWorkspace, &StillWorkspace::downloadRequested, this, &MainWindow::stillDownload);
+  if (StillCanvas *c = m_stillWorkspace->canvas()) {
+    connect(c, &StillCanvas::selectionChanged, this, [this](const QString &id) {
+      if (!m_stillPanel || !m_stillWorkspace)
+        return;
+      for (const vs::StillOverlay &o : m_stillWorkspace->canvas()->overlays()) {
+        if (o.id == id) {
+          m_stillPanel->setOverlayEditor(o, true);
+          return;
+        }
+      }
+      m_stillPanel->setOverlayEditor({}, false);
+    });
+  }
+
   showModule(mainwindow_detail::RailMedios);
 
   m_verticalSplit->addWidget(m_centerSplit);
@@ -356,7 +415,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   rangeRow->setContentsMargins(0, 0, 0, 0);
   rangeRow->setSpacing(0);
   m_timeline = new TimelineWidget(tlWrap);
-  m_timeline->setMinimumHeight(m_timeline->preferredHeight());
   m_timeline->setEmptyHint(
       QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
   m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
@@ -368,6 +426,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap);
   m_verticalSplit->addWidget(m_timelinePanel);
+  m_verticalSplit->setStretchFactor(0, 1);
+  m_verticalSplit->setStretchFactor(1, 0);
 
   auto *mainLay = new QVBoxLayout(mainCol);
   mainLay->setContentsMargins(0, 0, 0, 0);
@@ -463,6 +523,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     syncChrome();
     syncMotionPanel();
     updateExportRangeLabel();
+    refreshTitleAnimFlags();
     if (m_timeline) {
       syncInspectorFromClip(m_timeline->selectedClipId());
       syncClipOverlay();
@@ -607,7 +668,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (!m_timeline || !m_verticalSplit)
       return;
     const int widgetNeed = m_timeline->preferredHeight();
-    m_timeline->setMinimumHeight(widgetNeed);
     const int paneNeed = widgetNeed + vs::theme::toolbarH + 12;
     QList<int> s = m_verticalSplit->sizes();
     if (s.size() < 2 || s[1] >= paneNeed)
@@ -730,6 +790,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_savedOnce = false;
     syncChrome();
   });
+  connect(m_inspector, &InspectorPanel::clipAudioChanged, this,
+          [this](double volume, double fadeIn, double fadeOut) {
+            if (m_timeline)
+              m_timeline->setSelectedClipAudio(volume, fadeIn, fadeOut);
+            applyPreviewVolume();
+            m_dirty = true;
+            m_savedOnce = false;
+            syncChrome();
+          });
   connect(m_side, &StudioSidePanels::elementAddRequested, this, [this](const QString &kind) {
     Q_UNUSED(kind);
     m_canvas->beginEdit();

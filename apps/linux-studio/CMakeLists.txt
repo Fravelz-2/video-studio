@@ -36,7 +36,7 @@ add_custom_command(
 )
 add_custom_target(studio_engine_rust DEPENDS "${STUDIO_ENGINE_SO}")
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus Multimedia MultimediaWidgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus Multimedia MultimediaWidgets Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
 
@@ -52,6 +52,10 @@ add_executable(video-studio
   src/ui/PreviewController.cpp
   src/ui/PreviewController.h
   src/ui/Theme.h
+  src/ui/StudioSplitter.cpp
+  src/ui/StudioSplitter.h
+  src/ui/ToggleSwitch.cpp
+  src/ui/ToggleSwitch.h
   src/ui/IconHelper.cpp
   src/ui/IconHelper.h
   src/ui/IconButton.cpp
@@ -109,6 +113,13 @@ add_executable(video-studio
   src/ui/MotionPanel.h
   src/ui/BackgroundPanel.cpp
   src/ui/BackgroundPanel.h
+  src/ui/StillPanel.cpp
+  src/ui/StillPanel.h
+  src/ui/StillWorkspace.cpp
+  src/ui/StillWorkspace.h
+  src/ui/StillCanvas.cpp
+  src/ui/StillCanvas.h
+  src/ui/StillTypes.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
   src/ui/CapturePreviewFrame.cpp
@@ -219,3 +230,22 @@ target_include_directories(preview_effects_test PRIVATE
 )
 target_link_libraries(preview_effects_test PRIVATE Qt6::Core)
 add_test(NAME preview_effects_test COMMAND preview_effects_test)
+
+add_executable(still_bake_test
+  tests/still_bake_test.cpp
+)
+target_include_directories(still_bake_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(still_bake_test PRIVATE Qt6::Gui)
+add_test(NAME still_bake_test COMMAND still_bake_test)
+
+add_executable(studio_splitter_test
+  src/ui/StudioSplitter.cpp
+  tests/studio_splitter_test.cpp
+)
+target_include_directories(studio_splitter_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(studio_splitter_test PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME studio_splitter_test COMMAND studio_splitter_test)

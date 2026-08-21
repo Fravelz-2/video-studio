@@ -4,6 +4,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRectF>
+#include <cmath>
 
 namespace ProjectSession {
 
@@ -37,6 +38,12 @@ QString encode(const ProjectDocument &doc) {
     }
     if (c.speed > 0.01 && qAbs(c.speed - 1.0) > 1e-3)
       o.insert(QStringLiteral("speed"), c.speed);
+    if (c.volume > 0.0 && qAbs(c.volume - 1.0) > 1e-3)
+      o.insert(QStringLiteral("volume"), c.volume);
+    if (c.fadeIn > 1e-3)
+      o.insert(QStringLiteral("fadeIn"), c.fadeIn);
+    if (c.fadeOut > 1e-3)
+      o.insert(QStringLiteral("fadeOut"), c.fadeOut);
     if (c.mask.enabled) {
       QJsonObject m;
       m.insert(QStringLiteral("kind"), c.mask.kind);
@@ -196,6 +203,12 @@ ProjectDocument decode(const QString &json) {
     c.speed = o.value(QStringLiteral("speed")).toDouble(1.0);
     if (c.speed < 0.25)
       c.speed = 1.0;
+    c.volume = o.value(QStringLiteral("volume")).toDouble(1.0);
+    if (!std::isfinite(c.volume) || c.volume < 0.0)
+      c.volume = 1.0;
+    c.volume = qBound(0.0, c.volume, 1.5);
+    c.fadeIn = qMax(0.0, o.value(QStringLiteral("fadeIn")).toDouble(0.0));
+    c.fadeOut = qMax(0.0, o.value(QStringLiteral("fadeOut")).toDouble(0.0));
     const QJsonObject mask = o.value(QStringLiteral("mask")).toObject();
     if (!mask.isEmpty()) {
       c.mask.enabled = true;

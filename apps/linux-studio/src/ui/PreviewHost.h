@@ -70,4 +70,12 @@ private:
   GapBackgroundLayer *m_gapWrap = nullptr;
   bool m_playerVisible = true;
   bool m_gapMode = false;
+  // Signature of last applied gap background (skip reload/update when unchanged).
+  QString m_gapType;
+  QString m_gapColor;
+  QString m_gapColor2;
+  double m_gapAngle = 180.0;
+  QString m_gapImagePath;
+  QString m_gapFit;
+  QPixmap m_gapImage;
 };

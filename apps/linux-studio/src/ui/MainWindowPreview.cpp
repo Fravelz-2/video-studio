@@ -59,6 +59,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QTemporaryFile>
 #include <QSettings>
 #include <QMimeData>
@@ -111,13 +112,17 @@ void MainWindow::applyLookPreview() {
     return;
   QStringList parts;
   ClipSpherical sph;
+  ClipMask mask;
   const TimelineClip *under = nullptr;
   if (m_timeline) {
     // Prefer selected clip; else clip under playhead.
     sph = m_timeline->selectedClipSpherical();
+    mask = m_timeline->selectedClipMask();
     under = m_timeline->clipUnderPlayhead();
     if (!sph.enabled && under)
       sph = under->spherical;
+    if (!mask.enabled && under)
+      mask = under->mask;
   }
   if (sph.enabled) {
     parts << QStringLiteral("v360=input=e:yaw=%1:pitch=%2:d_fov=%3:interp=linear")
@@ -142,11 +147,40 @@ void MainWindow::applyLookPreview() {
                  .arg(bs, 0, 'f', 3)
                  .arg(gm, 0, 'f', 3);
   }
-  // Outgoing transition cue (export xfade ≈ 0.5s). Slide/wipe share fade-out in preview.
-  if (under) {
+  const QString maskVf = vs::clipMaskVf(mask);
+  if (!maskVf.isEmpty())
+    parts << maskVf;
+
+  QString transitionHint;
+  if (under && m_timeline) {
+    const double speed = under->speed > 0.01 ? under->speed : 1.0;
+    // Incoming fade when previous clip on same track declares a transition.
+    const TimelineClip *prev = nullptr;
+    for (const TimelineClip &c : m_timeline->clips()) {
+      if (c.track != under->track || c.id == under->id)
+        continue;
+      if (c.start + c.duration <= under->start + 0.02) {
+        if (!prev || c.start > prev->start)
+          prev = &c;
+      }
+    }
+    if (prev) {
+      const QString inTid = vs::outgoingTransitionId(prev->effects);
+      if (!inTid.isEmpty()) {
+        const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
+        const double st = under->sourceIn;
+        if (inTid == QLatin1String("fadeblack")) {
+          parts << QStringLiteral("fade=t=in:st=%1:d=%2:c=black")
+                       .arg(st, 0, 'f', 3)
+                       .arg(d, 0, 'f', 3);
+        } else {
+          parts << QStringLiteral("fade=t=in:st=%1:d=%2").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
+        }
+      }
+    }
+    // Outgoing transition cue (export xfade ≈ 0.5s).
     const QString tid = vs::outgoingTransitionId(under->effects);
     if (!tid.isEmpty()) {
-      const double speed = under->speed > 0.01 ? under->speed : 1.0;
       const double st =
           vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed);
       const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
@@ -157,31 +191,48 @@ void MainWindow::applyLookPreview() {
       } else {
         parts << QStringLiteral("fade=t=out:st=%1:d=%2").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
       }
+      if (tid == QLatin1String("slide") || tid == QLatin1String("wipe"))
+        transitionHint = tid;
     }
   }
+  if (m_canvas)
+    m_canvas->setTransitionHint(transitionHint);
   m_preview->setVideoFilter(parts.join(QLatin1Char(',')));
+}
+
+void MainWindow::refreshTitleAnimFlags() {
+  m_titleAnimIn = false;
+  m_titleAnimOut = false;
+  if (!m_timeline)
+    return;
+  for (const TimelineClip &c : m_timeline->clips()) {
+    if (c.effects.contains(QLatin1String("anim-in")))
+      m_titleAnimIn = true;
+    if (c.effects.contains(QLatin1String("anim-out")))
+      m_titleAnimOut = true;
+    if (m_titleAnimIn && m_titleAnimOut)
+      break;
+  }
 }
 
 void MainWindow::syncTitleAnimPreview() {
   if (!m_canvas || !m_timeline)
     return;
-  bool animIn = false;
-  bool animOut = false;
-  for (const TimelineClip &c : m_timeline->clips()) {
-    if (c.effects.contains(QLatin1String("anim-in")))
-      animIn = true;
-    if (c.effects.contains(QLatin1String("anim-out")))
-      animOut = true;
+  if (!m_titleAnimIn && !m_titleAnimOut) {
+    // Keep opacity at identity once; avoid concat scans every tick.
+    m_canvas->setTitleAnim(0.0, 1.0, false, false);
+    return;
   }
   const double total = m_timeline->concatDuration();
   const double t = m_timeline->concatTimeAt(m_timeline->playhead());
-  m_canvas->setTitleAnim(t, total > 0.01 ? total : m_timeline->spanSeconds(), animIn, animOut);
+  m_canvas->setTitleAnim(t, total > 0.01 ? total : m_timeline->spanSeconds(), m_titleAnimIn,
+                         m_titleAnimOut);
 }
 
 void MainWindow::syncInspectorFromClip(const QString &id) {
   if (!m_inspector || !m_timeline)
     return;
-  double start = 0, src = 0, dur = 0, speed = 1.0;
+  double start = 0, src = 0, dur = 0, speed = 1.0, volume = 1.0, fadeIn = 0.0, fadeOut = 0.0;
   bool linked = false;
   ClipMask mask;
   ClipSpherical sph;
@@ -192,12 +243,16 @@ void MainWindow::syncInspectorFromClip(const QString &id) {
       src = c.sourceIn;
       dur = c.duration;
       speed = c.speed > 0.01 ? c.speed : 1.0;
+      volume = c.volume;
+      fadeIn = c.fadeIn;
+      fadeOut = c.fadeOut;
       mask = c.mask;
       sph = c.spherical;
       break;
     }
   }
-  m_inspector->setTimelineClip(id, linked, start, src, dur, speed, mask, sph);
+  m_inspector->setTimelineClip(id, linked, start, src, dur, speed, volume, fadeIn, fadeOut, mask,
+                               sph);
 }
 
 void MainWindow::syncClipOverlay() {
@@ -381,9 +436,23 @@ void MainWindow::pollProxies() {
     refreshAssets();
   else if (m_mediaLibrary)
     m_mediaLibrary->setProxyPendingCount(proxyN);
-  updateStatus();
-  if (m_automate)
+
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  const bool statusDue = m_lastStatusPollMs <= 0 || (now - m_lastStatusPollMs) >= 2500 ||
+                         proxyChanged || m_dirty;
+  if (statusDue) {
+    updateStatus();
+    m_lastStatusPollMs = now;
+  }
+
+  // Jobs FFI: while Automate visible, proxy pressure changed, or a busy job is known.
+  const bool automateVisible =
+      m_leftStack && m_automate && m_leftStack->currentWidget() == m_automate;
+  if (m_automate && (proxyChanged || automateVisible || m_jobsPollNeeded)) {
     m_automate->refreshJobs();
+    m_jobsPollNeeded = m_automate->needsJobPolling();
+  }
+
   if (m_timeline && !m_timeline->clips().isEmpty()) {
     if (m_lastProxyPendingCount >= 0 && proxyN < m_lastProxyPendingCount)
       m_timeline->refreshVisibleMediaPreviews();
@@ -607,7 +676,8 @@ void MainWindow::tickEmptySequence() {
   }
   // Sigue en hueco / vacío: solo cabezal + relojes (sin follow→stop cada tick).
   updateEmptySequenceTransport();
-  syncTitleAnimPreview();
+  if (m_titleAnimIn || m_titleAnimOut)
+    syncTitleAnimPreview();
   if (m_emptySeqPlaying)
     updatePlayIcon(true);
 }
@@ -744,6 +814,8 @@ void MainWindow::applyPreviewVolume() {
     else if ((!c || m_timeline->playheadInGap(m_timeline->playhead())) &&
              m_background.type == QLatin1String("video"))
       vol = 0.0;
+    else if (c)
+      vol = vol * qBound(0.0, c->volume, 1.5);
   }
   m_preview->setVolume(vol);
 }

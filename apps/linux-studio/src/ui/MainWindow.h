@@ -35,6 +35,8 @@ class PreviewHost;
 class TransportBar;
 class StudioStatusBar;
 class MediaLibraryPanel;
+class StillPanel;
+class StillWorkspace;
 class RailButton;
 class IconButton;
 class PanelHeader;
@@ -115,6 +117,7 @@ private:
                          int trackId = -1);
   void applyLookPreview();
   void syncTitleAnimPreview();
+  void refreshTitleAnimFlags();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);
   void lockPreview(bool on);
@@ -150,6 +153,8 @@ private:
   CapturePanel *m_capture = nullptr;
   MotionPanel *m_motion = nullptr;
   BackgroundPanel *m_backgroundPanel = nullptr;
+  StillPanel *m_stillPanel = nullptr;
+  StillWorkspace *m_stillWorkspace = nullptr;
   PreviewHost *m_previewHost = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
@@ -166,6 +171,8 @@ private:
   InspectorPanel *m_inspector = nullptr;
   StudioSidePanels *m_side = nullptr;
   QStackedWidget *m_leftStack = nullptr;
+  QStackedWidget *m_centerModeStack = nullptr;
+  QWidget *m_previewColumn = nullptr;
   QSplitter *m_centerSplit = nullptr;
   QSplitter *m_verticalSplit = nullptr;
   QWidget *m_mediaPanel = nullptr;
@@ -199,6 +206,7 @@ private:
   bool m_savedOnce = true;
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
+  bool m_onStillRail = false;
   bool m_followingTimeline = false;
   bool m_previewSequenceMode = false;
   QString m_captionsJobId;
@@ -216,6 +224,14 @@ private:
   void syncInspectorFromClip(const QString &id);
   void applyGapBackgroundPreview();
   void setProjectBackground(const ProjectBackground &bg, bool markDirty = true);
+  void enterStillMode(bool on);
+  void refreshStillAssets();
+  void stillGrabAt(double atSec);
+  void stillAddOverlay(const QString &kind);
+  void stillRemoveOverlay();
+  void stillApplyOverlayProps();
+  void stillAddToMedia();
+  void stillDownload();
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
@@ -223,4 +239,8 @@ private:
   int m_lastProxyPendingCount = -1;
   QSet<QString> m_pendingThumbIds;
   PreviewController m_previewCtl;
+  bool m_titleAnimIn = false;
+  bool m_titleAnimOut = false;
+  qint64 m_lastStatusPollMs = 0;
+  bool m_jobsPollNeeded = true;
 };

@@ -116,6 +116,38 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cl->addWidget(speedLabel);
   cl->addWidget(m_clipSpeed);
 
+  m_clipVolume = new QDoubleSpinBox(m_clipPage);
+  m_clipVolume->setRange(0.0, 1.5);
+  m_clipVolume->setDecimals(2);
+  m_clipVolume->setSingleStep(0.05);
+  m_clipVolume->setValue(1.0);
+  m_clipVolume->setEnabled(false);
+  m_clipVolume->setToolTip(QStringLiteral("Ganancia lineal (1.0 = original)"));
+  m_clipFadeIn = new QDoubleSpinBox(m_clipPage);
+  m_clipFadeIn->setRange(0.0, 30.0);
+  m_clipFadeIn->setDecimals(2);
+  m_clipFadeIn->setSingleStep(0.1);
+  m_clipFadeIn->setSuffix(QStringLiteral(" s"));
+  m_clipFadeIn->setEnabled(false);
+  m_clipFadeOut = new QDoubleSpinBox(m_clipPage);
+  m_clipFadeOut->setRange(0.0, 30.0);
+  m_clipFadeOut->setDecimals(2);
+  m_clipFadeOut->setSingleStep(0.1);
+  m_clipFadeOut->setSuffix(QStringLiteral(" s"));
+  m_clipFadeOut->setEnabled(false);
+  auto *volLabel = new QLabel(QStringLiteral("Volumen (preview + export)"), m_clipPage);
+  volLabel->setObjectName(QStringLiteral("MutedLabel"));
+  cl->addWidget(volLabel);
+  cl->addWidget(m_clipVolume);
+  auto *fadeForm = new QFormLayout();
+  fadeForm->addRow(QStringLiteral("Fade in"), m_clipFadeIn);
+  fadeForm->addRow(QStringLiteral("Fade out"), m_clipFadeOut);
+  cl->addLayout(fadeForm);
+  auto *fadeHint = new QLabel(QStringLiteral("Fades de borde en el export (afade)."), m_clipPage);
+  fadeHint->setObjectName(QStringLiteral("MutedLabel"));
+  fadeHint->setWordWrap(true);
+  cl->addWidget(fadeHint);
+
   m_maskOn = new QCheckBox(QStringLiteral("Máscara"), m_clipPage);
   m_maskKind = new QComboBox(m_clipPage);
   m_maskKind->addItem(QStringLiteral("Elipse"), QStringLiteral("ellipse"));
@@ -131,7 +163,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cl->addWidget(m_maskFeather);
   cl->addWidget(m_maskInvert);
   auto *maskHint = new QLabel(
-      QStringLiteral("Arrastra la máscara en el preview. Se aplica en export."), m_clipPage);
+      QStringLiteral("Arrastra la máscara en el preview. geq en preview y export."), m_clipPage);
   maskHint->setObjectName(QStringLiteral("MutedLabel"));
   maskHint->setWordWrap(true);
   cl->addWidget(maskHint);
@@ -177,6 +209,14 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
       return;
     emit clipSpeedChanged(m_clipSpeed->currentData().toDouble());
   });
+  auto emitAudio = [this] {
+    if (m_blockAudio || !m_clipVolume || !m_clipFadeIn || !m_clipFadeOut)
+      return;
+    emit clipAudioChanged(m_clipVolume->value(), m_clipFadeIn->value(), m_clipFadeOut->value());
+  };
+  connect(m_clipVolume, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitAudio);
+  connect(m_clipFadeIn, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitAudio);
+  connect(m_clipFadeOut, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitAudio);
 
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
@@ -332,6 +372,7 @@ void InspectorPanel::setContextTitle(const QString &title, const QString &subtit
 
 void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double start,
                                      double sourceIn, double duration, double speed,
+                                     double volume, double fadeIn, double fadeOut,
                                      const ClipMask &mask, const ClipSpherical &sph) {
   if (m_clipMeta) {
     if (id.isEmpty())
@@ -364,6 +405,20 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
     m_clipSpeed->setCurrentIndex(id.isEmpty() ? 1 : idx);
     m_blockSpeed = false;
   }
+  m_blockAudio = true;
+  if (m_clipVolume) {
+    m_clipVolume->setEnabled(!id.isEmpty());
+    m_clipVolume->setValue(id.isEmpty() ? 1.0 : qBound(0.0, volume, 1.5));
+  }
+  if (m_clipFadeIn) {
+    m_clipFadeIn->setEnabled(!id.isEmpty());
+    m_clipFadeIn->setValue(id.isEmpty() ? 0.0 : qMax(0.0, fadeIn));
+  }
+  if (m_clipFadeOut) {
+    m_clipFadeOut->setEnabled(!id.isEmpty());
+    m_clipFadeOut->setValue(id.isEmpty() ? 0.0 : qMax(0.0, fadeOut));
+  }
+  m_blockAudio = false;
   m_blockMask = true;
   if (m_maskOn)
     m_maskOn->setChecked(mask.enabled);

@@ -2,6 +2,7 @@
 #include "ui/PreviewEffects.h"
 #include "ui/Theme.h"
 
+#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -47,6 +48,13 @@ void CanvasOverlay::setTitleAnim(double t, double totalDur, bool animIn, bool an
 void CanvasOverlay::setSphericalEdit(bool on) {
   m_sphericalEdit = on;
   setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
+void CanvasOverlay::setTransitionHint(const QString &id) {
+  if (m_transitionHint == id)
+    return;
+  m_transitionHint = id;
   update();
 }
 
@@ -210,35 +218,7 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
 
   if (m_mask.enabled) {
     const QRect mr = maskPixelRect();
-    const double featherPx =
-        m_mask.feather * qMin(double(width()), double(height()));
-    QPainterPath full;
-    full.addRect(rect());
-    QPainterPath hole;
-    if (m_mask.kind == QLatin1String("rect"))
-      hole.addRect(mr);
-    else
-      hole.addEllipse(mr);
-    if (m_mask.invert) {
-      p.fillPath(hole, QColor(0, 0, 0, 120));
-    } else if (m_mask.feather > 0.001 && featherPx > 0.5) {
-      // Soft edge: outer dim solid, then lighter bands approaching the hole.
-      const int rings = qBound(2, int(featherPx / 2.5), 6);
-      for (int i = rings; i >= 1; --i) {
-        const double pad = featherPx * (double(i) / double(rings));
-        QPainterPath soft;
-        const QRect expanded = mr.adjusted(int(-pad), int(-pad), int(pad), int(pad));
-        if (m_mask.kind == QLatin1String("rect"))
-          soft.addRect(expanded);
-        else
-          soft.addEllipse(expanded);
-        const int alpha = qBound(30, int(130.0 * (double(i) / double(rings))), 140);
-        p.fillPath(full.subtracted(soft), QColor(0, 0, 0, alpha));
-      }
-      p.fillPath(full.subtracted(hole), QColor(0, 0, 0, 35));
-    } else {
-      p.fillPath(full.subtracted(hole), QColor(0, 0, 0, 120));
-    }
+    // Pixel cut lives in mpv geq; overlay is edit chrome only (outline + handles).
     p.setPen(QPen(vs::theme::accent(), 1, Qt::DashLine));
     p.setBrush(Qt::NoBrush);
     if (m_mask.kind == QLatin1String("rect"))
@@ -249,6 +229,19 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
     p.setPen(Qt::NoPen);
     for (HitTarget t : {HitTarget::MaskNW, HitTarget::MaskNE, HitTarget::MaskSW, HitTarget::MaskSE})
       p.drawRect(handleRect(mr, t));
+  }
+
+  if (m_transitionHint == QLatin1String("slide") || m_transitionHint == QLatin1String("wipe")) {
+    const int band = qMax(12, width() / 14);
+    QLinearGradient g(width() - band, 0, width(), 0);
+    if (m_transitionHint == QLatin1String("wipe")) {
+      g.setColorAt(0.0, QColor(0, 0, 0, 0));
+      g.setColorAt(1.0, QColor(0, 0, 0, 140));
+    } else {
+      g.setColorAt(0.0, QColor(0, 0, 0, 0));
+      g.setColorAt(1.0, QColor(20, 20, 40, 160));
+    }
+    p.fillRect(width() - band, 0, band, height(), g);
   }
 
   p.setOpacity(m_titleOpacity);

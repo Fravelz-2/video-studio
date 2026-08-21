@@ -1,0 +1,72 @@
+#include "ui/StudioSplitter.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QPalette>
+#include <QSplitterHandle>
+#include <QTest>
+#include <QWidget>
+#include <cstdio>
+
+static int g_fails = 0;
+
+static void expect(bool ok, const char *msg) {
+  if (ok)
+    return;
+  std::fprintf(stderr, "FAIL %s\n", msg);
+  ++g_fails;
+}
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  QApplication app(argc, argv);
+
+  StudioSplitter split(Qt::Vertical);
+  auto *top = new QWidget;
+  auto *bottom = new QWidget;
+  top->setMinimumHeight(40);
+  bottom->setMinimumHeight(40);
+  split.addWidget(top);
+  split.addWidget(bottom);
+  split.resize(400, 400);
+  split.setSizes({200, 200});
+  split.show();
+  app.processEvents();
+
+  expect(split.handleWidth() == vs::theme::regionGap, "handleWidth == regionGap");
+
+  QSplitterHandle *h = split.handle(1);
+  expect(h != nullptr, "vertical handle exists");
+  if (h) {
+    expect(h->testAttribute(Qt::WA_OpaquePaintEvent), "WA_OpaquePaintEvent");
+    expect(h->autoFillBackground(), "autoFillBackground");
+    expect(!h->testAttribute(Qt::WA_TranslucentBackground), "not translucent");
+    expect(h->palette().color(QPalette::Window).alpha() == 255, "Window palette opaque");
+    expect(h->cursor().shape() == Qt::SplitVCursor, "SplitVCursor on vertical sash");
+
+    app.setStyleSheet(QStringLiteral("QWidget { background-color: transparent; }"));
+    app.processEvents();
+    expect(h->testAttribute(Qt::WA_OpaquePaintEvent), "opaque after QWidget transparent QSS");
+    expect(h->autoFillBackground(), "autoFill after QSS");
+  }
+
+  const QList<int> before = split.sizes();
+  expect(before.size() >= 2, "two panes");
+  if (h && before.size() >= 2) {
+    const QPoint start = h->rect().center();
+    QTest::mousePress(h, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(h, start + QPoint(0, 50));
+    QTest::mouseRelease(h, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 50));
+    app.processEvents();
+    const QList<int> after = split.sizes();
+    expect(after.size() >= 2 && (after[0] != before[0] || after[1] != before[1]),
+           "drag changes sizes");
+  }
+
+  if (g_fails) {
+    std::fprintf(stderr, "%d test(s) failed\n", g_fails);
+    return 1;
+  }
+  std::fprintf(stdout, "ok studio_splitter_test\n");
+  return 0;
+}

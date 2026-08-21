@@ -274,6 +274,7 @@ void MainWindow::onExport() {
 
 void MainWindow::onJobActivity(const QString &text) {
   m_jobStatusText = text;
+  m_jobsPollNeeded = true;
   updateStatus();
 }
 
@@ -496,6 +497,8 @@ void MainWindow::refreshAssets() {
     m_mediaLibrary->setProxyPendingCount(EngineBridge::proxyPendingCount());
   if (m_mediaLibrary)
     m_mediaLibrary->refreshAssets();
+  if (m_onStillRail)
+    refreshStillAssets();
 }
 
 void MainWindow::onAssetActivated(const QString &id) {

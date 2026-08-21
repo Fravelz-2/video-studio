@@ -124,12 +124,33 @@ void PreviewHost::syncGapLayer() {
 
 void PreviewHost::setGapBackground(const QString &type, const QString &color, const QString &color2,
                                    double angle, const QString &imagePath, const QString &fit) {
-  QPixmap img;
-  if (type == QLatin1String("image") && !imagePath.isEmpty())
-    img.load(imagePath);
-  if (m_gapWrap) {
-    m_gapWrap->setBackground(type, QColor(color), QColor(color2), angle, img, fit);
+  const QString t = type.isEmpty() ? QStringLiteral("color") : type;
+  const QString f = fit.isEmpty() ? QStringLiteral("cover") : fit;
+  const bool same = t == m_gapType && color == m_gapColor && color2 == m_gapColor2 &&
+                    qFuzzyCompare(angle + 1.0, m_gapAngle + 1.0) && imagePath == m_gapImagePath &&
+                    f == m_gapFit;
+  if (same)
+    return;
+
+  const bool needLoad = t == QLatin1String("image") && !imagePath.isEmpty() &&
+                        (imagePath != m_gapImagePath || m_gapImage.isNull() ||
+                         m_gapType != QLatin1String("image"));
+  if (needLoad) {
+    m_gapImage = QPixmap();
+    m_gapImage.load(imagePath);
+  } else if (t != QLatin1String("image")) {
+    m_gapImage = QPixmap();
   }
+
+  m_gapType = t;
+  m_gapColor = color;
+  m_gapColor2 = color2;
+  m_gapAngle = angle;
+  m_gapImagePath = imagePath;
+  m_gapFit = f;
+
+  if (m_gapWrap)
+    m_gapWrap->setBackground(t, QColor(color), QColor(color2), angle, m_gapImage, f);
 }
 
 void PreviewHost::setEmptyText(const QString &title, const QString &hint) {

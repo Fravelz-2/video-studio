@@ -254,6 +254,50 @@ pub extern "C" fn studio_engine_generate_asset_thumb(asset_id: *const c_char) ->
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_extract_frame(
+    asset_id: *const c_char,
+    at_sec: f64,
+    out_path: *const c_char,
+) -> *mut c_char {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return std::ptr::null_mut();
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    let out = unsafe {
+        if out_path.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(out_path).to_str().unwrap_or(""))
+        }
+    };
+    with_engine(|eng| {
+        let path = match out {
+            Some(p) if !p.is_empty() => {
+                eng.extract_frame_at(id, at_sec, Some(std::path::Path::new(p)))?
+            }
+            _ => eng.extract_frame_at(id, at_sec, None)?,
+        };
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_asset_duration(asset_id: *const c_char) -> f64 {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return 0.0;
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    with_engine(|eng| eng.asset_duration_sec(id))
+        .unwrap_or(0.0)
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_delete_asset(asset_id: *const c_char) -> i32 {
     let id = unsafe {
         if asset_id.is_null() {

@@ -2,78 +2,226 @@
 #include "engine/EngineBridge.h"
 #include "ui/CaptureBackend.h"
 #include "ui/CapturePreviewFrame.h"
-#include "ui/PanelHeader.h"
 #include "ui/PortalScreencast.h"
+#include "ui/ToggleSwitch.h"
 
+#include <QAbstractButton>
+#include <QAction>
+#include <QButtonGroup>
+#include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QFrame>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
+#include <QPoint>
 #include <QProcess>
 #include <QPushButton>
+#include <QScreen>
+#include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
+#include <QSpinBox>
+#include <QStyle>
 #include <QTimer>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <csignal>
 #include <fcntl.h>
 #include <unistd.h>
 
+namespace {
+
+QFrame *makeCard(QWidget *parent) {
+  auto *card = new QFrame(parent);
+  card->setObjectName(QStringLiteral("CaptureCard"));
+  return card;
+}
+
+QPushButton *makeChip(const QString &text, int seconds, QWidget *parent) {
+  auto *btn = new QPushButton(text, parent);
+  btn->setObjectName(QStringLiteral("CaptureChip"));
+  btn->setCheckable(true);
+  btn->setProperty("countdown", seconds);
+  return btn;
+}
+
+void polishButton(QWidget *w) {
+  if (!w)
+    return;
+  w->style()->unpolish(w);
+  w->style()->polish(w);
+  w->update();
+}
+
+} // namespace
+
 CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
-  auto *lay = new QVBoxLayout(this);
-  lay->setContentsMargins(8, 8, 8, 8);
-  lay->setSpacing(8);
-  lay->addWidget(new PanelHeader(QStringLiteral("Grabar"),
-                                 QStringLiteral("Pantalla con wf-recorder, gpu-screen-recorder o ffmpeg"),
-                                 this));
+  auto *root = new QVBoxLayout(this);
+  root->setContentsMargins(0, 0, 0, 0);
+  root->setSpacing(0);
+
+  auto *scroll = new QScrollArea(this);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  auto *inner = new QWidget(scroll);
+  auto *lay = new QVBoxLayout(inner);
+  lay->setContentsMargins(10, 10, 10, 10);
+  lay->setSpacing(10);
+
   auto *intro = new QLabel(
-      QStringLiteral("Graba la pantalla. Al terminar, el archivo se importa y se abre Auto."),
-      this);
+      QStringLiteral("Graba la pantalla. Al terminar se importa y se abre Auto."), inner);
   intro->setObjectName(QStringLiteral("MutedLabel"));
   intro->setWordWrap(true);
   lay->addWidget(intro);
-  m_start = new QPushButton(QStringLiteral("Grabar pantalla"), this);
+
+  auto *camCard = makeCard(inner);
+  auto *camLay = new QVBoxLayout(camCard);
+  camLay->setContentsMargins(10, 10, 10, 10);
+  camLay->setSpacing(8);
+  auto *camHead = new QHBoxLayout();
+  camHead->setSpacing(8);
+  auto *camText = new QVBoxLayout();
+  camText->setContentsMargins(0, 0, 0, 0);
+  camText->setSpacing(2);
+  auto *camTitle = new QLabel(QStringLiteral("Cámara"), camCard);
+  camTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
+  m_camStatus = new QLabel(QStringLiteral("Desactivada"), camCard);
+  m_camStatus->setObjectName(QStringLiteral("MutedLabel"));
+  camText->addWidget(camTitle);
+  camText->addWidget(m_camStatus);
+  m_camToggle = new ToggleSwitch(camCard);
+  m_camToggle->setToolTip(QStringLiteral("Mostrar webcam al grabar"));
+  m_camToggle->setAccessibleName(QStringLiteral("Cámara"));
+  camHead->addLayout(camText, 1);
+  camHead->addWidget(m_camToggle, 0, Qt::AlignRight | Qt::AlignVCenter);
+  camLay->addLayout(camHead);
+  m_camPreview = new CapturePreviewFrame(CapturePreviewRole::Camera, camCard);
+  camLay->addWidget(m_camPreview, 1);
+  lay->addWidget(camCard, 1);
+
+  auto *screenCard = makeCard(inner);
+  auto *screenLay = new QVBoxLayout(screenCard);
+  screenLay->setContentsMargins(10, 10, 10, 10);
+  screenLay->setSpacing(8);
+  auto *screenHead = new QHBoxLayout();
+  screenHead->setSpacing(8);
+  auto *screenText = new QVBoxLayout();
+  screenText->setContentsMargins(0, 0, 0, 0);
+  screenText->setSpacing(2);
+  auto *screenTitle = new QLabel(QStringLiteral("Pantalla"), screenCard);
+  screenTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
+  m_screenStatus = new QLabel(QStringLiteral("Elige una pantalla para grabar"), screenCard);
+  m_screenStatus->setObjectName(QStringLiteral("MutedLabel"));
+  m_screenStatus->setWordWrap(true);
+  screenText->addWidget(screenTitle);
+  screenText->addWidget(m_screenStatus);
+  m_pickScreen = new QPushButton(QStringLiteral("Elegir pantalla"), screenCard);
+  m_pickScreen->setObjectName(QStringLiteral("CaptureGhost"));
+  screenHead->addLayout(screenText, 1);
+  screenHead->addWidget(m_pickScreen, 0, Qt::AlignRight | Qt::AlignTop);
+  screenLay->addLayout(screenHead);
+  m_screenPreview = new CapturePreviewFrame(CapturePreviewRole::Screen, screenCard);
+  screenLay->addWidget(m_screenPreview, 1);
+  lay->addWidget(screenCard, 2);
+
+  auto *countTitle = new QLabel(QStringLiteral("Cuenta atrás"), inner);
+  countTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
+  lay->addWidget(countTitle);
+  auto *chipRow = new QHBoxLayout();
+  chipRow->setSpacing(6);
+  m_countGroup = new QButtonGroup(this);
+  m_countGroup->setExclusive(true);
+  const struct {
+    const char *label;
+    int seconds;
+  } chips[] = {{"0 s", 0}, {"3 s", 3}, {"5 s", 5}, {"10 s", 10}};
+  for (const auto &chip : chips) {
+    auto *btn = makeChip(QString::fromLatin1(chip.label), chip.seconds, inner);
+    m_countGroup->addButton(btn);
+    chipRow->addWidget(btn);
+    if (chip.seconds == 3)
+      btn->setChecked(true);
+  }
+  auto *custom = makeChip(QStringLiteral("Personalizado"), -1, inner);
+  m_countGroup->addButton(custom);
+  chipRow->addWidget(custom, 1);
+  lay->addLayout(chipRow);
+  m_customCount = new QSpinBox(inner);
+  m_customCount->setRange(1, 60);
+  m_customCount->setValue(15);
+  m_customCount->setSuffix(QStringLiteral(" s"));
+  m_customCount->setVisible(false);
+  m_customCount->setToolTip(QStringLiteral("Segundos de cuenta atrás"));
+  lay->addWidget(m_customCount);
+
+  m_start = new QPushButton(inner);
   m_start->setObjectName(QStringLiteral("AccentButton"));
-  m_stop = new QPushButton(QStringLiteral("Detener"), this);
-  m_stop->setEnabled(false);
-  m_camToggle = new QToolButton(this);
-  m_camToggle->setObjectName(QStringLiteral("ToolToggle"));
-  m_camToggle->setText(QStringLiteral("Cámara"));
-  m_camToggle->setCheckable(true);
-  m_camToggle->setToolTip(QStringLiteral("Mostrar webcam en la esquina de la vista previa"));
-  m_status = new QLabel(this);
+  m_start->setMinimumHeight(36);
+  lay->addWidget(m_start);
+
+  m_status = new QLabel(inner);
   m_status->setObjectName(QStringLiteral("MutedLabel"));
   m_status->setWordWrap(true);
-  m_preview = new CapturePreviewFrame(this);
-  lay->addWidget(m_start);
-  lay->addWidget(m_stop);
-  lay->addWidget(m_camToggle);
-  lay->addWidget(m_preview, 1);
   lay->addWidget(m_status);
+  lay->addStretch(0);
+
+  scroll->setWidget(inner);
+  root->addWidget(scroll, 1);
+
   m_proc = new QProcess(this);
   m_proc->setProcessChannelMode(QProcess::MergedChannels);
   m_portal = new PortalScreencast(this);
   m_timer = new QTimer(this);
   m_previewDelay = new QTimer(this);
-  m_previewDelay->setSingleShot(true);
+  m_previewDelay->setInterval(400);
+  m_countdownTimer = new QTimer(this);
+  m_countdownTimer->setInterval(1000);
+
   connect(m_previewDelay, &QTimer::timeout, this, &CapturePanel::startScreenPreview);
-  connect(m_camToggle, &QToolButton::toggled, this, [this](bool on) {
+  connect(m_countdownTimer, &QTimer::timeout, this, &CapturePanel::tickCountdown);
+  connect(m_camToggle, &QAbstractButton::toggled, this, [this](bool on) {
     m_wantCamera = on;
-    setCameraEnabled(on);
+    setCameraEnabled(on && isVisible());
+    syncCameraUi();
   });
-  connect(m_preview, &CapturePreviewFrame::cameraAvailabilityChanged, this, [this](bool ok) {
+  connect(m_camPreview, &CapturePreviewFrame::cameraAvailabilityChanged, this, [this](bool ok) {
     if (m_camToggle)
       m_camToggle->setEnabled(ok);
-    if (!ok && m_camToggle && m_camToggle->isChecked()) {
-      QSignalBlocker block(m_camToggle);
-      m_camToggle->setChecked(false);
+    if (!ok) {
       m_wantCamera = false;
+      if (m_camToggle && m_camToggle->isChecked()) {
+        QSignalBlocker block(m_camToggle);
+        m_camToggle->setChecked(false);
+      }
+      setCameraEnabled(false);
     }
+    syncCameraUi();
   });
-  if (m_camToggle)
-    m_camToggle->setEnabled(m_preview && m_preview->hasCamera());
+  const bool hasCam = m_camPreview && m_camPreview->hasCamera();
+  m_wantCamera = hasCam;
+  if (m_camToggle) {
+    m_camToggle->setEnabled(hasCam);
+    QSignalBlocker block(m_camToggle);
+    m_camToggle->setChecked(hasCam);
+  }
+  syncCameraUi();
+
+  connect(m_countGroup, &QButtonGroup::buttonClicked, this, [this](QAbstractButton *btn) {
+    const int seconds = btn->property("countdown").toInt();
+    setCountdownPreset(seconds, seconds < 0);
+  });
+  connect(m_customCount, &QSpinBox::valueChanged, this, [this](int v) {
+    if (!m_customCountdown)
+      return;
+    m_countdownSecs = clampCaptureCountdown(v);
+  });
+  connect(m_pickScreen, &QPushButton::clicked, this, &CapturePanel::chooseScreen);
   connect(m_timer, &QTimer::timeout, this, [this] {
     ++m_elapsed;
     qint64 bytes = 0;
@@ -86,8 +234,7 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     }
     emit recordingProgress(bytes);
   });
-  connect(m_start, &QPushButton::clicked, this, &CapturePanel::startCapture);
-  connect(m_stop, &QPushButton::clicked, this, &CapturePanel::stopCapture);
+  connect(m_start, &QPushButton::clicked, this, &CapturePanel::onPrimaryClicked);
   connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
           this, &CapturePanel::onProcFinished);
   connect(m_proc, &QProcess::started, this, [this] {
@@ -97,10 +244,12 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
       m_status->setText(QStringLiteral("Grabando… 0 s"));
     if (m_timer)
       m_timer->start(1000);
-    if (m_previewDelay)
-      m_previewDelay->start(1200);
     if (m_wantCamera)
       setCameraEnabled(true);
+    if (m_screenPreview)
+      m_screenPreview->setRecordingActive(true);
+    if (m_previewDelay)
+      m_previewDelay->start();
   });
   connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
     if (err != QProcess::FailedToStart)
@@ -112,54 +261,264 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     if (m_status)
       m_status->setText(QStringLiteral("Error: no se pudo iniciar la captura."));
   });
+
+  {
+    const auto screens = QGuiApplication::screens();
+    QScreen *pick = nullptr;
+    if (screens.size() == 1)
+      pick = screens.first();
+    else
+      pick = QGuiApplication::primaryScreen();
+    if (pick)
+      setOutputName(pick->name(),
+                    QStringLiteral("%1 · %2×%3")
+                        .arg(pick->name())
+                        .arg(pick->size().width())
+                        .arg(pick->size().height()));
+  }
   applyIdleStatus();
+  syncAction();
+}
+
+void CapturePanel::showEvent(QShowEvent *event) {
+  QWidget::showEvent(event);
+  syncLivePreview();
+  if (m_wantCamera)
+    setCameraEnabled(true);
+  syncCameraUi();
+}
+
+void CapturePanel::hideEvent(QHideEvent *event) {
+  setCameraEnabled(false);
+  if (m_screenPreview)
+    m_screenPreview->setLiveOutput({});
+  QWidget::hideEvent(event);
 }
 
 void CapturePanel::applyIdleStatus() {
   const CaptureChoice choice = chooseCaptureBackend(probeCaptureCaps());
+  m_idleKind = choice.kind;
+  if (m_pickScreen)
+    m_pickScreen->setVisible(!backendPicksOutput() && m_idleKind != CaptureKind::None &&
+                             m_idleKind != CaptureKind::X11Ffmpeg);
   if (m_status) {
-    m_status->setText(choice.kind == CaptureKind::None
+    m_status->setText(m_idleKind == CaptureKind::None
                           ? QStringLiteral("Falta wf-recorder (pacman -S wf-recorder).")
-                          : QStringLiteral("Listo · %1").arg(captureKindLabel(choice.kind)));
+                          : QStringLiteral("Listo · %1").arg(captureKindLabel(m_idleKind)));
+  }
+  syncAction();
+}
+
+bool CapturePanel::backendPicksOutput() const {
+  return m_idleKind == CaptureKind::PipeWireFfmpeg || m_idleKind == CaptureKind::PortalGst;
+}
+
+QString CapturePanel::actionSourceReady() const {
+  if (m_idleKind == CaptureKind::None)
+    return {};
+  if (backendPicksOutput() || m_idleKind == CaptureKind::X11Ffmpeg)
+    return QStringLiteral("display");
+  return m_outputName;
+}
+
+void CapturePanel::syncAction() {
+  if (!m_start)
+    return;
+  const bool hasSource = !actionSourceReady().isEmpty();
+  m_start->setText(capturePrimaryActionText(m_phase, hasSource));
+  const bool danger = m_phase == CaptureUiPhase::Recording;
+  m_start->setObjectName(danger ? QStringLiteral("DangerButton") : QStringLiteral("AccentButton"));
+  polishButton(m_start);
+  const bool canStart = m_idleKind != CaptureKind::None;
+  m_start->setEnabled(m_phase != CaptureUiPhase::Idle || canStart);
+  if (m_pickScreen)
+    m_pickScreen->setEnabled(m_phase == CaptureUiPhase::Idle);
+  if (m_countGroup) {
+    const bool idle = m_phase == CaptureUiPhase::Idle;
+    for (auto *b : m_countGroup->buttons())
+      b->setEnabled(idle);
+  }
+  if (m_customCount)
+    m_customCount->setEnabled(m_phase == CaptureUiPhase::Idle);
+  if (m_camToggle)
+    m_camToggle->setEnabled(m_camPreview && m_camPreview->hasCamera());
+}
+
+void CapturePanel::onPrimaryClicked() {
+  switch (m_phase) {
+  case CaptureUiPhase::Counting:
+    cancelCountdown();
+    applyIdleStatus();
+    return;
+  case CaptureUiPhase::Recording:
+    stopCapture();
+    return;
+  case CaptureUiPhase::Idle:
+    break;
+  }
+  if (actionSourceReady().isEmpty()) {
+    chooseScreen();
+    return;
+  }
+  beginCountdownOrRecord();
+}
+
+void CapturePanel::setCountdownPreset(int seconds, bool custom) {
+  m_customCountdown = custom;
+  if (m_customCount)
+    m_customCount->setVisible(custom);
+  if (custom)
+    m_countdownSecs = clampCaptureCountdown(m_customCount ? m_customCount->value() : 15);
+  else
+    m_countdownSecs = clampCaptureCountdown(seconds);
+}
+
+void CapturePanel::beginCountdownOrRecord() {
+  if (m_proc->state() != QProcess::NotRunning || m_phase != CaptureUiPhase::Idle)
+    return;
+  const int seconds = m_customCountdown
+                          ? clampCaptureCountdown(m_customCount ? m_customCount->value() : 15)
+                          : m_countdownSecs;
+  if (seconds <= 0) {
+    startCapture();
+    return;
+  }
+  m_countdownLeft = seconds;
+  m_phase = CaptureUiPhase::Counting;
+  if (m_screenPreview)
+    m_screenPreview->setCountdown(m_countdownLeft);
+  if (m_status)
+    m_status->setText(QStringLiteral("Cuenta atrás… %1 s").arg(m_countdownLeft));
+  if (m_countdownTimer)
+    m_countdownTimer->start();
+  syncAction();
+}
+
+void CapturePanel::tickCountdown() {
+  --m_countdownLeft;
+  if (m_countdownLeft <= 0) {
+    if (m_countdownTimer)
+      m_countdownTimer->stop();
+    if (m_screenPreview)
+      m_screenPreview->setCountdown(-1);
+    m_phase = CaptureUiPhase::Idle;
+    startCapture();
+    return;
+  }
+  if (m_screenPreview)
+    m_screenPreview->setCountdown(m_countdownLeft);
+  if (m_status)
+    m_status->setText(QStringLiteral("Cuenta atrás… %1 s").arg(m_countdownLeft));
+}
+
+void CapturePanel::cancelCountdown() {
+  if (m_countdownTimer)
+    m_countdownTimer->stop();
+  m_countdownLeft = 0;
+  if (m_screenPreview)
+    m_screenPreview->setCountdown(-1);
+  if (m_phase == CaptureUiPhase::Counting)
+    m_phase = CaptureUiPhase::Idle;
+  syncAction();
+}
+
+void CapturePanel::chooseScreen() {
+  if (m_phase != CaptureUiPhase::Idle)
+    return;
+  if (backendPicksOutput())
+    return;
+  QMenu menu(this);
+  const auto screens = QGuiApplication::screens();
+  if (screens.isEmpty()) {
+    QMessageBox::warning(this, QStringLiteral("Grabar"),
+                         QStringLiteral("No hay pantallas visibles."));
+    return;
+  }
+  for (QScreen *screen : screens) {
+    if (!screen)
+      continue;
+    const QString label = QStringLiteral("%1 · %2×%3")
+                              .arg(screen->name())
+                              .arg(screen->size().width())
+                              .arg(screen->size().height());
+    QAction *act = menu.addAction(label);
+    act->setCheckable(true);
+    const QString name = screen->name();
+    act->setChecked(name == m_outputName);
+    connect(act, &QAction::triggered, this, [this, name, label] { setOutputName(name, label); });
+  }
+  menu.exec(m_pickScreen ? m_pickScreen->mapToGlobal(QPoint(0, m_pickScreen->height()))
+                         : QCursor::pos());
+}
+
+void CapturePanel::setOutputName(const QString &name, const QString &label) {
+  m_outputName = name;
+  m_outputLabel = label;
+  if (m_screenStatus)
+    m_screenStatus->setText(label.isEmpty() ? QStringLiteral("Elige una pantalla para grabar")
+                                            : label);
+  if (m_screenPreview && m_phase == CaptureUiPhase::Idle && !m_screenPreview->hasLiveFrame())
+    m_screenPreview->setIdleCopy(QStringLiteral("Grabación de pantalla"),
+                                 label.isEmpty() ? QStringLiteral("Sin fuente seleccionada")
+                                                 : label);
+  syncLivePreview();
+  syncAction();
+}
+
+void CapturePanel::syncLivePreview() {
+  if (!m_screenPreview)
+    return;
+  if (isVisible() && !m_outputName.isEmpty() && captureScreenLivePreviewActive(m_phase))
+    m_screenPreview->setLiveOutput(m_outputName);
+  else
+    m_screenPreview->setLiveOutput({});
+}
+
+void CapturePanel::syncCameraUi() {
+  if (!m_camStatus)
+    return;
+  if (!m_camPreview || !m_camPreview->hasCamera()) {
+    m_camStatus->setText(QStringLiteral("Sin webcam"));
+    return;
+  }
+  m_camStatus->setText(m_wantCamera ? QStringLiteral("En vivo") : QStringLiteral("Desactivada"));
+  if (m_camToggle && m_camToggle->isChecked() != m_wantCamera) {
+    QSignalBlocker block(m_camToggle);
+    m_camToggle->setChecked(m_wantCamera);
   }
 }
 
 void CapturePanel::setBusy(bool recording) {
-  if (m_start)
-    m_start->setEnabled(!recording);
-  if (m_stop)
-    m_stop->setEnabled(recording);
+  m_phase = recording ? CaptureUiPhase::Recording : CaptureUiPhase::Idle;
+  if (!recording && m_screenPreview)
+    m_screenPreview->setCountdown(-1);
+  syncLivePreview();
+  syncAction();
 }
 
 void CapturePanel::startScreenPreview() {
-  if (m_path.isEmpty() || !m_preview)
+  if (m_path.isEmpty() || !m_screenPreview)
     return;
-  if (!QFileInfo::exists(m_path))
+  const QFileInfo info(m_path);
+  if (!info.exists() || !captureFileReadyForPreview(info.size()))
     return;
-  m_preview->startScreenPreview(m_path);
+  if (m_previewDelay)
+    m_previewDelay->stop();
+  m_screenPreview->startScreenPreview(m_path);
 }
 
 void CapturePanel::stopScreenPreview() {
   if (m_previewDelay)
     m_previewDelay->stop();
-  if (m_preview)
-    m_preview->stopScreenPreview();
-  setCameraEnabled(false);
-  if (m_camToggle) {
-    QSignalBlocker block(m_camToggle);
-    m_camToggle->setChecked(false);
-  }
-  m_wantCamera = false;
+  if (m_screenPreview)
+    m_screenPreview->stopScreenPreview();
 }
 
 void CapturePanel::setCameraEnabled(bool on) {
-  if (!m_preview)
+  if (!m_camPreview)
     return;
-  m_preview->setCameraEnabled(on);
-  if (m_camToggle && m_camToggle->isChecked() != on) {
-    QSignalBlocker block(m_camToggle);
-    m_camToggle->setChecked(on);
-  }
+  m_camPreview->setCameraEnabled(on);
+  syncCameraUi();
 }
 
 void CapturePanel::startCapture() {
@@ -176,18 +535,7 @@ void CapturePanel::startCapture() {
   const QString root = EngineBridge::dataRoot();
   QDir().mkpath(root + QStringLiteral("/uploads/capture"));
   const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_hhmmss"));
-  QString ext;
-  switch (choice.kind) {
-  case CaptureKind::PortalGst:
-    ext = QStringLiteral(".ogv");
-    break;
-  case CaptureKind::GpuScreenRecorder:
-    ext = QStringLiteral(".mp4");
-    break;
-  default:
-    ext = QStringLiteral(".mkv");
-    break;
-  }
+  const QString ext = captureOutputExtension(choice.kind);
   m_path = root + QStringLiteral("/uploads/capture/rec_") + stamp + ext;
   m_kind = choice.kind;
 
@@ -197,14 +545,16 @@ void CapturePanel::startCapture() {
 
   switch (choice.kind) {
   case CaptureKind::WfRecorder:
-    // wf-recorder infiere el muxer por extensión (.mkv → matroska). `-m mkv` falla en ffmpeg.
-    args = {QStringLiteral("-f"), m_path};
+    appendCaptureOutputArgs(choice.kind, &args, m_outputName);
+    args << QStringLiteral("-f") << m_path;
     break;
   case CaptureKind::WlScreenrec:
-    args = {QStringLiteral("-f"), m_path};
+    appendCaptureOutputArgs(choice.kind, &args, m_outputName);
+    args << QStringLiteral("-f") << m_path;
     break;
   case CaptureKind::GpuScreenRecorder:
-    args = {QStringLiteral("-w"), QStringLiteral("screen"), QStringLiteral("-o"), m_path};
+    appendCaptureOutputArgs(choice.kind, &args, m_outputName);
+    args << QStringLiteral("-o") << m_path;
     break;
   case CaptureKind::PipeWireFfmpeg:
     if (m_status)
@@ -219,7 +569,7 @@ void CapturePanel::startCapture() {
             QStringLiteral("-preset"),
             QStringLiteral("ultrafast"),
             QStringLiteral("-f"),
-            QStringLiteral("matroska"),
+            captureFfmpegMuxer(choice.kind),
             m_path};
     break;
   case CaptureKind::X11Ffmpeg: {
@@ -238,7 +588,7 @@ void CapturePanel::startCapture() {
             QStringLiteral("-pix_fmt"),
             QStringLiteral("yuv420p"),
             QStringLiteral("-f"),
-            QStringLiteral("matroska"),
+            captureFfmpegMuxer(choice.kind),
             m_path};
     break;
   }
@@ -354,4 +704,8 @@ void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
     applyIdleStatus();
   m_path.clear();
   m_kind = CaptureKind::None;
+  if (m_screenPreview)
+    m_screenPreview->setIdleCopy(QStringLiteral("Grabación de pantalla"),
+                                 m_outputLabel.isEmpty() ? QStringLiteral("Sin fuente seleccionada")
+                                                         : m_outputLabel);
 }

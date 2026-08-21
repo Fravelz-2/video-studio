@@ -44,7 +44,7 @@
 #include <QDebug>
 
 TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
-  setMinimumHeight(preferredHeight());
+  setMinimumHeight(minimumUsefulHeight());
   setMouseTracking(true);
   setFocusPolicy(Qt::StrongFocus);
   setAcceptDrops(true);
@@ -63,6 +63,8 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
   connect(m_media, &TimelineMediaCache::mediaReady, this, qOverload<>(&QWidget::update));
   connect(this, &TimelineWidget::viewChanged, this, &TimelineWidget::scheduleVisibleMedia);
   connect(this, &TimelineWidget::clipsChanged, this, &TimelineWidget::scheduleVisibleMedia);
+  connect(this, &TimelineWidget::clipsChanged, this, [this] { invalidateSequenceTrackCache(); });
+  connect(this, &TimelineWidget::tracksChanged, this, [this] { invalidateSequenceTrackCache(); });
   connect(this, &TimelineWidget::clipTrimmed, this,
           [this](const QString &id, double /*start*/, double /*duration*/) {
             for (const TimelineClip &c : m_clips) {
@@ -125,7 +127,8 @@ void TimelineWidget::setTracks(const QVector<TimelineTrack> &tracks) {
     return a.id < b.id;
   });
   m_tracks = next;
-  setMinimumHeight(preferredHeight());
+  invalidateSequenceTrackCache();
+  setMinimumHeight(minimumUsefulHeight());
   update();
 }
 
@@ -138,6 +141,16 @@ int TimelineWidget::nextTrackId() const {
 
 int TimelineWidget::preferredHeight() const {
   return vs::theme::rulerH + qMax(2, m_tracks.size()) * vs::theme::trackRowH + 48;
+}
+
+int TimelineWidget::minimumUsefulHeight() const {
+  return vs::theme::rulerH + 2 * vs::theme::trackRowH + 48;
+}
+
+QSize TimelineWidget::sizeHint() const { return QSize(400, preferredHeight()); }
+
+QSize TimelineWidget::minimumSizeHint() const {
+  return QSize(200, minimumUsefulHeight());
 }
 
 int TimelineWidget::trackCountOfType(const QString &type) const {
@@ -274,10 +287,19 @@ bool TimelineWidget::removeTrack(int trackId) {
 
 void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
   m_clips = clips;
+  invalidateSequenceTrackCache();
   if (m_clips.isEmpty())
     m_playhead = 0;
   else
     m_playhead = clampToSpan(m_playhead);
+  QSet<QString> keep;
+  for (const TimelineClip &c : m_clips) {
+    if (m_selectedIds.contains(c.id) || c.id == m_selectedId)
+      keep.insert(c.id);
+  }
+  m_selectedIds = keep;
+  if (!m_selectedIds.contains(m_selectedId))
+    m_selectedId = m_selectedIds.isEmpty() ? QString() : *m_selectedIds.constBegin();
   updateScrollRange();
   scheduleVisibleMedia();
   update();
@@ -678,13 +700,10 @@ TimelineWidget::HitTarget TimelineWidget::hitTestDetailed(const QPoint &pos,
 void TimelineWidget::selectClipAt(const QPoint &pos) {
   TimelineClip *c = nullptr;
   const HitTarget hit = hitTestDetailed(pos, &c);
-  if (hit != HitTarget::None && c) {
-    m_selectedId = c->id;
-  } else {
-    m_selectedId.clear();
-  }
-  emit selectedClipChanged(m_selectedId);
-  update();
+  if (hit != HitTarget::None && c)
+    selectClip(c->id);
+  else
+    clearSelection();
 }
 
 void TimelineWidget::keyPressEvent(QKeyEvent *event) {
@@ -789,8 +808,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   if (edge == HitTarget::LeftEdge && hit) {
     if (clipOrLinkLocked(hit->id))
       return;
-    m_selectedId = hit->id;
-    emit selectedClipChanged(m_selectedId);
+    selectClip(hit->id);
     m_dragMode = DragMode::TrimLeft;
     m_dragId = hit->id;
     m_dragOrigin = t;
@@ -805,8 +823,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   if (edge == HitTarget::RightEdge && hit) {
     if (clipOrLinkLocked(hit->id))
       return;
-    m_selectedId = hit->id;
-    emit selectedClipChanged(m_selectedId);
+    selectClip(hit->id);
     m_dragMode = DragMode::TrimRight;
     m_dragId = hit->id;
     m_dragOrigin = t;
@@ -819,9 +836,9 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     return;
   }
   if (edge == HitTarget::Body && hit) {
-    m_selectedId = hit->id;
-    emit selectedClipChanged(m_selectedId);
-    if (!clipOrLinkLocked(hit->id)) {
+    selectClip(hit->id, event->modifiers());
+    if (!(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) &&
+        !clipOrLinkLocked(hit->id)) {
       m_dragMode = DragMode::ClipMove;
       m_dragId = hit->id;
       m_dragOrigin = t;
@@ -831,8 +848,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     update();
     return;
   }
-  m_selectedId.clear();
-  emit selectedClipChanged(m_selectedId);
+  clearSelection();
   m_dragMode = DragMode::Playhead;
   m_playhead = clampToSpan(t);
   emit playheadChanged(m_playhead);
@@ -912,8 +928,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
         linked = c.linkedId;
         srcType = trackType(c.track);
         c.start = newStart;
-        if (destTrack >= 0 && !trackLocked(destTrack) && trackType(destTrack) == srcType)
+        if (destTrack >= 0 && !trackLocked(destTrack) && trackType(destTrack) == srcType &&
+            c.track != destTrack) {
           c.track = destTrack;
+          invalidateSequenceTrackCache();
+        }
         break;
       }
     }
@@ -1110,11 +1129,15 @@ const TimelineClip *TimelineWidget::clipUnderPlayhead() const {
 }
 
 int TimelineWidget::sequenceTrackId() const {
+  if (!m_sequenceTrackDirty)
+    return m_sequenceTrackCached;
   QVector<TimelineInterval> intervals;
   intervals.reserve(m_clips.size());
   for (const TimelineClip &c : m_clips)
     intervals.push_back({c.id, c.track, c.start, c.duration});
-  return ::sequenceTrackId(intervals, trackRefs());
+  m_sequenceTrackCached = ::sequenceTrackId(intervals, trackRefs());
+  m_sequenceTrackDirty = false;
+  return m_sequenceTrackCached;
 }
 
 bool TimelineWidget::playheadInGap(double t) const {
@@ -1324,14 +1347,22 @@ void TimelineWidget::showTrackHeaderMenu(const QPoint &globalPos, int row) {
 void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip) {
   if (!clip)
     return;
-  m_selectedId = clip->id;
-  emit selectedClipChanged(m_selectedId);
-  update();
+  if (!isClipSelected(clip->id))
+    selectClip(clip->id);
+  else {
+    m_selectedId = clip->id;
+    emitSelectionChanged();
+  }
   const bool locked = clipOrLinkLocked(clip->id);
   QMenu menu(this);
   auto *split = menu.addAction(QStringLiteral("Cortar en el cabezal"));
   split->setShortcut(Qt::Key_S);
   split->setEnabled(!locked);
+  auto *copy = menu.addAction(QStringLiteral("Copiar"));
+  copy->setShortcut(QKeySequence::Copy);
+  auto *dup = menu.addAction(QStringLiteral("Duplicar"));
+  dup->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+  dup->setEnabled(!locked);
   auto *del = menu.addAction(QStringLiteral("Borrar clip (ripple · Supr)"));
   del->setToolTip(QStringLiteral("Elimina el clip y acerca los siguientes en el tiempo"));
   del->setShortcut(QKeySequence::Delete);
@@ -1345,6 +1376,10 @@ void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const Timeline
   const QAction *chosen = menu.exec(globalPos);
   if (chosen == split)
     splitAtPlayhead();
+  else if (chosen == copy)
+    copySelected();
+  else if (chosen == dup)
+    duplicateSelected();
   else if (chosen == del)
     rippleDeleteSelected();
   else if (chosen == unlink)

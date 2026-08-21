@@ -38,6 +38,19 @@ int main() {
   expectNear(vs::transitionFadeSourceStart(2.0, 4.0, 1.0), 5.5, 1e-12, "fade src start 1x");
   expectNear(vs::transitionFadeSourceStart(1.0, 2.0, 2.0), 4.0, 1e-12, "fade src start 2x");
 
+  {
+    ClipMask m;
+    m.enabled = true;
+    m.kind = QStringLiteral("ellipse");
+    const QString vf = vs::clipMaskVf(m);
+    expect(vf.contains(QLatin1String("geq=lum=")), "mask geq");
+    expect(vf.contains(QLatin1String("hypot")), "ellipse hypot");
+  }
+  {
+    ClipMask off;
+    expect(vs::clipMaskVf(off).isEmpty(), "mask off empty");
+  }
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

@@ -328,6 +328,18 @@ bool AutomatePanel::hasAwaitingReview() const {
   return false;
 }
 
+bool AutomatePanel::needsJobPolling() const {
+  if (!m_jobs)
+    return false;
+  for (int i = 0; i < m_jobs->count(); ++i) {
+    const QString s = m_jobs->item(i)->data(Qt::UserRole + 2).toString();
+    if (s == QLatin1String("running") || s == QLatin1String("queued") ||
+        s == QLatin1String("awaiting_review"))
+      return true;
+  }
+  return false;
+}
+
 void AutomatePanel::onProcess() {
   if (m_assetId.isEmpty()) {
     QMessageBox::information(this, QStringLiteral("Automatizar"),

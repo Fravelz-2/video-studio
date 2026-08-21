@@ -23,6 +23,8 @@ public:
   void setSelectedAssetId(const QString &assetId, const QString &displayName = {});
   QString selectedAssetId() const { return m_assetId; }
   bool hasAwaitingReview() const;
+  /// True if any listed job is queued/running/awaiting_review (keep polling).
+  bool needsJobPolling() const;
 
 public slots:
   void refreshJobs();
