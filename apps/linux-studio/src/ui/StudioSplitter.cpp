@@ -1,7 +1,6 @@
 #include "ui/StudioSplitter.h"
 #include "ui/Theme.h"
 
-#include <QCursor>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPalette>
@@ -50,51 +49,10 @@ int StudioSplitterHandle::pick(const QPoint &p) const {
   return orientation() == Qt::Horizontal ? p.x() : p.y();
 }
 
-int StudioSplitterHandle::handleSplitPos() const {
-  auto *split = qobject_cast<QSplitter *>(parentWidget());
-  if (!split)
-    return 0;
-  // QSplitter::handle(0) is unused; handle(i) sits after widget(i-1).
-  // Position for moveSplitter is the sum of sizes of widgets before this handle.
-  int handleIdx = -1;
-  for (int i = 1; i < split->count(); ++i) {
-    if (split->handle(i) == this) {
-      handleIdx = i;
-      break;
-    }
-  }
-  if (handleIdx <= 0)
-    return 0;
-  const QList<int> sizes = split->sizes();
-  int pos = 0;
-  // handleIdx==1 → sizes[0]; handleIdx==2 → sizes[0]+sizes[1]; …
-  for (int i = 0; i < handleIdx && i < sizes.size(); ++i)
-    pos += sizes[i];
-  return pos;
-}
-
-int StudioSplitterHandle::dragDeltaFromPress(const QMouseEvent *event) const {
-  const QPoint cursor = QCursor::pos();
-  const int screenDelta = pick(cursor) - m_pressScreenAxis;
-  if (screenDelta != 0)
-    return screenDelta;
-
-  const int eventDelta = pick(event->globalPosition().toPoint()) - m_pressEventAxis;
-  if (eventDelta != 0)
-    return eventDelta;
-
-  // Offscreen / stuck-global tests: local position still moves.
-  return pick(event->position().toPoint()) - m_pressLocalPick;
-}
-
 void StudioSplitterHandle::mousePressEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton) {
     m_dragging = true;
-    m_startSplitPos = handleSplitPos();
-    m_pressScreenAxis = pick(QCursor::pos());
-    m_pressEventAxis = pick(event->globalPosition().toPoint());
-    m_pressLocalPick = pick(event->position().toPoint());
-    grabMouse();
+    m_mouseOffset = pick(event->position().toPoint());
     event->accept();
     return;
   }
@@ -106,16 +64,17 @@ void StudioSplitterHandle::mouseMoveEvent(QMouseEvent *event) {
     QSplitterHandle::mouseMoveEvent(event);
     return;
   }
-  const int pos = closestLegalPosition(m_startSplitPos + dragDeltaFromPress(event));
-  moveSplitter(pos);
+  // Same as QSplitterHandle, but mapToParent(local) instead of mapFromGlobal:
+  // on Wayland globalPosition/QCursor::pos are often stuck or jump on the
+  // vertical axis, which made the sash snap 0%↔100%.
+  const int pos = pick(mapToParent(event->position().toPoint())) - m_mouseOffset;
+  moveSplitter(closestLegalPosition(pos));
   event->accept();
 }
 
 void StudioSplitterHandle::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && m_dragging) {
     m_dragging = false;
-    if (mouseGrabber() == this)
-      releaseMouse();
     event->accept();
     return;
   }

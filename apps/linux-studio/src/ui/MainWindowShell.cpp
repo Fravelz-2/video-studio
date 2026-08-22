@@ -400,13 +400,16 @@ void MainWindow::showModule(int index) {
   m_onCaptureRail = (index == mainwindow_detail::RailGrabar);
   if (wasCapture && !m_onCaptureRail && m_mediaLibrary)
     m_mediaLibrary->switchToProjectTab();
+  const bool still = (index == mainwindow_detail::RailFoto);
+  if (still && !m_onStillRail)
+    snapshotNleLayout();
   if (m_leftStack) {
     int page = mainwindow_detail::RailMedios;
     if (index >= mainwindow_detail::RailMedios && index <= mainwindow_detail::RailFoto)
       page = index;
     m_leftStack->setCurrentIndex(page);
   }
-  enterStillMode(index == mainwindow_detail::RailFoto);
+  enterStillMode(still);
   if (m_onCaptureRail) {
     if (m_preview)
       m_preview->setPaused(true);
@@ -597,13 +600,40 @@ void MainWindow::onAbout() {
 }
 
 void MainWindow::persistSplitters() {
-  if (m_onStillRail)
+  if (m_onStillRail || m_layoutLocked)
+    return;
+  if (!nleLayoutSane())
     return;
   QSettings settings;
+  settings.setValue(QStringLiteral("ui/layoutVersion"), mainwindow_detail::kUiLayoutVersion);
   if (m_centerSplit)
     settings.setValue(QStringLiteral("ui/center"), m_centerSplit->saveState());
   if (m_verticalSplit)
     settings.setValue(QStringLiteral("ui/vertical"), m_verticalSplit->saveState());
+}
+
+void MainWindow::snapshotNleLayout() {
+  if (m_centerSplit)
+    m_nleCenterSizes = m_centerSplit->sizes();
+  if (m_verticalSplit)
+    m_nleVerticalSizes = m_verticalSplit->sizes();
+  m_haveNleLayoutSnapshot = nleLayoutSane();
+}
+
+void MainWindow::restoreNleLayout() {
+  if (m_haveNleLayoutSnapshot && m_centerSplit &&
+      m_nleCenterSizes.size() == m_centerSplit->count())
+    m_centerSplit->setSizes(m_nleCenterSizes);
+  if (m_haveNleLayoutSnapshot && m_verticalSplit &&
+      m_nleVerticalSizes.size() == m_verticalSplit->count())
+    m_verticalSplit->setSizes(m_nleVerticalSizes);
+  if (!nleLayoutSane())
+    applyDefaultLayout();
+}
+
+bool MainWindow::nleLayoutSane() const {
+  return mainwindow_detail::nleCenterLayoutSane(m_centerSplit) &&
+         mainwindow_detail::nleVerticalLayoutSane(m_verticalSplit);
 }
 
 void MainWindow::enterStillMode(bool on) {
@@ -611,14 +641,10 @@ void MainWindow::enterStillMode(bool on) {
       m_centerModeStack->currentIndex() == (on ? 1 : 0))
     return;
 
-  if (on) {
-    // Snapshot NLE splitter sizes before Foto hides timeline/inspector.
-    if (m_centerSplit)
-      m_nleCenterState = m_centerSplit->saveState();
-    if (m_verticalSplit)
-      m_nleVerticalState = m_verticalSplit->saveState();
-    m_haveNleLayoutSnapshot = true;
-  }
+  m_layoutLocked = true;
+
+  if (on)
+    snapshotNleLayout();
 
   m_onStillRail = on;
   if (m_centerModeStack)
@@ -626,14 +652,14 @@ void MainWindow::enterStillMode(bool on) {
   if (m_timelinePanel) {
     if (on)
       m_timelinePanel->hide();
-    else if (m_actTimeline)
-      m_timelinePanel->setVisible(m_actTimeline->isChecked());
+    else
+      m_timelinePanel->setVisible(!m_actTimeline || m_actTimeline->isChecked());
   }
   if (m_rightPanel) {
     if (on)
       m_rightPanel->hide();
-    else if (m_actInspectorPanel)
-      m_rightPanel->setVisible(m_actInspectorPanel->isChecked());
+    else
+      m_rightPanel->setVisible(!m_actInspectorPanel || m_actInspectorPanel->isChecked());
   }
 
   if (on) {
@@ -641,17 +667,14 @@ void MainWindow::enterStillMode(bool on) {
       m_preview->setPaused(true);
     stopEmptySequencePlayback();
     refreshStillAssets();
+    m_layoutLocked = false;
   } else {
-    // Restore sizes after panels are visible again (hide redistributes to ~100% top).
-    if (m_haveNleLayoutSnapshot) {
-      if (m_centerSplit && !m_nleCenterState.isEmpty())
-        m_centerSplit->restoreState(m_nleCenterState);
-      if (m_verticalSplit && !m_nleVerticalState.isEmpty())
-        m_verticalSplit->restoreState(m_nleVerticalState);
-    } else {
-      applyDefaultLayout();
-    }
-    persistSplitters();
+    restoreNleLayout();
+    QTimer::singleShot(0, this, [this] {
+      restoreNleLayout();
+      m_layoutLocked = false;
+      persistSplitters();
+    });
   }
 }
 

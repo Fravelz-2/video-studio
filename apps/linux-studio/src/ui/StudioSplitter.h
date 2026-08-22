@@ -5,8 +5,9 @@
 
 class QMouseEvent;
 
-/// Opaque sash for Wayland hit-testing. Drag = start size + screen-axis delta
-/// (no mapFromGlobal on a moving handle).
+/// Opaque sash for Wayland hit-testing. Drag uses the stock Qt formula with
+/// mapToParent (local coords) so Wayland's unreliable QCursor::pos / global
+/// position cannot snap the sash.
 class StudioSplitter : public QSplitter {
 public:
   explicit StudioSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);
@@ -29,13 +30,7 @@ protected:
 private:
   void applyOpaqueHitTarget();
   int pick(const QPoint &p) const;
-  /// Pixel position of this handle inside the splitter (= sum of pane sizes before it).
-  int handleSplitPos() const;
-  int dragDeltaFromPress(const QMouseEvent *event) const;
 
   bool m_dragging = false;
-  int m_startSplitPos = 0;
-  int m_pressScreenAxis = 0;
-  int m_pressEventAxis = 0;
-  int m_pressLocalPick = 0;
+  int m_mouseOffset = 0;
 };

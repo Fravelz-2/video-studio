@@ -252,12 +252,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_leftStack->addWidget(m_automate);
   m_leftStack->addWidget(m_stillPanel);
   m_mediaPanel = wrapRegion(m_leftStack);
+  m_mediaPanel->setMinimumWidth(vs::theme::catalogMin);
+  mainwindow_detail::ignoreStackedSizeHints(m_leftStack);
   split->addWidget(m_mediaPanel);
-  split->addWidget(wrapRegion(m_centerModeStack));
+  auto *centerWrap = wrapRegion(m_centerModeStack);
+  centerWrap->setMinimumWidth(200);
+  split->addWidget(centerWrap);
   split->setStretchFactor(1, 1);
+  mainwindow_detail::ignoreStackedSizeHints(m_centerModeStack);
 
   m_inspector = new InspectorPanel;
   m_rightPanel = wrapRegion(m_inspector);
+  m_rightPanel->setMinimumWidth(vs::theme::inspectorMin);
   split->addWidget(m_rightPanel);
 
   connect(m_stillPanel, &StillPanel::assetChosen, this, [this](const QString &id) {
@@ -425,6 +431,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlLay->addWidget(m_rangeBar);
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap);
+  m_timelinePanel->setMinimumHeight(vs::theme::timelineMin);
   m_verticalSplit->addWidget(m_timelinePanel);
   m_verticalSplit->setStretchFactor(0, 1);
   m_verticalSplit->setStretchFactor(1, 0);
@@ -445,10 +452,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   applyDefaultLayout();
   {
     QSettings settings;
-    if (m_centerSplit && settings.contains(QStringLiteral("ui/center")))
-      m_centerSplit->restoreState(settings.value(QStringLiteral("ui/center")).toByteArray());
-    if (m_verticalSplit && settings.contains(QStringLiteral("ui/vertical")))
-      m_verticalSplit->restoreState(settings.value(QStringLiteral("ui/vertical")).toByteArray());
+    const int ver = settings.value(QStringLiteral("ui/layoutVersion")).toInt();
+    if (ver < mainwindow_detail::kUiLayoutVersion) {
+      settings.remove(QStringLiteral("ui/center"));
+      settings.remove(QStringLiteral("ui/vertical"));
+      settings.setValue(QStringLiteral("ui/layoutVersion"),
+                        mainwindow_detail::kUiLayoutVersion);
+    } else {
+      if (m_centerSplit && settings.contains(QStringLiteral("ui/center")))
+        m_centerSplit->restoreState(settings.value(QStringLiteral("ui/center")).toByteArray());
+      if (m_verticalSplit && settings.contains(QStringLiteral("ui/vertical")))
+        m_verticalSplit->restoreState(settings.value(QStringLiteral("ui/vertical")).toByteArray());
+    }
   }
 
   connect(m_automate, &AutomatePanel::importRequested, this, &MainWindow::onImport);

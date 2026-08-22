@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QList>
 #include <QMainWindow>
 #include <QSet>
 #include <QString>
@@ -208,9 +209,10 @@ private:
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
   bool m_onStillRail = false;
+  bool m_layoutLocked = false;
   bool m_haveNleLayoutSnapshot = false;
-  QByteArray m_nleCenterState;
-  QByteArray m_nleVerticalState;
+  QList<int> m_nleCenterSizes;
+  QList<int> m_nleVerticalSizes;
   bool m_followingTimeline = false;
   bool m_previewSequenceMode = false;
   QString m_captionsJobId;
@@ -229,6 +231,9 @@ private:
   void applyGapBackgroundPreview();
   void setProjectBackground(const ProjectBackground &bg, bool markDirty = true);
   void enterStillMode(bool on);
+  void snapshotNleLayout();
+  void restoreNleLayout();
+  bool nleLayoutSane() const;
   void refreshStillAssets();
   void stillGrabAt(double atSec);
   void stillAddOverlay(const QString &kind);
