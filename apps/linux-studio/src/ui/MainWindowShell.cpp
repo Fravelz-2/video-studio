@@ -597,6 +597,8 @@ void MainWindow::onAbout() {
 }
 
 void MainWindow::persistSplitters() {
+  if (m_onStillRail)
+    return;
   QSettings settings;
   if (m_centerSplit)
     settings.setValue(QStringLiteral("ui/center"), m_centerSplit->saveState());
@@ -608,6 +610,16 @@ void MainWindow::enterStillMode(bool on) {
   if (m_onStillRail == on && m_centerModeStack &&
       m_centerModeStack->currentIndex() == (on ? 1 : 0))
     return;
+
+  if (on) {
+    // Snapshot NLE splitter sizes before Foto hides timeline/inspector.
+    if (m_centerSplit)
+      m_nleCenterState = m_centerSplit->saveState();
+    if (m_verticalSplit)
+      m_nleVerticalState = m_verticalSplit->saveState();
+    m_haveNleLayoutSnapshot = true;
+  }
+
   m_onStillRail = on;
   if (m_centerModeStack)
     m_centerModeStack->setCurrentIndex(on ? 1 : 0);
@@ -623,11 +635,23 @@ void MainWindow::enterStillMode(bool on) {
     else if (m_actInspectorPanel)
       m_rightPanel->setVisible(m_actInspectorPanel->isChecked());
   }
+
   if (on) {
     if (m_preview)
       m_preview->setPaused(true);
     stopEmptySequencePlayback();
     refreshStillAssets();
+  } else {
+    // Restore sizes after panels are visible again (hide redistributes to ~100% top).
+    if (m_haveNleLayoutSnapshot) {
+      if (m_centerSplit && !m_nleCenterState.isEmpty())
+        m_centerSplit->restoreState(m_nleCenterState);
+      if (m_verticalSplit && !m_nleVerticalState.isEmpty())
+        m_verticalSplit->restoreState(m_nleVerticalState);
+    } else {
+      applyDefaultLayout();
+    }
+    persistSplitters();
   }
 }
 

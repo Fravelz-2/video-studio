@@ -1,10 +1,9 @@
 #include "ui/StudioSplitter.h"
 #include "ui/Theme.h"
 
+#include <QCursor>
 #include <QEvent>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QPaintEvent>
 #include <QPalette>
 #include <QShowEvent>
 
@@ -21,7 +20,6 @@ QSplitterHandle *StudioSplitter::createHandle() {
 
 StudioSplitterHandle::StudioSplitterHandle(Qt::Orientation orientation, QSplitter *parent)
     : QSplitterHandle(orientation, parent) {
-  setAttribute(Qt::WA_Hover);
   setMouseTracking(true);
   setCursor(orientation == Qt::Horizontal ? Qt::SplitHCursor : Qt::SplitVCursor);
   applyOpaqueHitTarget();
@@ -34,35 +32,7 @@ void StudioSplitterHandle::applyOpaqueHitTarget() {
   QPalette pal = palette();
   pal.setColor(QPalette::Window, vs::theme::background());
   setPalette(pal);
-  // After stylesheet polish, which otherwise clears this.
   setAttribute(Qt::WA_OpaquePaintEvent, true);
-}
-
-QSize StudioSplitterHandle::sizeHint() const {
-  const int t = vs::theme::regionGap;
-  return QSize(t, t);
-}
-
-void StudioSplitterHandle::paintEvent(QPaintEvent *event) {
-  Q_UNUSED(event);
-  QPainter p(this);
-  const bool hover = underMouse();
-  p.fillRect(rect(), hover ? vs::theme::border() : vs::theme::background());
-  const QColor grip = hover ? vs::theme::muted() : vs::theme::border();
-  p.setPen(Qt::NoPen);
-  p.setBrush(grip);
-  p.setRenderHint(QPainter::Antialiasing, true);
-  if (orientation() == Qt::Horizontal) {
-    const int gh = 28;
-    const int gw = 3;
-    const QRect r((width() - gw) / 2, (height() - gh) / 2, gw, gh);
-    p.drawRoundedRect(r, 1.5, 1.5);
-  } else {
-    const int gw = 28;
-    const int gh = 3;
-    const QRect r((width() - gw) / 2, (height() - gh) / 2, gw, gh);
-    p.drawRoundedRect(r, 1.5, 1.5);
-  }
 }
 
 void StudioSplitterHandle::showEvent(QShowEvent *event) {
@@ -76,46 +46,77 @@ void StudioSplitterHandle::changeEvent(QEvent *event) {
     applyOpaqueHitTarget();
 }
 
-void StudioSplitterHandle::enterEvent(QEnterEvent *event) {
-  QSplitterHandle::enterEvent(event);
-  update();
-}
-
-void StudioSplitterHandle::leaveEvent(QEvent *event) {
-  QSplitterHandle::leaveEvent(event);
-  update();
-}
-
 int StudioSplitterHandle::pick(const QPoint &p) const {
   return orientation() == Qt::Horizontal ? p.x() : p.y();
+}
+
+int StudioSplitterHandle::handleSplitPos() const {
+  auto *split = qobject_cast<QSplitter *>(parentWidget());
+  if (!split)
+    return 0;
+  // QSplitter::handle(0) is unused; handle(i) sits after widget(i-1).
+  // Position for moveSplitter is the sum of sizes of widgets before this handle.
+  int handleIdx = -1;
+  for (int i = 1; i < split->count(); ++i) {
+    if (split->handle(i) == this) {
+      handleIdx = i;
+      break;
+    }
+  }
+  if (handleIdx <= 0)
+    return 0;
+  const QList<int> sizes = split->sizes();
+  int pos = 0;
+  // handleIdx==1 → sizes[0]; handleIdx==2 → sizes[0]+sizes[1]; …
+  for (int i = 0; i < handleIdx && i < sizes.size(); ++i)
+    pos += sizes[i];
+  return pos;
+}
+
+int StudioSplitterHandle::dragDeltaFromPress(const QMouseEvent *event) const {
+  const QPoint cursor = QCursor::pos();
+  const int screenDelta = pick(cursor) - m_pressScreenAxis;
+  if (screenDelta != 0)
+    return screenDelta;
+
+  const int eventDelta = pick(event->globalPosition().toPoint()) - m_pressEventAxis;
+  if (eventDelta != 0)
+    return eventDelta;
+
+  // Offscreen / stuck-global tests: local position still moves.
+  return pick(event->position().toPoint()) - m_pressLocalPick;
 }
 
 void StudioSplitterHandle::mousePressEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton) {
     m_dragging = true;
-    m_mouseOffset = pick(event->position().toPoint());
+    m_startSplitPos = handleSplitPos();
+    m_pressScreenAxis = pick(QCursor::pos());
+    m_pressEventAxis = pick(event->globalPosition().toPoint());
+    m_pressLocalPick = pick(event->position().toPoint());
+    grabMouse();
     event->accept();
-    update();
     return;
   }
   QSplitterHandle::mousePressEvent(event);
 }
 
 void StudioSplitterHandle::mouseMoveEvent(QMouseEvent *event) {
-  if (!m_dragging) {
+  if (!m_dragging || !(event->buttons() & Qt::LeftButton)) {
     QSplitterHandle::mouseMoveEvent(event);
     return;
   }
-  const int pos = pick(mapToParent(event->position().toPoint())) - m_mouseOffset;
-  moveSplitter(closestLegalPosition(pos));
+  const int pos = closestLegalPosition(m_startSplitPos + dragDeltaFromPress(event));
+  moveSplitter(pos);
   event->accept();
 }
 
 void StudioSplitterHandle::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && m_dragging) {
     m_dragging = false;
+    if (mouseGrabber() == this)
+      releaseMouse();
     event->accept();
-    update();
     return;
   }
   QSplitterHandle::mouseReleaseEvent(event);

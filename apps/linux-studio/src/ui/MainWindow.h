@@ -3,6 +3,7 @@
 #include "ui/PreviewController.h"
 #include "ui/ProjectSession.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QMainWindow>
 #include <QSet>
@@ -207,6 +208,9 @@ private:
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
   bool m_onStillRail = false;
+  bool m_haveNleLayoutSnapshot = false;
+  QByteArray m_nleCenterState;
+  QByteArray m_nleVerticalState;
   bool m_followingTimeline = false;
   bool m_previewSequenceMode = false;
   QString m_captionsJobId;

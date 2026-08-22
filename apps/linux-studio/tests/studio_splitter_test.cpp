@@ -91,6 +91,21 @@ int main(int argc, char **argv) {
     expect(afterLocal.size() >= 2 &&
                (afterLocal[0] != beforeLocal[0] || afterLocal[1] != beforeLocal[1]),
            "drag with stuck globalPosition changes sizes");
+
+    // Regression: mid-split drag must move from ~200, not snap from 0.
+    // A wrong handleSplitPos (off-by-one → always 0) collapses the top pane.
+    split.setSizes({200, 200});
+    app.processEvents();
+    {
+      const QPoint local = h->rect().center();
+      QTest::mousePress(h, Qt::LeftButton, Qt::NoModifier, local);
+      QTest::mouseMove(h, local + QPoint(0, 30));
+      QTest::mouseRelease(h, Qt::LeftButton, Qt::NoModifier, local + QPoint(0, 30));
+      app.processEvents();
+    }
+    const QList<int> mid = split.sizes();
+    expect(mid.size() >= 2 && mid[0] >= 150 && mid[0] <= 280,
+           "mid drag keeps top pane near start (not snapped to ~0)");
   }
 
   if (g_fails) {
