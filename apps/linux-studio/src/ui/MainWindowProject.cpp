@@ -15,6 +15,7 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
+#include "ui/StillStudioWindow.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -218,6 +219,11 @@ void MainWindow::updateExportRangeLabel() {
 
 void MainWindow::runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
                                    const QString &doneNotice) {
+  if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
+    return;
+  }
   if (m_exportBusy) {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Exportación en curso…"));
@@ -298,6 +304,11 @@ void MainWindow::onExportClip() {
 }
 
 void MainWindow::onExport() {
+  if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
+    return;
+  }
   if (m_exportBusy) {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Exportación en curso…"));
@@ -426,15 +437,18 @@ void MainWindow::onUndo() {
 }
 
 void MainWindow::onRedo() {
-  if (m_timeline)
+  if (m_timeline && m_timeline->canRedo())
     m_timeline->redo();
+  else if (m_canvas && m_canvas->canRedo())
+    m_canvas->redo();
   updateUndoRedoActions();
 }
 
 void MainWindow::updateUndoRedoActions() {
   const bool canUndo =
       (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo());
-  const bool canRedo = m_timeline && m_timeline->canRedo();
+  const bool canRedo =
+      (m_timeline && m_timeline->canRedo()) || (m_canvas && m_canvas->canRedo());
   if (m_actUndo)
     m_actUndo->setEnabled(canUndo);
   if (m_actRedo)
@@ -555,8 +569,8 @@ void MainWindow::refreshAssets() {
     m_mediaLibrary->setProxyPendingCount(EngineBridge::proxyPendingCount());
   if (m_mediaLibrary)
     m_mediaLibrary->refreshAssets();
-  if (m_onStillRail)
-    refreshStillAssets();
+  if (m_stillStudio)
+    m_stillStudio->refreshAssets();
 }
 
 void MainWindow::onAssetActivated(const QString &id) {

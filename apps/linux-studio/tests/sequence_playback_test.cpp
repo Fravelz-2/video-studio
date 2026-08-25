@@ -43,6 +43,9 @@ int main() {
   expect(!vs::shouldContinueSequencePastClip(false, 4.7, 10.0),
          "sin sequencePlaying → no seguir");
 
+  expect(vs::timelineDurationsReady(0), "sin pendientes se puede exportar");
+  expect(!vs::timelineDurationsReady(1), "duración placeholder bloquea export");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

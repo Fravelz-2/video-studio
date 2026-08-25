@@ -3,6 +3,24 @@
 ## Unreleased
 
 ### Added
+- Timeline lift: quitar clip dejando hueco (Mayús+Supr + menú)
+- Preview: envelope de fade in/out por clip; mezcla del primer extra +A que solapa
+- Canvas: rehacer (Ctrl+Y / Ctrl+Mayús+Z) alineado con la línea de tiempo
+- Engine FFI: `catch_unwind` en `with_engine` / `init` / `proxy_pending_count` / `open_project` (panic → `last_error`, no aborta Qt)
+- Export: sandbox de `composition.background` (path bajo `data_root`, hex allowlist)
+- Export: no arranca mientras hay duraciones placeholder de drop
+- Export extras: `afade`/`atempo` en +A; `setpts` de velocidad en +V
+
+### Changed
+- Splitters: arrastre vivo (los paneles siguen el puntero; sin banda fantasma)
+- Foto: editor en ventana satélite (tecla 7); el rail del NLE tiene 6 módulos y no oculta timeline/inspector
+- Daemon n8n: GET SQLite en `spawn_blocking`; import multipart a disco por chunks (tmp se borra al terminar)
+- Timeline media cache: LRU de waveforms (32 claves, como filmstrips); re-touch no duplica la cola
+- Preview: `syncTitleAnimPreview` no recorre el span en cada tick si anim-in/out está apagado
+- Preview: mix +A no reconstruye `lavfi-complex` en cada tick (solo path/gain/seek)
+- Copy de export: huecos se rellenan con el fondo de composición
+
+### Added (histórico v1)
 - First-run accionable: instalar sidecars o posponer; Doctor con bed.mp3
 - Automate fail-closed: Whisper/ASR, bed-music conserva vídeo, ZIP honesto
 - Abrir en editor: un clip, módulo Editar, SRT del job

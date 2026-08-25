@@ -14,15 +14,15 @@ Una affordance = un comportamiento del engine. Export = concat FFmpeg de pista 0
 | --- | --- |
 | Preview (modo Medio) | Un archivo en libmpv (proxy o master): el clip bajo el cabezal |
 | Preview (modo Secuencia) | Recorre pista 0 **reproduciendo el fondo** en huecos; clip bajo el cabezal en mpv |
-| Still Studio (módulo Foto) | Lienzo estático: fotograma vía `extract_frame`, bake Qt (crop/look/capas) → Medios o Descargar |
+| Still Studio (Foto) | Ventana satélite: fotograma vía `extract_frame`, bake Qt (crop/look/capas) → Medios o Descargar |
 | Export | Un solo MP4: concat track 0 **con** segmentos de fondo en huecos; look, texto canvas, máscara/360 por clip, SRT opcional, xfade/slide si `effects` lo piden |
-| Timeline | Recorte lineal con A/V vinculado; +V/+A en export (overlay/mix), preview de un archivo salvo modo Secuencia |
+| Timeline | Recorte lineal con A/V vinculado; +V overlay y +A mix en export; preview = un archivo + primer +A que solapa (sin PiP) |
 
 ## KEEP / roadmap / DEFER
 
-- **KEEP:** rail 7 módulos (Medios / Fondo / Textos / Efectos / Grabar / Auto / Foto), biblioteca, Automate A/C, trim/split/ripple vinculados, look (Color) en mpv y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, multi-select + copiar/pegar/duplicar, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad y volumen/fades por clip (Inspector + export; preview gain), presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize**, DnD de asset/título al preview, máscara rect/elipse por clip (`geq` en preview + export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), fondo de composición (`composition.background`: color / degradado / imagen / vídeo) en huecos vacíos (preview + export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = tiempo de timeline **con** huecos (`concatTimeAt` / `concatDuration` ≈ span), Still Studio (Foto): capturar fotograma, crop/look/texto/formas/máscara, Agregar a Medios o Descargar (sesión efímera).
-- **KEEP en progreso (agregar capacidad, no quitar UI):** preview de slide/wipe = fade in/out + hint direccional (blend real solo en export); animaciones de título en export y opacidad en canvas durante play.
-- **No reintroducir:** pistas Superposición/Música vacías; canvas forma/imagen/lower-third sin export; tab Inspector FX genérico; Rot sin apply; Photo/Mock falso (el módulo Foto real está en KEEP); plantillas de proyecto falsas; UI de máscara/360 sin filtro real.
+- **KEEP:** rail 6 módulos (Medios / Fondo / Textos / Efectos / Grabar / Auto), biblioteca, Automate A/C, trim/split/ripple/lift vinculados, look (Color) en mpv y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura wf-recorder, JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, multi-select + copiar/pegar/duplicar, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad y volumen/fades por clip (Inspector + preview envelope + export, incluidas extras +A/+V en export), extras +A en preview (primer clip que solapa, no el mismo path que el vídeo), presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize** + undo/redo, animaciones de título (export + opacidad en canvas durante play), DnD de asset/título al preview, máscara rect/elipse por clip (`geq` en preview + export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), fondo de composición (`composition.background`: color / degradado / imagen / vídeo) en huecos vacíos (preview + export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = tiempo de timeline **con** huecos (`concatTimeAt` / `concatDuration` ≈ span), Still Studio (Foto) en **ventana satélite** (tecla 7 / Ver → Editor de fotos; no es un rail): capturar fotograma, crop/look/texto/formas/máscara, Agregar a Medios o Descargar (sesión efímera), autosave 30 s + recuperación.
+- **KEEP en progreso (agregar capacidad, no quitar UI):** preview de slide/wipe = fade in/out + hint direccional (blend real solo en export).
+- **No reintroducir:** pistas Superposición/Música vacías; canvas forma/imagen/lower-third sin export; tab Inspector FX genérico; Rot sin apply; Photo/Mock falso (Foto real es la ventana satélite, no un 7.º rail que haga `hide()` del timeline); plantillas de proyecto falsas; UI de máscara/360 sin filtro real.
 - **DEFER de producto:** compositor multi-clip WYSIWYG, keyframes, LUTs 3D, máscaras polígono libres, export esférico 360 completo (solo reframe plano), tema claro, Geist, mockups 3D, `QTranslator`.
 
 ## Tokens / chrome
@@ -53,13 +53,13 @@ Cabecera: mute y lock. Lock bloquea trim/move/razor/ripple/drop en esa pista (y 
 
 Marcadores: `M` añade; persistidos en JSON `markers`; clic en la bandera busca; clic derecho renombra/borra; Ir a… / Mayús+M / Ctrl+M.
 
-Ripple desplaza todos los clips posteriores en las pistas del par A/V. Split re-vincula `Va↔Aa` y `Vb↔Ab`. Drop en X = `start` en ese tiempo. Desvincular (Inspector Clip o menú) deja de mover el par.
+Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (Mayús+Supr) quita el clip y deja el hueco. Split re-vincula `Va↔Aa` y `Vb↔Ab`. Drop en X = `start` en ese tiempo. Desvincular (Inspector Clip o menú) deja de mover el par.
 
 ## Efectos
 
 - Rail Efectos: Fundido / Deslizamiento / Fundido a negro / Barrido / Corte seco; se aplican en el **export** (xfade). Badge en timeline. Preview: fade-out saliente + fade-in entrante; slide/wipe + hint de banda.
 - Animaciones de título (entrada/salida en fundido) en export y opacidad del canvas en preview.
-- Velocidad y volumen/fades por clip en Inspector Clip; preview gain + export `volume`/`afade`.
+- Velocidad y volumen/fades por clip en Inspector Clip; preview envelope + export `volume`/`afade`. Primer extra +A que solapa se mezcla en mpv (`lavfi-complex`); overlay +V solo en export.
 - Máscara por clip (rect/elipse, feather, invert): `geq` en preview (mpv) y export; handles de edición en canvas (sin corona falsa).
 - 360: flag «Es 360» + yaw/pitch/fov; pan en preview; export `spherical_v360_vf` → plano.
 
@@ -95,4 +95,4 @@ Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Víde
 
 ## Verificación
 
-Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; export default no cambia el archivo; espacios vacíos sin hatch; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par; Corte sin huecos; captura abre Auto; Fundido en export con xfade; resize de título en canvas = export; máscara elipse en export; 360 reframe en export.
+Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; Mayús+Supr deja hueco; export default no cambia el archivo; espacios vacíos sin hatch; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par; Corte sin huecos; captura abre Auto; Fundido en export con xfade; fade in/out se oye en preview; extra +A se oye sobre el clip; resize de título en canvas = export; máscara elipse en export; 360 reframe en export.

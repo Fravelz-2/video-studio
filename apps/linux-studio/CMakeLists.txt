@@ -123,6 +123,8 @@ add_executable(video-studio
   src/ui/StillCanvas.cpp
   src/ui/StillCanvas.h
   src/ui/StillTypes.h
+  src/ui/StillStudioWindow.cpp
+  src/ui/StillStudioWindow.h
   src/ui/CapturePanel.cpp
   src/ui/CapturePanel.h
   src/ui/CapturePreviewFrame.cpp

@@ -37,4 +37,7 @@ inline bool shouldContinueSequencePastClip(bool wantsSequencePlay, double clipEn
   return clipEnd + sequenceAdvanceEpsilon() < spanSeconds;
 }
 
+/// Export waits until drop placeholders have a real duration (not the 10 s guess).
+inline bool timelineDurationsReady(int pendingCount) { return pendingCount <= 0; }
+
 } // namespace vs

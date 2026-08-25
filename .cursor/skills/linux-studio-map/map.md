@@ -14,7 +14,7 @@ MainWindow (+ Shell / Preview / Project TUs)
   ├─ InspectorPanel + StudioSidePanels
   ├─ MotionPanel       ──► TimelineClip.effects → xfade en export; cue fade en preview
   ├─ CapturePanel + CapturePreviewFrame ──► ffmpeg/PipeWire ──► preview pantalla+cámara; importa al terminar
-  ├─ StillPanel + StillWorkspace ──► extract_frame + bake PNG (Medios / Descargar)
+  ├─ StillStudioWindow (Ver → Editor de fotos / tecla 7) ──► StillPanel + StillWorkspace ──► extract_frame + bake PNG
   └─ ExportDialog + ExportWorker ──► EngineBridge.export_timeline
          │
          ▼
@@ -47,7 +47,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` |
 | Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
-| Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h` (pistas +V/+A, mute/lock, marcadores) |
+| Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h` (pistas +V/+A, mute/lock, marcadores, ripple/lift) |
 | Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
@@ -57,7 +57,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |
 | Status bar | `StudioStatusBar.*` |
 | Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
-| Still Studio (Foto) | `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
+| Still Studio (Foto) | `StillStudioWindow.*` (ventana satélite, tecla 7); `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
 | Efectos / transiciones | `MotionPanel.*` (guarda `effects`; export xfade; preview fade cue + hint) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
@@ -92,7 +92,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 
 ## Rail
 
-Medios / Fondo / Textos / Efectos / Grabar / Auto / Foto.
+Medios / Fondo / Textos / Efectos / Grabar / Auto. Foto es ventana aparte (tecla 7).
 
 ## Datos runtime
 

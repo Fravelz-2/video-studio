@@ -5,7 +5,6 @@
 #include <QApplication>
 #include <QCursor>
 #include <QFile>
-#include <QImage>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPalette>
@@ -22,6 +21,14 @@ static void expect(bool ok, const char *msg) {
     return;
   std::fprintf(stderr, "FAIL %s\n", msg);
   ++g_fails;
+}
+
+static void sendMouse(QWidget *w, QEvent::Type type, const QPointF &local, Qt::MouseButton button,
+                      Qt::MouseButtons buttons) {
+  const QPointF scene = w->mapTo(w->window(), local.toPoint());
+  const QPointF global = w->mapToGlobal(local.toPoint());
+  QMouseEvent ev(type, local, scene, global, button, buttons, Qt::NoModifier);
+  QApplication::sendEvent(w, &ev);
 }
 
 int main(int argc, char **argv) {
@@ -41,7 +48,7 @@ int main(int argc, char **argv) {
   app.processEvents();
 
   expect(split.handleWidth() == vs::theme::regionGap, "handleWidth == regionGap");
-  expect(!split.opaqueResize(), "sash is non-opaque: panes resize on release");
+  expect(split.opaqueResize(), "sash is opaque: panes resize live");
 
   QSplitterHandle *h = split.handle(1);
   expect(h != nullptr, "vertical handle exists");
@@ -62,59 +69,58 @@ int main(int argc, char **argv) {
   expect(before.size() >= 2, "two panes");
   if (h && before.size() >= 2) {
     const QPoint start = h->rect().center();
+    const QPoint origin = h->mapToParent(start);
     QTest::mousePress(h, Qt::LeftButton, Qt::NoModifier, start);
-    QTest::mouseMove(h, start + QPoint(0, 50));
-    QTest::mouseRelease(h, Qt::LeftButton, Qt::NoModifier, start + QPoint(0, 50));
+    sendMouse(&split, QEvent::MouseMove, origin + QPoint(0, 50), Qt::NoButton, Qt::LeftButton);
+    app.processEvents();
+    expect(qAbs(split.sizes().value(0) - (before.value(0) + 50)) <= 4,
+           "live drag +50px already changed sizes");
+    expect(h->pos().y() != origin.y() - start.y() || split.sizes().value(0) != before.value(0),
+           "handle or pane moved during live drag");
+    sendMouse(&split, QEvent::MouseButtonRelease, origin + QPoint(0, 50), Qt::LeftButton,
+              Qt::NoButton);
     app.processEvents();
     const QList<int> after = split.sizes();
     expect(after.size() >= 2 && (after[0] != before[0] || after[1] != before[1]),
            "drag changes sizes");
-    expect(!split.dragGhostVisible(), "ghost hidden after release");
 
-    auto sendMouse = [h](QEvent::Type type, const QPointF &local, Qt::MouseButton button,
-                         Qt::MouseButtons buttons) {
-      const QPointF scene = h->mapTo(h->window(), local.toPoint());
-      const QPointF global = h->mapToGlobal(local.toPoint());
-      QMouseEvent ev(type, local, scene, global, button, buttons, Qt::NoModifier);
-      QApplication::sendEvent(h, &ev);
-    };
-
-    // A sash that moves under the pointer is what fed Wayland corrupt local
-    // coordinates. While dragging, only the ghost may move.
+    // Live follow in splitter coordinates: the handle may move, the splitter does not.
     split.setSizes({200, 200});
     app.processEvents();
     const QPointF grab = h->rect().center();
+    const QPointF originF = h->mapToParent(grab.toPoint());
     const int sashAtPress = h->pos().y();
     const int topAtPress = split.sizes().value(0);
-    sendMouse(QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton);
-    expect(split.dragGhostVisible(), "ghost appears on press");
-    sendMouse(QEvent::MouseMove, grab + QPointF(0, 24), Qt::NoButton, Qt::LeftButton);
+    sendMouse(h, QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(&split, QEvent::MouseMove, originF + QPointF(0, 24), Qt::NoButton, Qt::LeftButton);
     app.processEvents();
-    expect(split.sizes().value(0) == topAtPress, "panes stay put while dragging");
-    expect(h->pos().y() == sashAtPress, "handle stays put while dragging");
-    expect(qAbs(split.dragGhostPos() - (sashAtPress + 24)) <= 2, "ghost follows the pointer");
+    expect(qAbs(split.sizes().value(0) - (topAtPress + 24)) <= 4, "panes follow the pointer live");
+    expect(qAbs(h->pos().y() - (sashAtPress + 24)) <= 4, "handle follows the pointer live");
 
-    // Wayland reports empty buttons() and implausible jumps mid-gesture. The
-    // gesture is absolute, so only the last position before release counts.
-    sendMouse(QEvent::MouseMove, grab + QPointF(0, 800), Qt::NoButton, Qt::NoButton);
+    // Wayland may inject an implausible jump; closestLegalPosition clamps, then
+    // the next absolute move in splitter coords lands at +40.
+    sendMouse(&split, QEvent::MouseMove, originF + QPointF(0, 800), Qt::NoButton, Qt::NoButton);
     app.processEvents();
-    expect(split.sizes().value(0) == topAtPress, "a pointer jump does not resize either");
-    sendMouse(QEvent::MouseMove, grab + QPointF(0, 40), Qt::NoButton, Qt::NoButton);
-    sendMouse(QEvent::MouseButtonRelease, grab + QPointF(0, 40), Qt::LeftButton, Qt::NoButton);
+    expect(split.sizes().value(0) >= 150, "a pointer jump does not collapse the top pane");
+    sendMouse(&split, QEvent::MouseMove, originF + QPointF(0, 40), Qt::NoButton, Qt::NoButton);
+    sendMouse(&split, QEvent::MouseButtonRelease, originF + QPointF(0, 40), Qt::LeftButton,
+              Qt::NoButton);
     app.processEvents();
     expect(qAbs(split.sizes().value(0) - (topAtPress + 40)) <= 4,
            "release commits the final pointer position");
-    expect(!split.dragGhostVisible(), "ghost hidden after committing");
 
-    // Absolute tracking: repeated moves must not accumulate drift.
+    // Absolute tracking in splitter coords: repeated moves must not accumulate drift.
     split.setSizes({200, 200});
     app.processEvents();
     const int topBeforeChain = split.sizes().value(0);
     const QPointF chain = h->rect().center();
-    sendMouse(QEvent::MouseButtonPress, chain, Qt::LeftButton, Qt::LeftButton);
+    const QPointF chainOrigin = h->mapToParent(chain.toPoint());
+    sendMouse(h, QEvent::MouseButtonPress, chain, Qt::LeftButton, Qt::LeftButton);
     for (int i = 1; i <= 5; ++i)
-      sendMouse(QEvent::MouseMove, chain + QPointF(0, 10 * i), Qt::NoButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseButtonRelease, chain + QPointF(0, 50), Qt::LeftButton, Qt::NoButton);
+      sendMouse(&split, QEvent::MouseMove, chainOrigin + QPointF(0, 10 * i), Qt::NoButton,
+                Qt::LeftButton);
+    sendMouse(&split, QEvent::MouseButtonRelease, chainOrigin + QPointF(0, 50), Qt::LeftButton,
+              Qt::NoButton);
     app.processEvents();
     expect(qAbs(split.sizes().value(0) - (topBeforeChain + 50)) <= 4,
            "five +10px moves land at +50px");
@@ -124,9 +130,11 @@ int main(int argc, char **argv) {
     app.processEvents();
     {
       const QPoint local = h->rect().center();
+      const QPoint midOrigin = h->mapToParent(local);
       QTest::mousePress(h, Qt::LeftButton, Qt::NoModifier, local);
-      QTest::mouseMove(h, local + QPoint(0, 30));
-      QTest::mouseRelease(h, Qt::LeftButton, Qt::NoModifier, local + QPoint(0, 30));
+      sendMouse(&split, QEvent::MouseMove, midOrigin + QPoint(0, 30), Qt::NoButton, Qt::LeftButton);
+      sendMouse(&split, QEvent::MouseButtonRelease, midOrigin + QPoint(0, 30), Qt::LeftButton,
+                Qt::NoButton);
       app.processEvents();
     }
     const QList<int> mid = split.sizes();
@@ -138,21 +146,23 @@ int main(int argc, char **argv) {
     app.processEvents();
     {
       const QPoint local = h->rect().center();
+      const QPoint cursorOrigin = h->mapToParent(local);
       QTest::mousePress(h, Qt::LeftButton, Qt::NoModifier, local);
       const QPoint savedCursor = QCursor::pos();
       QCursor::setPos(savedCursor + QPoint(0, 800));
-      QTest::mouseMove(h, local + QPoint(0, 24));
+      sendMouse(&split, QEvent::MouseMove, cursorOrigin + QPoint(0, 24), Qt::NoButton,
+                Qt::LeftButton);
       QCursor::setPos(savedCursor);
-      QTest::mouseRelease(h, Qt::LeftButton, Qt::NoModifier, local + QPoint(0, 24));
+      sendMouse(&split, QEvent::MouseButtonRelease, cursorOrigin + QPoint(0, 24), Qt::LeftButton,
+                Qt::NoButton);
       app.processEvents();
     }
     const QList<int> afterCursorJump = split.sizes();
     expect(afterCursorJump.size() >= 2 && afterCursorJump[0] >= 150 && afterCursorJump[0] <= 280,
            "QCursor::pos jump must not snap vertical sash to ~0/100%");
-
   }
 
-  // Horizontal 3-pane sash (catalog | preview | inspector) still drags.
+  // Horizontal 3-pane sash (catalog | preview | inspector) follows live.
   {
     StudioSplitter hs(Qt::Horizontal);
     auto *a = new QWidget;
@@ -174,9 +184,14 @@ int main(int argc, char **argv) {
     if (hh) {
       const QList<int> bsz = hs.sizes();
       const QPoint p = hh->rect().center();
+      const QPoint origin = hh->mapToParent(p);
       QTest::mousePress(hh, Qt::LeftButton, Qt::NoModifier, p);
-      QTest::mouseMove(hh, p + QPoint(40, 0));
-      QTest::mouseRelease(hh, Qt::LeftButton, Qt::NoModifier, p + QPoint(40, 0));
+      sendMouse(&hs, QEvent::MouseMove, origin + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+      app.processEvents();
+      expect(qAbs(hs.sizes().value(0) - (bsz.value(0) + 40)) <= 8,
+             "horizontal pane follows the pointer live");
+      sendMouse(&hs, QEvent::MouseButtonRelease, origin + QPoint(40, 0), Qt::LeftButton,
+                Qt::NoButton);
       app.processEvents();
       const QList<int> asz = hs.sizes();
       expect(asz.size() >= 3 && (asz[0] != bsz[0] || asz[1] != bsz[1]),
@@ -245,10 +260,123 @@ int main(int argc, char **argv) {
     expect(qAbs(v.sizes().value(1) - v0.value(1)) <= 8, "timeline height restored");
     expect(mainwindow_detail::nleCenterLayoutSane(&hs), "center sane after restore");
     expect(mainwindow_detail::nleVerticalLayoutSane(&v), "vertical sane after restore");
+
+    const int hBefore = v.height();
+    bottom->hide();
+    right->hide();
+    app.processEvents();
+    bottom->show();
+    right->show();
+    app.processEvents();
+    mainwindow_detail::applyFittedSizes(&hs, c0, {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
+    mainwindow_detail::applyFittedSizes(&v, v0, {200, vs::theme::timelineMin});
+    app.processEvents();
+    expect(v.height() == hBefore, "fit restore does not grow the vertical splitter");
+    expect(bottom->geometry().bottom() <= v.rect().bottom(),
+           "timeline stays inside the splitter after fit restore");
+    const int visH = v.sizes().value(0) + v.sizes().value(1);
+    expect(qAbs(visH - (v.height() - v.handleWidth())) <= 8,
+           "fitted vertical sizes fill the splitter");
   }
 
-  // The app stylesheet paints every QWidget transparent — the same trap that
-  // once made the sash unhittable. The ghost must survive it.
+  // Foto as a sibling stack page: hiding the whole NLE splitter keeps sizes.
+  {
+    QStackedWidget stack;
+    auto *v = new StudioSplitter(Qt::Vertical);
+    auto *hs = new StudioSplitter(Qt::Horizontal);
+    auto *left = new QWidget;
+    auto *mid = new QWidget;
+    auto *right = new QWidget;
+    auto *bottom = new QWidget;
+    auto *foto = new QWidget;
+    left->setMinimumWidth(vs::theme::catalogMin);
+    right->setMinimumWidth(vs::theme::inspectorMin);
+    bottom->setMinimumHeight(vs::theme::timelineMin);
+    hs->addWidget(left);
+    hs->addWidget(mid);
+    hs->addWidget(right);
+    hs->setStretchFactor(1, 1);
+    v->addWidget(hs);
+    v->addWidget(bottom);
+    v->setStretchFactor(0, 1);
+    v->setStretchFactor(1, 0);
+    stack.addWidget(v);
+    stack.addWidget(foto);
+    stack.resize(1200, 800);
+    stack.show();
+    app.processEvents();
+    hs->setSizes({280, 600, 320});
+    v->setSizes({500, 300});
+    app.processEvents();
+    const QList<int> c0 = hs->sizes();
+    const QList<int> v0 = v->sizes();
+    expect(mainwindow_detail::nleCenterLayoutSane(hs), "center sane before Foto page");
+    expect(mainwindow_detail::nleVerticalLayoutSane(v), "vertical sane before Foto page");
+
+    stack.setCurrentIndex(1);
+    app.processEvents();
+    stack.setCurrentIndex(0);
+    app.processEvents();
+    expect(qAbs(hs->sizes().value(0) - c0.value(0)) <= 8, "stack swap keeps catalog width");
+    expect(qAbs(hs->sizes().value(2) - c0.value(2)) <= 8, "stack swap keeps inspector width");
+    expect(qAbs(v->sizes().value(1) - v0.value(1)) <= 8, "stack swap keeps timeline height");
+    expect(mainwindow_detail::nleCenterLayoutSane(hs), "center sane after Foto page");
+    expect(mainwindow_detail::nleVerticalLayoutSane(v), "vertical sane after Foto page");
+  }
+
+  // fitSplitterSizes scales a snapshot into the current extent and honors mins.
+  {
+    StudioSplitter v(Qt::Vertical);
+    auto *top = new QWidget;
+    auto *bottom = new QWidget;
+    top->setMinimumHeight(40);
+    bottom->setMinimumHeight(vs::theme::timelineMin);
+    v.addWidget(top);
+    v.addWidget(bottom);
+    v.resize(400, 800);
+    v.show();
+    app.processEvents();
+    v.setSizes({500, 300});
+    app.processEvents();
+    const QList<int> fitted =
+        mainwindow_detail::fitSplitterSizes(&v, {500, 300}, {200, vs::theme::timelineMin});
+    expect(fitted.size() == 2, "fit returns two panes");
+    const int budget = v.height() - v.handleWidth();
+    expect(qAbs(fitted.value(0) + fitted.value(1) - budget) <= 2, "fit fills current height");
+    expect(fitted.value(1) >= vs::theme::timelineMin, "fit honors timeline min");
+    expect(fitted.value(0) >= 200, "fit honors preview min");
+  }
+
+  // Snapshot from a tall splitter applied to a shorter one must not overflow.
+  {
+    StudioSplitter v(Qt::Vertical);
+    auto *top = new QWidget;
+    auto *bottom = new QWidget;
+    top->setMinimumHeight(40);
+    bottom->setMinimumHeight(vs::theme::timelineMin);
+    v.addWidget(top);
+    v.addWidget(bottom);
+    v.setStretchFactor(0, 1);
+    v.setStretchFactor(1, 0);
+    v.resize(400, 800);
+    v.show();
+    app.processEvents();
+    v.setSizes({500, 300});
+    app.processEvents();
+    const QList<int> snap = v.sizes();
+    v.resize(400, 560);
+    app.processEvents();
+    const int hShort = v.height();
+    mainwindow_detail::applyFittedSizes(&v, snap, {200, vs::theme::timelineMin});
+    app.processEvents();
+    expect(v.height() == hShort, "short splitter does not grow to fit the snapshot");
+    expect(bottom->geometry().bottom() <= v.rect().bottom(),
+           "timeline does not overflow the short splitter");
+    expect(v.sizes().value(1) >= vs::theme::timelineMin, "short restore keeps timelineMin");
+    expect(mainwindow_detail::nleVerticalLayoutSane(&v), "short restore stays vertically sane");
+  }
+
+  // Opaque sash remains hittable under the app stylesheet (no rubber-band ghost).
   {
     QFile qss(QStringLiteral(QT_TESTCASE_SOURCEDIR "/resources/theme.qss"));
     expect(qss.open(QIODevice::ReadOnly | QIODevice::Text), "theme.qss readable");
@@ -267,19 +395,16 @@ int main(int argc, char **argv) {
       app.processEvents();
       if (QSplitterHandle *vh = v.handle(1)) {
         const QPoint c = vh->rect().center();
+        const QPoint origin = vh->mapToParent(c);
+        const int top0 = v.sizes().value(0);
         QTest::mousePress(vh, Qt::LeftButton, Qt::NoModifier, c);
-        QTest::mouseMove(vh, c + QPoint(0, 60));
+        sendMouse(&v, QEvent::MouseMove, origin + QPoint(0, 60), Qt::NoButton, Qt::LeftButton);
         app.processEvents();
-        const QImage shot = v.grab().toImage();
-        const int ghostY = v.dragGhostPos() + v.handleWidth() / 2;
-        bool painted = false;
-        // Qt blends the rubber band, so match the accent hue, not the exact rgb.
-        for (int x = 0; x < shot.width() && !painted; ++x) {
-          const QColor px = shot.pixelColor(x, ghostY);
-          painted = px.saturation() > 40 && qAbs(px.hue() - vs::theme::accent().hue()) <= 10;
-        }
-        expect(painted, "drag ghost is painted under the app stylesheet");
-        QTest::mouseRelease(vh, Qt::LeftButton, Qt::NoModifier, c + QPoint(0, 60));
+        expect(qAbs(v.sizes().value(0) - (top0 + 60)) <= 8,
+               "live drag still resizes under the app stylesheet");
+        expect(vh->testAttribute(Qt::WA_OpaquePaintEvent), "sash stays opaque under stylesheet");
+        sendMouse(&v, QEvent::MouseButtonRelease, origin + QPoint(0, 60), Qt::LeftButton,
+                  Qt::NoButton);
       }
       app.setStyleSheet(QString());
     }

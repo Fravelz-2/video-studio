@@ -9,16 +9,12 @@
 #include "ui/ProjectsDialog.h"
 #include "ui/ExportDialog.h"
 #include "ui/ExportWorker.h"
-#include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
-#include "ui/StillPanel.h"
-#include "ui/StillWorkspace.h"
-#include "ui/StillCanvas.h"
-#include "ui/StillTypes.h"
+#include "ui/StillStudioWindow.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -38,8 +34,6 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDoubleSpinBox>
-#include <QFutureWatcher>
-#include <QtConcurrent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QEvent>
@@ -84,12 +78,7 @@
 #include <QGridLayout>
 #include <QMenu>
 #include <QWidget>
-#include <QUuid>
 #include <QPixmap>
-#include <QSvgWidget>
-#include <QtGlobal>
-#include <QImage>
-#include <algorithm>
 #include <thread>
 
 QWidget *MainWindow::wrapRegion(QWidget *inner) {
@@ -198,6 +187,14 @@ void MainWindow::buildMenus() {
     m_timeline->rippleDeleteSelected();
     markDirty();
   });
+  auto *actLift = edit->addAction(QStringLiteral("Quitar clip (dejar hueco)"));
+  actLift->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete));
+  connect(actLift, &QAction::triggered, this, [this] {
+    if (!m_timeline)
+      return;
+    m_timeline->liftDeleteSelected();
+    markDirty();
+  });
   auto *actMarker = edit->addAction(QStringLiteral("Añadir marcador"));
   actMarker->setShortcut(Qt::Key_M);
   connect(actMarker, &QAction::triggered, this, &MainWindow::addMarkerAtPlayhead);
@@ -234,7 +231,7 @@ void MainWindow::buildMenus() {
       ->setShortcut(Qt::Key_5);
   view->addAction(QStringLiteral("Automatizar"), this, [this] { showModule(mainwindow_detail::RailAuto); })
       ->setShortcut(Qt::Key_6);
-  view->addAction(QStringLiteral("Foto"), this, [this] { showModule(mainwindow_detail::RailFoto); })
+  view->addAction(QStringLiteral("Editor de fotos"), this, &MainWindow::openStillStudio)
       ->setShortcut(Qt::Key_7);
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
@@ -307,6 +304,7 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("V / B / Esc"), QStringLiteral("Seleccionar / cuchilla / volver"),
       QStringLiteral("S"), QStringLiteral("Cortar en el cabezal"),
       QStringLiteral("Supr"), QStringLiteral("Borrar con ripple (acerca clips siguientes)"),
+      QStringLiteral("Mayús+Supr"), QStringLiteral("Quitar clip y dejar hueco"),
       QStringLiteral("Ctrl+C / Ctrl+V"), QStringLiteral("Copiar / pegar en el cabezal"),
       QStringLiteral("Ctrl+D"), QStringLiteral("Duplicar selección"),
       QStringLiteral("Ctrl+clic / Mayús+clic"), QStringLiteral("Añadir a selección / rango en pista"),
@@ -315,7 +313,8 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("Mayús+M / Ctrl+M"), QStringLiteral("Siguiente / anterior marcador"),
       QStringLiteral("Clic cabecera"), QStringLiteral("Mute o bloquear pista"),
       QStringLiteral("Menú clip"), QStringLiteral("Vincular / desvincular A/V"),
-      QStringLiteral("1–7"), QStringLiteral("Medios / Fondo / Textos / Efectos / Grabar / Auto / Foto"),
+      QStringLiteral("1–6"), QStringLiteral("Medios / Fondo / Textos / Efectos / Grabar / Auto"),
+      QStringLiteral("7"), QStringLiteral("Editor de fotos (ventana)"),
       QStringLiteral("Ctrl+N / Ctrl+Mayús+O"), QStringLiteral("Proyecto nuevo / abrir"),
       QStringLiteral("Ctrl+S / Ctrl+E"), QStringLiteral("Guardar / exportar"),
       QStringLiteral("F11"), QStringLiteral("Pantalla completa"),
@@ -398,16 +397,12 @@ void MainWindow::showModule(int index) {
   m_onCaptureRail = (index == mainwindow_detail::RailGrabar);
   if (wasCapture && !m_onCaptureRail && m_mediaLibrary)
     m_mediaLibrary->switchToProjectTab();
-  const bool still = (index == mainwindow_detail::RailFoto);
-  if (still && !m_onStillRail)
-    snapshotNleLayout();
   if (m_leftStack) {
     int page = mainwindow_detail::RailMedios;
-    if (index >= mainwindow_detail::RailMedios && index <= mainwindow_detail::RailFoto)
+    if (index >= mainwindow_detail::RailMedios && index <= mainwindow_detail::RailAuto)
       page = index;
     m_leftStack->setCurrentIndex(page);
   }
-  enterStillMode(still);
   if (m_onCaptureRail) {
     if (m_preview)
       m_preview->setPaused(true);
@@ -503,10 +498,17 @@ void MainWindow::onFirstRun() {
 void MainWindow::applyDefaultLayout() {
   if (!m_centerSplit || !m_verticalSplit)
     return;
-  const QList<int> center = {vs::theme::catalogDefault, 800, vs::theme::inspectorDefault};
-  m_centerSplit->setSizes(center);
-  const int totalH = qMax(600, height() - 40);
-  m_verticalSplit->setSizes({totalH - vs::theme::timelineDefault, vs::theme::timelineDefault});
+  const int totalW = m_centerSplit->width() > 0 ? m_centerSplit->width()
+                                               : qMax(800, width() - vs::theme::railWidth);
+  const int mid = qMax(400, totalW - vs::theme::catalogDefault - vs::theme::inspectorDefault);
+  mainwindow_detail::applyFittedSizes(
+      m_centerSplit, {vs::theme::catalogDefault, mid, vs::theme::inspectorDefault},
+      {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
+  const int totalH =
+      m_verticalSplit->height() > 0 ? m_verticalSplit->height() : qMax(600, height() - 40);
+  mainwindow_detail::applyFittedSizes(
+      m_verticalSplit, {qMax(200, totalH - vs::theme::timelineDefault), vs::theme::timelineDefault},
+      {200, vs::theme::timelineMin});
 }
 
 void MainWindow::restoreUiLayout(const QJsonObject &ui) {
@@ -521,10 +523,15 @@ void MainWindow::restoreUiLayout(const QJsonObject &ui) {
   const int tl = qBound(vs::theme::timelineMin,
                         ui.value(QStringLiteral("timeline")).toInt(vs::theme::timelineDefault),
                         vs::theme::timelineMax);
-  const int mid = qMax(400, width() - cat - insp - vs::theme::railWidth);
-  m_centerSplit->setSizes({cat, mid, insp});
-  const int totalH = qMax(400, height() - 40);
-  m_verticalSplit->setSizes({totalH - tl, tl});
+  const int totalW = m_centerSplit->width() > 0 ? m_centerSplit->width()
+                                               : qMax(400, width() - vs::theme::railWidth);
+  const int mid = qMax(400, totalW - cat - insp);
+  mainwindow_detail::applyFittedSizes(m_centerSplit, {cat, mid, insp},
+                                      {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
+  const int totalH =
+      m_verticalSplit->height() > 0 ? m_verticalSplit->height() : qMax(400, height() - 40);
+  mainwindow_detail::applyFittedSizes(m_verticalSplit, {qMax(200, totalH - tl), tl},
+                                      {200, vs::theme::timelineMin});
   if (m_timeline) {
     if (ui.contains(QStringLiteral("pps")))
       m_timeline->setPixelsPerSecond(ui.value(QStringLiteral("pps")).toDouble(40.0));
@@ -610,8 +617,6 @@ void MainWindow::onAbout() {
 }
 
 void MainWindow::persistSplitters() {
-  if (m_onStillRail || m_layoutLocked)
-    return;
   if (!nleLayoutSane())
     return;
   QSettings settings;
@@ -622,274 +627,20 @@ void MainWindow::persistSplitters() {
     settings.setValue(QStringLiteral("ui/vertical"), m_verticalSplit->saveState());
 }
 
-void MainWindow::snapshotNleLayout() {
-  if (m_centerSplit)
-    m_nleCenterSizes = m_centerSplit->sizes();
-  if (m_verticalSplit)
-    m_nleVerticalSizes = m_verticalSplit->sizes();
-  m_haveNleLayoutSnapshot = nleLayoutSane();
-}
-
-void MainWindow::restoreNleLayout() {
-  if (m_haveNleLayoutSnapshot && m_centerSplit &&
-      m_nleCenterSizes.size() == m_centerSplit->count())
-    m_centerSplit->setSizes(m_nleCenterSizes);
-  if (m_haveNleLayoutSnapshot && m_verticalSplit &&
-      m_nleVerticalSizes.size() == m_verticalSplit->count())
-    m_verticalSplit->setSizes(m_nleVerticalSizes);
-  if (!nleLayoutSane())
-    applyDefaultLayout();
-}
-
 bool MainWindow::nleLayoutSane() const {
   return mainwindow_detail::nleCenterLayoutSane(m_centerSplit) &&
          mainwindow_detail::nleVerticalLayoutSane(m_verticalSplit);
 }
 
-void MainWindow::enterStillMode(bool on) {
-  if (m_onStillRail == on && m_centerModeStack &&
-      m_centerModeStack->currentIndex() == (on ? 1 : 0))
+void MainWindow::openStillStudio() {
+  if (m_stillStudio) {
+    m_stillStudio->refreshAssets();
+    m_stillStudio->show();
+    m_stillStudio->raise();
+    m_stillStudio->activateWindow();
     return;
-
-  m_layoutLocked = true;
-
-  if (on)
-    snapshotNleLayout();
-
-  m_onStillRail = on;
-  if (m_centerModeStack)
-    m_centerModeStack->setCurrentIndex(on ? 1 : 0);
-  if (m_timelinePanel) {
-    if (on)
-      m_timelinePanel->hide();
-    else
-      m_timelinePanel->setVisible(!m_actTimeline || m_actTimeline->isChecked());
   }
-  if (m_rightPanel) {
-    if (on)
-      m_rightPanel->hide();
-    else
-      m_rightPanel->setVisible(!m_actInspectorPanel || m_actInspectorPanel->isChecked());
-  }
-
-  if (on) {
-    if (m_preview)
-      m_preview->setPaused(true);
-    stopEmptySequencePlayback();
-    refreshStillAssets();
-    m_layoutLocked = false;
-  } else {
-    restoreNleLayout();
-    QTimer::singleShot(0, this, [this] {
-      restoreNleLayout();
-      m_layoutLocked = false;
-      persistSplitters();
-    });
-  }
+  m_stillStudio = new StillStudioWindow(this);
+  connect(m_stillStudio, &StillStudioWindow::mediaAdded, this, &MainWindow::refreshAssets);
+  m_stillStudio->show();
 }
-
-void MainWindow::refreshStillAssets() {
-  if (!m_stillPanel)
-    return;
-  QVector<QPair<QString, QString>> rows;
-  const QJsonArray arr =
-      QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array();
-  for (const QJsonValue &v : arr) {
-    const QJsonObject o = v.toObject();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    if (id.isEmpty())
-      continue;
-    const QString name = o.value(QStringLiteral("original_name")).toString(id);
-    rows.push_back({id, name});
-  }
-  m_stillPanel->setAssets(rows);
-  const QString sel = m_stillPanel->selectedAsset();
-  if (!sel.isEmpty()) {
-    const double dur = EngineBridge::assetDuration(sel);
-    if (m_stillWorkspace)
-      m_stillWorkspace->setScrubRange(dur > 0 ? dur : 60.0);
-    m_stillPanel->setTime(m_stillPanel->timeSec(), dur > 0 ? dur : 60.0);
-  }
-}
-
-void MainWindow::stillGrabAt(double atSec) {
-  if (!m_stillPanel || !m_stillWorkspace)
-    return;
-  const QString assetId = m_stillPanel->selectedAsset();
-  if (assetId.isEmpty()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Elige una fuente en Foto"));
-    return;
-  }
-  if (m_stillWorkspace)
-    m_stillWorkspace->setScrubTime(atSec);
-  m_stillPanel->setTime(atSec, -1.0);
-  if (m_studioStatus)
-    m_studioStatus->setNotice(QStringLiteral("Capturando fotograma…"));
-
-  // extractFrame lanza ffmpeg y luego hay que decodificar el PNG: las dos cosas
-  // fuera del hilo de UI. Con scrub rápido sólo interesa la última petición.
-  const quint64 seq = ++m_stillGrabSeq;
-  auto *watcher = new QFutureWatcher<QPair<QString, QImage>>(this);
-  connect(watcher, &QFutureWatcher<QPair<QString, QImage>>::finished, this,
-          [this, watcher, seq, atSec] {
-            const QPair<QString, QImage> res = watcher->result();
-            watcher->deleteLater();
-            if (seq != m_stillGrabSeq)
-              return;
-            if (res.first.isEmpty()) {
-              if (m_studioStatus)
-                m_studioStatus->setNotice(EngineBridge::lastError());
-              return;
-            }
-            if (res.second.isNull()) {
-              if (m_studioStatus)
-                m_studioStatus->setNotice(QStringLiteral("No se pudo cargar el fotograma"));
-              return;
-            }
-            if (!m_stillWorkspace)
-              return;
-            m_stillWorkspace->canvas()->setBaseImage(res.second);
-            m_stillWorkspace->setExportEnabled(true);
-            if (m_studioStatus)
-              m_studioStatus->setNotice(
-                  QStringLiteral("Fotograma capturado a %1 s").arg(atSec, 0, 'f', 2));
-          });
-  watcher->setFuture(QtConcurrent::run([assetId, atSec] {
-    const QString path = EngineBridge::extractFrame(assetId, atSec);
-    return qMakePair(path, path.isEmpty() ? QImage() : QImage(path));
-  }));
-}
-
-void MainWindow::stillAddOverlay(const QString &kind) {
-  if (!m_stillWorkspace)
-    return;
-  StillCanvas *c = m_stillWorkspace->canvas();
-  if (c->baseImage().isNull()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Captura un fotograma primero"));
-    return;
-  }
-  auto overlays = c->overlays();
-  vs::StillOverlay o;
-  o.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-  o.kind = kind;
-  if (kind == QLatin1String("text")) {
-    o.text = QStringLiteral("Texto");
-    o.rect = QRectF(0.2, 0.35, 0.6, 0.15);
-    o.fill = QStringLiteral("#ffffff");
-  } else if (kind.startsWith(QLatin1String("mask_"))) {
-    o.rect = QRectF(0.15, 0.1, 0.7, 0.8);
-    o.fill = QStringLiteral("#ffffff");
-    o.opacity = 1.0;
-  } else {
-    o.rect = QRectF(0.25, 0.25, 0.5, 0.4);
-    o.fill = QStringLiteral("#a78bfa");
-    o.opacity = 0.45;
-  }
-  overlays.push_back(o);
-  c->setOverlays(overlays);
-  c->setSelectedOverlay(o.id);
-  if (m_stillPanel)
-    m_stillPanel->setOverlayEditor(o, true);
-}
-
-void MainWindow::stillRemoveOverlay() {
-  if (!m_stillWorkspace)
-    return;
-  StillCanvas *c = m_stillWorkspace->canvas();
-  const QString id = c->selectedOverlay();
-  if (id.isEmpty())
-    return;
-  auto overlays = c->overlays();
-  overlays.erase(std::remove_if(overlays.begin(), overlays.end(),
-                                 [&](const vs::StillOverlay &o) { return o.id == id; }),
-                 overlays.end());
-  c->setOverlays(overlays);
-  c->setSelectedOverlay({});
-  if (m_stillPanel)
-    m_stillPanel->setOverlayEditor({}, false);
-}
-
-void MainWindow::stillApplyOverlayProps() {
-  if (!m_stillPanel || !m_stillWorkspace)
-    return;
-  StillCanvas *c = m_stillWorkspace->canvas();
-  const QString id = c->selectedOverlay();
-  if (id.isEmpty())
-    return;
-  const vs::StillOverlay edited = m_stillPanel->overlayFromEditor();
-  auto overlays = c->overlays();
-  for (vs::StillOverlay &o : overlays) {
-    if (o.id != id)
-      continue;
-    if (o.kind == QLatin1String("text")) {
-      o.text = edited.text;
-      o.style = edited.style;
-    }
-    o.fill = edited.fill;
-    o.opacity = edited.opacity;
-    break;
-  }
-  c->setOverlays(overlays);
-}
-
-void MainWindow::stillAddToMedia() {
-  if (!m_stillWorkspace)
-    return;
-  const QImage baked = m_stillWorkspace->canvas()->bake();
-  if (baked.isNull()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Nada que exportar"));
-    return;
-  }
-  const QString dir = QDir(EngineBridge::dataRoot()).filePath(QStringLiteral("tmp"));
-  QDir().mkpath(dir);
-  const QString out =
-      QDir(dir).filePath(QStringLiteral("still-%1.png")
-                             .arg(QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)));
-  if (!baked.save(out, "PNG")) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("No se pudo guardar el PNG"));
-    return;
-  }
-  const QString result = EngineBridge::importFile(out, true);
-  if (result.isEmpty()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(EngineBridge::lastError());
-    return;
-  }
-  refreshAssets();
-  refreshStillAssets();
-  if (m_studioStatus)
-    m_studioStatus->setNotice(QStringLiteral("Imagen añadida a Medios"));
-}
-
-void MainWindow::stillDownload() {
-  if (!m_stillWorkspace)
-    return;
-  const QImage baked = m_stillWorkspace->canvas()->bake();
-  if (baked.isNull()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Nada que descargar"));
-    return;
-  }
-  const QString path = QFileDialog::getSaveFileName(
-      this, QStringLiteral("Descargar imagen"),
-      QDir::home().filePath(QStringLiteral("miniatura.png")),
-      QStringLiteral("PNG (*.png);;JPEG (*.jpg *.jpeg)"));
-  if (path.isEmpty())
-    return;
-  const char *fmt = path.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) ||
-                            path.endsWith(QLatin1String(".jpeg"), Qt::CaseInsensitive)
-                        ? "JPEG"
-                        : "PNG";
-  if (!baked.save(path, fmt)) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("No se pudo guardar"));
-    return;
-  }
-  if (m_studioStatus)
-    m_studioStatus->setNotice(QStringLiteral("Guardado: %1").arg(QFileInfo(path).fileName()));
-}
-

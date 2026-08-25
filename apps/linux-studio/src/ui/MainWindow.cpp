@@ -16,9 +16,6 @@
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
 #include "ui/BackgroundPanel.h"
-#include "ui/StillPanel.h"
-#include "ui/StillWorkspace.h"
-#include "ui/StillCanvas.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
@@ -160,8 +157,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
        QStringLiteral("Grabar pantalla")},
       {QStringLiteral(":/icons/bot.svg"), QStringLiteral("Auto"),
        QStringLiteral("Automatizar (presets y cola)")},
-      {QStringLiteral(":/icons/camera.svg"), QStringLiteral("Foto"),
-       QStringLiteral("Fotogramas y miniaturas")},
   };
   for (int i = 0; i < modules.size(); ++i) {
     auto *b = new RailButton(modules[i].icon, modules[i].label, modulesWrap);
@@ -232,86 +227,31 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   prevLay->addWidget(m_transport);
   setProjectAspect(QStringLiteral("16:9"), false);
 
-  m_stillWorkspace = new StillWorkspace;
-  m_centerModeStack = new QStackedWidget;
-  m_centerModeStack->addWidget(m_previewColumn);
-  m_centerModeStack->addWidget(m_stillWorkspace);
-
   m_leftStack = new QStackedWidget;
   m_automate = new AutomatePanel(m_leftStack);
   m_side = new StudioSidePanels(m_leftStack);
   m_motion = new MotionPanel(m_leftStack);
   m_backgroundPanel = new BackgroundPanel(m_leftStack);
   m_capture = new CapturePanel(m_leftStack);
-  m_stillPanel = new StillPanel(m_leftStack);
   m_leftStack->addWidget(mediaInner);
   m_leftStack->addWidget(m_backgroundPanel);
   m_leftStack->addWidget(m_side);
   m_leftStack->addWidget(m_motion);
   m_leftStack->addWidget(m_capture);
   m_leftStack->addWidget(m_automate);
-  m_leftStack->addWidget(m_stillPanel);
   m_mediaPanel = wrapRegion(m_leftStack);
   m_mediaPanel->setMinimumWidth(vs::theme::catalogMin);
   mainwindow_detail::ignoreStackedSizeHints(m_leftStack);
   split->addWidget(m_mediaPanel);
-  auto *centerWrap = wrapRegion(m_centerModeStack);
+  auto *centerWrap = wrapRegion(m_previewColumn);
   centerWrap->setMinimumWidth(200);
   split->addWidget(centerWrap);
   split->setStretchFactor(1, 1);
-  mainwindow_detail::ignoreStackedSizeHints(m_centerModeStack);
 
   m_inspector = new InspectorPanel;
   m_rightPanel = wrapRegion(m_inspector);
   m_rightPanel->setMinimumWidth(vs::theme::inspectorMin);
   split->addWidget(m_rightPanel);
-
-  connect(m_stillPanel, &StillPanel::assetChosen, this, [this](const QString &id) {
-    if (id.isEmpty())
-      return;
-    const double dur = EngineBridge::assetDuration(id);
-    if (m_stillWorkspace)
-      m_stillWorkspace->setScrubRange(dur > 0 ? dur : 60.0);
-    if (m_stillPanel)
-      m_stillPanel->setTime(m_stillPanel->timeSec(), dur > 0 ? dur : 60.0);
-  });
-  connect(m_stillPanel, &StillPanel::grabRequested, this, &MainWindow::stillGrabAt);
-  connect(m_stillPanel, &StillPanel::cropRatioChanged, this, [this](const QString &ratio) {
-    if (!m_stillWorkspace)
-      return;
-    vs::StillCrop c = m_stillWorkspace->canvas()->crop();
-    c.ratio = ratio;
-    m_stillWorkspace->canvas()->setCrop(c);
-  });
-  connect(m_stillPanel, &StillPanel::lookChanged, this, [this](const vs::StillLook &look) {
-    if (m_stillWorkspace)
-      m_stillWorkspace->canvas()->setLook(look);
-  });
-  connect(m_stillPanel, &StillPanel::addOverlayRequested, this, &MainWindow::stillAddOverlay);
-  connect(m_stillPanel, &StillPanel::removeOverlayRequested, this, &MainWindow::stillRemoveOverlay);
-  connect(m_stillPanel, &StillPanel::overlayPropsChanged, this, &MainWindow::stillApplyOverlayProps);
-  connect(m_stillWorkspace, &StillWorkspace::grabAtScrub, this, [this] {
-    stillGrabAt(m_stillWorkspace ? m_stillWorkspace->scrubTime() : 0.0);
-  });
-  connect(m_stillWorkspace, &StillWorkspace::scrubChanged, this, [this](double t) {
-    if (m_stillPanel)
-      m_stillPanel->setTime(t, -1.0);
-  });
-  connect(m_stillWorkspace, &StillWorkspace::addToMediaRequested, this, &MainWindow::stillAddToMedia);
-  connect(m_stillWorkspace, &StillWorkspace::downloadRequested, this, &MainWindow::stillDownload);
-  if (StillCanvas *c = m_stillWorkspace->canvas()) {
-    connect(c, &StillCanvas::selectionChanged, this, [this](const QString &id) {
-      if (!m_stillPanel || !m_stillWorkspace)
-        return;
-      for (const vs::StillOverlay &o : m_stillWorkspace->canvas()->overlays()) {
-        if (o.id == id) {
-          m_stillPanel->setOverlayEditor(o, true);
-          return;
-        }
-      }
-      m_stillPanel->setOverlayEditor({}, false);
-    });
-  }
 
   showModule(mainwindow_detail::RailMedios);
 

@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -37,8 +38,7 @@ class PreviewHost;
 class TransportBar;
 class StudioStatusBar;
 class MediaLibraryPanel;
-class StillPanel;
-class StillWorkspace;
+class StillStudioWindow;
 class RailButton;
 class IconButton;
 class PanelHeader;
@@ -93,6 +93,7 @@ private slots:
   void onLayoutChanged();
   void onAbout();
   void persistSplitters();
+  void openStillStudio();
   void onSkipBack();
   void onSkipForward();
   void autosaveTick();
@@ -163,8 +164,7 @@ private:
   CapturePanel *m_capture = nullptr;
   MotionPanel *m_motion = nullptr;
   BackgroundPanel *m_backgroundPanel = nullptr;
-  StillPanel *m_stillPanel = nullptr;
-  StillWorkspace *m_stillWorkspace = nullptr;
+  QPointer<StillStudioWindow> m_stillStudio;
   PreviewHost *m_previewHost = nullptr;
   MpvWidget *m_preview = nullptr;
   CanvasOverlay *m_canvas = nullptr;
@@ -182,7 +182,6 @@ private:
   InspectorPanel *m_inspector = nullptr;
   StudioSidePanels *m_side = nullptr;
   QStackedWidget *m_leftStack = nullptr;
-  QStackedWidget *m_centerModeStack = nullptr;
   QWidget *m_previewColumn = nullptr;
   QSplitter *m_centerSplit = nullptr;
   QSplitter *m_verticalSplit = nullptr;
@@ -219,11 +218,6 @@ private:
   bool m_restoringProject = false;
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
-  bool m_onStillRail = false;
-  bool m_layoutLocked = false;
-  bool m_haveNleLayoutSnapshot = false;
-  QList<int> m_nleCenterSizes;
-  QList<int> m_nleVerticalSizes;
   bool m_followingTimeline = false;
   bool m_previewSequenceMode = false;
   QString m_captionsJobId;
@@ -241,19 +235,7 @@ private:
   void syncInspectorFromClip(const QString &id);
   void applyGapBackgroundPreview();
   void setProjectBackground(const ProjectBackground &bg, bool dirty = true);
-  void enterStillMode(bool on);
-  void snapshotNleLayout();
-  void restoreNleLayout();
   bool nleLayoutSane() const;
-  void refreshStillAssets();
-  void stillGrabAt(double atSec);
-  void stillAddOverlay(const QString &kind);
-  void stillRemoveOverlay();
-  void stillApplyOverlayProps();
-  void stillAddToMedia();
-  void stillDownload();
-  /// Serie de capturas de fotograma en Foto: descarta resultados atrasados.
-  quint64 m_stillGrabSeq = 0;
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
@@ -263,6 +245,8 @@ private:
   PreviewController m_previewCtl;
   bool m_titleAnimIn = false;
   bool m_titleAnimOut = false;
+  /// Identity opacity already applied; skip concat/span work on every mpv tick.
+  bool m_titleAnimIdleApplied = false;
   qint64 m_lastStatusPollMs = 0;
   bool m_jobsPollNeeded = true;
 };
