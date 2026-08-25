@@ -480,6 +480,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_automate, &AutomatePanel::ttfpsUpdated, this, &MainWindow::onTtfpsUpdated);
   connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
     const QString json = EngineBridge::importFile(path, false);
+    if (json.isEmpty()) {
+      // La grabación existe en disco pero no entró en la biblioteca: decirlo,
+      // en vez de saltar a Auto con un asset que no está.
+      QMessageBox::warning(this, QStringLiteral("Grabar"),
+                           QStringLiteral("La grabación se guardó en %1 pero no se pudo "
+                                          "importar.\n%2")
+                               .arg(path, EngineBridge::lastError()));
+      return;
+    }
     refreshAssets();
     const QString lastId =
         QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("id")).toString();
@@ -491,20 +500,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         m_automate->setSelectedAssetId(lastId, name);
     }
     showModule(mainwindow_detail::RailAuto);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_motion, &MotionPanel::transitionChosen, this, [this](const QString &effect) {
     if (m_timeline)
       m_timeline->setSelectedClipTransition(effect);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
-  connect(m_motion, &MotionPanel::animationToggled, this, [this](const QString &effect, bool on) {
-    if (m_timeline)
-      m_timeline->toggleClipEffect(effect, on);
-    m_dirty = true;
-    m_savedOnce = false;
+  connect(m_motion, &MotionPanel::titleAnimToggled, this, [this](bool animIn, bool animOut) {
+    m_titleAnimIn = animIn;
+    m_titleAnimOut = animOut;
+    syncTitleAnimPreview();
+    markDirty();
   });
   if (m_backgroundPanel) {
     m_backgroundPanel->setBackground(m_background);
@@ -520,10 +527,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_timeline)
       m_timeline->clearExportRange();
   });
-  connect(m_timeline, &TimelineWidget::workAreaChanged, this, &MainWindow::updateExportRangeLabel);
+  connect(m_timeline, &TimelineWidget::workAreaChanged, this, [this] {
+    updateExportRangeLabel();
+    markDirty();
+  });
   connect(m_timeline, &TimelineWidget::minSpanChanged, this, [this] {
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
     syncChrome();
     if (usesSequenceTimelineScrub())
       updateEmptySequenceTransport();
@@ -533,12 +542,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m_timeline->setMinSpanSeconds(v);
   });
   connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
     syncChrome();
     syncMotionPanel();
     updateExportRangeLabel();
-    refreshTitleAnimFlags();
     if (m_timeline) {
       syncInspectorFromClip(m_timeline->selectedClipId());
       syncClipOverlay();
@@ -569,9 +576,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             m_lookTint = tint;
             m_lookPreset = preset;
             applyLookPreview();
-            m_dirty = true;
-            m_savedOnce = false;
-            syncChrome();
+            markDirty();
           });
   connect(m_inspector, &InspectorPanel::maskChanged, this, [this](ClipMask m) {
     if (!m_timeline)
@@ -583,8 +588,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       m.rect = cur.rect;
     m_timeline->setSelectedClipMask(m);
     syncClipOverlay();
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_inspector, &InspectorPanel::sphericalChanged, this, [this](const ClipSpherical &s) {
     if (!m_timeline)
@@ -597,8 +601,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_timeline->setSelectedClipSpherical(next);
     syncClipOverlay();
     applyLookPreview();
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_inspector, &InspectorPanel::fillChanged, this, [this](const QString &id, const QString &fill) {
     if (!m_canvas)
@@ -611,8 +614,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       }
     }
     m_canvas->setElements(els);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_automate, &AutomatePanel::openExportFolder, this, [this] {
     if (m_studioStatus)
@@ -730,15 +732,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(m_toolMarker, &QToolButton::clicked, this, &MainWindow::addMarkerAtPlayhead);
   connect(m_timeline, &TimelineWidget::tracksChanged, this, [this, growTimelinePane] {
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
     applyPreviewVolume();
     syncChrome();
     growTimelinePane();
   });
   connect(m_timeline, &TimelineWidget::markersChanged, this, [this] {
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
     refreshMarkerMenu();
     syncChrome();
   });
@@ -773,12 +773,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             }
             if (m_inspector)
               m_inspector->setTarget(id, QStringLiteral("text"), text, rect, fill);
+            markDirty();
           });
   connect(m_canvas, &CanvasOverlay::maskChanged, this, [this](const ClipMask &mask) {
     if (m_timeline)
       m_timeline->setSelectedClipMask(mask, false);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_canvas, &CanvasOverlay::sphericalDelta, this,
           [this](double dYaw, double dPitch, double dFov) {
@@ -793,16 +793,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             m_timeline->setSelectedClipSpherical(s, false);
             syncInspectorFromClip(m_timeline->selectedClipId());
             applyLookPreview();
-            m_dirty = true;
-            m_savedOnce = false;
+            markDirty();
           });
   connect(m_inspector, &InspectorPanel::transformChanged, this, &MainWindow::onTransform);
   connect(m_inspector, &InspectorPanel::textChanged, this, &MainWindow::onTextChanged);
   connect(m_inspector, &InspectorPanel::clipSpeedChanged, this, [this](double speed) {
     if (m_timeline)
       m_timeline->setSelectedClipSpeed(speed);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
     syncChrome();
   });
   connect(m_inspector, &InspectorPanel::clipAudioChanged, this,
@@ -810,8 +808,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             if (m_timeline)
               m_timeline->setSelectedClipAudio(volume, fadeIn, fadeOut);
             applyPreviewVolume();
-            m_dirty = true;
-            m_savedOnce = false;
+            markDirty();
             syncChrome();
           });
   connect(m_side, &StudioSidePanels::elementAddRequested, this, [this](const QString &kind) {
@@ -825,8 +822,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
     els.push_back(el);
     m_canvas->setElements(els);
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   if (m_previewHost) {
     connect(m_previewHost, &PreviewHost::assetDropped, this, [this](const QString &id) {
@@ -857,8 +853,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       els.push_back(el);
       m_canvas->setElements(els);
       m_canvas->setSelected(el.id);
-      m_dirty = true;
-      m_savedOnce = false;
+      markDirty();
       onCanvasSelection(el.id);
     });
   }
@@ -867,14 +862,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_side)
       m_side->showCaptionsTab();
     onHydrateCaptions();
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   connect(m_side, &StudioSidePanels::mixChanged, this, &MainWindow::onMixChanged);
 
   m_proxyTimer = new QTimer(this);
   connect(m_proxyTimer, &QTimer::timeout, this, &MainWindow::pollProxies);
-  m_proxyTimer->start(1200);
+  m_proxyTimer->start(mainwindow_detail::kProxyPollBusyMs);
+  m_autosaveTimer = new QTimer(this);
+  connect(m_autosaveTimer, &QTimer::timeout, this, &MainWindow::autosaveTick);
+  m_autosaveTimer->start(30000);
   m_emptySeqTimer = new QTimer(this);
   m_emptySeqTimer->setInterval(33);
   connect(m_emptySeqTimer, &QTimer::timeout, this, &MainWindow::tickEmptySequence);
@@ -882,6 +879,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   QTimer::singleShot(0, this, [this] {
     const QString json = EngineBridge::loadProject();
     restoreTimeline(json);
+    maybeRecoverAutosave();
     refreshAssets();
     onHydrateCaptions();
     QSettings settings;

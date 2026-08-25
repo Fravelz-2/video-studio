@@ -37,6 +37,11 @@ inline QColor disabledText() { return QColor("#5c5c66"); }
 inline QColor trackBg() { return QColor("#1c1c22"); }
 inline QColor rulerTick() { return QColor("#5a5a66"); }
 inline QColor gapHatch() { return QColor("#2a2a32"); }
+inline QColor marker() { return QColor(220, 180, 60); }
+inline QColor canvasVoid() { return QColor("#0a0a0c"); }
+inline QColor toggleTrackOff() { return QColor("#3a3a42"); }
+inline QColor scrim() { return QColor(0, 0, 0, 140); }
+inline QColor shadowInk() { return QColor(0, 0, 0, 180); }
 
 constexpr int regionPad = 0;
 constexpr int regionGap = 12;

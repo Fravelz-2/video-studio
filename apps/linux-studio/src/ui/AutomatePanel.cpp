@@ -444,7 +444,11 @@ void AutomatePanel::persistReview() {
   const QString id = item->data(Qt::UserRole).toString();
   const QString json =
       QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
-  EngineBridge::updateJobReview(id, json);
+  if (!EngineBridge::updateJobReview(id, json)) {
+    // Sin esto la selección de clips se perdía en silencio al cambiar de job.
+    emit jobActivity(QStringLiteral("No se pudo guardar la revisión: %1")
+                         .arg(EngineBridge::lastError()));
+  }
 }
 
 void AutomatePanel::onOpenInEditor() {

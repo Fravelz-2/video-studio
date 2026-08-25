@@ -39,6 +39,11 @@ struct ProjectDocument {
   ProjectLook look;
   bool hasLook = false;
   ProjectBackground background;
+  /// Fundido de entrada/salida de los títulos del canvas. Es de composición, no
+  /// por clip: los títulos viven en el canvas del proyecto y la animación
+  /// siempre afectó a todos. El control vive en Efectos.
+  bool titleAnimIn = false;
+  bool titleAnimOut = false;
   QString aspect = QStringLiteral("16:9");
   QJsonObject ui;
 };
@@ -47,4 +52,13 @@ namespace ProjectSession {
 QString encode(const ProjectDocument &doc);
 ProjectDocument decode(const QString &json);
 bool isEmpty(const QString &json);
+
+/// Autoguardado: fichero paralelo al proyecto, bajo `dataRoot/autosave/`.
+/// Se borra en cada guardado explícito y en el cierre limpio, así que su
+/// presencia al arrancar significa que la sesión anterior murió sin guardar.
+/// `dataRoot` se pasa como parámetro para no acoplar esta unidad al engine.
+QString autosavePath(const QString &dataRoot, const QString &projectId);
+bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json);
+QString readAutosave(const QString &dataRoot, const QString &projectId);
+void clearAutosave(const QString &dataRoot, const QString &projectId);
 }

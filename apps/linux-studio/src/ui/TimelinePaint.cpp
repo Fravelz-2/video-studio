@@ -260,8 +260,12 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     if (!transTag.isEmpty() && ty == QLatin1String("video") && w >= 36) {
       const int tw = qMin(16, w / 3);
       QLinearGradient wedge(x + w - tw, y, x + w, y);
-      wedge.setColorAt(0.0, QColor(168, 85, 247, 0));
-      wedge.setColorAt(1.0, QColor(168, 85, 247, 170));
+      QColor fade = vs::theme::accent();
+      fade.setAlpha(0);
+      QColor solid = vs::theme::accent();
+      solid.setAlpha(170);
+      wedge.setColorAt(0.0, fade);
+      wedge.setColorAt(1.0, solid);
       p.fillRect(x + w - tw, y, tw, h, wedge);
       const QRect tBadge(x + w - 22, y + 3, 18, 13);
       p.setBrush(vs::theme::accent());
@@ -275,7 +279,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       p.drawText(tBadge, Qt::AlignCenter, transTag);
     }
     const QRect labelRect(x + 1, y + h - 19, qMax(0, w - 2), 18);
-    p.fillRect(labelRect, QColor(0, 0, 0, 140));
+    p.fillRect(labelRect, vs::theme::scrim());
     p.setPen(vs::theme::foreground());
     p.drawText(labelRect.adjusted(7, 0, -7, 0), Qt::AlignVCenter | Qt::AlignLeft,
                p.fontMetrics().elidedText(c.label, Qt::ElideRight, w - 16));
@@ -310,11 +314,11 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int x = timeToX(m.time);
     if (x < labelW || x > width())
       continue;
-    p.setPen(QPen(QColor(220, 180, 60), 1));
+    p.setPen(QPen(vs::theme::marker(), 1));
     p.drawLine(x, header, x, height() - scrollH);
     QPolygon flag;
     flag << QPoint(x, 2) << QPoint(x + 9, 8) << QPoint(x, 14);
-    p.setBrush(QColor(220, 180, 60));
+    p.setBrush(vs::theme::marker());
     p.setPen(Qt::NoPen);
     p.drawPolygon(flag);
     p.setPen(vs::theme::background());

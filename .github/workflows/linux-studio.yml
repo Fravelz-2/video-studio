@@ -38,9 +38,29 @@ jobs:
           restore-keys: |
             linux-studio-rust-${{ runner.os }}-
 
+      - name: Rust format
+        working-directory: apps/linux-studio
+        run: cargo fmt --all --check
+
+      - name: Rust lint
+        working-directory: apps/linux-studio
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Build release
         working-directory: apps/linux-studio
         run: ./scripts/build-release.sh
+
+      # build-release.sh sólo compila el binario; los targets de test hay que
+      # pedirlos aparte o CTest no encuentra nada que ejecutar.
+      - name: Build C++ tests
+        working-directory: apps/linux-studio/build-release
+        run: ninja
+
+      - name: C++ tests (CTest)
+        working-directory: apps/linux-studio/build-release
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --output-on-failure
 
       - name: Smoke tests
         working-directory: apps/linux-studio

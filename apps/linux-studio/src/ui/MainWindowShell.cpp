@@ -38,6 +38,8 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QFutureWatcher>
+#include <QtConcurrent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QEvent>
@@ -140,10 +142,8 @@ void MainWindow::buildMenus() {
   connect(actPaste, &QAction::triggered, this, [this] {
     if (!m_timeline)
       return;
-    if (m_timeline->pasteAtPlayhead()) {
-      m_dirty = true;
-      m_savedOnce = false;
-    }
+    if (m_timeline->pasteAtPlayhead())
+      markDirty();
   });
   auto *actDup = edit->addAction(QStringLiteral("Duplicar"));
   actDup->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
@@ -151,8 +151,7 @@ void MainWindow::buildMenus() {
     if (!m_timeline)
       return;
     m_timeline->duplicateSelected();
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   edit->addSeparator();
   auto *actPlay = edit->addAction(QStringLiteral("Reproducir / Pausa"));
@@ -197,8 +196,7 @@ void MainWindow::buildMenus() {
     if (!m_timeline)
       return;
     m_timeline->rippleDeleteSelected();
-    m_dirty = true;
-    m_savedOnce = false;
+    markDirty();
   });
   auto *actMarker = edit->addAction(QStringLiteral("Añadir marcador"));
   actMarker->setShortcut(Qt::Key_M);
@@ -423,6 +421,7 @@ void MainWindow::syncMotionPanel() {
     return;
   const bool has = m_timeline && !m_timeline->selectedClipId().isEmpty();
   m_motion->setClipContext(has, has ? m_timeline->selectedClipEffects() : QStringList());
+  m_motion->setTitleAnim(m_titleAnimIn, m_titleAnimOut);
 }
 
 void MainWindow::onDoctor() {
@@ -532,6 +531,11 @@ void MainWindow::restoreUiLayout(const QJsonObject &ui) {
     if (ui.contains(QStringLiteral("playhead")))
       m_timeline->setPlayhead(ui.value(QStringLiteral("playhead")).toDouble());
   }
+  if (ui.contains(QStringLiteral("previewSequence"))) {
+    m_previewSequenceMode = ui.value(QStringLiteral("previewSequence")).toBool(true);
+    if (m_transport)
+      m_transport->setPreviewModeSequence(m_previewSequenceMode);
+  }
 }
 
 QJsonObject MainWindow::uiLayoutJson() const {
@@ -549,13 +553,14 @@ QJsonObject MainWindow::uiLayoutJson() const {
     ui.insert(QStringLiteral("pps"), m_timeline->pixelsPerSecond());
     ui.insert(QStringLiteral("playhead"), m_timeline->playhead());
   }
+  ui.insert(QStringLiteral("previewSequence"), m_previewSequenceMode);
   return ui;
 }
 
 void MainWindow::onLayoutChanged() { persistSplitters(); }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
-  if (m_dirty && !m_savedOnce) {
+  if (m_dirty) {
     QMessageBox box(this);
     box.setWindowTitle(QStringLiteral("Salir"));
     box.setText(QStringLiteral("Hay cambios sin guardar."));
@@ -584,6 +589,9 @@ void MainWindow::closeEvent(QCloseEvent *event) {
       }
     }
   }
+  // Llegar aquí es un cierre limpio (guardado o descartado a propósito): el
+  // autosave ya no representa trabajo en riesgo y no debe pedir recuperación.
+  clearAutosave();
   persistSplitters();
   QMainWindow::closeEvent(event);
 }
@@ -594,8 +602,10 @@ void MainWindow::onAbout() {
       QStringLiteral("Video Studio %1\n\nEditor nativo Qt 6 + Rust.\n"
                      "Vista previa: un archivo en libmpv (el clip bajo el cabezal).\n"
                      "Exportación: concat de la pista de vídeo, look, títulos y SRT opcional.\n"
-                     "Los espacios vacíos del timeline no se marcan ni se exportan; los clips se "
-                     "concatenan en un solo MP4.")
+                     "Los espacios vacíos del timeline se rellenan con el fondo de composición "
+                     "(rail Fondo), tanto en la vista previa como en la exportación.\n"
+                     "Autoguardado cada 30 s; al arrancar se ofrece recuperar si la sesión "
+                     "anterior no cerró bien.")
           .arg(EngineBridge::version()));
 }
 
@@ -714,22 +724,41 @@ void MainWindow::stillGrabAt(double atSec) {
   if (m_stillWorkspace)
     m_stillWorkspace->setScrubTime(atSec);
   m_stillPanel->setTime(atSec, -1.0);
-  const QString path = EngineBridge::extractFrame(assetId, atSec);
-  if (path.isEmpty()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(EngineBridge::lastError());
-    return;
-  }
-  QImage img(path);
-  if (img.isNull()) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("No se pudo cargar el fotograma"));
-    return;
-  }
-  m_stillWorkspace->canvas()->setBaseImage(img);
-  m_stillWorkspace->setExportEnabled(true);
   if (m_studioStatus)
-    m_studioStatus->setNotice(QStringLiteral("Fotograma capturado a %1 s").arg(atSec, 0, 'f', 2));
+    m_studioStatus->setNotice(QStringLiteral("Capturando fotograma…"));
+
+  // extractFrame lanza ffmpeg y luego hay que decodificar el PNG: las dos cosas
+  // fuera del hilo de UI. Con scrub rápido sólo interesa la última petición.
+  const quint64 seq = ++m_stillGrabSeq;
+  auto *watcher = new QFutureWatcher<QPair<QString, QImage>>(this);
+  connect(watcher, &QFutureWatcher<QPair<QString, QImage>>::finished, this,
+          [this, watcher, seq, atSec] {
+            const QPair<QString, QImage> res = watcher->result();
+            watcher->deleteLater();
+            if (seq != m_stillGrabSeq)
+              return;
+            if (res.first.isEmpty()) {
+              if (m_studioStatus)
+                m_studioStatus->setNotice(EngineBridge::lastError());
+              return;
+            }
+            if (res.second.isNull()) {
+              if (m_studioStatus)
+                m_studioStatus->setNotice(QStringLiteral("No se pudo cargar el fotograma"));
+              return;
+            }
+            if (!m_stillWorkspace)
+              return;
+            m_stillWorkspace->canvas()->setBaseImage(res.second);
+            m_stillWorkspace->setExportEnabled(true);
+            if (m_studioStatus)
+              m_studioStatus->setNotice(
+                  QStringLiteral("Fotograma capturado a %1 s").arg(atSec, 0, 'f', 2));
+          });
+  watcher->setFuture(QtConcurrent::run([assetId, atSec] {
+    const QString path = EngineBridge::extractFrame(assetId, atSec);
+    return qMakePair(path, path.isEmpty() ? QImage() : QImage(path));
+  }));
 }
 
 void MainWindow::stillAddOverlay(const QString &kind) {

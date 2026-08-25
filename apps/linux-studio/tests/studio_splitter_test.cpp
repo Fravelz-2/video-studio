@@ -4,6 +4,8 @@
 
 #include <QApplication>
 #include <QCursor>
+#include <QFile>
+#include <QImage>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPalette>
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
   app.processEvents();
 
   expect(split.handleWidth() == vs::theme::regionGap, "handleWidth == regionGap");
+  expect(!split.opaqueResize(), "sash is non-opaque: panes resize on release");
 
   QSplitterHandle *h = split.handle(1);
   expect(h != nullptr, "vertical handle exists");
@@ -66,34 +69,55 @@ int main(int argc, char **argv) {
     const QList<int> after = split.sizes();
     expect(after.size() >= 2 && (after[0] != before[0] || after[1] != before[1]),
            "drag changes sizes");
+    expect(!split.dragGhostVisible(), "ghost hidden after release");
 
-    // Wayland: globalPosition often stays put while local pos moves.
+    auto sendMouse = [h](QEvent::Type type, const QPointF &local, Qt::MouseButton button,
+                         Qt::MouseButtons buttons) {
+      const QPointF scene = h->mapTo(h->window(), local.toPoint());
+      const QPointF global = h->mapToGlobal(local.toPoint());
+      QMouseEvent ev(type, local, scene, global, button, buttons, Qt::NoModifier);
+      QApplication::sendEvent(h, &ev);
+    };
+
+    // A sash that moves under the pointer is what fed Wayland corrupt local
+    // coordinates. While dragging, only the ghost may move.
     split.setSizes({200, 200});
     app.processEvents();
-    const QList<int> beforeLocal = split.sizes();
-    const QPoint local = h->rect().center();
-    const QPointF globalStuck = h->mapToGlobal(local);
-    {
-      QMouseEvent press(QEvent::MouseButtonPress, QPointF(local), QPointF(local), globalStuck,
-                        Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-      QApplication::sendEvent(h, &press);
-    }
-    {
-      const QPointF localMoved = QPointF(local) + QPointF(0, 40);
-      QMouseEvent move(QEvent::MouseMove, localMoved, localMoved, globalStuck, Qt::NoButton,
-                       Qt::LeftButton, Qt::NoModifier);
-      QApplication::sendEvent(h, &move);
-    }
-    {
-      QMouseEvent release(QEvent::MouseButtonRelease, QPointF(local), QPointF(local), globalStuck,
-                          Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-      QApplication::sendEvent(h, &release);
-    }
+    const QPointF grab = h->rect().center();
+    const int sashAtPress = h->pos().y();
+    const int topAtPress = split.sizes().value(0);
+    sendMouse(QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::LeftButton);
+    expect(split.dragGhostVisible(), "ghost appears on press");
+    sendMouse(QEvent::MouseMove, grab + QPointF(0, 24), Qt::NoButton, Qt::LeftButton);
     app.processEvents();
-    const QList<int> afterLocal = split.sizes();
-    expect(afterLocal.size() >= 2 &&
-               (afterLocal[0] != beforeLocal[0] || afterLocal[1] != beforeLocal[1]),
-           "drag with stuck globalPosition changes sizes");
+    expect(split.sizes().value(0) == topAtPress, "panes stay put while dragging");
+    expect(h->pos().y() == sashAtPress, "handle stays put while dragging");
+    expect(qAbs(split.dragGhostPos() - (sashAtPress + 24)) <= 2, "ghost follows the pointer");
+
+    // Wayland reports empty buttons() and implausible jumps mid-gesture. The
+    // gesture is absolute, so only the last position before release counts.
+    sendMouse(QEvent::MouseMove, grab + QPointF(0, 800), Qt::NoButton, Qt::NoButton);
+    app.processEvents();
+    expect(split.sizes().value(0) == topAtPress, "a pointer jump does not resize either");
+    sendMouse(QEvent::MouseMove, grab + QPointF(0, 40), Qt::NoButton, Qt::NoButton);
+    sendMouse(QEvent::MouseButtonRelease, grab + QPointF(0, 40), Qt::LeftButton, Qt::NoButton);
+    app.processEvents();
+    expect(qAbs(split.sizes().value(0) - (topAtPress + 40)) <= 4,
+           "release commits the final pointer position");
+    expect(!split.dragGhostVisible(), "ghost hidden after committing");
+
+    // Absolute tracking: repeated moves must not accumulate drift.
+    split.setSizes({200, 200});
+    app.processEvents();
+    const int topBeforeChain = split.sizes().value(0);
+    const QPointF chain = h->rect().center();
+    sendMouse(QEvent::MouseButtonPress, chain, Qt::LeftButton, Qt::LeftButton);
+    for (int i = 1; i <= 5; ++i)
+      sendMouse(QEvent::MouseMove, chain + QPointF(0, 10 * i), Qt::NoButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseButtonRelease, chain + QPointF(0, 50), Qt::LeftButton, Qt::NoButton);
+    app.processEvents();
+    expect(qAbs(split.sizes().value(0) - (topBeforeChain + 50)) <= 4,
+           "five +10px moves land at +50px");
 
     // Mid-split drag must not collapse the top pane.
     split.setSizes({200, 200});
@@ -125,6 +149,7 @@ int main(int argc, char **argv) {
     const QList<int> afterCursorJump = split.sizes();
     expect(afterCursorJump.size() >= 2 && afterCursorJump[0] >= 150 && afterCursorJump[0] <= 280,
            "QCursor::pos jump must not snap vertical sash to ~0/100%");
+
   }
 
   // Horizontal 3-pane sash (catalog | preview | inspector) still drags.
@@ -220,6 +245,44 @@ int main(int argc, char **argv) {
     expect(qAbs(v.sizes().value(1) - v0.value(1)) <= 8, "timeline height restored");
     expect(mainwindow_detail::nleCenterLayoutSane(&hs), "center sane after restore");
     expect(mainwindow_detail::nleVerticalLayoutSane(&v), "vertical sane after restore");
+  }
+
+  // The app stylesheet paints every QWidget transparent — the same trap that
+  // once made the sash unhittable. The ghost must survive it.
+  {
+    QFile qss(QStringLiteral(QT_TESTCASE_SOURCEDIR "/resources/theme.qss"));
+    expect(qss.open(QIODevice::ReadOnly | QIODevice::Text), "theme.qss readable");
+    if (qss.isOpen()) {
+      app.setStyleSheet(vs::theme::applyTokens(QString::fromUtf8(qss.readAll())));
+      StudioSplitter v(Qt::Vertical);
+      auto *a = new QWidget;
+      auto *b = new QWidget;
+      a->setMinimumHeight(40);
+      b->setMinimumHeight(40);
+      v.addWidget(a);
+      v.addWidget(b);
+      v.resize(300, 400);
+      v.setSizes({200, 200});
+      v.show();
+      app.processEvents();
+      if (QSplitterHandle *vh = v.handle(1)) {
+        const QPoint c = vh->rect().center();
+        QTest::mousePress(vh, Qt::LeftButton, Qt::NoModifier, c);
+        QTest::mouseMove(vh, c + QPoint(0, 60));
+        app.processEvents();
+        const QImage shot = v.grab().toImage();
+        const int ghostY = v.dragGhostPos() + v.handleWidth() / 2;
+        bool painted = false;
+        // Qt blends the rubber band, so match the accent hue, not the exact rgb.
+        for (int x = 0; x < shot.width() && !painted; ++x) {
+          const QColor px = shot.pixelColor(x, ghostY);
+          painted = px.saturation() > 40 && qAbs(px.hue() - vs::theme::accent().hue()) <= 10;
+        }
+        expect(painted, "drag ghost is painted under the app stylesheet");
+        QTest::mouseRelease(vh, Qt::LeftButton, Qt::NoModifier, c + QPoint(0, 60));
+      }
+      app.setStyleSheet(QString());
+    }
   }
 
   if (g_fails) {

@@ -13,6 +13,7 @@ node_modules
 apps/linux-studio/build/
 apps/linux-studio/build-debug/
 apps/linux-studio/build-release/
+apps/linux-studio/build-test/
 apps/linux-studio/target/
 
 # Generated

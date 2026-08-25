@@ -3,6 +3,7 @@
 #include "ui/TimelineSpan.h"
 #include "ui/Theme.h"
 #include "ui/IconHelper.h"
+#include "ui/StudioAsync.h"
 #include "engine/EngineBridge.h"
 
 #include <QContextMenuEvent>
@@ -31,7 +32,6 @@
 #include <QtMath>
 #include <algorithm>
 #include <cmath>
-#include <thread>
 #include <QUuid>
 #include <QFileInfo>
 #include <QScrollBar>
@@ -1200,7 +1200,7 @@ void TimelineWidget::startAsyncDurationProbe(const QString &assetId, const QStri
     return;
   m_dropProbePending.insert(assetId);
   QPointer<TimelineWidget> self(const_cast<TimelineWidget *>(this));
-  std::thread([self, assetId, path] {
+  runIo([self, assetId, path] {
     const double dur = probeMediaDuration(path);
     QMetaObject::invokeMethod(
         qApp,
@@ -1214,7 +1214,7 @@ void TimelineWidget::startAsyncDurationProbe(const QString &assetId, const QStri
             self->update();
         },
         Qt::QueuedConnection);
-  }).detach();
+  });
 }
 
 double TimelineWidget::mappedSourceTime(double t, int trackId) const {

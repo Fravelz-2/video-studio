@@ -1,4 +1,5 @@
 #include "ui/MediaLibraryPanel.h"
+#include "ui/AssetListWidget.h"
 #include "ui/DropZoneWidget.h"
 #include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
@@ -10,94 +11,26 @@
 
 #include <QAbstractItemView>
 #include <QAction>
-#include <QCursor>
-#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
-#include <QEvent>
 #include <QFileInfo>
+#include <QItemSelectionModel>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QListView>
 #include <QMimeData>
-#include <QMouseEvent>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPainter>
-#include <QPixmap>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
-
-class AssetListWidget : public QListWidget {
-public:
-  explicit AssetListWidget(QWidget *parent = nullptr) : QListWidget(parent) {
-    viewport()->setMouseTracking(true);
-  }
-
-protected:
-  QMimeData *mimeData(const QList<QListWidgetItem *> &items) const override {
-    QMimeData *m = QListWidget::mimeData(items);
-    if (!items.isEmpty())
-      m->setData(QStringLiteral("application/x-studio-asset"),
-                 items.first()->data(Qt::UserRole).toString().toUtf8());
-    return m;
-  }
-
-  void startDrag(Qt::DropActions supportedActions) override {
-    QListWidgetItem *item = currentItem();
-    if (!item)
-      return;
-    auto *drag = new QDrag(this);
-    drag->setMimeData(mimeData({item}));
-
-    QPixmap src;
-    if (auto *row = qobject_cast<MediaAssetRowWidget *>(itemWidget(item)))
-      src = row->grab();
-    if (src.isNull()) {
-      src = QPixmap(visualItemRect(item).size());
-      src.fill(Qt::transparent);
-    }
-    QPixmap ghost(src.size());
-    ghost.fill(Qt::transparent);
-    {
-      QPainter p(&ghost);
-      p.setRenderHint(QPainter::Antialiasing, true);
-      p.setOpacity(0.88);
-      p.drawPixmap(0, 0, src);
-    }
-    drag->setPixmap(ghost);
-    const QPoint hot = viewport()->mapFromGlobal(QCursor::pos()) - visualItemRect(item).topLeft();
-    drag->setHotSpot(QPoint(qBound(0, hot.x(), ghost.width()), qBound(0, hot.y(), ghost.height())));
-    drag->exec(supportedActions, Qt::CopyAction);
-  }
-
-  void mouseMoveEvent(QMouseEvent *event) override {
-    applyHover(itemAt(event->pos()));
-    QListWidget::mouseMoveEvent(event);
-  }
-
-  bool viewportEvent(QEvent *event) override {
-    if (event->type() == QEvent::Leave)
-      applyHover(nullptr);
-    return QListWidget::viewportEvent(event);
-  }
-
-private:
-  void applyHover(QListWidgetItem *over) {
-    viewport()->setCursor(over ? Qt::OpenHandCursor : Qt::ArrowCursor);
-    for (int i = 0; i < count(); ++i) {
-      auto *row = qobject_cast<MediaAssetRowWidget *>(itemWidget(item(i)));
-      if (row)
-        row->setHovered(item(i) == over);
-    }
-  }
-};
 
 MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   setAcceptDrops(true);
@@ -212,7 +145,7 @@ void MediaLibraryPanel::selectAsset(const QString &id) {
     return;
   for (int i = 0; i < m_assets->count(); ++i) {
     if (m_assets->item(i)->data(Qt::UserRole).toString() == id) {
-      m_assets->setCurrentItem(m_assets->item(i));
+      m_assets->setCurrentItem(m_assets->item(i), QItemSelectionModel::ClearAndSelect);
       return;
     }
   }
@@ -254,6 +187,8 @@ void MediaLibraryPanel::refreshAssets() {
 
   const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
   const QString cur = currentAssetId();
+  const QStringList selected = selectedAssetIds();
+  const QSet<QString> keptSelected(selected.begin(), selected.end());
   const QString q = m_filter.trimmed().toLower();
 
   m_assetNames.clear();
@@ -268,6 +203,8 @@ void MediaLibraryPanel::refreshAssets() {
   QSignalBlocker blocker(m_assets);
   m_assets->clear();
 
+  QListWidgetItem *currentRestored = nullptr;
+  QListWidgetItem *firstSelected = nullptr;
   int visibleCount = 0;
   for (const QJsonValue &v : arr) {
     const QJsonObject o = v.toObject();
@@ -304,9 +241,21 @@ void MediaLibraryPanel::refreshAssets() {
       row->setThumbPath(thumb);
     m_assets->setItemWidget(item, row);
 
+    if (keptSelected.contains(id)) {
+      item->setSelected(true);
+      if (!firstSelected)
+        firstSelected = item;
+    }
     if (id == cur)
-      m_assets->setCurrentItem(item);
+      currentRestored = item;
   }
+
+  if (currentRestored)
+    m_assets->setCurrentItem(currentRestored, QItemSelectionModel::NoUpdate);
+  else if (firstSelected)
+    m_assets->setCurrentItem(firstSelected, QItemSelectionModel::NoUpdate);
+  else if (m_assets->count() > 0 && keptSelected.isEmpty())
+    m_assets->setCurrentRow(0);
 
   const int total = arr.size();
   if (m_filter.trimmed().isEmpty())
@@ -325,9 +274,6 @@ void MediaLibraryPanel::refreshAssets() {
 
   updateDropZoneMode();
   updateRowSelection();
-
-  if (m_assets->count() > 0 && !m_assets->currentItem())
-    m_assets->setCurrentRow(0);
 }
 
 void MediaLibraryPanel::updateDropZoneMode() {
@@ -336,13 +282,22 @@ void MediaLibraryPanel::updateDropZoneMode() {
                             : DropZoneWidget::Mode::CompactFooter);
 }
 
+QStringList MediaLibraryPanel::selectedAssetIds() const {
+  QStringList ids;
+  ids.reserve(m_assets->count());
+  for (int i = 0; i < m_assets->count(); ++i) {
+    if (m_assets->item(i)->isSelected())
+      ids << m_assets->item(i)->data(Qt::UserRole).toString();
+  }
+  return ids;
+}
+
 void MediaLibraryPanel::updateRowSelection() {
-  const QString cur = currentAssetId();
   for (int i = 0; i < m_assets->count(); ++i) {
     auto *item = m_assets->item(i);
     auto *row = qobject_cast<MediaAssetRowWidget *>(m_assets->itemWidget(item));
     if (row)
-      row->setSelected(item->data(Qt::UserRole).toString() == cur);
+      row->setSelected(item->isSelected());
   }
 }
 
@@ -370,9 +325,14 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
   QListWidgetItem *item = m_assets->itemAt(pos);
   if (!item)
     return;
-  m_assets->setCurrentItem(item);
+  if (!item->isSelected())
+    m_assets->setCurrentItem(item, QItemSelectionModel::ClearAndSelect);
+  else
+    m_assets->setCurrentItem(item, QItemSelectionModel::NoUpdate);
+  const int n = selectedAssetIds().size();
   QMenu menu(this);
-  QAction *del = menu.addAction(QStringLiteral("Borrar medio"));
+  QAction *del = menu.addAction(n > 1 ? QStringLiteral("Borrar %1 medios").arg(n)
+                                      : QStringLiteral("Borrar medio"));
   del->setShortcut(QKeySequence::Delete);
   del->setToolTip(QStringLiteral("Eliminar del proyecto"));
   const QAction *picked = menu.exec(m_assets->viewport()->mapToGlobal(pos));
@@ -381,20 +341,26 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
 }
 
 void MediaLibraryPanel::onDeleteCurrentAssetRequested() {
-  const QString id = currentAssetId();
-  if (id.isEmpty())
+  const QStringList ids = selectedAssetIds();
+  if (ids.isEmpty())
     return;
-  const QString name = assetName(id);
-  const int answer = QMessageBox::question(
-      this, QStringLiteral("Borrar medio"),
-      QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(name),
-      QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  const QString title = ids.size() == 1 ? QStringLiteral("Borrar medio")
+                                        : QStringLiteral("Borrar medios");
+  const QString body =
+      ids.size() == 1
+          ? QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(assetName(ids.first()))
+          : QStringLiteral("¿Eliminar %1 medios del proyecto?").arg(ids.size());
+  const int answer = QMessageBox::question(this, title, body, QMessageBox::Yes | QMessageBox::No,
+                                           QMessageBox::No);
   if (answer != QMessageBox::Yes)
     return;
-  if (!EngineBridge::deleteAsset(id)) {
-    QMessageBox::warning(this, QStringLiteral("Borrar medio"),
-                         QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
-    return;
+  for (const QString &id : ids) {
+    if (!EngineBridge::deleteAsset(id)) {
+      QMessageBox::warning(this, title,
+                           QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
+      refreshAssets();
+      return;
+    }
   }
   refreshAssets();
   const QString next = currentAssetId();

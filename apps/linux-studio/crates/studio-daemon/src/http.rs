@@ -68,9 +68,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/doctor", get(doctor))
         .route("/v1/projects", get(list_projects).post(create_project))
-        .route("/v1/projects/{id}/assets", get(list_assets).post(import_asset))
+        .route(
+            "/v1/projects/{id}/assets",
+            get(list_assets).post(import_asset),
+        )
         .route("/v1/projects/{id}/jobs", get(list_jobs).post(enqueue_job))
-        .route("/v1/projects/{id}/timeline", get(get_timeline).put(put_timeline))
+        .route(
+            "/v1/projects/{id}/timeline",
+            get(get_timeline).put(put_timeline),
+        )
         .route("/v1/projects/{id}/export", post(start_export))
         .route("/v1/jobs/{id}", get(job_detail))
         .route("/v1/jobs/{id}/cancel", post(job_cancel))
@@ -86,7 +92,10 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             require_bearer,
         ))
-        .layer(middleware::from_fn_with_state(state.clone(), touch_activity));
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            touch_activity,
+        ));
     authed.with_state(state)
 }
 
@@ -164,6 +173,9 @@ async fn create_project(
     }
 }
 
+// El Err es una Response de axum ya lista para devolver; boxearla sólo movería
+// la asignación sin cambiar nada para quien la consume.
+#[allow(clippy::result_large_err)]
 fn require_project(st: &AppState, id: &str) -> Result<(), Response> {
     match st.engine.has_project(id) {
         Ok(true) => Ok(()),

@@ -1,10 +1,18 @@
 //! SQLite store with WAL and schema migrations (PRAGMA user_version).
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, params_from_iter, Connection};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const SCHEMA_VERSION: i32 = 2;
+
+/// Fila de `assets`: id, nombre original, master, proxy, bytes.
+pub type AssetRow = (String, String, String, Option<String>, u64);
+/// Fila de `jobs`: id, proyecto, preset, estado, progreso, payload, resultado.
+pub type JobRow = (String, String, String, String, f64, String, Option<String>);
+/// Listado de jobs: id, preset, estado, progreso, result_json.
+pub type JobListRow = (String, Option<String>, String, f64, Option<String>);
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -25,7 +33,9 @@ impl StudioDb {
     pub fn open(root: impl AsRef<Path>) -> Result<Self, DbError> {
         let root = root.as_ref().to_path_buf();
         std::fs::create_dir_all(&root)?;
-        for sub in ["uploads", "exports", "thumbs", "tmp", "music", "proxies", "library"] {
+        for sub in [
+            "uploads", "exports", "thumbs", "tmp", "music", "proxies", "library",
+        ] {
             std::fs::create_dir_all(root.join(sub))?;
         }
         let db_path = root.join("studio.sqlite");
@@ -105,8 +115,7 @@ impl StudioDb {
                 );
                 ",
             )?;
-            self.conn
-                .pragma_update(None, "user_version", 1)?;
+            self.conn.pragma_update(None, "user_version", 1)?;
         }
         let ver: i32 = self
             .conn
@@ -159,7 +168,14 @@ impl StudioDb {
         self.conn.execute(
             "INSERT INTO assets (id, project_id, original_name, master_path, proxy_path, bytes)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, project_id, original_name, master_path, proxy_path, bytes as i64],
+            params![
+                id,
+                project_id,
+                original_name,
+                master_path,
+                proxy_path,
+                bytes as i64
+            ],
         )?;
         Ok(())
     }
@@ -172,7 +188,7 @@ impl StudioDb {
         Ok(())
     }
 
-    pub fn list_assets(&self, project_id: &str) -> Result<Vec<(String, String, String, Option<String>, u64)>, DbError> {
+    pub fn list_assets(&self, project_id: &str) -> Result<Vec<AssetRow>, DbError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE project_id = ?1 ORDER BY original_name",
         )?;
@@ -193,9 +209,9 @@ impl StudioDb {
     }
 
     pub fn list_asset_proxy_rows(&self) -> Result<Vec<(String, String, Option<String>)>, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, master_path, proxy_path FROM assets ORDER BY original_name",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, master_path, proxy_path FROM assets ORDER BY original_name")?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -210,7 +226,7 @@ impl StudioDb {
         Ok(out)
     }
 
-    pub fn get_asset(&self, id: &str) -> Result<Option<(String, String, String, Option<String>, u64)>, DbError> {
+    pub fn get_asset(&self, id: &str) -> Result<Option<AssetRow>, DbError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE id = ?1",
         )?;
@@ -242,10 +258,11 @@ impl StudioDb {
     }
 
     pub fn latest_project_id(&self) -> Result<Option<(String, String)>, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, name FROM projects ORDER BY updated_at DESC LIMIT 1",
-        )?;
-        let mut rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name FROM projects ORDER BY updated_at DESC LIMIT 1")?;
+        let mut rows =
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         Ok(rows.next().transpose()?)
     }
 
@@ -317,28 +334,46 @@ impl StudioDb {
     }
 
     pub fn job_steps_json(&self, job_id: &str) -> Result<String, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT key, status, error FROM job_steps WHERE job_id = ?1",
-        )?;
-        let rows = stmt.query_map(params![job_id], |r| {
-            Ok(serde_json::json!({
-                "key": r.get::<_, String>(0)?,
-                "status": r.get::<_, String>(1)?,
-                "error": r.get::<_, Option<String>>(2)?,
-            }))
-        })?;
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(row?);
-        }
-        Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
+        let map = self.job_steps_for_ids(&[job_id.to_string()])?;
+        let empty: Vec<serde_json::Value> = Vec::new();
+        Ok(
+            serde_json::to_string(map.get(job_id).unwrap_or(&empty))
+                .unwrap_or_else(|_| "[]".into()),
+        )
     }
 
-    pub fn get_job(
+    /// Una consulta para todos los `job_id` (evita N+1 en `list_jobs_json`).
+    fn job_steps_for_ids(
         &self,
-        id: &str,
-    ) -> Result<Option<(String, String, String, String, f64, String, Option<String>)>, DbError>
-    {
+        job_ids: &[String],
+    ) -> Result<HashMap<String, Vec<serde_json::Value>>, DbError> {
+        let mut map: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+        if job_ids.is_empty() {
+            return Ok(map);
+        }
+        let placeholders = vec!["?"; job_ids.len()].join(",");
+        let sql = format!(
+            "SELECT job_id, key, status, error FROM job_steps WHERE job_id IN ({placeholders}) ORDER BY rowid"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(job_ids.iter()), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                serde_json::json!({
+                    "key": r.get::<_, String>(1)?,
+                    "status": r.get::<_, String>(2)?,
+                    "error": r.get::<_, Option<String>>(3)?,
+                }),
+            ))
+        })?;
+        for row in rows {
+            let (job_id, step) = row?;
+            map.entry(job_id).or_default().push(step);
+        }
+        Ok(map)
+    }
+
+    pub fn get_job(&self, id: &str) -> Result<Option<JobRow>, DbError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, project_id, preset, status, progress, payload_json, result_json FROM jobs WHERE id = ?1",
         )?;
@@ -387,9 +422,7 @@ impl StudioDb {
         }
     }
 
-    fn claim_next_job_inner(
-        &self,
-    ) -> Result<Option<(String, String, String, String)>, DbError> {
+    fn claim_next_job_inner(&self) -> Result<Option<(String, String, String, String)>, DbError> {
         let row = {
             let mut stmt = self.conn.prepare(
                 "SELECT id, project_id, preset, payload_json FROM jobs
@@ -457,34 +490,35 @@ impl StudioDb {
     }
 
     pub fn list_jobs_json(&self, project_id: &str) -> Result<String, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, preset, status, progress, result_json FROM jobs WHERE project_id = ?1 ORDER BY created_at DESC LIMIT 50",
-        )?;
-        let rows = stmt.query_map(params![project_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, f64>(3)?,
-                r.get::<_, Option<String>>(4)?,
-            ))
-        })?;
+        let jobs: Vec<JobListRow> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, preset, status, progress, result_json FROM jobs WHERE project_id = ?1 ORDER BY created_at DESC LIMIT 50",
+            )?;
+            let rows = stmt.query_map(params![project_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, f64>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let ids: Vec<String> = jobs.iter().map(|(id, _, _, _, _)| id.clone()).collect();
+        let steps_by_job = self.job_steps_for_ids(&ids)?;
         let mut items = Vec::new();
-        for row in rows {
-            let (id, preset, status, progress, result_json) = row?;
-            let steps: serde_json::Value =
-                serde_json::from_str(&self.job_steps_json(&id).unwrap_or_else(|_| "[]".into()))
-                    .unwrap_or(serde_json::json!([]));
-            let step = steps
-                .as_array()
-                .and_then(|a| {
-                    a.iter()
-                        .find(|s| s.get("status") == Some(&serde_json::json!("running")))
-                        .or_else(|| {
-                            a.iter()
-                                .rev()
-                                .find(|s| s.get("status") == Some(&serde_json::json!("done")))
-                        })
+        for (id, preset, status, progress, result_json) in jobs {
+            let empty: Vec<serde_json::Value> = Vec::new();
+            let step_list = steps_by_job.get(&id).unwrap_or(&empty);
+            let step = step_list
+                .iter()
+                .find(|s| s.get("status") == Some(&serde_json::json!("running")))
+                .or_else(|| {
+                    step_list
+                        .iter()
+                        .rev()
+                        .find(|s| s.get("status") == Some(&serde_json::json!("done")))
                 })
                 .and_then(|s| s.get("key").and_then(|k| k.as_str()))
                 .unwrap_or("")
@@ -492,7 +526,11 @@ impl StudioDb {
             let error = result_json
                 .as_ref()
                 .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
-                .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(|s| s.to_string()));
+                .and_then(|v| {
+                    v.get("error")
+                        .and_then(|e| e.as_str())
+                        .map(|s| s.to_string())
+                });
             items.push(serde_json::json!({
                 "id": id,
                 "preset": preset,
@@ -500,7 +538,7 @@ impl StudioDb {
                 "progress": progress,
                 "result_json": result_json,
                 "step": step,
-                "steps": steps,
+                "steps": step_list,
                 "error": error,
             }));
         }
@@ -508,9 +546,9 @@ impl StudioDb {
     }
 
     pub fn list_projects_json(&self) -> Result<String, DbError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC")?;
         let rows = stmt.query_map([], |r| {
             Ok(serde_json::json!({
                 "id": r.get::<_, String>(0)?,
@@ -543,7 +581,9 @@ pub fn default_data_root() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     home.join(".local/share/video-studio")
 }
 
@@ -573,10 +613,10 @@ mod tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("studio-db-claim-{stamp}"));
         let setup = StudioDb::open(&dir).expect("open");
-        setup.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
         setup
-            .insert_job("j1", "p1", "silence-only", "{}")
+            .insert_project("p1", "Test", 1920, 1080, 30.0)
             .unwrap();
+        setup.insert_job("j1", "p1", "silence-only", "{}").unwrap();
         drop(setup);
 
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -606,6 +646,51 @@ mod tests {
         let check = StudioDb::open(&dir).unwrap();
         let (_, _, _, status, _, _, _) = check.get_job("j1").unwrap().unwrap();
         assert_eq!(status, "running");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn list_jobs_json_two_jobs_includes_steps() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-jobs-{stamp}"));
+        let db = StudioDb::open(&dir).expect("open");
+        db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        db.insert_job("j1", "p1", "silence-only", "{}").unwrap();
+        db.insert_job("j2", "p1", "highlights", "{}").unwrap();
+        db.insert_job_steps("j1", &["probe", "export"]).unwrap();
+        db.insert_job_steps("j2", &["probe"]).unwrap();
+        db.update_job_step("j2", "probe", "running", None).unwrap();
+        db.update_job_step("j1", "probe", "done", None).unwrap();
+
+        let parsed: serde_json::Value =
+            serde_json::from_str(&db.list_jobs_json("p1").unwrap()).unwrap();
+        let arr = parsed.as_array().expect("array");
+        assert_eq!(arr.len(), 2, "ambos jobs del proyecto");
+
+        let by_id: HashMap<&str, &serde_json::Value> = arr
+            .iter()
+            .filter_map(|j| j.get("id").and_then(|id| id.as_str()).map(|id| (id, j)))
+            .collect();
+        assert!(by_id.contains_key("j1"));
+        assert!(by_id.contains_key("j2"));
+
+        let j1 = by_id["j1"];
+        let j1_steps = j1["steps"].as_array().expect("j1 steps");
+        assert_eq!(j1_steps.len(), 2);
+        assert_eq!(j1["step"], "probe");
+
+        let j2 = by_id["j2"];
+        let j2_steps = j2["steps"].as_array().expect("j2 steps");
+        assert_eq!(j2_steps.len(), 1);
+        assert_eq!(j2["step"], "probe");
+        assert_eq!(j2_steps[0]["status"], "running");
+
+        let other = db.list_jobs_json("p-missing").unwrap();
+        assert_eq!(other, "[]");
+
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -1,4 +1,11 @@
 //! C ABI for the Qt shell.
+//!
+//! Estas funciones reciben punteros crudos de C++ y los desreferencian: el
+//! contrato (no nulo, UTF-8, con vida durante la llamada) lo cumple
+//! `EngineBridge`, no el compilador. Marcarlas `unsafe extern "C"` cambiaría
+//! todas las firmas del ABI, que es trabajo aparte junto con el `catch_unwind`
+//! del borde FFI; hasta entonces la suppression queda documentada aquí.
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use crate::engine::Engine;
 use crate::jobs::{enqueue_proxy, proxy_pending_count, proxy_pending_ids};
@@ -293,8 +300,7 @@ pub extern "C" fn studio_engine_asset_duration(asset_id: *const c_char) -> f64 {
         }
         CStr::from_ptr(asset_id).to_str().unwrap_or("")
     };
-    with_engine(|eng| eng.asset_duration_sec(id))
-        .unwrap_or(0.0)
+    with_engine(|eng| eng.asset_duration_sec(id)).unwrap_or(0.0)
 }
 
 #[no_mangle]

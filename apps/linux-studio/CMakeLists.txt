@@ -20,6 +20,7 @@ endif()
 file(GLOB_RECURSE STUDIO_RUST_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/crates/*.rs"
   "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock"
   "${CMAKE_CURRENT_SOURCE_DIR}/crates/*/Cargo.toml"
 )
 
@@ -36,7 +37,7 @@ add_custom_command(
 )
 add_custom_target(studio_engine_rust DEPENDS "${STUDIO_ENGINE_SO}")
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus Multimedia MultimediaWidgets Test)
+find_package(Qt6 REQUIRED COMPONENTS Widgets OpenGLWidgets Svg SvgWidgets DBus Multimedia MultimediaWidgets Concurrent Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
 
@@ -68,6 +69,8 @@ add_executable(video-studio
   src/ui/DropZoneWidget.h
   src/ui/MediaLibraryPanel.cpp
   src/ui/MediaLibraryPanel.h
+  src/ui/AssetListWidget.cpp
+  src/ui/AssetListWidget.h
   src/ui/MediaAssetRowWidget.cpp
   src/ui/MediaAssetRowWidget.h
   src/ui/ResourcesTab.cpp
@@ -153,6 +156,7 @@ target_link_libraries(video-studio PRIVATE
   Qt6::DBus
   Qt6::Multimedia
   Qt6::MultimediaWidgets
+  Qt6::Concurrent
   ${MPV_LIBRARIES}
   "${STUDIO_ENGINE_SO}"
   dl
@@ -160,7 +164,11 @@ target_link_libraries(video-studio PRIVATE
   m
 )
 
-target_compile_options(video-studio PRIVATE ${MPV_CFLAGS_OTHER})
+target_compile_options(video-studio PRIVATE
+  ${MPV_CFLAGS_OTHER}
+  -Wall
+  -Wextra
+)
 
 set_target_properties(video-studio PROPERTIES
   BUILD_RPATH "${STUDIO_RUST_TARGET_DIR}/${STUDIO_CARGO_PROFILE}"
@@ -249,3 +257,25 @@ target_include_directories(studio_splitter_test PRIVATE
 )
 target_link_libraries(studio_splitter_test PRIVATE Qt6::Widgets Qt6::Test)
 add_test(NAME studio_splitter_test COMMAND studio_splitter_test)
+
+add_executable(project_autosave_test
+  src/ui/ProjectSession.cpp
+  tests/project_autosave_test.cpp
+)
+target_include_directories(project_autosave_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(project_autosave_test PRIVATE Qt6::Widgets)
+add_test(NAME project_autosave_test COMMAND project_autosave_test)
+
+add_executable(media_asset_list_test
+  src/ui/AssetListWidget.cpp
+  src/ui/MediaAssetRowWidget.cpp
+  src/ui/IconHelper.cpp
+  tests/media_asset_list_test.cpp
+)
+target_include_directories(media_asset_list_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(media_asset_list_test PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME media_asset_list_test COMMAND media_asset_list_test)

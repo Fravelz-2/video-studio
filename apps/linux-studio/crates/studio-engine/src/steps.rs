@@ -16,39 +16,45 @@ pub struct KeepRange {
 }
 
 pub fn probe(path: &Path) -> Result<serde_json::Value, EngineError> {
-    let out = crate::proc::run_timed({
-        let mut cmd = crate::proc::ffprobe();
-        cmd.args([
-            "-v",
-            "quiet",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            path.to_str().unwrap_or(""),
-        ]);
-        cmd
-    }, Some(FFPROBE_TIMEOUT))?;
+    let out = crate::proc::run_timed(
+        {
+            let mut cmd = crate::proc::ffprobe();
+            cmd.args([
+                "-v",
+                "quiet",
+                "-print_format",
+                "json",
+                "-show_format",
+                "-show_streams",
+                path.to_str().unwrap_or(""),
+            ]);
+            cmd
+        },
+        Some(FFPROBE_TIMEOUT),
+    )?;
     if !out.status.success() {
-        return Err(EngineError::Msg("ffprobe failed".into()));
+        return Err(crate::proc::failure_error("ffprobe falló", &out));
     }
     serde_json::from_slice(&out.stdout).map_err(|e| EngineError::Msg(e.to_string()))
 }
 
 pub fn duration_sec(path: &Path) -> Result<f64, EngineError> {
-    let out = crate::proc::run_timed({
-        let mut cmd = crate::proc::ffprobe();
-        cmd.args([
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            path.to_str().unwrap_or(""),
-        ]);
-        cmd
-    }, Some(FFPROBE_TIMEOUT))?;
+    let out = crate::proc::run_timed(
+        {
+            let mut cmd = crate::proc::ffprobe();
+            cmd.args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                path.to_str().unwrap_or(""),
+            ]);
+            cmd
+        },
+        Some(FFPROBE_TIMEOUT),
+    )?;
     let s = String::from_utf8_lossy(&out.stdout);
     s.trim()
         .parse::<f64>()
@@ -63,20 +69,23 @@ pub fn detect_keep_ranges(
 ) -> Result<Vec<KeepRange>, EngineError> {
     let min_silence_sec = min_silence_ms as f64 / 1000.0;
     let pad_sec = pad_ms as f64 / 1000.0;
-    let out = crate::proc::run_timed({
-        let mut cmd = crate::proc::ffmpeg();
-        cmd.args([
-            "-hide_banner",
-            "-i",
-            input.to_str().unwrap_or(""),
-            "-af",
-            &format!("silencedetect=noise={threshold_db}dB:d={min_silence_sec}"),
-            "-f",
-            "null",
-            "-",
-        ]);
-        cmd
-    }, Some(SILENCE_DETECT_TIMEOUT))?;
+    let out = crate::proc::run_timed(
+        {
+            let mut cmd = crate::proc::ffmpeg();
+            cmd.args([
+                "-hide_banner",
+                "-i",
+                input.to_str().unwrap_or(""),
+                "-af",
+                &format!("silencedetect=noise={threshold_db}dB:d={min_silence_sec}"),
+                "-f",
+                "null",
+                "-",
+            ]);
+            cmd
+        },
+        Some(SILENCE_DETECT_TIMEOUT),
+    )?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let duration = duration_sec(input)?;
 
@@ -162,21 +171,22 @@ pub fn apply_silence_cut(
     }
     // Simple path: if single full range, remux/copy.
     if keep.len() == 1 && keep[0].start <= 0.05 {
-        let status = crate::proc::run_status_timed({
-            let mut cmd = crate::proc::ffmpeg();
-            cmd.args([
-                "-y",
-                "-i",
-                input.to_str().unwrap_or(""),
-                "-c",
-                "copy",
-                output.to_str().unwrap_or(""),
-            ]);
-            cmd
-        }, SILENCE_CUT_TIMEOUT)?;
-        if !status.success() {
-            return Err(EngineError::Msg("copy failed".into()));
-        }
+        crate::proc::run_checked(
+            {
+                let mut cmd = crate::proc::ffmpeg();
+                cmd.args([
+                    "-y",
+                    "-i",
+                    input.to_str().unwrap_or(""),
+                    "-c",
+                    "copy",
+                    output.to_str().unwrap_or(""),
+                ]);
+                cmd
+            },
+            "remux sin cortes falló",
+            Some(SILENCE_CUT_TIMEOUT),
+        )?;
         return Ok(());
     }
 
@@ -192,27 +202,28 @@ pub fn apply_silence_cut(
     }
     filter.push_str(&format!("{concats}concat=n={}:v=0:a=1[aout]", keep.len()));
 
-    let status = crate::proc::run_status_timed({
-        let mut cmd = crate::proc::ffmpeg();
-        cmd.args([
-            "-y",
-            "-i",
-            input.to_str().unwrap_or(""),
-            "-filter_complex",
-            &filter,
-            "-map",
-            "[aout]",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "128k",
-            output.to_str().unwrap_or(""),
-        ]);
-        cmd
-    }, SILENCE_CUT_TIMEOUT)?;
-    if !status.success() {
-        return Err(EngineError::Msg("silence-cut ffmpeg failed".into()));
-    }
+    crate::proc::run_checked(
+        {
+            let mut cmd = crate::proc::ffmpeg();
+            cmd.args([
+                "-y",
+                "-i",
+                input.to_str().unwrap_or(""),
+                "-filter_complex",
+                &filter,
+                "-map",
+                "[aout]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                output.to_str().unwrap_or(""),
+            ]);
+            cmd
+        },
+        "corte de silencios falló",
+        Some(SILENCE_CUT_TIMEOUT),
+    )?;
     Ok(())
 }
 
@@ -267,7 +278,7 @@ pub fn export_encode_args(encoder: &str) -> Vec<String> {
 }
 
 pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), EngineError> {
-    let mut last_err = String::from("export failed");
+    let mut last_err = String::from("la exportación falló");
     let candidates = if encoder == "copy" {
         vec!["copy".into()]
     } else {
@@ -289,18 +300,23 @@ pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), En
             args.extend(export_encode_args(&enc));
         }
         args.push(output.to_string_lossy().into_owned());
-        let status = crate::proc::run_status({
+        let out = crate::proc::run({
             let mut cmd = crate::proc::ffmpeg();
             cmd.args(&args);
             cmd
         })?;
-        if status.success() {
+        if out.status.success() {
             return Ok(());
         }
         let _ = std::fs::remove_file(output);
-        last_err = format!("export failed ({enc})");
+        // Guardar el motivo del último codificador probado: sin esto el usuario
+        // sólo veía "export failed" tras recorrer todos los candidatos.
+        last_err = format!(
+            "{}",
+            crate::proc::failure_error(&format!("la exportación falló con {enc}"), &out)
+        );
     }
-    let status2 = crate::proc::run_status({
+    let fallback = crate::proc::run({
         let mut cmd = crate::proc::ffmpeg();
         cmd.args([
             "-y",
@@ -314,7 +330,7 @@ pub fn export_media(input: &Path, output: &Path, encoder: &str) -> Result<(), En
         ]);
         cmd
     })?;
-    if !status2.success() {
+    if !fallback.status.success() {
         return Err(EngineError::Msg(last_err));
     }
     Ok(())

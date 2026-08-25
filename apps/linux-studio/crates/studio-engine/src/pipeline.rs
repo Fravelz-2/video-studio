@@ -113,7 +113,10 @@ impl Engine {
             StepKind::BurnCaptions => {
                 let srt = run.work.join("captions.srt");
                 let out = run.work.join("burned.mp4");
-                clips::burn_captions(current, &srt, &out)?;
+                let applied = clips::burn_captions(current, &srt, &out)?;
+                if let Some(reason) = applied.skipped_reason() {
+                    warnings.push(format!("burn-captions: {reason}"));
+                }
                 if out.is_file() {
                     *current = out;
                 }
@@ -148,7 +151,7 @@ impl Engine {
                     "source": current.to_string_lossy(),
                     "work": run.work.to_string_lossy(),
                 });
-                let _ = self.with_db(|db| {
+                self.with_db(|db| {
                     db.update_job_step(run.job_id, run.step_key, "done", None)?;
                     db.update_job(
                         run.job_id,
@@ -163,18 +166,22 @@ impl Engine {
             StepKind::FitVertical => {
                 let out = run.work.join("vertical.mp4");
                 let face_meta = run.work.join("face.json");
-                let _ = clips::fit_vertical(current, &out, Some(&face_meta))?;
+                let (_, applied) = clips::fit_vertical(current, &out, Some(&face_meta))?;
+                if let Some(reason) = applied.skipped_reason() {
+                    warnings.push(format!("fit-vertical: {reason}"));
+                }
                 if clips::face_meta_is_center(&face_meta) {
-                    warnings.push(
-                        "fit-vertical: recorte al centro (sin cara o sin OpenCV)".into(),
-                    );
+                    warnings.push("fit-vertical: recorte al centro (sin cara o sin OpenCV)".into());
                 }
                 if out.is_file() {
                     *current = out;
                 }
             }
             StepKind::Thumbnail => {
-                let out = run.data_root.join("thumbs").join(format!("{}.jpg", run.job_id));
+                let out = run
+                    .data_root
+                    .join("thumbs")
+                    .join(format!("{}.jpg", run.job_id));
                 let _ = std::fs::create_dir_all(out.parent().unwrap_or(run.data_root));
                 if clips::extract_thumbnail(current, 1.0, &out).is_ok() {
                     let dest = run
@@ -216,7 +223,10 @@ impl Engine {
             }
             StepKind::NoiseReduce => {
                 let out = run.work.join("denoised.mp4");
-                clips::noise_reduce(current, &out)?;
+                let applied = clips::noise_reduce(current, &out)?;
+                if let Some(reason) = applied.skipped_reason() {
+                    warnings.push(format!("noise-reduce: {reason}"));
+                }
                 if out.is_file() {
                     *current = out;
                 }
@@ -224,7 +234,10 @@ impl Engine {
             StepKind::AutoZoom => {
                 let out = run.work.join("zoomed.mp4");
                 let face_meta = run.work.join("face.json");
-                clips::light_zoom(current, &out, Some(&face_meta))?;
+                let applied = clips::light_zoom(current, &out, Some(&face_meta))?;
+                if let Some(reason) = applied.skipped_reason() {
+                    warnings.push(format!("auto-zoom: {reason}"));
+                }
                 if out.is_file() {
                     *current = out;
                 }
@@ -274,7 +287,7 @@ impl Engine {
                     warnings.push("zip: no se pudo crear el pack (¿zip en PATH?)".into());
                 }
                 let ttfps_sec = run.t0.elapsed().as_secs_f64();
-                let _ = self.with_db(|db| {
+                self.with_db(|db| {
                     db.update_job_step(run.job_id, run.step_key, "done", None)?;
                     Ok(())
                 })?;

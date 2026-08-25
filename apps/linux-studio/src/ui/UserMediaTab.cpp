@@ -1,18 +1,17 @@
 #include "ui/UserMediaTab.h"
 #include "ui/LibraryScanner.h"
+#include "ui/StudioAsync.h"
 
 #include <QCoreApplication>
 #include <QFileDialog>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMetaObject>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QVBoxLayout>
-
-#include <thread>
 
 UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
@@ -63,19 +62,14 @@ void UserMediaTab::rebuild() {
   const QString root = LibraryScanner::userMediaRoot();
   m_source->setText(QStringLiteral("Carpeta: %1").arg(root));
 
-  while (QLayoutItem *item = m_bodyLay->takeAt(0)) {
-    if (item->widget())
-      item->widget()->deleteLater();
-    delete item;
-  }
-
+  LibraryScanner::clearLayout(m_bodyLay);
   m_tip->setVisible(true);
   m_tip->setText(QStringLiteral("Escaneando…"));
   m_bodyLay->addStretch();
 
   const quint64 gen = ++m_scanGen;
   QPointer<UserMediaTab> self(this);
-  std::thread([self, gen] {
+  runIo([self, gen] {
     const QVector<LibraryItem> items = LibraryScanner::scanUserMedia();
     const QString scanRoot = LibraryScanner::userMediaRoot();
     QMetaObject::invokeMethod(
@@ -86,18 +80,14 @@ void UserMediaTab::rebuild() {
           self->applyScan(gen, items, scanRoot);
         },
         Qt::QueuedConnection);
-  }).detach();
+  });
 }
 
 void UserMediaTab::applyScan(quint64 gen, const QVector<LibraryItem> &items, const QString &root) {
   if (gen != m_scanGen)
     return;
 
-  while (QLayoutItem *item = m_bodyLay->takeAt(0)) {
-    if (item->widget())
-      item->widget()->deleteLater();
-    delete item;
-  }
+  LibraryScanner::clearLayout(m_bodyLay);
 
   if (items.isEmpty()) {
     m_tip->setVisible(true);
@@ -114,30 +104,9 @@ void UserMediaTab::applyScan(quint64 gen, const QVector<LibraryItem> &items, con
     m_tip->setText(QStringLiteral("Mostrando los primeros 200 archivos."));
   }
   for (const LibraryItem &item : items) {
-    auto *row = new QFrame(m_body);
-    row->setObjectName(QStringLiteral("MediaAssetRow"));
-    auto *rowLay = new QHBoxLayout(row);
-    rowLay->setContentsMargins(8, 6, 8, 6);
-
-    auto *info = new QVBoxLayout;
-    auto *name = new QLabel(item.name, row);
-    name->setObjectName(QStringLiteral("EmptyTitle"));
-    auto *meta = new QLabel(
-        QStringLiteral("%1 · %2").arg(LibraryScanner::kindLabel(item.kind),
-                                      LibraryScanner::formatBytes(item.bytes)),
-        row);
-    meta->setObjectName(QStringLiteral("MutedLabel"));
-    info->addWidget(name);
-    info->addWidget(meta);
-
-    auto *btn = new QPushButton(QStringLiteral("Importar"), row);
-    btn->setObjectName(QStringLiteral("AccentButton"));
-    connect(btn, &QPushButton::clicked, this,
-            [this, item] { emit importRequested(item.absolutePath); });
-
-    rowLay->addLayout(info, 1);
-    rowLay->addWidget(btn);
-    m_bodyLay->addWidget(row);
+    m_bodyLay->addWidget(LibraryScanner::makeImportRow(m_body, item, [this](const QString &path) {
+      emit importRequested(path);
+    }));
   }
   m_bodyLay->addStretch();
 }

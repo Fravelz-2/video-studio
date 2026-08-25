@@ -52,7 +52,16 @@ struct CaptureProbeInput {
 CaptureChoice chooseCaptureBackend(const CaptureCaps &caps);
 CaptureCaps assembleCaptureCaps(const CaptureProbeInput &in);
 /// Probe de bins + sesión. Cacheado; `force` ignora la cache.
+/// Sin cache puede lanzar `ffmpeg -devices` y tres `gst-inspect-1.0`: no
+/// llamarlo desde el hilo de UI sin comprobar antes `captureCapsCached()`.
 CaptureCaps probeCaptureCaps(bool force = false);
+/// True si `probeCaptureCaps()` devolverá sin lanzar subprocesos.
+bool captureCapsCached();
+/// Sondeo puro, sin tocar la cache: apto para un hilo de trabajo.
+CaptureCaps probeCaptureCapsBlocking();
+/// Publica un resultado calculado fuera del hilo de UI. Llamar desde el hilo
+/// de UI, que es el único dueño de la cache.
+void setCaptureCapsCache(const CaptureCaps &caps);
 void invalidateCaptureCapsCache();
 QString captureMissingHint();
 QString captureKindLabel(CaptureKind kind);

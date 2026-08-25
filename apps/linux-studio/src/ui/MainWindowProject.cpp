@@ -109,11 +109,15 @@ void MainWindow::applyOpenedProject(ProjectsDialog &dlg) {
   } else {
     m_projectName = dlg.selectedTemplate();
     const QString id = EngineBridge::createProject(m_projectName);
-    if (!id.isEmpty())
-      m_projectId = id;
+    if (id.isEmpty()) {
+      QMessageBox::warning(this, QStringLiteral("Nuevo proyecto"),
+                           QStringLiteral("No se pudo crear el proyecto.\n%1")
+                               .arg(EngineBridge::lastError()));
+      return;
+    }
+    m_projectId = id;
   }
   m_dirty = false;
-  m_savedOnce = true;
   refreshAssets();
   syncChrome();
 }
@@ -124,10 +128,64 @@ void MainWindow::onSave() {
     return;
   }
   m_dirty = false;
-  m_savedOnce = true;
+  clearAutosave();
   if (m_studioStatus)
     m_studioStatus->setNotice(QStringLiteral("Proyecto guardado"));
   syncChrome();
+}
+
+QString MainWindow::activeProjectId() const {
+  return m_projectId.isEmpty() ? EngineBridge::currentProject() : m_projectId;
+}
+
+void MainWindow::clearAutosave() {
+  ProjectSession::clearAutosave(EngineBridge::dataRoot(), activeProjectId());
+}
+
+void MainWindow::autosaveTick() {
+  if (!m_dirty || m_restoringProject || m_exportBusy)
+    return;
+  const QString projectId = activeProjectId();
+  if (projectId.isEmpty())
+    return;
+  if (!ProjectSession::writeAutosave(EngineBridge::dataRoot(), projectId, timelineJson()))
+    return;
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Autoguardado"));
+}
+
+void MainWindow::maybeRecoverAutosave() {
+  const QString root = EngineBridge::dataRoot();
+  const QString projectId = activeProjectId();
+  if (root.isEmpty() || projectId.isEmpty())
+    return;
+  const QString json = ProjectSession::readAutosave(root, projectId);
+  if (json.isEmpty() || ProjectSession::isEmpty(json))
+    return;
+
+  QMessageBox box(this);
+  box.setWindowTitle(QStringLiteral("Recuperar trabajo"));
+  box.setText(QStringLiteral("La sesión anterior se cerró sin guardar.\n"
+                             "Hay un autoguardado más reciente que el proyecto."));
+  auto *recoverBtn = box.addButton(QStringLiteral("Recuperar"), QMessageBox::AcceptRole);
+  auto *discardBtn = box.addButton(QStringLiteral("Descartar"), QMessageBox::DestructiveRole);
+  for (QAbstractButton *btn : {recoverBtn, discardBtn}) {
+    btn->setCursor(Qt::PointingHandCursor);
+    if (auto *pb = qobject_cast<QPushButton *>(btn)) {
+      pb->setAutoDefault(false);
+      pb->setDefault(false);
+    }
+  }
+  box.exec();
+  if (box.clickedButton() == discardBtn) {
+    ProjectSession::clearAutosave(root, projectId);
+    return;
+  }
+  restoreTimeline(json);
+  // Lo recuperado sigue sin estar en el proyecto: que se vea como pendiente.
+  markDirty();
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Trabajo recuperado del autoguardado"));
 }
 
 void MainWindow::updateExportRangeLabel() {
@@ -252,7 +310,9 @@ void MainWindow::onExport() {
   dlg.setOutputHint(EngineBridge::dataRoot() + QStringLiteral("/exports/"));
   QPointer<ExportDialog> dlgPtr = &dlg;
   connect(&dlg, &ExportDialog::cancelExportRequested, this, [this] {
-    EngineBridge::cancelExport();
+    if (!EngineBridge::cancelExport() && m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No se pudo cancelar: %1")
+                                    .arg(EngineBridge::lastError()));
   });
   connect(&dlg, &ExportDialog::exportRequested, this,
           [this, dlgPtr](int h, const QString &aspect, bool burn) {
@@ -268,8 +328,9 @@ void MainWindow::onExport() {
               dlgPtr->accept();
           });
   dlg.exec();
-  if (m_exportBusy)
-    EngineBridge::cancelExport();
+  if (m_exportBusy && !EngineBridge::cancelExport() && m_studioStatus)
+    m_studioStatus->setNotice(
+        QStringLiteral("No se pudo cancelar: %1").arg(EngineBridge::lastError()));
 }
 
 void MainWindow::onJobActivity(const QString &text) {
@@ -290,6 +351,7 @@ void MainWindow::onAutoCaptions(const QString &payload) {
     return;
   }
   applyCaptionsPreview(payload);
+  markDirty();
 }
 
 void MainWindow::onHydrateCaptions() {
@@ -345,8 +407,7 @@ void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath,
   showModule(mainwindow_detail::RailTextos);
   if (m_side)
     m_side->showCaptionsTab();
-  m_dirty = true;
-  m_savedOnce = false;
+  markDirty();
 }
 
 void MainWindow::onPackReady(const QString &path) {
@@ -414,8 +475,7 @@ void MainWindow::onTransform(const QString &id, double x, double y, double w, do
     }
   }
   m_canvas->setElements(els);
-  m_dirty = true;
-  m_savedOnce = false;
+  markDirty();
 }
 
 void MainWindow::onTextChanged(const QString &id, const QString &text) {
@@ -427,8 +487,7 @@ void MainWindow::onTextChanged(const QString &id, const QString &text) {
     }
   }
   m_canvas->setElements(els);
-  m_dirty = true;
-  m_savedOnce = false;
+  markDirty();
   syncChrome();
 }
 
@@ -472,8 +531,7 @@ void MainWindow::importPaths(const QStringList &files) {
   }
   refreshAssets();
   updateStatus();
-  m_dirty = true;
-  m_savedOnce = false;
+  markDirty();
   if (!lastId.isEmpty()) {
     if (m_mediaLibrary)
       m_mediaLibrary->selectAsset(lastId);
@@ -606,8 +664,7 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
       m_pendingDurationIds.append(audId);
   }
   setPreviewEmptyVisible(false);
-  m_dirty = true;
-  m_savedOnce = false;
+  markDirty();
   followTimelinePreview();
 }
 
@@ -669,6 +726,8 @@ QString MainWindow::timelineJson() const {
   doc.look.tint = m_lookTint;
   doc.look.preset = m_lookPreset;
   doc.background = m_background;
+  doc.titleAnimIn = m_titleAnimIn;
+  doc.titleAnimOut = m_titleAnimOut;
   doc.aspect = m_projectAspect;
   doc.ui = uiLayoutJson();
   return ProjectSession::encode(doc);
@@ -679,6 +738,7 @@ void MainWindow::restoreTimeline(const QString &json) {
     resetEditState();
     return;
   }
+  m_restoringProject = true;
   const ProjectDocument doc = ProjectSession::decode(json);
   setProjectAspect(doc.aspect, false);
   if (doc.hasLook) {
@@ -693,6 +753,10 @@ void MainWindow::restoreTimeline(const QString &json) {
                            m_lookTint, m_lookPreset);
   }
   setProjectBackground(doc.background, false);
+  m_titleAnimIn = doc.titleAnimIn;
+  m_titleAnimOut = doc.titleAnimOut;
+  if (m_motion)
+    m_motion->setTitleAnim(m_titleAnimIn, m_titleAnimOut);
   if (m_timeline) {
     if (!doc.tracks.isEmpty())
       m_timeline->setTracks(doc.tracks);
@@ -730,6 +794,8 @@ void MainWindow::restoreTimeline(const QString &json) {
   followTimelinePreview();
   applyLookPreview();
   syncClipOverlay();
+  m_restoringProject = false;
+  m_dirty = false;
   syncChrome();
 }
 
@@ -795,7 +861,14 @@ void MainWindow::syncChrome() {
   updateUndoRedoActions();
 }
 
-void MainWindow::setProjectAspect(const QString &aspect, bool markDirty) {
+void MainWindow::markDirty() {
+  if (m_restoringProject || m_dirty)
+    return;
+  m_dirty = true;
+  syncChrome();
+}
+
+void MainWindow::setProjectAspect(const QString &aspect, bool dirty) {
   const QString normalized = aspect.isEmpty() ? QStringLiteral("16:9") : aspect;
   if (m_projectAspect == normalized && m_previewHost) {
     if (m_transport)
@@ -817,10 +890,8 @@ void MainWindow::setProjectAspect(const QString &aspect, bool markDirty) {
       a->setChecked(a->data().toString() == normalized);
     }
   }
-  if (markDirty) {
-    m_dirty = true;
-    syncChrome();
-  }
+  if (dirty)
+    markDirty();
 }
 
 void MainWindow::refreshMarkerMenu() {

@@ -9,6 +9,24 @@ fn ffmpeg() -> String {
     std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into())
 }
 
+/// Resultado de un paso que puede degradarse a copiar la entrada tal cual.
+/// Devolver `Skipped` en vez de `Ok(())` es lo que permite avisar al usuario:
+/// antes un fallo de FFmpeg producía un job "completado" sin el efecto pedido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepApplied {
+    Applied,
+    Skipped(String),
+}
+
+impl StepApplied {
+    pub fn skipped_reason(&self) -> Option<&str> {
+        match self {
+            StepApplied::Applied => None,
+            StepApplied::Skipped(reason) => Some(reason),
+        }
+    }
+}
+
 /// Re-encode with HW candidates when possible; falls back to libx264.
 /// Complex filter_complex graphs that cannot use `video_encode_args` should call
 /// `encode::first_working_encoder` with `push_video_encode_args` instead.
@@ -35,9 +53,9 @@ pub fn highlight_windows(input: &Path, max_clips: usize) -> Result<Vec<(f64, f64
         .map(|r| (r.start, r.end))
         .filter(|(a, b)| b - a >= 1.5)
         .collect();
-    windows.sort_by(|a, b| (b.1 - b.0).partial_cmp(&(a.1 - a.0)).unwrap());
+    windows.sort_by(|a, b| (b.1 - b.0).total_cmp(&(a.1 - a.0)));
     windows.truncate(max_clips.max(1));
-    windows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    windows.sort_by(|a, b| a.0.total_cmp(&b.0));
     if windows.is_empty() {
         let dur = crate::steps::duration_sec(input)?;
         windows.push((0.0, dur.min(30.0)));
@@ -56,10 +74,7 @@ pub fn export_background_segment(
     let dur = duration.max(0.05);
     let w = width.max(2);
     let h = height.max(2);
-    let bg_type = bg
-        .get("type")
-        .and_then(|t| t.as_str())
-        .unwrap_or("color");
+    let bg_type = bg.get("type").and_then(|t| t.as_str()).unwrap_or("color");
     let color = bg
         .get("color")
         .and_then(|c| c.as_str())
@@ -68,10 +83,7 @@ pub fn export_background_segment(
         .get("color2")
         .and_then(|c| c.as_str())
         .unwrap_or("#1a1a2e");
-    let fit = bg
-        .get("fit")
-        .and_then(|f| f.as_str())
-        .unwrap_or("cover");
+    let fit = bg.get("fit").and_then(|f| f.as_str()).unwrap_or("cover");
     let path = bg.get("path").and_then(|p| p.as_str()).unwrap_or("");
 
     let hex = |s: &str| s.trim().trim_start_matches('#').to_ascii_lowercase();
@@ -177,6 +189,9 @@ pub fn export_clip_with_speed(
     export_clip_with_speed_audio(input, start, end, output, extra_vf, speed, 1.0, 0.0, 0.0)
 }
 
+// Traducción directa de la lista de flags de FFmpeg para un segmento; agrupar
+// esto en un struct sólo añadiría una capa que hay que desempaquetar igual.
+#[allow(clippy::too_many_arguments)]
 pub fn export_clip_with_speed_audio(
     input: &Path,
     start: f64,
@@ -229,7 +244,10 @@ pub fn export_clip_with_speed_audio(
             "make_zero",
             output.to_str().unwrap_or(""),
         ]);
-        if crate::proc::run_status(copy).map(|s| s.success()).unwrap_or(false) {
+        if crate::proc::run_status(copy)
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
             return Ok(());
         }
         let _ = std::fs::remove_file(output);
@@ -546,11 +564,14 @@ pub fn fit_vertical(
     input: &Path,
     output: &Path,
     face_meta: Option<&Path>,
-) -> Result<f64, EngineError> {
+) -> Result<(f64, StepApplied), EngineError> {
     if !has_video(input) {
         std::fs::copy(input, output)?;
         write_face_meta(face_meta, 0.5, "center")?;
-        return Ok(0.5);
+        return Ok((
+            0.5,
+            StepApplied::Skipped("la fuente no tiene pista de vídeo".into()),
+        ));
     }
 
     let (face_x, source) = match detect_face_x(input) {
@@ -566,7 +587,7 @@ pub fn fit_vertical(
     );
     let out = output.to_path_buf();
     let inp = input.to_path_buf();
-    if run_video_reencode(
+    if let Err(e) = run_video_reencode(
         |enc| {
             let _ = std::fs::remove_file(&out);
             let mut cmd = crate::proc::command(ffmpeg());
@@ -577,13 +598,15 @@ pub fn fit_vertical(
             cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
             cmd
         },
-        "fit-vertical failed",
-    )
-    .is_err()
-    {
+        "fit-vertical falló",
+    ) {
         std::fs::copy(input, output)?;
+        return Ok((
+            face_x,
+            StepApplied::Skipped(format!("{e}; sigue en horizontal")),
+        ));
     }
-    Ok(face_x)
+    Ok((face_x, StepApplied::Applied))
 }
 
 /// Zip outputs with `zip` CLI (optional).
@@ -616,10 +639,16 @@ pub fn has_video(input: &Path) -> bool {
         .unwrap_or(false)
 }
 
-pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<(), EngineError> {
-    if !srt.is_file() || !has_video(input) {
+pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<StepApplied, EngineError> {
+    if !srt.is_file() {
         std::fs::copy(input, output)?;
-        return Ok(());
+        return Ok(StepApplied::Skipped("no hay SRT que quemar".into()));
+    }
+    if !has_video(input) {
+        std::fs::copy(input, output)?;
+        return Ok(StepApplied::Skipped(
+            "la fuente no tiene pista de vídeo".into(),
+        ));
     }
     let srt_esc = srt
         .to_string_lossy()
@@ -642,10 +671,11 @@ pub fn burn_captions(input: &Path, srt: &Path, output: &Path) -> Result<(), Engi
             cmd
         },
         "quemar subtítulos falló",
-    )
+    )?;
+    Ok(StepApplied::Applied)
 }
 
-pub fn noise_reduce(input: &Path, output: &Path) -> Result<(), EngineError> {
+pub fn noise_reduce(input: &Path, output: &Path) -> Result<StepApplied, EngineError> {
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.args(["-y", "-i", input.to_str().unwrap_or("")]);
     if has_video(input) {
@@ -657,8 +687,11 @@ pub fn noise_reduce(input: &Path, output: &Path) -> Result<(), EngineError> {
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
         std::fs::copy(input, output)?;
+        return Ok(StepApplied::Skipped(format!(
+            "FFmpeg salió con {status}; audio sin reducción de ruido"
+        )));
     }
-    Ok(())
+    Ok(StepApplied::Applied)
 }
 
 /// Cheap punch-in; prefers `face_meta` from fit-vertical, else OpenCV sidecar.
@@ -666,10 +699,12 @@ pub fn light_zoom(
     input: &Path,
     output: &Path,
     face_meta: Option<&Path>,
-) -> Result<(), EngineError> {
+) -> Result<StepApplied, EngineError> {
     if !has_video(input) {
         std::fs::copy(input, output)?;
-        return Ok(());
+        return Ok(StepApplied::Skipped(
+            "la fuente no tiene pista de vídeo".into(),
+        ));
     }
     let face_x = read_face_meta(face_meta)
         .or_else(|| detect_face_x(input).ok().flatten())
@@ -679,7 +714,7 @@ pub fn light_zoom(
     let vf = format!("scale=iw*1.06:ih*1.06,crop=iw/1.06:ih/1.06:{crop_x}:0");
     let out = output.to_path_buf();
     let inp = input.to_path_buf();
-    if run_video_reencode(
+    if let Err(e) = run_video_reencode(
         |enc| {
             let _ = std::fs::remove_file(&out);
             let mut cmd = crate::proc::command(ffmpeg());
@@ -690,13 +725,12 @@ pub fn light_zoom(
             cmd.args(["-c:a", "copy", out.to_str().unwrap_or("")]);
             cmd
         },
-        "light-zoom failed",
-    )
-    .is_err()
-    {
+        "light-zoom falló",
+    ) {
         std::fs::copy(input, output)?;
+        return Ok(StepApplied::Skipped(format!("{e}; sin punch-in")));
     }
-    Ok(())
+    Ok(StepApplied::Applied)
 }
 
 fn write_face_meta(path: Option<&Path>, face_x: f64, source: &str) -> Result<(), EngineError> {
@@ -840,6 +874,14 @@ pub fn words_to_srt(words_json: &str, out: &Path) -> Result<(), EngineError> {
     Ok(())
 }
 
+fn ts(sec: f64) -> String {
+    let ms = ((sec * 1000.0) as u64) % 1000;
+    let s = (sec as u64) % 60;
+    let m = ((sec as u64) / 60) % 60;
+    let h = (sec as u64) / 3600;
+    format!("{h:02}:{m:02}:{s:02},{ms:03}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -859,7 +901,11 @@ mod tests {
     fn atempo_chains_beyond_2x() {
         let f = atempo_filter(4.0);
         assert!(f.contains("atempo=2.0"));
-        assert!(f.contains("atempo=2.000000") || f.ends_with("atempo=2.000000") || f.contains("atempo=2."));
+        assert!(
+            f.contains("atempo=2.000000")
+                || f.ends_with("atempo=2.000000")
+                || f.contains("atempo=2.")
+        );
     }
 
     #[test]
@@ -870,12 +916,4 @@ mod tests {
         assert!(af.contains("afade=t=out:st=4.700:d=0.300"));
         assert!(clip_audio_af(1.0, 0.0, 0.0, 5.0).is_none());
     }
-}
-
-fn ts(sec: f64) -> String {
-    let ms = ((sec * 1000.0) as u64) % 1000;
-    let s = (sec as u64) % 60;
-    let m = ((sec as u64) / 60) % 60;
-    let h = (sec as u64) / 3600;
-    format!("{h:02}:{m:02}:{s:02},{ms:03}")
 }

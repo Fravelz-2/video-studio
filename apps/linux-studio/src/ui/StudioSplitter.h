@@ -5,20 +5,29 @@
 
 class QMouseEvent;
 
-/// Opaque sash for Wayland hit-testing. Drag uses the stock Qt formula with
-/// mapToParent (local coords) so Wayland's unreliable QCursor::pos / global
-/// position cannot snap the sash.
+/// Opaque sash for Wayland hit-testing, resized on release instead of live.
+/// Resizing live moved the sash under the pointer, and Wayland then reported
+/// stale or jumping coordinates that snapped the panes 0%↔100%. During a drag
+/// the sash stays put and only a ghost line follows the pointer.
 class StudioSplitter : public QSplitter {
 public:
   explicit StudioSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);
 
+  void showDragGhost(int pos);
+  void hideDragGhost();
+  bool dragGhostVisible() const;
+  int dragGhostPos() const { return m_ghostPos; }
+
 protected:
   QSplitterHandle *createHandle() override;
+
+private:
+  int m_ghostPos = -1;
 };
 
 class StudioSplitterHandle : public QSplitterHandle {
 public:
-  StudioSplitterHandle(Qt::Orientation orientation, QSplitter *parent);
+  StudioSplitterHandle(Qt::Orientation orientation, StudioSplitter *parent);
 
 protected:
   void showEvent(QShowEvent *event) override;
@@ -30,7 +39,10 @@ protected:
 private:
   void applyOpaqueHitTarget();
   int pick(const QPoint &p) const;
+  int targetFor(const QPoint &local);
 
+  StudioSplitter *m_owner = nullptr;
   bool m_dragging = false;
-  int m_mouseOffset = 0;
+  int m_grabOffset = 0;
+  int m_target = 0;
 };

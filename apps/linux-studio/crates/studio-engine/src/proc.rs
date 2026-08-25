@@ -111,6 +111,55 @@ fn kill_pgid_file() {
     }
 }
 
+/// Máximo de stderr que se adjunta a un error: suficiente para el motivo real
+/// de FFmpeg, sin volcar el banner entero en un QMessageBox.
+const STDERR_TAIL_LIMIT: usize = 400;
+
+/// Últimas líneas con contenido del stderr de un subproceso. Sin esto los
+/// errores llegaban a la UI como "ffprobe failed", sin decir por qué.
+pub fn stderr_tail(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let mut tail = String::new();
+    for line in text.lines().rev() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if tail.len() + line.len() + 1 > STDERR_TAIL_LIMIT {
+            break;
+        }
+        if tail.is_empty() {
+            tail = line.to_string();
+        } else {
+            tail = format!("{line} | {tail}");
+        }
+    }
+    tail
+}
+
+/// Error de subproceso con el motivo real pegado, si hay stderr.
+pub fn failure_error(context: &str, out: &Output) -> EngineError {
+    let tail = stderr_tail(&out.stderr);
+    if tail.is_empty() {
+        EngineError::Msg(format!("{context} ({})", out.status))
+    } else {
+        EngineError::Msg(format!("{context}: {tail}"))
+    }
+}
+
+/// Ejecuta y falla con el stderr incluido si el proceso no sale con éxito.
+pub fn run_checked(
+    cmd: Command,
+    context: &str,
+    timeout: Option<Duration>,
+) -> Result<Output, EngineError> {
+    let out = run_timed(cmd, timeout)?;
+    if !out.status.success() {
+        return Err(failure_error(context, &out));
+    }
+    Ok(out)
+}
+
 pub fn run(cmd: Command) -> Result<Output, EngineError> {
     run_timed(cmd, None)
 }
@@ -203,10 +252,6 @@ fn read_stderr(pipe: Option<std::process::ChildStderr>) -> Vec<u8> {
 
 pub fn run_status(cmd: Command) -> Result<ExitStatus, EngineError> {
     Ok(run(cmd)?.status)
-}
-
-pub fn run_status_timed(cmd: Command, timeout: Duration) -> Result<ExitStatus, EngineError> {
-    Ok(run_timed(cmd, Some(timeout))?.status)
 }
 
 /// SIGTERM the process group of every live child (this process + pgid file).

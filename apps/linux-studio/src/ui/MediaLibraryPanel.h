@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QPoint>
+#include <QStringList>
 #include <QWidget>
 
 class DropZoneWidget;
@@ -48,6 +49,7 @@ private slots:
 private:
   void updateDropZoneMode();
   void updateRowSelection();
+  QStringList selectedAssetIds() const;
   static QString kindFromName(const QString &name);
   static QString formatBytes(qint64 bytes);
 

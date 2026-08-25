@@ -235,11 +235,13 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
     const int band = qMax(12, width() / 14);
     QLinearGradient g(width() - band, 0, width(), 0);
     if (m_transitionHint == QLatin1String("wipe")) {
-      g.setColorAt(0.0, QColor(0, 0, 0, 0));
-      g.setColorAt(1.0, QColor(0, 0, 0, 140));
+      g.setColorAt(0.0, Qt::transparent);
+      g.setColorAt(1.0, vs::theme::scrim());
     } else {
-      g.setColorAt(0.0, QColor(0, 0, 0, 0));
-      g.setColorAt(1.0, QColor(20, 20, 40, 160));
+      QColor slide = vs::theme::accentSoft();
+      slide.setAlpha(160);
+      g.setColorAt(0.0, Qt::transparent);
+      g.setColorAt(1.0, slide);
     }
     p.fillRect(width() - band, 0, band, height(), g);
   }
@@ -251,16 +253,17 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
     const QRect r = elementRect(el);
     if (el.style == QLatin1String("box") || el.style == QLatin1String("bold") ||
         el.style == QLatin1String("plain") || el.style.isEmpty()) {
-      QColor box(0, 0, 0, el.style == QLatin1String("box") ? 200 : 120);
+      QColor box = vs::theme::background();
+      box.setAlpha(el.style == QLatin1String("box") ? 200 : 120);
       p.setBrush(box);
       p.setPen(Qt::NoPen);
       p.drawRoundedRect(r.adjusted(-4, -2, 4, 2), 4, 4);
     }
-    QColor fill = Qt::white;
+    QColor fill = vs::theme::foreground();
     if (!el.fill.isEmpty())
       fill = QColor(el.fill);
     if (el.style == QLatin1String("shadow")) {
-      p.setPen(QColor(0, 0, 0, 180));
+      p.setPen(vs::theme::shadowInk());
       p.drawText(r.translated(2, 2), Qt::AlignCenter,
                  el.text.isEmpty() ? QStringLiteral("Texto") : el.text);
     }

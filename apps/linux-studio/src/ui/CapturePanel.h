@@ -5,6 +5,7 @@
 
 #include <QWidget>
 #include <QString>
+#include <QStringList>
 #include <QProcess>
 
 class QLabel;
@@ -38,6 +39,17 @@ private slots:
   void onProcFinished(int code, QProcess::ExitStatus st);
 
 private:
+  /// Rellena m_pendingProgram/Args/InheritFd para m_kind. El portal, si hace
+  /// falta, debe estar ya abierto: esto sólo compone la línea de comandos.
+  bool buildCaptureCommand(const CaptureEncodeCaps &enc);
+  void launchPendingCapture();
+  void applyPendingUnixFds();
+  /// El proceso no llegó a arrancar: avisar y volver a reposo.
+  void onCaptureStartFailed();
+  /// Escalón siguiente de la parada (SIGINT -> terminate -> kill) sin bloquear.
+  void escalateStop();
+  /// Lanza el sondeo de backends en un hilo de trabajo si aún no hay cache.
+  void ensureCapsProbed();
   void applyIdleStatus();
   void setBusy(bool recording);
   void startScreenPreview();
@@ -70,6 +82,11 @@ private:
   QString m_lastPath;
   QString m_outputName;
   QString m_outputLabel;
+  QString m_pendingProgram;
+  QStringList m_pendingArgs;
+  int m_pendingInheritFd = -1;
+  /// Se pidió VAAPI; si el proceso no arranca, reintentar en software.
+  bool m_vaapiFallbackPending = false;
   CaptureKind m_kind = CaptureKind::None;
   CaptureKind m_idleKind = CaptureKind::None;
   CaptureUiPhase m_phase = CaptureUiPhase::Idle;
@@ -78,9 +95,13 @@ private:
   QTimer *m_timer = nullptr;
   QTimer *m_previewDelay = nullptr;
   QTimer *m_countdownTimer = nullptr;
+  QTimer *m_stopGuard = nullptr;
+  /// 0 = pendiente terminate, 1 = pendiente kill, 2 = ya se mató.
+  int m_stopStage = 0;
   int m_elapsed = 0;
   int m_countdownSecs = 3;
   int m_countdownLeft = 0;
   bool m_wantCamera = false;
   bool m_customCountdown = false;
+  bool m_capsProbeRunning = false;
 };

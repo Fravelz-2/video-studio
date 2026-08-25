@@ -55,12 +55,9 @@ pub fn first_working_encoder<F>(mut attempt: F) -> Option<String>
 where
     F: FnMut(&str) -> bool,
 {
-    for enc in proxy_encoder_candidates() {
-        if attempt(&enc) {
-            return Some(enc);
-        }
-    }
-    None
+    proxy_encoder_candidates()
+        .into_iter()
+        .find(|enc| attempt(enc))
 }
 
 /// Append video encode args for the given encoder label.

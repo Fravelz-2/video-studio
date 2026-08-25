@@ -3,8 +3,18 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLayout>
+#include <QLayoutItem>
+#include <QObject>
+#include <QPushButton>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QVBoxLayout>
+#include <QWidget>
 
 namespace {
 
@@ -175,4 +185,42 @@ LibraryScanResult LibraryScanner::scan() {
   }
 
   return result;
+}
+
+void LibraryScanner::clearLayout(QLayout *lay) {
+  if (!lay)
+    return;
+  while (QLayoutItem *item = lay->takeAt(0)) {
+    if (item->widget())
+      item->widget()->deleteLater();
+    delete item;
+  }
+}
+
+QWidget *LibraryScanner::makeImportRow(QWidget *parent, const LibraryItem &item,
+                                       const std::function<void(const QString &)> &onImport) {
+  auto *row = new QFrame(parent);
+  row->setObjectName(QStringLiteral("MediaAssetRow"));
+  auto *rowLay = new QHBoxLayout(row);
+  rowLay->setContentsMargins(8, 6, 8, 6);
+  rowLay->setSpacing(8);
+
+  auto *info = new QVBoxLayout;
+  info->setSpacing(2);
+  auto *name = new QLabel(item.name, row);
+  name->setObjectName(QStringLiteral("EmptyTitle"));
+  auto *meta = new QLabel(
+      QStringLiteral("%1 · %2").arg(kindLabel(item.kind), formatBytes(item.bytes)), row);
+  meta->setObjectName(QStringLiteral("MutedLabel"));
+  info->addWidget(name);
+  info->addWidget(meta);
+
+  auto *btn = new QPushButton(QStringLiteral("Importar"), row);
+  btn->setObjectName(QStringLiteral("AccentButton"));
+  const QString path = item.absolutePath;
+  QObject::connect(btn, &QPushButton::clicked, parent, [onImport, path] { onImport(path); });
+
+  rowLay->addLayout(info, 1);
+  rowLay->addWidget(btn);
+  return row;
 }

@@ -1,4 +1,5 @@
 #include "ui/StillCanvas.h"
+#include "ui/Theme.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -87,9 +88,9 @@ QString StillCanvas::hitTest(const QPoint &pos) const {
 
 void StillCanvas::paintEvent(QPaintEvent *) {
   QPainter p(this);
-  p.fillRect(rect(), QColor(QStringLiteral("#0a0a0c")));
+  p.fillRect(rect(), vs::theme::canvasVoid());
   if (m_preview.isNull()) {
-    p.setPen(QColor(QStringLiteral("#71717a")));
+    p.setPen(vs::theme::muted());
     p.drawText(rect(), Qt::AlignCenter,
                QStringLiteral("Captura un fotograma desde el panel Foto"));
     return;
@@ -102,7 +103,7 @@ void StillCanvas::paintEvent(QPaintEvent *) {
         continue;
       QRectF box(r.x() + o.rect.x() * r.width(), r.y() + o.rect.y() * r.height(),
                  o.rect.width() * r.width(), o.rect.height() * r.height());
-      p.setPen(QPen(QColor(QStringLiteral("#a78bfa")), 2, Qt::DashLine));
+      p.setPen(QPen(vs::theme::accent(), 2, Qt::DashLine));
       p.setBrush(Qt::NoBrush);
       p.drawRect(box);
       break;

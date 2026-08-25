@@ -1,5 +1,7 @@
 /target/
 /build-release/
+/build-debug/
+/build-test/
 /build/
 *.user
 CMakeCache.txt

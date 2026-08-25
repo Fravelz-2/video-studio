@@ -124,8 +124,12 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
 void StudioSidePanels::showCaptionsTab() { setCurrentIndex(1); }
 
 void StudioSidePanels::setCaptionsText(const QString &srt) {
-  if (m_captions)
+  if (m_captions) {
+    // Restaurar texto por código no es una edición del usuario: no debe
+    // ensuciar el proyecto (igual que setVoiceMix).
+    QSignalBlocker block(m_captions);
     m_captions->setPlainText(srt);
+  }
   setCaptionsError({});
 }
 

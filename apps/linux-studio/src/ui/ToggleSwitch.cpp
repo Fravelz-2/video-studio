@@ -33,7 +33,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *event) {
   const QRectF track(0.5, 0.5, kTrackW - 1.0, kTrackH - 1.0);
   const qreal radius = track.height() / 2.0;
 
-  QColor trackFill = isChecked() ? vs::theme::accent() : QColor(0x3a, 0x3a, 0x42);
+  QColor trackFill = isChecked() ? vs::theme::accent() : vs::theme::toggleTrackOff();
   QColor trackBorder = isChecked() ? vs::theme::accent() : vs::theme::border();
   if (!isEnabled()) {
     trackFill = vs::theme::disabledBg();
@@ -51,7 +51,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *event) {
   const qreal thumbX = isChecked() ? (kTrackW - kPad - kThumb) : kPad;
   const QRectF thumb(thumbX, thumbY, kThumb, kThumb);
 
-  QColor knob = isEnabled() ? QColor(0xf4, 0xf4, 0xf7) : vs::theme::disabledText();
+  QColor knob = isEnabled() ? vs::theme::foreground() : vs::theme::disabledText();
   p.setPen(Qt::NoPen);
   p.setBrush(knob);
   p.drawEllipse(thumb);

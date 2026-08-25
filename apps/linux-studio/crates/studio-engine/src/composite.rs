@@ -127,8 +127,16 @@ pub fn clip_mask_vf(mask: &Value) -> Option<String> {
     }
     let x = mask.get("x").and_then(|v| v.as_f64()).unwrap_or(0.15);
     let y = mask.get("y").and_then(|v| v.as_f64()).unwrap_or(0.15);
-    let w = mask.get("w").and_then(|v| v.as_f64()).unwrap_or(0.7).max(0.01);
-    let h = mask.get("h").and_then(|v| v.as_f64()).unwrap_or(0.7).max(0.01);
+    let w = mask
+        .get("w")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.7)
+        .max(0.01);
+    let h = mask
+        .get("h")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.7)
+        .max(0.01);
     let feather = mask
         .get("feather")
         .and_then(|v| v.as_f64())
@@ -279,9 +287,7 @@ pub fn build_segment_chain_filter(
                 parts.push(format!(
                     "[{v_cur}][{next_v}]xfade=transition={name}:duration={d:.3}:offset={offset:.3}[{v_out}]"
                 ));
-                parts.push(format!(
-                    "[{a_cur}][{next_a}]acrossfade=d={d:.3}[{a_out}]"
-                ));
+                parts.push(format!("[{a_cur}][{next_a}]acrossfade=d={d:.3}[{a_out}]"));
                 timeline = timeline + durations[i] - d;
             }
             None => {
@@ -346,12 +352,9 @@ pub fn canvas_text_vf_ex(
         let rh = el.get("h").and_then(|v| v.as_f64()).unwrap_or(0.08);
         let fontsize = ((rh * 1080.0).round() as i32).clamp(18, 120);
         let esc = esc_drawtext(text);
-        let style = sanitize_text_style(el.get("style").and_then(|s| s.as_str()).unwrap_or("plain"));
-        let fill = el
-            .get("fill")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
+        let style =
+            sanitize_text_style(el.get("style").and_then(|s| s.as_str()).unwrap_or("plain"));
+        let fill = el.get("fill").and_then(|v| v.as_str()).unwrap_or("").trim();
         let fontcolor = sanitize_fontcolor(fill);
         let (box_part, shadow_part, bold_boost): (&str, &str, i32) = match style {
             "bold" => (":box=1:boxcolor=0x00000099:boxborderw=10", "", 8),
@@ -584,8 +587,7 @@ mod tests {
 
     #[test]
     fn xfade_chain_uses_transition_name() {
-        let (fc, dur) =
-            build_segment_chain_filter(&[5.0, 5.0], &[Some("fade")]).expect("chain");
+        let (fc, dur) = build_segment_chain_filter(&[5.0, 5.0], &[Some("fade")]).expect("chain");
         assert!(fc.contains("xfade=transition=fade"));
         assert!(fc.contains("acrossfade"));
         assert!((dur - 9.5).abs() < 0.01);
@@ -629,15 +631,9 @@ mod tests {
         assert_eq!(sanitize_fontcolor("white"), "white");
         assert_eq!(sanitize_fontcolor("#FF00aa"), "0xff00aa");
         assert_eq!(sanitize_fontcolor("0xAABBCC"), "0xaabbcc");
-        assert_eq!(
-            sanitize_fontcolor("white:fontsize=99"),
-            "white"
-        );
+        assert_eq!(sanitize_fontcolor("white:fontsize=99"), "white");
         // Named colors that aren't exact allowlist names fall back — injection rejected.
-        assert_eq!(
-            sanitize_fontcolor("red':x=0:enable='1"),
-            "white"
-        );
+        assert_eq!(sanitize_fontcolor("red':x=0:enable='1"), "white");
         let canvas = vec![serde_json::json!({
             "kind": "text",
             "text": "Hi",

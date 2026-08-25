@@ -121,6 +121,15 @@ CaptureCaps probeCaptureCapsUncached() {
 
 void invalidateCaptureCapsCache() { g_capsCacheValid = false; }
 
+bool captureCapsCached() { return g_capsCacheValid; }
+
+CaptureCaps probeCaptureCapsBlocking() { return probeCaptureCapsUncached(); }
+
+void setCaptureCapsCache(const CaptureCaps &caps) {
+  g_capsCache = caps;
+  g_capsCacheValid = true;
+}
+
 CaptureCaps probeCaptureCaps(bool force) {
   if (!force && g_capsCacheValid)
     return g_capsCache;

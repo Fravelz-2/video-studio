@@ -19,8 +19,8 @@ use thiserror::Error;
 pub use engine::{
     extra_audio_exportable, muted_track_ids, silence_muxed_video_audio, Engine, ImportMode,
 };
-pub use fs_guard::{ensure_under_root, sanitize_project_id, validate_media_path};
 pub use ffi::*;
+pub use fs_guard::{ensure_under_root, sanitize_project_id, validate_media_path};
 pub use jobs::enqueue_proxy;
 pub use lock::{try_acquire_worker_lock, worker_lock_held_by_other, WorkerLock};
 pub use proc::{clear_cancel, is_cancelled, kill_tracked, request_cancel};
@@ -358,7 +358,11 @@ mod tests {
             .enqueue_job(&p.id, &asset.id, PresetId::TalkingHeadShort, "auto", true)
             .unwrap();
         let detail = eng.job_detail_json(&job).unwrap();
-        let steps = detail.get("steps").and_then(|s| s.as_array()).cloned().unwrap_or_default();
+        let steps = detail
+            .get("steps")
+            .and_then(|s| s.as_array())
+            .cloned()
+            .unwrap_or_default();
         let keys: Vec<String> = steps
             .iter()
             .filter_map(|s| s.get("key").and_then(|k| k.as_str()).map(|k| k.to_string()))
@@ -392,10 +396,7 @@ mod tests {
             .export_timeline(&tl.to_string(), 720, "")
             .expect_err("outside path");
         let msg = err.to_string();
-        assert!(
-            msg.contains("data_root") || msg.contains("fuera"),
-            "{msg}"
-        );
+        assert!(msg.contains("data_root") || msg.contains("fuera"), "{msg}");
         let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(dir);
     }

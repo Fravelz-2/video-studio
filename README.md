@@ -7,10 +7,11 @@ El editor Next.js, worker, MCP y paquetes TS viven en `main`.
 ## Qué incluye
 
 - Timeline NLE (pistas, trim, marcadores, rango de exportación)
-- Preview con **libmpv** (modo secuencia: huecos en negro)
+- Preview con **libmpv** (modo secuencia: los huecos muestran el fondo de composición)
 - Automate (silencios, podcast clips, talking head, …)
 - Captura de pantalla (PipeWire / Portal)
-- Exportación FFmpeg (VAAPI/NVENC si hay; si no, libx264)
+- Exportación FFmpeg (VAAPI/NVENC si hay; si no, libx264); los huecos se rellenan con el fondo
+- Autoguardado cada 30 s con recuperación si la sesión anterior no cerró bien
 
 ## Quick start
 

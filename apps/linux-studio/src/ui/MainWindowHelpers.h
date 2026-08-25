@@ -19,6 +19,11 @@
 
 namespace mainwindow_detail {
 
+/// Ritmo del timer de proxies/jobs: rápido cuando hay algo en vuelo, lento en
+/// reposo. Cada tick cuesta una consulta FFI+SQLite.
+constexpr int kProxyPollBusyMs = 1200;
+constexpr int kProxyPollIdleMs = 5000;
+
 enum RailPage : int {
   RailMedios = 0,
   RailFondo = 1,

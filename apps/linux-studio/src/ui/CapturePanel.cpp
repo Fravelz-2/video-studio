@@ -13,6 +13,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFrame>
+#include <QFutureWatcher>
+#include <QtConcurrent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHideEvent>
@@ -36,6 +38,12 @@
 #include <unistd.h>
 
 namespace {
+
+/// Presupuesto de parada, igual que antes pero repartido en timers en vez de
+/// waitForFinished: SIGINT/terminate -> terminate -> kill.
+constexpr int kCaptureStopGraceMs = 8000;
+constexpr int kCaptureTerminateGraceMs = 3000;
+constexpr int kCaptureKillGraceMs = 2000;
 
 QFrame *makeCard(QWidget *parent) {
   auto *card = new QFrame(parent);
@@ -237,7 +245,11 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   connect(m_start, &QPushButton::clicked, this, &CapturePanel::onPrimaryClicked);
   connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
           this, &CapturePanel::onProcFinished);
+  m_stopGuard = new QTimer(this);
+  m_stopGuard->setSingleShot(true);
+  connect(m_stopGuard, &QTimer::timeout, this, &CapturePanel::escalateStop);
   connect(m_proc, &QProcess::started, this, [this] {
+    m_vaapiFallbackPending = false;
     m_elapsed = 0;
     setBusy(true);
     if (m_status)
@@ -254,12 +266,15 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
     if (err != QProcess::FailedToStart)
       return;
-    if (m_timer)
-      m_timer->stop();
-    stopScreenPreview();
-    setBusy(false);
-    if (m_status)
-      m_status->setText(QStringLiteral("Error: no se pudo iniciar la captura."));
+    if (m_vaapiFallbackPending) {
+      m_vaapiFallbackPending = false;
+      preferSoftwareCaptureEncode();
+      if (buildCaptureCommand(detectCaptureEncodeCaps())) {
+        launchPendingCapture();
+        return;
+      }
+    }
+    onCaptureStartFailed();
   });
 
   {
@@ -295,7 +310,30 @@ void CapturePanel::hideEvent(QHideEvent *event) {
   QWidget::hideEvent(event);
 }
 
+void CapturePanel::ensureCapsProbed() {
+  if (captureCapsCached() || m_capsProbeRunning)
+    return;
+  m_capsProbeRunning = true;
+  if (m_status)
+    m_status->setText(QStringLiteral("Comprobando grabadores disponibles…"));
+  // El sondeo lanza ffmpeg y gst-inspect: en el hilo de UI congelaba la
+  // ventana varios segundos al abrir Grabar.
+  auto *watcher = new QFutureWatcher<CaptureCaps>(this);
+  connect(watcher, &QFutureWatcher<CaptureCaps>::finished, this, [this, watcher] {
+    setCaptureCapsCache(watcher->result());
+    m_capsProbeRunning = false;
+    watcher->deleteLater();
+    applyIdleStatus();
+  });
+  watcher->setFuture(QtConcurrent::run(probeCaptureCapsBlocking));
+}
+
 void CapturePanel::applyIdleStatus() {
+  if (!captureCapsCached()) {
+    ensureCapsProbed();
+    syncAction();
+    return;
+  }
   const CaptureChoice choice = chooseCaptureBackend(probeCaptureCaps());
   m_idleKind = choice.kind;
   if (m_pickScreen)
@@ -527,6 +565,104 @@ void CapturePanel::setCameraEnabled(bool on) {
   syncCameraUi();
 }
 
+bool CapturePanel::buildCaptureCommand(const CaptureEncodeCaps &enc) {
+  m_pendingArgs.clear();
+  m_pendingInheritFd = -1;
+  switch (m_kind) {
+  case CaptureKind::WfRecorder:
+  case CaptureKind::WlScreenrec:
+    appendCaptureOutputArgs(m_kind, &m_pendingArgs, m_outputName);
+    appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    m_pendingArgs << QStringLiteral("-f") << m_path;
+    return true;
+  case CaptureKind::GpuScreenRecorder:
+    appendCaptureOutputArgs(m_kind, &m_pendingArgs, m_outputName);
+    m_pendingArgs << QStringLiteral("-o") << m_path;
+    return true;
+  case CaptureKind::PipeWireFfmpeg:
+    m_pendingArgs = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("pipewire"),
+                     QStringLiteral("-i"), QStringLiteral("0")};
+    appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    m_pendingArgs << QStringLiteral("-f") << captureFfmpegMuxer(m_kind) << m_path;
+    return true;
+  case CaptureKind::X11Ffmpeg: {
+    QString display = qEnvironmentVariable("DISPLAY");
+    if (display.isEmpty())
+      display = QStringLiteral(":0");
+    m_pendingArgs = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("x11grab"),
+                     QStringLiteral("-i"), display};
+    appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    m_pendingArgs << QStringLiteral("-f") << captureFfmpegMuxer(m_kind) << m_path;
+    return true;
+  }
+  case CaptureKind::PortalGst:
+    m_pendingInheritFd = m_portal->pipewireFd();
+    m_pendingArgs = {QStringLiteral("-e"),
+                     QStringLiteral("pipewiresrc"),
+                     QStringLiteral("fd=3"),
+                     QStringLiteral("do-timestamp=true"),
+                     QStringLiteral("path=%1").arg(m_portal->nodeId()),
+                     QStringLiteral("!"),
+                     QStringLiteral("videoconvert"),
+                     QStringLiteral("!"),
+                     QStringLiteral("theoraenc"),
+                     QStringLiteral("!"),
+                     QStringLiteral("oggmux"),
+                     QStringLiteral("!"),
+                     QStringLiteral("filesink"),
+                     QStringLiteral("location=%1").arg(m_path)};
+    return true;
+  case CaptureKind::None:
+    return false;
+  }
+  return false;
+}
+
+void CapturePanel::applyPendingUnixFds() {
+  if (m_pendingInheritFd >= 0) {
+    const int fd = m_pendingInheritFd;
+    m_proc->setChildProcessModifier([fd] {
+      if (dup2(fd, 3) < 0)
+        return;
+      fcntl(3, F_SETFD, 0);
+    });
+    QProcess::UnixProcessParameters params;
+    params.flags = QProcess::UnixProcessFlag::CloseFileDescriptors;
+    params.lowestFileDescriptorToClose = 4;
+    m_proc->setUnixProcessParameters(params);
+  } else {
+    m_proc->setChildProcessModifier({});
+    m_proc->setUnixProcessParameters(QProcess::UnixProcessFlags{});
+  }
+}
+
+void CapturePanel::launchPendingCapture() {
+  applyPendingUnixFds();
+  // Arranque asíncrono: started / errorOccurred deciden el resultado. Bloquear
+  // aquí con waitForStarted congelaba la ventana hasta 8 s.
+  m_proc->start(m_pendingProgram, m_pendingArgs);
+}
+
+void CapturePanel::onCaptureStartFailed() {
+  if (m_timer)
+    m_timer->stop();
+  if (m_stopGuard)
+    m_stopGuard->stop();
+  const QString err = QString::fromUtf8(m_proc->readAll()).trimmed();
+  QMessageBox::warning(this, QStringLiteral("Grabar"),
+                       QStringLiteral("No se pudo iniciar %1.\n%2")
+                           .arg(m_pendingProgram, err.isEmpty()
+                                                      ? QStringLiteral("Instala wf-recorder si puedes.")
+                                                      : err));
+  if (m_portal)
+    m_portal->closeSession();
+  stopScreenPreview();
+  setBusy(false);
+  applyIdleStatus();
+  m_path.clear();
+  m_kind = CaptureKind::None;
+}
+
 void CapturePanel::startCapture() {
   if (m_proc->state() != QProcess::NotRunning)
     return;
@@ -544,157 +680,92 @@ void CapturePanel::startCapture() {
   const QString ext = captureOutputExtension(choice.kind);
   m_path = root + QStringLiteral("/uploads/capture/rec_") + stamp + ext;
   m_kind = choice.kind;
+  m_pendingProgram = choice.program;
 
-  QString program = choice.program;
-  QStringList args;
-  int inheritFd = -1;
-  CaptureEncodeCaps enc = detectCaptureEncodeCaps();
-  const bool tryVaapi =
-      enc.vaapi && !captureEncodeLabel(choice.kind, enc).isEmpty() &&
-      captureEncodeLabel(choice.kind, enc) == QStringLiteral("h264_vaapi");
+  const CaptureEncodeCaps enc = detectCaptureEncodeCaps();
+  m_vaapiFallbackPending =
+      enc.vaapi && captureEncodeLabel(m_kind, enc) == QStringLiteral("h264_vaapi");
 
-  auto fillArgs = [&](const CaptureEncodeCaps &encCaps) -> bool {
-    args.clear();
-    inheritFd = -1;
-    switch (choice.kind) {
-    case CaptureKind::WfRecorder:
-    case CaptureKind::WlScreenrec:
-      appendCaptureOutputArgs(choice.kind, &args, m_outputName);
-      appendCaptureEncodeArgs(choice.kind, encCaps, &args);
-      args << QStringLiteral("-f") << m_path;
-      return true;
-    case CaptureKind::GpuScreenRecorder:
-      appendCaptureOutputArgs(choice.kind, &args, m_outputName);
-      args << QStringLiteral("-o") << m_path;
-      return true;
-    case CaptureKind::PipeWireFfmpeg:
-      if (m_status)
-        m_status->setText(QStringLiteral("Esperando permiso del portal…"));
-      args = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("pipewire"),
-              QStringLiteral("-i"), QStringLiteral("0")};
-      appendCaptureEncodeArgs(choice.kind, encCaps, &args);
-      args << QStringLiteral("-f") << captureFfmpegMuxer(choice.kind) << m_path;
-      return true;
-    case CaptureKind::X11Ffmpeg: {
-      QString display = qEnvironmentVariable("DISPLAY");
-      if (display.isEmpty())
-        display = QStringLiteral(":0");
-      args = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("x11grab"),
-              QStringLiteral("-i"), display};
-      appendCaptureEncodeArgs(choice.kind, encCaps, &args);
-      args << QStringLiteral("-f") << captureFfmpegMuxer(choice.kind) << m_path;
-      return true;
+  if (m_kind == CaptureKind::PortalGst) {
+    if (m_status)
+      m_status->setText(QStringLiteral("Elige la pantalla o región…"));
+    QString portalErr;
+    if (!m_portal->start(&portalErr)) {
+      QMessageBox::warning(this, QStringLiteral("Grabar"),
+                           portalErr.isEmpty()
+                               ? QStringLiteral("No se pudo abrir el portal de captura.")
+                               : portalErr);
+      applyIdleStatus();
+      m_path.clear();
+      m_kind = CaptureKind::None;
+      return;
     }
-    case CaptureKind::PortalGst: {
-      if (m_status)
-        m_status->setText(QStringLiteral("Elige la pantalla o región…"));
-      QString portalErr;
-      if (!m_portal->start(&portalErr)) {
-        QMessageBox::warning(this, QStringLiteral("Grabar"),
-                             portalErr.isEmpty()
-                                 ? QStringLiteral("No se pudo abrir el portal de captura.")
-                                 : portalErr);
-        applyIdleStatus();
-        m_path.clear();
-        m_kind = CaptureKind::None;
-        return false;
-      }
-      inheritFd = m_portal->pipewireFd();
-      args = {QStringLiteral("-e"),
-              QStringLiteral("pipewiresrc"),
-              QStringLiteral("fd=3"),
-              QStringLiteral("do-timestamp=true"),
-              QStringLiteral("path=%1").arg(m_portal->nodeId()),
-              QStringLiteral("!"),
-              QStringLiteral("videoconvert"),
-              QStringLiteral("!"),
-              QStringLiteral("theoraenc"),
-              QStringLiteral("!"),
-              QStringLiteral("oggmux"),
-              QStringLiteral("!"),
-              QStringLiteral("filesink"),
-              QStringLiteral("location=%1").arg(m_path)};
-      return true;
-    }
-    case CaptureKind::None:
-      return false;
-    }
-    return false;
-  };
-
-  if (!fillArgs(enc))
-    return;
-
-  auto applyUnixFds = [&] {
-    if (inheritFd >= 0) {
-      m_proc->setChildProcessModifier([inheritFd] {
-        if (dup2(inheritFd, 3) < 0)
-          return;
-        fcntl(3, F_SETFD, 0);
-      });
-      QProcess::UnixProcessParameters params;
-      params.flags = QProcess::UnixProcessFlag::CloseFileDescriptors;
-      params.lowestFileDescriptorToClose = 4;
-      m_proc->setUnixProcessParameters(params);
-    } else {
-      m_proc->setChildProcessModifier({});
-      m_proc->setUnixProcessParameters(QProcess::UnixProcessFlags{});
-    }
-  };
-
-  applyUnixFds();
-  m_proc->start(program, args);
-  if (!m_proc->waitForStarted(4000) && tryVaapi) {
-    preferSoftwareCaptureEncode();
-    enc = detectCaptureEncodeCaps();
-    if (fillArgs(enc)) {
-      applyUnixFds();
-      m_proc->start(program, args);
-      m_proc->waitForStarted(4000);
-    }
+  } else if (m_kind == CaptureKind::PipeWireFfmpeg) {
+    if (m_status)
+      m_status->setText(QStringLiteral("Esperando permiso del portal…"));
   }
-  if (m_proc->state() != QProcess::Running) {
-    const QString err = QString::fromUtf8(m_proc->readAll()).trimmed();
-    QMessageBox::warning(
-        this, QStringLiteral("Grabar"),
-        QStringLiteral("No se pudo iniciar %1.\n%2")
-            .arg(program, err.isEmpty() ? QStringLiteral("Instala wf-recorder si puedes.") : err));
-    if (m_portal)
-      m_portal->closeSession();
-    stopScreenPreview();
-    applyIdleStatus();
+
+  if (!buildCaptureCommand(enc)) {
     m_path.clear();
     m_kind = CaptureKind::None;
-    setBusy(false);
+    return;
   }
+  launchPendingCapture();
 }
 
 void CapturePanel::stopCapture() {
   if (m_proc->state() == QProcess::NotRunning)
     return;
+  if (m_stopGuard && m_stopGuard->isActive())
+    return;
+  if (m_status)
+    m_status->setText(QStringLiteral("Cerrando la grabación…"));
   if (m_kind == CaptureKind::PortalGst) {
+    // gst necesita SIGINT para cerrar el contenedor ogg; terminate lo trunca.
     const qint64 pid = m_proc->processId();
     if (pid > 0)
       ::kill(static_cast<pid_t>(pid), SIGINT);
-    if (!m_proc->waitForFinished(8000)) {
-      m_proc->terminate();
-      if (!m_proc->waitForFinished(3000)) {
-        m_proc->kill();
-        m_proc->waitForFinished(2000);
-      }
-    }
+    m_stopStage = 0;
+  } else {
+    m_proc->terminate();
+    m_stopStage = 1;
+  }
+  if (m_stopGuard)
+    m_stopGuard->start(kCaptureStopGraceMs);
+}
+
+void CapturePanel::escalateStop() {
+  if (!m_stopGuard)
+    return;
+  if (m_proc->state() == QProcess::NotRunning) {
+    m_stopGuard->stop();
     return;
   }
-  m_proc->terminate();
-  if (!m_proc->waitForFinished(8000)) {
+  switch (m_stopStage) {
+  case 0:
+    m_proc->terminate();
+    m_stopStage = 1;
+    m_stopGuard->start(kCaptureTerminateGraceMs);
+    return;
+  case 1:
     m_proc->kill();
-    m_proc->waitForFinished(2000);
+    m_stopStage = 2;
+    m_stopGuard->start(kCaptureKillGraceMs);
+    return;
+  default:
+    // Ya se envió SIGKILL: no queda escalón, que finished haga la limpieza.
+    m_stopGuard->stop();
+    return;
   }
 }
 
 void CapturePanel::onProcFinished(int, QProcess::ExitStatus) {
   if (m_timer)
     m_timer->stop();
+  if (m_stopGuard)
+    m_stopGuard->stop();
+  m_stopStage = 0;
+  m_vaapiFallbackPending = false;
   stopScreenPreview();
   setBusy(false);
   m_elapsed = 0;

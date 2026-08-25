@@ -1,9 +1,13 @@
 #include "ui/ProjectSession.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRectF>
+#include <QSaveFile>
 #include <cmath>
 
 namespace ProjectSession {
@@ -11,6 +15,55 @@ namespace ProjectSession {
 bool isEmpty(const QString &json) {
   const QString t = json.trimmed();
   return t.isEmpty() || t == QLatin1String("{}");
+}
+
+QString autosavePath(const QString &dataRoot, const QString &projectId) {
+  if (dataRoot.isEmpty() || projectId.isEmpty())
+    return {};
+  // El id de proyecto es un UUID del engine, pero no confiamos en ello para
+  // construir rutas: sólo se admiten caracteres seguros para nombre de fichero.
+  QString safe;
+  safe.reserve(projectId.size());
+  for (const QChar ch : projectId) {
+    if (ch.isLetterOrNumber() || ch == QLatin1Char('-') || ch == QLatin1Char('_'))
+      safe.append(ch);
+  }
+  if (safe.isEmpty())
+    return {};
+  return QDir(dataRoot).filePath(QStringLiteral("autosave/%1.json").arg(safe));
+}
+
+bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json) {
+  const QString path = autosavePath(dataRoot, projectId);
+  if (path.isEmpty() || isEmpty(json))
+    return false;
+  if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+    return false;
+  // QSaveFile escribe a temporal y renombra al hacer commit: un corte de luz a
+  // mitad deja el autosave anterior intacto en vez de un fichero truncado.
+  QSaveFile f(path);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    return false;
+  const QByteArray payload = json.toUtf8();
+  if (f.write(payload) != payload.size())
+    return false;
+  return f.commit();
+}
+
+QString readAutosave(const QString &dataRoot, const QString &projectId) {
+  const QString path = autosavePath(dataRoot, projectId);
+  if (path.isEmpty())
+    return {};
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly))
+    return {};
+  return QString::fromUtf8(f.readAll());
+}
+
+void clearAutosave(const QString &dataRoot, const QString &projectId) {
+  const QString path = autosavePath(dataRoot, projectId);
+  if (!path.isEmpty())
+    QFile::remove(path);
 }
 
 QString encode(const ProjectDocument &doc) {
@@ -129,6 +182,12 @@ QString encode(const ProjectDocument &doc) {
   QJsonObject composition;
   composition.insert(QStringLiteral("look"), look);
   composition.insert(QStringLiteral("background"), background);
+  if (doc.titleAnimIn || doc.titleAnimOut) {
+    QJsonObject titleAnim;
+    titleAnim.insert(QStringLiteral("in"), doc.titleAnimIn);
+    titleAnim.insert(QStringLiteral("out"), doc.titleAnimOut);
+    composition.insert(QStringLiteral("titleAnim"), titleAnim);
+  }
   if (!doc.aspect.isEmpty() && doc.aspect != QLatin1String("16:9"))
     composition.insert(QStringLiteral("aspect"), doc.aspect);
   QJsonObject root;
@@ -239,6 +298,20 @@ ProjectDocument decode(const QString &json) {
     doc.look.preset = look.value(QStringLiteral("preset")).toString();
     doc.look.temperature = look.value(QStringLiteral("temperature")).toDouble(0.0);
     doc.look.tint = look.value(QStringLiteral("tint")).toDouble(0.0);
+  }
+  if (composition.contains(QStringLiteral("titleAnim"))) {
+    const QJsonObject ta = composition.value(QStringLiteral("titleAnim")).toObject();
+    doc.titleAnimIn = ta.value(QStringLiteral("in")).toBool(false);
+    doc.titleAnimOut = ta.value(QStringLiteral("out")).toBool(false);
+  } else {
+    // Proyectos anteriores guardaban anim-in/anim-out por clip aunque el efecto
+    // fuese global: se migra con un OR, igual que hacían preview y export.
+    for (const TimelineClip &c : doc.clips) {
+      if (c.effects.contains(QLatin1String("anim-in")))
+        doc.titleAnimIn = true;
+      if (c.effects.contains(QLatin1String("anim-out")))
+        doc.titleAnimOut = true;
+    }
   }
   doc.aspect = composition.value(QStringLiteral("aspect")).toString(QStringLiteral("16:9"));
   const QJsonObject bg = composition.value(QStringLiteral("background")).toObject();

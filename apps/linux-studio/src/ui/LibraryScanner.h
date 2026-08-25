@@ -2,6 +2,10 @@
 
 #include <QString>
 #include <QVector>
+#include <functional>
+
+class QLayout;
+class QWidget;
 
 struct LibraryItem {
   QString relPath;
@@ -35,4 +39,7 @@ public:
   static QString kindFromExtension(const QString &ext);
   static QString kindLabel(const QString &kind);
   static QString formatBytes(qint64 bytes);
+  static void clearLayout(QLayout *lay);
+  static QWidget *makeImportRow(QWidget *parent, const LibraryItem &item,
+                                const std::function<void(const QString &)> &onImport);
 };

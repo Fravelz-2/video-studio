@@ -4,10 +4,10 @@ mod auth;
 mod http;
 mod listen;
 
-use studio_engine::Engine;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use studio_engine::Engine;
 use tokio::sync::watch;
 
 #[tokio::main]

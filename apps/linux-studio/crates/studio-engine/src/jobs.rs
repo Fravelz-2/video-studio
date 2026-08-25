@@ -27,14 +27,15 @@ impl Engine {
         args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]);
         args.push(out.to_string_lossy().into_owned());
 
-        let status = crate::proc::run_status({
-            let mut cmd = crate::proc::ffmpeg();
-            cmd.args(&args);
-            cmd
-        })?;
-        if !status.success() {
-            return Err(EngineError::Msg(format!("export failed: {status}")));
-        }
+        crate::proc::run_checked(
+            {
+                let mut cmd = crate::proc::ffmpeg();
+                cmd.args(&args);
+                cmd
+            },
+            "la exportación falló",
+            None,
+        )?;
         Ok(out)
     }
 
@@ -143,7 +144,7 @@ impl Engine {
                     crate::pipeline::StepOutcome::Continue => {}
                     crate::pipeline::StepOutcome::Finished(v) => return Ok(v),
                 }
-                let _ = self.with_db(|db| {
+                self.with_db(|db| {
                     db.update_job_step(&job_id, step, "done", None)?;
                     Ok(())
                 })?;
@@ -311,7 +312,9 @@ impl Engine {
             Ok((preset, status, result_json))
         })?;
         if status != "awaiting_review" {
-            return Err(EngineError::Msg("el job no admite revisión en este estado".into()));
+            return Err(EngineError::Msg(
+                "el job no admite revisión en este estado".into(),
+            ));
         }
         let existing: serde_json::Value = result_json
             .as_deref()
@@ -382,7 +385,9 @@ impl Engine {
             Ok((status, result_json))
         })?;
         if status != "awaiting_review" {
-            return Err(EngineError::Msg("el job no admite revisión en este estado".into()));
+            return Err(EngineError::Msg(
+                "el job no admite revisión en este estado".into(),
+            ));
         }
         let mut existing: serde_json::Value = result_json
             .as_deref()
@@ -478,7 +483,14 @@ impl Engine {
                 match engine.process_one_job() {
                     Ok(Some(_)) => {}
                     Ok(None) => thread::sleep(std::time::Duration::from_millis(400)),
-                    Err(_) => thread::sleep(std::time::Duration::from_millis(800)),
+                    Err(e) => {
+                        // Tragar esto dejaba jobs atascados sin rastro de por qué.
+                        append_job_log(serde_json::json!({
+                            "event": "job_worker_error",
+                            "error": e.to_string(),
+                        }));
+                        thread::sleep(std::time::Duration::from_millis(800));
+                    }
                 }
             }
         });
@@ -548,13 +560,25 @@ pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBu
                 thread::sleep(std::time::Duration::from_millis(400));
                 continue;
             };
+            let mut last_err: Option<String> = None;
             for attempt in 0..3 {
-                if engine.generate_proxy(&id).is_ok() {
-                    break;
+                match engine.generate_proxy(&id) {
+                    Ok(_) => {
+                        last_err = None;
+                        break;
+                    }
+                    Err(e) => last_err = Some(e.to_string()),
                 }
                 if attempt < 2 {
                     thread::sleep(std::time::Duration::from_millis(400 * (attempt as u64 + 1)));
                 }
+            }
+            if let Some(err) = last_err {
+                append_job_log(serde_json::json!({
+                    "event": "proxy_failed",
+                    "asset_id": id,
+                    "error": err,
+                }));
             }
             if let Ok(mut q) = PROXY_QUEUE.lock() {
                 q.retain(|x| x != &id);

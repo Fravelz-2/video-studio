@@ -80,7 +80,11 @@ pub fn video_track_ids(timeline: &serde_json::Value) -> HashSet<i64> {
     ids
 }
 
-pub fn extra_audio_exportable_in(track: i64, muted: &HashSet<i64>, audio_ids: &HashSet<i64>) -> bool {
+pub fn extra_audio_exportable_in(
+    track: i64,
+    muted: &HashSet<i64>,
+    audio_ids: &HashSet<i64>,
+) -> bool {
     audio_ids.contains(&track) && !muted.contains(&track)
 }
 
@@ -262,10 +266,8 @@ impl Engine {
     pub fn open_default() -> Result<Self, EngineError> {
         let root = default_data_root();
         let tmp = root.join("tmp");
-        if !crate::lock::worker_lock_held_by_other(&root) {
-            if tmp.is_dir() {
-                let _ = std::fs::remove_dir_all(&tmp);
-            }
+        if !crate::lock::worker_lock_held_by_other(&root) && tmp.is_dir() {
+            let _ = std::fs::remove_dir_all(&tmp);
         }
         let _ = std::fs::create_dir_all(&tmp);
         Self::open(root)
@@ -504,7 +506,7 @@ impl Engine {
             let master_has_audio = has_audio_stream(master_path);
             let proxy_ok = proxy
                 .as_ref()
-                .map(|p| Path::new(p))
+                .map(Path::new)
                 .filter(|p| p.is_file())
                 .map(|p| {
                     let dur_ok = steps::duration_sec(p)
@@ -535,15 +537,19 @@ impl Engine {
         if let Some(parent) = out.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if clips::has_video(master) {
-            if clips::extract_thumbnail(master, 0.5, &out).is_ok() && out.is_file() {
-                return Ok(Some(out));
-            }
+        if clips::has_video(master)
+            && clips::extract_thumbnail(master, 0.5, &out).is_ok()
+            && out.is_file()
+        {
+            return Ok(Some(out));
         }
         Ok(None)
     }
 
-    pub fn generate_asset_thumb_for_id(&self, asset_id: &str) -> Result<Option<PathBuf>, EngineError> {
+    pub fn generate_asset_thumb_for_id(
+        &self,
+        asset_id: &str,
+    ) -> Result<Option<PathBuf>, EngineError> {
         let master = self.with_db(|db| {
             let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
                 return Err(EngineError::Msg("asset not found".into()));
@@ -659,7 +665,8 @@ impl Engine {
             let _ = std::fs::remove_file(p);
         }
         if let Some(proxy_path) = proxy {
-            if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&proxy_path))
+            if let Ok(p) =
+                crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&proxy_path))
             {
                 let _ = std::fs::remove_file(p);
             }
@@ -742,8 +749,8 @@ impl Engine {
         let mut seg_durs: Vec<f64> = Vec::new();
         let mut pending_transition: Option<&'static str> = None;
         let mut transition_after: Vec<Option<&'static str>> = Vec::new();
-        let mut title_anim_in = false;
-        let mut title_anim_out = false;
+        let mut legacy_anim_in = false;
+        let mut legacy_anim_out = false;
         let data_root = self.data_root.clone();
         let work = data_root
             .join("tmp")
@@ -819,19 +826,20 @@ impl Engine {
                         .cloned()
                         .unwrap_or_default();
                     let effects_refs: Vec<serde_json::Value> = effects;
+                    // Sólo migración de proyectos viejos: la animación de
+                    // títulos es de composición (composition.titleAnim), no del
+                    // clip, y se resuelve más abajo.
                     if composite::effects_have(&effects_refs, "anim-in") {
-                        title_anim_in = true;
+                        legacy_anim_in = true;
                     }
                     if composite::effects_have(&effects_refs, "anim-out") {
-                        title_anim_out = true;
+                        legacy_anim_out = true;
                     }
                     let clip_fx = composite::clip_effects_vf(&effects_refs);
-                    let mask_vf = c
-                        .get("mask")
-                        .and_then(|m| composite::clip_mask_vf(m));
-                    let sph_vf = c.get("spherical").and_then(|s| {
-                        composite::spherical_v360_vf(s, export_w, export_h_dim)
-                    });
+                    let mask_vf = c.get("mask").and_then(composite::clip_mask_vf);
+                    let sph_vf = c
+                        .get("spherical")
+                        .and_then(|s| composite::spherical_v360_vf(s, export_w, export_h_dim));
                     // Same raster as background gaps so concat is one continuous stream.
                     let fit = format!(
                         "scale={export_w}:{export_h_dim}:force_original_aspect_ratio=decrease,\
@@ -893,6 +901,20 @@ impl Engine {
             return Err(EngineError::Msg("timeline sin clips exportables".into()));
         }
 
+        // composition.titleAnim manda; el escaneo por clip es sólo el fallback
+        // para proyectos guardados antes de subir el control a composición.
+        let title_anim = v
+            .get("composition")
+            .and_then(|c| c.get("titleAnim"))
+            .and_then(|t| t.as_object());
+        let (title_anim_in, title_anim_out) = match title_anim {
+            Some(t) => (
+                t.get("in").and_then(|x| x.as_bool()).unwrap_or(false),
+                t.get("out").and_then(|x| x.as_bool()).unwrap_or(false),
+            ),
+            None => (legacy_anim_in, legacy_anim_out),
+        };
+
         let rough_dur: f64 = seg_durs.iter().sum();
         let canvas_refs_dup = canvas_refs.clone();
         let text_vf_dup = composite::canvas_text_vf_ex(
@@ -951,7 +973,14 @@ impl Engine {
                 }
                 let a_map = if silence_muxed_video_audio(&muted_tracks) {
                     let fc_mute = format!("{fc};[aout]volume=0[aout_m]");
-                    cmd.args(["-filter_complex", &fc_mute, "-map", "[vfinal]", "-map", "[aout_m]"]);
+                    cmd.args([
+                        "-filter_complex",
+                        &fc_mute,
+                        "-map",
+                        "[vfinal]",
+                        "-map",
+                        "[aout_m]",
+                    ]);
                     true
                 } else {
                     cmd.args(["-filter_complex", &fc, "-map", "[vfinal]", "-map", "[aout]"]);
@@ -1170,7 +1199,10 @@ impl Engine {
         if !srt_body.trim().is_empty() {
             let srt = work.join("burn.srt");
             std::fs::write(&srt, &srt_body)?;
-            clips::burn_captions(&video_for_burn, &srt, &out)?;
+            // Un fallo real de FFmpeg ya sale como Err. Aquí sólo puede
+            // degradarse si el timeline no tiene vídeo, y entonces no hay nada
+            // que quemar: el SRT viaja como sidecar.
+            let _ = clips::burn_captions(&video_for_burn, &srt, &out)?;
         } else {
             std::fs::copy(&video_for_burn, &out)?;
         }
@@ -1191,8 +1223,7 @@ impl Engine {
         let py = crate::sidecars::python_bin();
         let mut whisper_cmd = Command::new(&py);
         whisper_cmd.args(["-c", "import faster_whisper"]);
-        let whisper =
-            crate::proc::command_success_with_timeout(whisper_cmd, py_probe);
+        let whisper = crate::proc::command_success_with_timeout(whisper_cmd, py_probe);
         let mut face_cmd = Command::new(&py);
         face_cmd.args(["-c", "import cv2"]);
         let face = crate::proc::command_success_with_timeout(face_cmd, py_probe);
@@ -1211,8 +1242,8 @@ impl Engine {
                     })
                 })
                 .unwrap_or(false);
-        let api_bind = std::env::var("VIDEO_STUDIO_API_BIND")
-            .unwrap_or_else(|_| "127.0.0.1:9473".into());
+        let api_bind =
+            std::env::var("VIDEO_STUDIO_API_BIND").unwrap_or_else(|_| "127.0.0.1:9473".into());
         let api_local = api_bind
             .parse::<std::net::SocketAddr>()
             .ok()
@@ -1313,8 +1344,14 @@ mod tests {
         ];
         let v = concat_video_clips(&clips);
         assert_eq!(v.len(), 2);
-        assert_eq!(v[0].get("timelineStart").and_then(|x| x.as_f64()), Some(0.5));
-        assert_eq!(v[1].get("timelineStart").and_then(|x| x.as_f64()), Some(2.0));
+        assert_eq!(
+            v[0].get("timelineStart").and_then(|x| x.as_f64()),
+            Some(0.5)
+        );
+        assert_eq!(
+            v[1].get("timelineStart").and_then(|x| x.as_f64()),
+            Some(2.0)
+        );
     }
 
     #[test]
@@ -1325,7 +1362,9 @@ mod tests {
         ];
         let pieces = concat_pieces_closed(&clips, None);
         assert_eq!(pieces.len(), 2);
-        assert!(pieces.iter().all(|p| matches!(p, ConcatPiece::Media { .. })));
+        assert!(pieces
+            .iter()
+            .all(|p| matches!(p, ConcatPiece::Media { .. })));
         match &pieces[0] {
             ConcatPiece::Media { duration, .. } => assert!((*duration - 3.7).abs() < 0.001),
             _ => panic!("expected media"),
@@ -1371,14 +1410,22 @@ mod tests {
         let pieces = concat_pieces_closed(&clips, Some((10.0, 30.0)));
         assert_eq!(pieces.len(), 2);
         match &pieces[0] {
-            ConcatPiece::Media { source_in, duration, .. } => {
+            ConcatPiece::Media {
+                source_in,
+                duration,
+                ..
+            } => {
                 assert!((*source_in - 10.0).abs() < 0.001);
                 assert!((*duration - 10.0).abs() < 0.001);
             }
             _ => panic!("expected media"),
         }
         match &pieces[1] {
-            ConcatPiece::Media { source_in, duration, .. } => {
+            ConcatPiece::Media {
+                source_in,
+                duration,
+                ..
+            } => {
                 assert!((*source_in - 0.0).abs() < 0.001);
                 assert!((*duration - 5.0).abs() < 0.001);
             }

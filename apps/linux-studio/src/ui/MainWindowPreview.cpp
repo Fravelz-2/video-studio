@@ -25,6 +25,7 @@
 #include "ui/ProjectSession.h"
 #include "ui/SequencePlayback.h"
 #include "ui/PreviewEffects.h"
+#include "ui/StudioAsync.h"
 
 #include <cmath>
 #include <QApplication>
@@ -85,7 +86,6 @@
 #include <QPixmap>
 #include <QSvgWidget>
 #include <QtGlobal>
-#include <thread>
 
 void MainWindow::lockPreview(bool on) { m_previewLocked = on; }
 
@@ -200,21 +200,6 @@ void MainWindow::applyLookPreview() {
   m_preview->setVideoFilter(parts.join(QLatin1Char(',')));
 }
 
-void MainWindow::refreshTitleAnimFlags() {
-  m_titleAnimIn = false;
-  m_titleAnimOut = false;
-  if (!m_timeline)
-    return;
-  for (const TimelineClip &c : m_timeline->clips()) {
-    if (c.effects.contains(QLatin1String("anim-in")))
-      m_titleAnimIn = true;
-    if (c.effects.contains(QLatin1String("anim-out")))
-      m_titleAnimOut = true;
-    if (m_titleAnimIn && m_titleAnimOut)
-      break;
-  }
-}
-
 void MainWindow::syncTitleAnimPreview() {
   if (!m_canvas || !m_timeline)
     return;
@@ -264,9 +249,12 @@ void MainWindow::syncClipOverlay() {
   m_canvas->setSphericalEdit(sph.enabled);
 }
 
-void MainWindow::onMixChanged(double /*voice*/) { applyPreviewVolume(); }
+void MainWindow::onMixChanged(double /*voice*/) {
+  applyPreviewVolume();
+  markDirty();
+}
 
-void MainWindow::setProjectBackground(const ProjectBackground &bg, bool markDirty) {
+void MainWindow::setProjectBackground(const ProjectBackground &bg, bool dirty) {
   m_background = bg;
   if (m_background.type.isEmpty())
     m_background.type = QStringLiteral("color");
@@ -275,11 +263,8 @@ void MainWindow::setProjectBackground(const ProjectBackground &bg, bool markDirt
   if (m_backgroundPanel)
     m_backgroundPanel->setBackground(m_background);
   applyGapBackgroundPreview();
-  if (markDirty) {
-    m_dirty = true;
-    m_savedOnce = false;
-    syncChrome();
-  }
+  if (dirty)
+    markDirty();
 }
 
 void MainWindow::applyGapBackgroundPreview() {
@@ -451,6 +436,16 @@ void MainWindow::pollProxies() {
   if (m_automate && (proxyChanged || automateVisible || m_jobsPollNeeded)) {
     m_automate->refreshJobs();
     m_jobsPollNeeded = m_automate->needsJobPolling();
+  }
+
+  // Sin proxies ni jobs en vuelo no hay nada que refrescar: bajar el ritmo
+  // ahorra una consulta FFI+SQLite por tick durante toda la sesión.
+  if (m_proxyTimer) {
+    const bool busy = proxyN > 0 || m_jobsPollNeeded || automateVisible || m_exportBusy;
+    const int wanted = busy ? mainwindow_detail::kProxyPollBusyMs
+                            : mainwindow_detail::kProxyPollIdleMs;
+    if (m_proxyTimer->interval() != wanted)
+      m_proxyTimer->setInterval(wanted);
   }
 
   if (m_timeline && !m_timeline->clips().isEmpty()) {
@@ -779,7 +774,7 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
     QPointer<MainWindow> self(this);
     const QString pathCopy = mediaPath;
     const QString masterCopy = master;
-    std::thread([self, id, pathCopy, masterCopy] {
+    runIo([self, id, pathCopy, masterCopy] {
       const QString generatedThumb = EngineBridge::generateAssetThumb(id);
       QMetaObject::invokeMethod(
           qApp,
@@ -796,7 +791,7 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
               self->m_timeline->setClipThumb(masterCopy, px);
           },
           Qt::QueuedConnection);
-    }).detach();
+    });
     return;
   }
 }

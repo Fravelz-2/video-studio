@@ -95,6 +95,7 @@ private slots:
   void persistSplitters();
   void onSkipBack();
   void onSkipForward();
+  void autosaveTick();
 
 private:
   void refreshAssets();
@@ -119,7 +120,6 @@ private:
                          int trackId = -1);
   void applyLookPreview();
   void syncTitleAnimPreview();
-  void refreshTitleAnimFlags();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);
   void lockPreview(bool on);
@@ -129,7 +129,15 @@ private:
   void addMarkerAtPlayhead();
   void seekRelativeMarker(int direction);
   void resetEditState();
+  /// Id del proyecto vivo, resolviéndolo contra el engine si aún no lo tenemos.
+  QString activeProjectId() const;
+  void clearAutosave();
+  /// Al arrancar: si quedó un autosave, la sesión anterior no cerró limpia.
+  void maybeRecoverAutosave();
   void syncChrome();
+  /// Único punto que ensucia el proyecto. Refresca el chrome sólo en la
+  /// transición limpio -> sucio, para que valga en handlers de arrastre.
+  void markDirty();
   void followTimelinePreview();
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
@@ -145,7 +153,7 @@ private:
   void tickEmptySequence();
   void runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
                          const QString &doneNotice);
-  void setProjectAspect(const QString &aspect, bool markDirty = true);
+  void setProjectAspect(const QString &aspect, bool dirty = true);
 
   QString m_projectId;
   QString m_projectName = QStringLiteral("Proyecto local");
@@ -165,6 +173,7 @@ private:
   QLabel *m_timeLabel = nullptr;
   IconButton *m_playBtn = nullptr;
   QTimer *m_proxyTimer = nullptr;
+  QTimer *m_autosaveTimer = nullptr;
   QTimer *m_emptySeqTimer = nullptr;
   bool m_emptySeqPlaying = false;
   bool m_sequencePlaying = false;
@@ -205,7 +214,9 @@ private:
   bool m_previewLocked = false;
   QString m_workPreviewPath;
   bool m_dirty = false;
-  bool m_savedOnce = true;
+  /// Activo mientras se rehidrata un proyecto: las señales que emiten los
+  /// setters de timeline/canvas no son ediciones del usuario.
+  bool m_restoringProject = false;
   bool m_exportBusy = false;
   bool m_onCaptureRail = false;
   bool m_onStillRail = false;
@@ -229,7 +240,7 @@ private:
   void syncClipOverlay();
   void syncInspectorFromClip(const QString &id);
   void applyGapBackgroundPreview();
-  void setProjectBackground(const ProjectBackground &bg, bool markDirty = true);
+  void setProjectBackground(const ProjectBackground &bg, bool dirty = true);
   void enterStillMode(bool on);
   void snapshotNleLayout();
   void restoreNleLayout();
@@ -241,6 +252,8 @@ private:
   void stillApplyOverlayProps();
   void stillAddToMedia();
   void stillDownload();
+  /// Serie de capturas de fotograma en Foto: descarta resultados atrasados.
+  quint64 m_stillGrabSeq = 0;
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;
   double m_pendingSourceSeek = -1.0;
