@@ -204,10 +204,13 @@ void MainWindow::syncTitleAnimPreview() {
   if (!m_canvas || !m_timeline)
     return;
   if (!m_titleAnimIn && !m_titleAnimOut) {
-    // Keep opacity at identity once; avoid concat scans every tick.
+    if (m_titleAnimIdleApplied)
+      return;
     m_canvas->setTitleAnim(0.0, 1.0, false, false);
+    m_titleAnimIdleApplied = true;
     return;
   }
+  m_titleAnimIdleApplied = false;
   const double total = m_timeline->concatDuration();
   const double t = m_timeline->concatTimeAt(m_timeline->playhead());
   m_canvas->setTitleAnim(t, total > 0.01 ? total : m_timeline->spanSeconds(), m_titleAnimIn,
@@ -473,6 +476,7 @@ void MainWindow::onPosition(double s) {
   if (m_emptySeqPlaying && m_timeline && m_timeline->playheadInGap(m_timeline->playhead()))
     return;
   m_previewCtl.onPosition(s);
+  applyPreviewVolume();
 }
 
 void MainWindow::onDuration(double s) {
@@ -799,19 +803,32 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
 void MainWindow::applyPreviewVolume() {
   if (!m_preview)
     return;
-  double vol = m_side ? m_side->voiceMix() : 100.0;
+  double primary = (m_side ? m_side->voiceMix() : 100.0) / 100.0;
+  QString extraPath;
+  double extraSrc = 0;
+  double extraGain = 1.0;
   if (m_timeline) {
+    const double t = m_timeline->playhead();
     const TimelineClip *c = m_timeline->clipUnderPlayhead();
     if (c && m_timeline->trackMuted(c->track))
-      vol = 0.0;
+      primary = 0.0;
     else if (c && c->track == 0 && m_timeline->trackMuted(0))
-      vol = 0.0;
-    else if ((!c || m_timeline->playheadInGap(m_timeline->playhead())) &&
+      primary = 0.0;
+    else if ((!c || m_timeline->playheadInGap(t)) &&
              m_background.type == QLatin1String("video"))
-      vol = 0.0;
+      primary = 0.0;
     else if (c)
-      vol = vol * qBound(0.0, c->volume, 1.5);
+      primary *= vs::clipAudioGain(t - c->start, c->duration, c->volume, c->fadeIn, c->fadeOut);
+    const QString videoPath = c ? c->path : QString();
+    const double videoSrc = c ? m_timeline->mappedSourceTime(t, c->track) : 0.0;
+    const auto cues =
+        vs::extraAudioCuesAt(t, videoSrc, m_timeline->clips(), m_timeline->tracks(), videoPath);
+    if (!cues.isEmpty() && c) {
+      extraPath = cues[0].path;
+      extraSrc = cues[0].sourceTime;
+      extraGain = cues[0].gain;
+    }
   }
-  m_preview->setVolume(vol);
+  m_preview->syncExtraAudio(extraPath, extraSrc, extraGain, primary);
 }
 

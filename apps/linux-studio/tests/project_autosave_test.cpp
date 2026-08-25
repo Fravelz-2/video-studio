@@ -99,6 +99,10 @@ int main() {
 
   const QString json = ProjectSession::encode(sampleDoc());
   expectTrue(!ProjectSession::isEmpty(json), "encode produce json");
+  expectTrue(json.contains(QStringLiteral("\"schemaVersion\":1")), "schemaVersion 1");
+  const ProjectDocument legacy =
+      ProjectSession::decode(QStringLiteral("{\"clips\":[],\"captions\":\"x\"}"));
+  expectString(legacy.captions, QStringLiteral("x"), "legacy sin schemaVersion decodifica");
   expectTrue(ProjectSession::writeAutosave(root, projectId, json), "writeAutosave ok");
 
   const QString path = ProjectSession::autosavePath(root, projectId);

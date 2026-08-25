@@ -789,6 +789,7 @@ impl Engine {
                         &seg,
                         export_w,
                         export_h_dim,
+                        &data_root,
                     )?;
                     if !files.is_empty() {
                         // Hard cut into/out of background; keep pending for next media.
@@ -1061,7 +1062,7 @@ impl Engine {
         }
 
         let video_ids = video_track_ids(&v);
-        let mut overlay_extras: Vec<(PathBuf, f64, f64, f64)> = Vec::new();
+        let mut overlay_extras: Vec<(PathBuf, f64, f64, f64, f64)> = Vec::new();
         for c in &clips_v {
             let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
             if tr == 0 || !video_ids.contains(&tr) || muted_tracks.contains(&tr) {
@@ -1091,7 +1092,13 @@ impl Engine {
                 .and_then(|s| s.as_f64())
                 .unwrap_or(0.0);
             let dur = c.get("duration").and_then(|d| d.as_f64()).unwrap_or(1.0);
-            overlay_extras.push((path, timeline_start, source_in, dur));
+            let speed = c
+                .get("speed")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite() && *s > 0.01)
+                .unwrap_or(1.0)
+                .clamp(0.25, 4.0);
+            overlay_extras.push((path, timeline_start, source_in, dur, speed));
         }
         overlay_extras.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         let picture = if overlay_extras.is_empty() {
@@ -1102,7 +1109,7 @@ impl Engine {
             overlaid
         };
 
-        let mut audio_extras: Vec<(PathBuf, f64, f64, f64, f64)> = Vec::new();
+        let mut audio_extras: Vec<clips::ExtraAudioMix> = Vec::new();
         let mut audio_clips: Vec<&serde_json::Value> = clips_v
             .iter()
             .filter(|c| {
@@ -1166,7 +1173,34 @@ impl Engine {
                 .filter(|s| s.is_finite())
                 .unwrap_or(1.0)
                 .clamp(0.0, 1.5);
-            audio_extras.push((path, timeline_start, clip_start, dur, clip_vol));
+            let speed = c
+                .get("speed")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite() && *s > 0.01)
+                .unwrap_or(1.0)
+                .clamp(0.25, 4.0);
+            let fade_in = c
+                .get("fadeIn")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(0.0)
+                .max(0.0);
+            let fade_out = c
+                .get("fadeOut")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(0.0)
+                .max(0.0);
+            audio_extras.push(clips::ExtraAudioMix {
+                path,
+                timeline_start,
+                clip_start,
+                duration: dur,
+                volume: clip_vol,
+                speed,
+                fade_in,
+                fade_out,
+            });
             let _ = i;
         }
 

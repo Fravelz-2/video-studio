@@ -13,7 +13,7 @@ path = "src/main.rs"
 studio-engine = { path = "../studio-engine" }
 studio-domain = { path = "../studio-domain" }
 axum = { version = "0.8", features = ["multipart"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "time", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "io-util", "time", "sync"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }

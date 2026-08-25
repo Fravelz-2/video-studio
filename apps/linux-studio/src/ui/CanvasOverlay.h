@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/TimelineTypes.h"
+#include "ui/EditHistory.h"
 
 #include <QWidget>
 #include <QVector>
@@ -29,7 +30,9 @@ public:
   QString selected() const { return m_selected; }
   void beginEdit();
   void undo();
-  bool canUndo() const { return !m_undo.isEmpty(); }
+  void redo();
+  bool canUndo() const { return m_history.canUndo(); }
+  bool canRedo() const { return m_history.canRedo(); }
 
   /// Optional clip mask editor (normalized rect); empty kind hides it.
   void setMaskEdit(const ClipMask &mask);
@@ -72,7 +75,7 @@ private:
   bool acceptMouse() const;
 
   QVector<CanvasElement> m_elements;
-  QVector<QVector<CanvasElement>> m_undo;
+  vs::EditHistory<QVector<CanvasElement>> m_history;
   QString m_selected;
   bool m_dragging = false;
   HitTarget m_dragTarget = HitTarget::None;

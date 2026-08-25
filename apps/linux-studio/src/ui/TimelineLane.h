@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QSet>
 #include <QString>
 #include <QVector>
 #include <QtGlobal>
@@ -207,5 +208,17 @@ inline double clampTrimToNeighbors(TimelineInterval *clip,
   clip->start = newStart;
   clip->duration = newEnd - newStart;
   return newStart - originalStart;
+}
+
+/// Remove ids without shifting later clips (lift / extract gap).
+inline QVector<TimelineInterval> liftRemoveIds(const QVector<TimelineInterval> &clips,
+                                               const QSet<QString> &ids) {
+  QVector<TimelineInterval> next;
+  next.reserve(clips.size());
+  for (const TimelineInterval &c : clips) {
+    if (!ids.contains(c.id))
+      next.push_back(c);
+  }
+  return next;
 }
 

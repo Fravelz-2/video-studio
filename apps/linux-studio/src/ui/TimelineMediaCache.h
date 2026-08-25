@@ -54,6 +54,7 @@ private:
   bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration, int tileCount);
   bool tryLoadWaveformFromDisk(const QString &path);
   void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
+  void insertWaveformCache(const QString &key, QVector<qint8> &&peaks);
   /// Blocking ffprobe — call only from the media worker thread.
   static qint64 probeDurationMs(const QString &path);
   void pump();
@@ -73,5 +74,6 @@ private:
   QQueue<QString> m_filmInsertionOrder;
   QHash<QString, int> m_lastFilmTileCount;
   QHash<QString, QVector<qint8>> m_waveMem;
+  QQueue<QString> m_waveInsertionOrder;
   bool m_busy = false;
 };

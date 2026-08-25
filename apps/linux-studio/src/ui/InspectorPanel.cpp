@@ -143,7 +143,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   fadeForm->addRow(QStringLiteral("Fade in"), m_clipFadeIn);
   fadeForm->addRow(QStringLiteral("Fade out"), m_clipFadeOut);
   cl->addLayout(fadeForm);
-  auto *fadeHint = new QLabel(QStringLiteral("Fades de borde en el export (afade)."), m_clipPage);
+  auto *fadeHint = new QLabel(QStringLiteral("Fades de borde en preview y export."), m_clipPage);
   fadeHint->setObjectName(QStringLiteral("MutedLabel"));
   fadeHint->setWordWrap(true);
   cl->addWidget(fadeHint);

@@ -46,6 +46,10 @@ jobs:
         working-directory: apps/linux-studio
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Daemon tests
+        working-directory: apps/linux-studio
+        run: cargo test -p studio-daemon -- --test-threads=1
+
       - name: Build release
         working-directory: apps/linux-studio
         run: ./scripts/build-release.sh

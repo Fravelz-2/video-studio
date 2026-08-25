@@ -2,9 +2,10 @@
 //!
 //! Estas funciones reciben punteros crudos de C++ y los desreferencian: el
 //! contrato (no nulo, UTF-8, con vida durante la llamada) lo cumple
-//! `EngineBridge`, no el compilador. Marcarlas `unsafe extern "C"` cambiaría
-//! todas las firmas del ABI, que es trabajo aparte junto con el `catch_unwind`
-//! del borde FFI; hasta entonces la suppression queda documentada aquí.
+//! `EngineBridge`, no el compilador. Un panic se atrapa en `ffi_catch` /
+//! `with_engine` y se reporta en `last_error` en vez de abortar Qt.
+//! Marcarlas `unsafe extern "C"` cambiaría todas las firmas del ABI; hasta
+//! entonces la suppression de clippy queda documentada aquí.
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use crate::engine::Engine;
@@ -58,18 +59,40 @@ fn set_current_project(id: Option<String>) {
 }
 
 fn with_engine<T>(f: impl FnOnce(&Engine) -> Result<T, EngineError>) -> Option<T> {
-    let engine = match engine_from_global() {
-        Some(e) => e,
-        None => {
-            set_last_error("engine not initialized");
-            return None;
+    ffi_catch(|| {
+        let engine = match engine_from_global() {
+            Some(e) => e,
+            None => {
+                set_last_error("engine not initialized");
+                return None;
+            }
+        };
+        match f(&engine) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                set_last_error(e.to_string());
+                None
+            }
         }
-    };
-    match f(&engine) {
-        Ok(v) => Some(v),
-        Err(e) => {
-            set_last_error(e.to_string());
-            None
+    })
+}
+
+fn ffi_catch<T: Default>(f: impl FnOnce() -> T) -> T {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(_) => {
+            set_last_error("engine panic");
+            T::default()
+        }
+    }
+}
+
+fn ffi_catch_i32(f: impl FnOnce() -> i32) -> i32 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(_) => {
+            set_last_error("engine panic");
+            1
         }
     }
 }
@@ -109,7 +132,7 @@ pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_init() -> i32 {
-    match Engine::open_default() {
+    ffi_catch_i32(|| match Engine::open_default() {
         Ok(eng) => {
             let db = eng.db_arc();
             let data_root = eng.data_root().to_path_buf();
@@ -132,7 +155,7 @@ pub extern "C" fn studio_engine_init() -> i32 {
             set_last_error(e.to_string());
             1
         }
-    }
+    })
 }
 
 #[no_mangle]
@@ -321,7 +344,7 @@ pub extern "C" fn studio_engine_delete_asset(asset_id: *const c_char) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
-    proxy_pending_count()
+    ffi_catch_i32(proxy_pending_count)
 }
 
 #[no_mangle]
@@ -522,8 +545,10 @@ pub extern "C" fn studio_engine_export_timeline(
 
 #[no_mangle]
 pub extern "C" fn studio_engine_cancel_export() -> i32 {
-    crate::proc::request_cancel();
-    0
+    ffi_catch_i32(|| {
+        crate::proc::request_cancel();
+        0
+    })
 }
 
 #[no_mangle]
@@ -572,12 +597,26 @@ pub extern "C" fn studio_engine_update_job_review(
 
 #[no_mangle]
 pub extern "C" fn studio_engine_open_project(project_id: *const c_char) -> i32 {
-    let id = cstr_owned(project_id, "");
-    if id.is_empty() {
-        return 1;
-    }
-    set_current_project(Some(id));
-    0
+    ffi_catch_i32(|| {
+        let id = cstr_owned(project_id, "");
+        let Ok(id) = crate::fs_guard::sanitize_project_id(&id) else {
+            set_last_error("project_id inválido");
+            return 1;
+        };
+        let id = id.to_string();
+        match with_engine(|eng| {
+            if !eng.has_project(&id)? {
+                return Err(EngineError::Msg("project not found".into()));
+            }
+            Ok(())
+        }) {
+            Some(()) => {
+                set_current_project(Some(id));
+                0
+            }
+            None => 1,
+        }
+    })
 }
 
 #[no_mangle]
@@ -608,5 +647,13 @@ mod error_tests {
         assert!(out.is_none());
         let g = LAST_ERROR.lock().unwrap();
         assert_eq!(g.as_deref(), Some("engine not initialized"));
+    }
+
+    #[test]
+    fn ffi_catch_swallows_panic_and_sets_error() {
+        let v: Option<i32> = ffi_catch(|| panic!("boom"));
+        assert!(v.is_none());
+        let g = LAST_ERROR.lock().unwrap();
+        assert_eq!(g.as_deref(), Some("engine panic"));
     }
 }

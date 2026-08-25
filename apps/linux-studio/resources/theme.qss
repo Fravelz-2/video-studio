@@ -264,11 +264,6 @@ QSplitter::handle:vertical {
   height: {{regionGap}}px;
   min-height: {{regionGap}}px;
 }
-/* Sash ghost while dragging; panes commit on release. */
-QRubberBand {
-  background-color: {{accent}};
-  border: none;
-}
 
 QToolTip {
   background: {{elevated}};

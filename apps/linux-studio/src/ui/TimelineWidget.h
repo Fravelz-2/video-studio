@@ -77,6 +77,7 @@ public:
   void applyRazor(double seconds, int track);
   void splitAtPlayhead();
   void rippleDeleteSelected();
+  void liftDeleteSelected();
   void selectClipAt(const QPoint &pos);
   QString selectedClipId() const { return m_selectedId; }
   QStringList selectedClipIds() const;
@@ -200,6 +201,7 @@ private:
   QSet<QString> expandSelectionWithLinks(const QSet<QString> &ids) const;
   QVector<TimelineClip> cloneClipsRemapped(const QVector<TimelineClip> &src,
                                            double timeDelta) const;
+  void removeSelectedClips(bool ripple);
 
   mutable QSet<QString> m_dropProbePending;
 

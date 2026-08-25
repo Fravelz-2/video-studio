@@ -5,6 +5,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QtGlobal>
 
 namespace vs {
@@ -128,6 +129,78 @@ inline QString clipMaskVf(const ClipMask &mask) {
   return QStringLiteral(
              "geq=lum='lum(X\\,Y)*(%1)':cb='128+(cb(X\\,Y)-128)*(%1)':cr='128+(cr(X\\,Y)-128)*(%1)'")
       .arg(alpha);
+}
+
+/// Linear envelope matching export `clip_audio_af` (afade tri + volume).
+/// `tInClip` is seconds from the clip's timeline start.
+inline double clipAudioGain(double tInClip, double duration, double volume, double fadeIn,
+                            double fadeOut) {
+  const double vol = qBound(0.0, volume, 1.5);
+  const double dur = qMax(0.05, duration);
+  if (tInClip < -1e-9 || tInClip > dur + 1e-9)
+    return 0.0;
+  const double fin = fadeIn > 1e-3 ? qMin(fadeIn, dur * 0.49) : 0.0;
+  const double fout = fadeOut > 1e-3 ? qMin(fadeOut, dur * 0.49) : 0.0;
+  double env = 1.0;
+  if (fin > 1e-6 && tInClip < fin)
+    env *= tInClip / fin;
+  if (fout > 1e-6 && tInClip > dur - fout)
+    env *= (dur - tInClip) / fout;
+  return vol * env;
+}
+
+struct ExtraAudioCue {
+  QString path;
+  double sourceTime = 0;
+  double delay = 0; // extra source − video source (mpv audio-delay)
+  double gain = 1;
+};
+
+/// Extra audio overlapping `timelineT`, skipping muted tracks and the video file itself.
+inline QVector<ExtraAudioCue> extraAudioCuesAt(double timelineT, double videoSourceTime,
+                                               const QVector<TimelineClip> &clips,
+                                               const QVector<TimelineTrack> &tracks,
+                                               const QString &videoPath) {
+  QVector<ExtraAudioCue> out;
+  auto mutedOrNotAudio = [&](int trackId) {
+    for (const TimelineTrack &tr : tracks) {
+      if (tr.id == trackId)
+        return tr.muted || tr.type != QLatin1String("audio");
+    }
+    return true;
+  };
+  for (const TimelineClip &c : clips) {
+    if (mutedOrNotAudio(c.track))
+      continue;
+    if (c.path.isEmpty() || (!videoPath.isEmpty() && c.path == videoPath))
+      continue;
+    if (timelineT + 1e-3 < c.start || timelineT > c.start + c.duration + 1e-3)
+      continue;
+    const double speed = c.speed > 0.01 ? c.speed : 1.0;
+    ExtraAudioCue cue;
+    cue.path = c.path;
+    cue.sourceTime = c.sourceIn + (timelineT - c.start) * speed;
+    cue.delay = cue.sourceTime - videoSourceTime;
+    cue.gain = clipAudioGain(timelineT - c.start, c.duration, c.volume, c.fadeIn, c.fadeOut);
+    out.push_back(cue);
+  }
+  return out;
+}
+
+/// lavfi-complex identity: path + rounded gains. Source time is applied on seek, not every tick.
+inline QString extraAudioMixSig(const QString &path, double extraGain, double primaryGain) {
+  return QStringLiteral("%1|%2|%3")
+      .arg(path)
+      .arg(extraGain, 0, 'f', 2)
+      .arg(primaryGain, 0, 'f', 2);
+}
+
+/// True on first sample, scrub, or seek — not a normal play/poll delta.
+inline bool extraAudioSourceJumped(double lastSourceTime, double sourceTime) {
+  if (lastSourceTime < 0)
+    return true;
+  const double delta = sourceTime - lastSourceTime;
+  return delta < -0.08 || delta > 0.45;
 }
 
 } // namespace vs

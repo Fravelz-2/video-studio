@@ -191,6 +191,7 @@ QString encode(const ProjectDocument &doc) {
   if (!doc.aspect.isEmpty() && doc.aspect != QLatin1String("16:9"))
     composition.insert(QStringLiteral("aspect"), doc.aspect);
   QJsonObject root;
+  root.insert(QStringLiteral("schemaVersion"), 1);
   root.insert(QStringLiteral("clips"), clips);
   root.insert(QStringLiteral("tracks"), trackArr);
   root.insert(QStringLiteral("markers"), markerArr);
@@ -218,6 +219,8 @@ ProjectDocument decode(const QString &json) {
   if (isEmpty(json))
     return doc;
   const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+  const int schemaVersion = root.value(QStringLiteral("schemaVersion")).toInt(1);
+  Q_UNUSED(schemaVersion);
   for (const QJsonValue &v : root.value(QStringLiteral("tracks")).toArray()) {
     const QJsonObject o = v.toObject();
     TimelineTrack tr;

@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use studio_domain::PresetId;
 use studio_engine::Engine;
+use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -128,6 +129,22 @@ fn map_engine(e: studio_engine::EngineError) -> Response {
     err(StatusCode::BAD_REQUEST, &msg)
 }
 
+#[allow(clippy::result_large_err)]
+fn join_engine<T>(
+    res: Result<Result<T, studio_engine::EngineError>, tokio::task::JoinError>,
+) -> Result<T, Response> {
+    match res {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(map_engine(e)),
+        Err(e) => Err(err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())),
+    }
+}
+
+async fn json_string(s: String, fallback: Value) -> Response {
+    let v: Value = serde_json::from_str(&s).unwrap_or(fallback);
+    Json(v).into_response()
+}
+
 async fn health(State(st): State<AppState>) -> impl IntoResponse {
     Json(json!({
         "ok": true,
@@ -137,19 +154,19 @@ async fn health(State(st): State<AppState>) -> impl IntoResponse {
     }))
 }
 
-async fn doctor(State(st): State<AppState>) -> impl IntoResponse {
-    let raw = st.engine.doctor_json();
-    let v: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
-    Json(v)
+async fn doctor(State(st): State<AppState>) -> Response {
+    let engine = st.engine.clone();
+    match tokio::task::spawn_blocking(move || engine.doctor_json()).await {
+        Ok(raw) => json_string(raw, json!({})).await,
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
 }
 
 async fn list_projects(State(st): State<AppState>) -> Response {
-    match st.engine.list_projects_json() {
-        Ok(s) => {
-            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
-            Json(v).into_response()
-        }
-        Err(e) => map_engine(e),
+    let engine = st.engine.clone();
+    match join_engine(tokio::task::spawn_blocking(move || engine.list_projects_json()).await) {
+        Ok(s) => json_string(s, json!([])).await,
+        Err(r) => r,
     }
 }
 
@@ -173,27 +190,34 @@ async fn create_project(
     }
 }
 
-// El Err es una Response de axum ya lista para devolver; boxearla sólo movería
-// la asignación sin cambiar nada para quien la consume.
 #[allow(clippy::result_large_err)]
-fn require_project(st: &AppState, id: &str) -> Result<(), Response> {
-    match st.engine.has_project(id) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(err(StatusCode::NOT_FOUND, "project not found")),
-        Err(e) => Err(map_engine(e)),
-    }
+async fn require_project(st: &AppState, id: String) -> Result<(), Response> {
+    let engine = st.engine.clone();
+    join_engine(
+        tokio::task::spawn_blocking(move || {
+            if engine.has_project(&id)? {
+                Ok(())
+            } else {
+                Err(studio_engine::EngineError::Msg("project not found".into()))
+            }
+        })
+        .await,
+    )
 }
 
 async fn list_assets(State(st): State<AppState>, Path(id): Path<String>) -> Response {
-    if let Err(r) = require_project(&st, &id) {
-        return r;
-    }
-    match st.engine.list_assets_json(&id) {
-        Ok(s) => {
-            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
-            Json(v).into_response()
-        }
-        Err(e) => map_engine(e),
+    let engine = st.engine.clone();
+    match join_engine(
+        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
+            Ok(true) => engine.list_assets_json(&id).map(Some),
+            Ok(false) => Ok(None),
+            Err(e) => Err(e),
+        })
+        .await,
+    ) {
+        Ok(Some(s)) => json_string(s, json!([])).await,
+        Ok(None) => err(StatusCode::NOT_FOUND, "project not found"),
+        Err(r) => r,
     }
 }
 
@@ -208,7 +232,7 @@ async fn import_asset(
     Path(id): Path<String>,
     req: Request,
 ) -> Response {
-    if let Err(r) = require_project(&st, &id) {
+    if let Err(r) = require_project(&st, id.clone()).await {
         return r;
     }
     let ct = req
@@ -257,10 +281,14 @@ async fn import_asset(
 
 async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart) -> Response {
     let mut filename = format!("upload-{}", Uuid::new_v4());
-    let mut bytes: Option<Vec<u8>> = None;
-    while let Ok(Some(field)) = mp.next_field().await {
+    let tmp_dir = engine.data_root().join("tmp");
+    if let Err(e) = tokio::fs::create_dir_all(&tmp_dir).await {
+        return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+    }
+    let mut tmp: Option<std::path::PathBuf> = None;
+    while let Ok(Some(mut field)) = mp.next_field().await {
         let name = field.name().unwrap_or("").to_string();
-        if name == "file" || name == "upload" || name.is_empty() || bytes.is_none() {
+        if name == "file" || name == "upload" || name.is_empty() || tmp.is_none() {
             if let Some(fname) = field.file_name().map(|s| s.to_string()) {
                 if !fname.is_empty() {
                     filename = std::path::Path::new(&fname)
@@ -270,26 +298,46 @@ async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart
                         .to_string();
                 }
             }
-            match field.bytes().await {
-                Ok(b) => bytes = Some(b.to_vec()),
-                Err(e) => return err(StatusCode::BAD_REQUEST, &e.to_string()),
+            let path = tmp_dir.join(format!("{}-{}", Uuid::new_v4(), filename));
+            if let Some(old) = tmp.take() {
+                let _ = tokio::fs::remove_file(&old).await;
             }
+            let mut file = match tokio::fs::File::create(&path).await {
+                Ok(f) => f,
+                Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+            };
+            loop {
+                match field.chunk().await {
+                    Ok(Some(data)) => {
+                        if let Err(e) = file.write_all(&data).await {
+                            let _ = tokio::fs::remove_file(&path).await;
+                            return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&path).await;
+                        return err(StatusCode::BAD_REQUEST, &e.to_string());
+                    }
+                }
+            }
+            if let Err(e) = file.flush().await {
+                let _ = tokio::fs::remove_file(&path).await;
+                return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
+            }
+            tmp = Some(path);
         }
     }
-    let Some(data) = bytes else {
+    let Some(tmp) = tmp else {
         return err(StatusCode::BAD_REQUEST, "falta campo file");
     };
-    let tmp_dir = engine.data_root().join("tmp");
-    let _ = std::fs::create_dir_all(&tmp_dir);
-    let tmp = tmp_dir.join(format!("{}-{}", Uuid::new_v4(), filename));
-    if let Err(e) = std::fs::write(&tmp, &data) {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
-    }
-    match tokio::task::spawn_blocking(move || {
+    let tmp_cleanup = tmp.clone();
+    let result = tokio::task::spawn_blocking(move || {
         engine.import_master_ex(&project_id, &tmp, true, false)
     })
-    .await
-    {
+    .await;
+    let _ = tokio::fs::remove_file(&tmp_cleanup).await;
+    match result {
         Ok(Ok((asset, mode))) => {
             studio_engine::enqueue_proxy(asset.id.clone());
             (
@@ -310,15 +358,18 @@ async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart
 }
 
 async fn list_jobs(State(st): State<AppState>, Path(id): Path<String>) -> Response {
-    if let Err(r) = require_project(&st, &id) {
-        return r;
-    }
-    match st.engine.list_jobs_json(&id) {
-        Ok(s) => {
-            let v: Value = serde_json::from_str(&s).unwrap_or(json!([]));
-            Json(v).into_response()
-        }
-        Err(e) => map_engine(e),
+    let engine = st.engine.clone();
+    match join_engine(
+        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
+            Ok(true) => engine.list_jobs_json(&id).map(Some),
+            Ok(false) => Ok(None),
+            Err(e) => Err(e),
+        })
+        .await,
+    ) {
+        Ok(Some(s)) => json_string(s, json!([])).await,
+        Ok(None) => err(StatusCode::NOT_FOUND, "project not found"),
+        Err(r) => r,
     }
 }
 
@@ -335,7 +386,7 @@ async fn enqueue_job(
     Path(id): Path<String>,
     Json(body): Json<EnqueueBody>,
 ) -> Response {
-    if let Err(r) = require_project(&st, &id) {
+    if let Err(r) = require_project(&st, id.clone()).await {
         return r;
     }
     let Some(preset) = PresetId::parse(&body.preset) else {
@@ -361,9 +412,10 @@ async fn enqueue_job(
 }
 
 async fn job_detail(State(st): State<AppState>, Path(id): Path<String>) -> Response {
-    match st.engine.job_detail_json(&id) {
+    let engine = st.engine.clone();
+    match join_engine(tokio::task::spawn_blocking(move || engine.job_detail_json(&id)).await) {
         Ok(v) => Json(v).into_response(),
-        Err(e) => map_engine(e),
+        Err(r) => r,
     }
 }
 
@@ -440,25 +492,34 @@ async fn job_review(
 }
 
 async fn project_captions(State(st): State<AppState>, Path(id): Path<String>) -> Response {
-    if let Err(r) = require_project(&st, &id) {
-        return r;
-    }
-    match st.engine.latest_captions(&id) {
-        Ok(srt) => Json(json!({ "srt": srt })).into_response(),
-        Err(e) => map_engine(e),
+    let engine = st.engine.clone();
+    match join_engine(
+        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
+            Ok(true) => engine.latest_captions(&id).map(Some),
+            Ok(false) => Ok(None),
+            Err(e) => Err(e),
+        })
+        .await,
+    ) {
+        Ok(Some(srt)) => Json(json!({ "srt": srt })).into_response(),
+        Ok(None) => err(StatusCode::NOT_FOUND, "project not found"),
+        Err(r) => r,
     }
 }
 
 async fn get_timeline(State(st): State<AppState>, Path(id): Path<String>) -> Response {
-    if let Err(r) = require_project(&st, &id) {
-        return r;
-    }
-    match st.engine.load_project(&id) {
-        Ok(s) => {
-            let v: Value = serde_json::from_str(&s).unwrap_or(json!({}));
-            Json(v).into_response()
-        }
-        Err(e) => map_engine(e),
+    let engine = st.engine.clone();
+    match join_engine(
+        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
+            Ok(true) => engine.load_project(&id).map(Some),
+            Ok(false) => Ok(None),
+            Err(e) => Err(e),
+        })
+        .await,
+    ) {
+        Ok(Some(s)) => json_string(s, json!({})).await,
+        Ok(None) => err(StatusCode::NOT_FOUND, "project not found"),
+        Err(r) => r,
     }
 }
 
@@ -467,13 +528,19 @@ async fn put_timeline(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Err(r) = require_project(&st, &id) {
-        return r;
-    }
+    let engine = st.engine.clone();
     let raw = body.to_string();
-    match st.engine.save_project(&id, &raw) {
+    match join_engine(
+        tokio::task::spawn_blocking(move || {
+            if !engine.has_project(&id)? {
+                return Err(studio_engine::EngineError::Msg("project not found".into()));
+            }
+            engine.save_project(&id, &raw)
+        })
+        .await,
+    ) {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(e) => map_engine(e),
+        Err(r) => r,
     }
 }
 
@@ -489,7 +556,7 @@ async fn start_export(
     Path(id): Path<String>,
     Json(body): Json<ExportBody>,
 ) -> Response {
-    if let Err(r) = require_project(&st, &id) {
+    if let Err(r) = require_project(&st, id.clone()).await {
         return r;
     }
     if st.export_busy.swap(true, Ordering::SeqCst) {
@@ -498,13 +565,18 @@ async fn start_export(
     }
     let timeline = match body.timeline {
         Some(v) => v.to_string(),
-        None => match st.engine.load_project(&id) {
-            Ok(s) => s,
-            Err(e) => {
-                st.export_busy.store(false, Ordering::SeqCst);
-                return map_engine(e);
+        None => {
+            let engine = st.engine.clone();
+            let pid = id.clone();
+            match join_engine(tokio::task::spawn_blocking(move || engine.load_project(&pid)).await)
+            {
+                Ok(s) => s,
+                Err(r) => {
+                    st.export_busy.store(false, Ordering::SeqCst);
+                    return r;
+                }
             }
-        },
+        }
     };
     let height = body.height.unwrap_or(1080);
     let captions = body.captions_srt.unwrap_or_default();
@@ -866,6 +938,79 @@ mod tests {
                     "id": "c1",
                     "masterPath": outside.to_string_lossy(),
                     "timelineStart": 0.0,
+                    "sourceIn": 0.0,
+                    "duration": 1.0,
+                    "track": 0
+                }]
+            }
+        });
+        let res = call(
+            app.clone(),
+            Request::builder()
+                .method("POST")
+                .uri(format!("/v1/projects/{}/export", p.id))
+                .header(hk.clone(), hv.clone())
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(res.status(), StatusCode::ACCEPTED);
+        let export_id = body_json(res).await["id"].as_str().unwrap().to_string();
+        let mut status = String::new();
+        let mut error = String::new();
+        for _ in 0..50 {
+            let res = call(
+                app.clone(),
+                Request::builder()
+                    .uri(format!("/v1/exports/{export_id}"))
+                    .header(hk.clone(), hv.clone())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(res.status(), StatusCode::OK);
+            let v = body_json(res).await;
+            status = v["status"].as_str().unwrap_or("").to_string();
+            error = v["error"].as_str().unwrap_or("").to_string();
+            if status != "running" && status != "queued" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert_eq!(status, "error");
+        assert!(
+            error.contains("data_root") || error.contains("fuera"),
+            "{error}"
+        );
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn export_rejects_outside_background_path() {
+        let (eng, dir) = temp_engine();
+        let p = eng.create_project("bgesc").unwrap();
+        let outside = dir
+            .parent()
+            .unwrap()
+            .join(format!("studio-http-bg-escape-{}.bin", std::process::id()));
+        std::fs::write(&outside, b"x").unwrap();
+        let app = router(AppState::new(eng, "t"));
+        let (hk, hv) = authed("t");
+        let body = serde_json::json!({
+            "timeline": {
+                "composition": {
+                    "background": {
+                        "type": "image",
+                        "path": outside.to_string_lossy(),
+                        "color": "#000000"
+                    }
+                },
+                "clips": [{
+                    "id": "c1",
+                    "path": "/missing.mp4",
+                    "timelineStart": 2.0,
                     "sourceIn": 0.0,
                     "duration": 1.0,
                     "track": 0

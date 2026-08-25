@@ -4,42 +4,59 @@
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPalette>
-#include <QRubberBand>
 #include <QShowEvent>
 
 StudioSplitter::StudioSplitter(Qt::Orientation orientation, QWidget *parent)
     : QSplitter(orientation, parent) {
   setHandleWidth(vs::theme::regionGap);
   setChildrenCollapsible(false);
-  setOpaqueResize(false);
+  setOpaqueResize(true);
 }
 
 QSplitterHandle *StudioSplitter::createHandle() {
   return new StudioSplitterHandle(orientation(), this);
 }
 
-/// Qt's own rubber band: a plain child QWidget would be adopted as a third pane
-/// by QSplitter::childEvent and relayout the very panes the drag must not touch.
-void StudioSplitter::showDragGhost(int pos) {
-  setRubberBand(pos);
-  m_ghostPos = pos;
-  if (QRubberBand *band = findChild<QRubberBand *>(QStringLiteral("qt_rubberband"))) {
-    QPalette pal = band->palette();
-    pal.setColor(QPalette::Highlight, vs::theme::accent());
-    band->setPalette(pal);
+int StudioSplitter::pick(const QPoint &p) const {
+  return orientation() == Qt::Horizontal ? p.x() : p.y();
+}
+
+void StudioSplitter::beginLiveDrag(StudioSplitterHandle *handle, int grabOffset) {
+  m_liveHandle = handle;
+  m_grabOffset = grabOffset;
+  m_dragging = true;
+}
+
+void StudioSplitter::liveDragTo(const QPoint &splitterLocal) {
+  if (!m_dragging || !m_liveHandle)
+    return;
+  m_liveHandle->applyLivePos(pick(splitterLocal) - m_grabOffset);
+}
+
+void StudioSplitter::endLiveDrag(const QPoint &splitterLocal) {
+  liveDragTo(splitterLocal);
+  m_dragging = false;
+  m_liveHandle = nullptr;
+  if (mouseGrabber() == this)
+    releaseMouse();
+}
+
+void StudioSplitter::mouseMoveEvent(QMouseEvent *event) {
+  if (m_dragging) {
+    liveDragTo(event->position().toPoint());
+    event->accept();
+    return;
   }
+  QSplitter::mouseMoveEvent(event);
 }
 
-void StudioSplitter::hideDragGhost() {
-  if (QRubberBand *band = findChild<QRubberBand *>(QStringLiteral("qt_rubberband")))
-    band->hide();
-  setRubberBand(-1);
-  m_ghostPos = -1;
-}
-
-bool StudioSplitter::dragGhostVisible() const {
-  const QRubberBand *band = findChild<const QRubberBand *>(QStringLiteral("qt_rubberband"));
-  return band && band->isVisible();
+void StudioSplitter::mouseReleaseEvent(QMouseEvent *event) {
+  if (event->button() == Qt::LeftButton && m_dragging) {
+    endLiveDrag(event->position().toPoint());
+    event->accept();
+    return;
+  }
+  QSplitter::mouseReleaseEvent(event);
 }
 
 StudioSplitterHandle::StudioSplitterHandle(Qt::Orientation orientation, StudioSplitter *parent)
@@ -74,19 +91,15 @@ int StudioSplitterHandle::pick(const QPoint &p) const {
   return orientation() == Qt::Horizontal ? p.x() : p.y();
 }
 
-/// Absolute position of the sash if the pointer were released here. The handle
-/// does not move during the drag, so its local coordinates stay meaningful.
-int StudioSplitterHandle::targetFor(const QPoint &local) {
-  return closestLegalPosition(pick(mapToParent(local)) - m_grabOffset);
+void StudioSplitterHandle::applyLivePos(int pos) {
+  moveSplitter(closestLegalPosition(pos));
 }
 
 void StudioSplitterHandle::mousePressEvent(QMouseEvent *event) {
-  if (event->button() == Qt::LeftButton) {
+  if (event->button() == Qt::LeftButton && m_owner) {
     m_dragging = true;
-    m_grabOffset = pick(event->position().toPoint());
-    m_target = pick(pos());
-    if (m_owner)
-      m_owner->showDragGhost(m_target);
+    m_owner->beginLiveDrag(this, pick(event->position().toPoint()));
+    m_owner->grabMouse();
     event->accept();
     return;
   }
@@ -100,19 +113,16 @@ void StudioSplitterHandle::mouseMoveEvent(QMouseEvent *event) {
   }
   // Wayland often reports empty buttons() mid-drag; keep going while m_dragging.
   // Do not call QSplitterHandle::mouseMoveEvent — it uses globalPosition().
-  m_target = targetFor(event->position().toPoint());
   if (m_owner)
-    m_owner->showDragGhost(m_target);
+    m_owner->liveDragTo(mapToParent(event->position().toPoint()));
   event->accept();
 }
 
 void StudioSplitterHandle::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && m_dragging) {
     m_dragging = false;
-    m_target = targetFor(event->position().toPoint());
     if (m_owner)
-      m_owner->hideDragGhost();
-    moveSplitter(m_target);
+      m_owner->endLiveDrag(mapToParent(event->position().toPoint()));
     event->accept();
     return;
   }

@@ -1,4 +1,6 @@
 #include "ui/TimelineLane.h"
+#include "ui/EditHistory.h"
+#include "ui/LruOrder.h"
 
 #include <cstdio>
 #include <cmath>
@@ -164,6 +166,43 @@ int main() {
       next = c.start;
   }
   expectNear(next, 1.0, "Play en hueco salta al clip en pista extra");
+
+  QVector<TimelineInterval> liftSrc{
+      {QStringLiteral("keep-early"), 0, 0.0, 2.0},
+      {QStringLiteral("gone"), 0, 2.0, 3.0},
+      {QStringLiteral("keep-late"), 0, 5.0, 2.0},
+  };
+  const auto lifted = liftRemoveIds(liftSrc, {QStringLiteral("gone")});
+  expectInt(lifted.size(), 2, "lift drops the selected id");
+  expectNear(lifted[1].start, 5.0, "lift leaves later clip where it was");
+  expectTrue(lifted[0].id == QLatin1String("keep-early"), "lift keeps earlier clip");
+
+  vs::EditHistory<int> hist;
+  expectTrue(!hist.canUndo() && !hist.canRedo(), "empty history");
+  int cur = 1;
+  hist.push(cur);
+  cur = 2;
+  expectTrue(hist.undo(cur), "undo to 1");
+  expectInt(cur, 1, "undo restores");
+  expectTrue(hist.canRedo(), "redo available");
+  expectTrue(hist.redo(cur), "redo to 2");
+  expectInt(cur, 2, "redo restores");
+  hist.push(cur);
+  cur = 3;
+  hist.push(cur);
+  cur = 4;
+  hist.undo(cur);
+  hist.push(cur);
+  cur = 5;
+  expectTrue(!hist.canRedo(), "push after undo clears redo");
+
+  QQueue<QString> lru;
+  vs::lruRecordKey(lru, QStringLiteral("a"));
+  vs::lruRecordKey(lru, QStringLiteral("b"));
+  vs::lruRecordKey(lru, QStringLiteral("a"));
+  expectInt(lru.size(), 2, "lru re-touch does not duplicate");
+  expectTrue(lru.head() == QLatin1String("b"), "oldest key stays head");
+  expectTrue(lru.back() == QLatin1String("a"), "re-touched key is newest");
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

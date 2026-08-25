@@ -467,7 +467,11 @@ void TimelineWidget::splitAtPlayhead() {
   applyRazor(m_playhead, track);
 }
 
-void TimelineWidget::rippleDeleteSelected() {
+void TimelineWidget::rippleDeleteSelected() { removeSelectedClips(true); }
+
+void TimelineWidget::liftDeleteSelected() { removeSelectedClips(false); }
+
+void TimelineWidget::removeSelectedClips(bool ripple) {
   QSet<QString> ids = m_selectedIds;
   if (!m_selectedId.isEmpty())
     ids.insert(m_selectedId);
@@ -491,20 +495,23 @@ void TimelineWidget::rippleDeleteSelected() {
   if (next.size() == m_clips.size())
     return;
   pushUndo();
-  for (TimelineClip &c : next) {
-    double shift = 0;
-    for (const auto &rd : removedByTrack.value(c.track)) {
-      if (rd.first < c.start - 0.001)
-        shift += rd.second;
+  if (ripple) {
+    for (TimelineClip &c : next) {
+      double shift = 0;
+      for (const auto &rd : removedByTrack.value(c.track)) {
+        if (rd.first < c.start - 0.001)
+          shift += rd.second;
+      }
+      if (shift > 0.0)
+        c.start = qMax(0.0, c.start - shift);
     }
-    if (shift > 0.0)
-      c.start = qMax(0.0, c.start - shift);
   }
   m_clips = next;
   m_selectedIds.clear();
   m_selectedId.clear();
   emitSelectionChanged();
   emit clipsChanged();
+  update();
 }
 
 void TimelineWidget::linkSelected() {

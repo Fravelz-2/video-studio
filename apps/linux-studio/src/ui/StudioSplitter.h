@@ -1,33 +1,40 @@
 #pragma once
 
+#include <QPoint>
 #include <QSplitter>
 #include <QSplitterHandle>
 
 class QMouseEvent;
+class StudioSplitterHandle;
 
-/// Opaque sash for Wayland hit-testing, resized on release instead of live.
-/// Resizing live moved the sash under the pointer, and Wayland then reported
-/// stale or jumping coordinates that snapped the panes 0%↔100%. During a drag
-/// the sash stays put and only a ghost line follows the pointer.
+/// Opaque sash for Wayland hit-testing. Live-resizes from splitter-local
+/// coordinates (never QCursor::pos / globalPosition). The splitter grabs the
+/// mouse so the handle can move without corrupting the event coordinate frame.
 class StudioSplitter : public QSplitter {
 public:
   explicit StudioSplitter(Qt::Orientation orientation, QWidget *parent = nullptr);
 
-  void showDragGhost(int pos);
-  void hideDragGhost();
-  bool dragGhostVisible() const;
-  int dragGhostPos() const { return m_ghostPos; }
+  void beginLiveDrag(StudioSplitterHandle *handle, int grabOffset);
+  void liveDragTo(const QPoint &splitterLocal);
+  void endLiveDrag(const QPoint &splitterLocal);
 
 protected:
   QSplitterHandle *createHandle() override;
+  void mouseMoveEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
-  int m_ghostPos = -1;
+  int pick(const QPoint &p) const;
+
+  StudioSplitterHandle *m_liveHandle = nullptr;
+  bool m_dragging = false;
+  int m_grabOffset = 0;
 };
 
 class StudioSplitterHandle : public QSplitterHandle {
 public:
   StudioSplitterHandle(Qt::Orientation orientation, StudioSplitter *parent);
+  void applyLivePos(int pos);
 
 protected:
   void showEvent(QShowEvent *event) override;
@@ -39,10 +46,7 @@ protected:
 private:
   void applyOpaqueHitTarget();
   int pick(const QPoint &p) const;
-  int targetFor(const QPoint &local);
 
   StudioSplitter *m_owner = nullptr;
   bool m_dragging = false;
-  int m_grabOffset = 0;
-  int m_target = 0;
 };

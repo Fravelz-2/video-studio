@@ -51,6 +51,70 @@ int main() {
     expect(vs::clipMaskVf(off).isEmpty(), "mask off empty");
   }
 
+  expectNear(vs::clipAudioGain(1.0, 5.0, 1.0, 0.0, 0.0), 1.0, 1e-12, "unity mid clip");
+  expectNear(vs::clipAudioGain(1.0, 5.0, 0.5, 0.0, 0.0), 0.5, 1e-12, "volume scales");
+  expectNear(vs::clipAudioGain(0.0, 4.0, 1.0, 1.0, 0.0), 0.0, 1e-12, "fade in start silent");
+  expectNear(vs::clipAudioGain(0.5, 4.0, 1.0, 1.0, 0.0), 0.5, 1e-12, "fade in mid");
+  expectNear(vs::clipAudioGain(1.0, 4.0, 1.0, 1.0, 0.0), 1.0, 1e-12, "fade in done");
+  expectNear(vs::clipAudioGain(3.5, 4.0, 1.0, 0.0, 1.0), 0.5, 1e-12, "fade out mid");
+  expectNear(vs::clipAudioGain(4.0, 4.0, 1.0, 0.0, 1.0), 0.0, 1e-12, "fade out end");
+  expectNear(vs::clipAudioGain(-0.1, 4.0, 1.0, 0.0, 0.0), 0.0, 1e-12, "before clip silent");
+  expectNear(vs::clipAudioGain(4.1, 4.0, 1.0, 0.0, 0.0), 0.0, 1e-12, "after clip silent");
+
+  {
+    TimelineClip video;
+    video.id = QStringLiteral("v");
+    video.path = QStringLiteral("/tmp/v.mp4");
+    video.track = 0;
+    video.start = 0;
+    video.duration = 10;
+    video.volume = 1.0;
+    TimelineClip bed;
+    bed.id = QStringLiteral("a");
+    bed.path = QStringLiteral("/tmp/bed.wav");
+    bed.track = 2;
+    bed.start = 2;
+    bed.sourceIn = 1;
+    bed.duration = 4;
+    bed.volume = 0.5;
+    TimelineClip sameAsVideo;
+    sameAsVideo.id = QStringLiteral("linked-a");
+    sameAsVideo.path = QStringLiteral("/tmp/v.mp4");
+    sameAsVideo.track = 2;
+    sameAsVideo.start = 0;
+    sameAsVideo.duration = 10;
+    QVector<TimelineTrack> tracks{{0, QStringLiteral("video"), false, false},
+                                  {2, QStringLiteral("audio"), false, false}};
+    const auto none = vs::extraAudioCuesAt(1.0, 1.0, {video, sameAsVideo}, tracks,
+                                           QStringLiteral("/tmp/v.mp4"));
+    expect(none.isEmpty(), "skip extra whose path is the video master");
+    const auto cues = vs::extraAudioCuesAt(3.0, 3.0, {video, bed}, tracks,
+                                           QStringLiteral("/tmp/v.mp4"));
+    expect(cues.size() == 1, "one bed overlapping");
+    if (!cues.isEmpty()) {
+      expect(cues[0].path == QLatin1String("/tmp/bed.wav"), "bed path");
+      expectNear(cues[0].sourceTime, 2.0, 1e-12, "sourceIn + (t-start)");
+      expectNear(cues[0].delay, -1.0, 1e-12, "delay = sourceTime - videoSourceTime");
+      expectNear(cues[0].gain, 0.5, 1e-12, "clip volume");
+    }
+    tracks[1].muted = true;
+    expect(vs::extraAudioCuesAt(3.0, 3.0, {video, bed}, tracks, QStringLiteral("/tmp/v.mp4"))
+               .isEmpty(),
+           "muted audio track omitted");
+  }
+
+  expect(vs::extraAudioMixSig(QStringLiteral("/tmp/bed.wav"), 0.5, 1.0) ==
+             vs::extraAudioMixSig(QStringLiteral("/tmp/bed.wav"), 0.504, 1.001),
+         "mix sig rounds gains (not source time)");
+  expect(vs::extraAudioMixSig(QStringLiteral("/a"), 1.0, 1.0) !=
+             vs::extraAudioMixSig(QStringLiteral("/b"), 1.0, 1.0),
+         "mix sig includes path");
+  expect(!vs::extraAudioSourceJumped(1.00, 1.03), "play tick is not a seek");
+  expect(!vs::extraAudioSourceJumped(1.00, 1.40), "slow poll still play");
+  expect(vs::extraAudioSourceJumped(1.00, 2.00), "forward seek jumps");
+  expect(vs::extraAudioSourceJumped(5.00, 1.00), "backward seek jumps");
+  expect(vs::extraAudioSourceJumped(-1.0, 0.0), "first sample is a jump");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

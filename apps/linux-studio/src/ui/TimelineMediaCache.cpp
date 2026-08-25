@@ -1,4 +1,5 @@
 #include "TimelineMediaCache.h"
+#include "LruOrder.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -33,6 +34,7 @@ constexpr int kTileHeight = 58;
 constexpr int kWaveSampleRate = 200;
 constexpr int kMaxBuckets = 60000;
 constexpr int kMaxFilmCacheKeys = 32;
+constexpr int kMaxWaveCacheKeys = 32;
 constexpr qint64 kFailedRetryCooldownMs = 4000;
 
 QString numberKey(double value) {
@@ -427,6 +429,7 @@ void TimelineMediaCache::invalidatePath(const QString &path) {
     m_lastFilmTileCount.remove(key);
 
   m_waveMem.remove(waveKey);
+  m_waveInsertionOrder.removeAll(waveKey);
   m_failedWaves.remove(waveKey);
   m_failedWaveAtMs.remove(waveKey);
   m_pendingWaves.remove(waveKey);
@@ -494,10 +497,21 @@ void TimelineMediaCache::insertFilmstripCache(const QString &key, QVector<QPixma
   if (pixmaps.isEmpty())
     return;
   m_filmMem.insert(key, std::move(pixmaps));
-  m_filmInsertionOrder.enqueue(key);
+  vs::lruRecordKey(m_filmInsertionOrder, key);
   while (m_filmMem.size() > kMaxFilmCacheKeys && !m_filmInsertionOrder.isEmpty()) {
     const QString oldest = m_filmInsertionOrder.dequeue();
     m_filmMem.remove(oldest);
+  }
+}
+
+void TimelineMediaCache::insertWaveformCache(const QString &key, QVector<qint8> &&peaks) {
+  if (peaks.isEmpty())
+    return;
+  m_waveMem.insert(key, std::move(peaks));
+  vs::lruRecordKey(m_waveInsertionOrder, key);
+  while (m_waveMem.size() > kMaxWaveCacheKeys && !m_waveInsertionOrder.isEmpty()) {
+    const QString oldest = m_waveInsertionOrder.dequeue();
+    m_waveMem.remove(oldest);
   }
 }
 
@@ -566,7 +580,7 @@ bool TimelineMediaCache::tryLoadWaveformFromDisk(const QString &path) {
   QVector<qint8> peaks = loadPeaks(fp);
   if (peaks.isEmpty())
     return false;
-  m_waveMem.insert(key, std::move(peaks));
+  insertWaveformCache(key, std::move(peaks));
   return true;
 }
 
@@ -649,7 +663,7 @@ void TimelineMediaCache::pump() {
                 if (!self)
                   return;
                 if (!peaks.isEmpty())
-                  self->m_waveMem.insert(key, std::move(peaks));
+                  self->insertWaveformCache(key, std::move(peaks));
                 else {
                   self->m_failedWaves.insert(key);
                   self->m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());

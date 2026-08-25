@@ -708,7 +708,10 @@ void TimelineWidget::selectClipAt(const QPoint &pos) {
 
 void TimelineWidget::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
-    rippleDeleteSelected();
+    if (event->modifiers() & Qt::ShiftModifier)
+      liftDeleteSelected();
+    else
+      rippleDeleteSelected();
     event->accept();
     return;
   }
@@ -1367,6 +1370,10 @@ void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const Timeline
   del->setToolTip(QStringLiteral("Elimina el clip y acerca los siguientes en el tiempo"));
   del->setShortcut(QKeySequence::Delete);
   del->setEnabled(!locked);
+  auto *lift = menu.addAction(QStringLiteral("Quitar clip (dejar hueco · Mayús+Supr)"));
+  lift->setToolTip(QStringLiteral("Elimina el clip y deja el hueco (fondo)"));
+  lift->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_Delete));
+  lift->setEnabled(!locked);
   auto *unlink = menu.addAction(QStringLiteral("Desvincular audio"));
   unlink->setEnabled(!locked && !clip->linkedId.isEmpty());
   auto *link = menu.addAction(QStringLiteral("Vincular A/V"));
@@ -1382,6 +1389,8 @@ void TimelineWidget::showClipContextMenu(const QPoint &globalPos, const Timeline
     duplicateSelected();
   else if (chosen == del)
     rippleDeleteSelected();
+  else if (chosen == lift)
+    liftDeleteSelected();
   else if (chosen == unlink)
     unlinkSelected();
   else if (chosen == link)

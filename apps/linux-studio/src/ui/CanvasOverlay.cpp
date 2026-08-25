@@ -58,16 +58,18 @@ void CanvasOverlay::setTransitionHint(const QString &id) {
   update();
 }
 
-void CanvasOverlay::beginEdit() {
-  m_undo.push_back(m_elements);
-  if (m_undo.size() > 32)
-    m_undo.removeFirst();
-}
+void CanvasOverlay::beginEdit() { m_history.push(m_elements); }
 
 void CanvasOverlay::undo() {
-  if (m_undo.isEmpty())
+  if (!m_history.undo(m_elements))
     return;
-  m_elements = m_undo.takeLast();
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
+void CanvasOverlay::redo() {
+  if (!m_history.redo(m_elements))
+    return;
   setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
   update();
 }

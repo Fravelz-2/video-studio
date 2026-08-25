@@ -33,10 +33,10 @@ This branch is Qt 6 C++ + Rust (`apps/linux-studio/`). Web/TypeScript convention
 | Layer | Tool | What |
 | --- | --- | --- |
 | engine / db / domain | `cargo test -p studio-engine` (and sibling crates) | unit + job fixtures |
+| daemon HTTP | `cargo test -p studio-daemon` | auth, loopback, path sandbox |
+| UI math / widgets | `ctest` (`preview_effects_test`, `timeline_lane_test`, …) | headers puros + algunos widgets offscreen |
 | presets (CI) | `scripts/ci-smoke.sh` | talking-head + long-clips smokes |
 | environment | `scripts/doctor.sh` | ffmpeg, whisper venv, disk |
-
-No Qt unit tests. Do not claim UI work done from `cargo test` alone.
 
 ## PR hygiene (when collaborating)
 

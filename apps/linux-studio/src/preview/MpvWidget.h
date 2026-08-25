@@ -23,8 +23,11 @@ public:
   /// Si false, FILE_LOADED no fuerza pausa (reproducción de secuencia entre clips).
   void setPauseOnLoad(bool pause) { m_pauseOnLoad = pause; }
   void setLoop(bool on);
-  void setVolume(double percent); // 0–100
+  void setVolume(double percent); // 0–150
   void setSpeed(double rate);
+  /// Mix one extra audio file. `atrim` is applied on path change or seek, not every tick.
+  void syncExtraAudio(const QString &path, double sourceTime, double extraGain,
+                      double primaryGain);
   void setSubtitleFile(const QString &path);
   void setVideoEq(double brightness, double contrast, double saturation);
   /// Full libmpv `vf` chain (empty clears). Prefer this when combining look + v360.
@@ -66,4 +69,7 @@ private:
   QString m_error;
   QString m_lastVf;
   bool m_lastVfValid = false;
+  QString m_extraSig;
+  QString m_extraAudioPath;
+  double m_lastExtraSourceTime = -1.0;
 };

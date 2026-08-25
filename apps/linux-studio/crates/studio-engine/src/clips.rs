@@ -64,33 +64,105 @@ pub fn highlight_windows(input: &Path, max_clips: usize) -> Result<Vec<(f64, f64
 }
 
 /// Solid / gradient / still / looped-video segment + silent audio for timeline gaps.
+/// Six-digit hex (no prefix) for lavfi `color=` / `gradients=` — never raw user strings.
+fn sanitize_bg_hex(s: &str) -> String {
+    let t = s.trim();
+    let lower = t.to_ascii_lowercase();
+    match lower.as_str() {
+        "white" => return "ffffff".into(),
+        "black" => return "000000".into(),
+        "red" => return "ff0000".into(),
+        "green" => return "00ff00".into(),
+        "blue" => return "0000ff".into(),
+        "yellow" => return "ffff00".into(),
+        "cyan" => return "00ffff".into(),
+        "magenta" => return "ff00ff".into(),
+        "gray" | "grey" => return "808080".into(),
+        "orange" => return "ffa500".into(),
+        _ => {}
+    }
+    let hex = if let Some(h) = lower.strip_prefix('#') {
+        h
+    } else if let Some(h) = lower.strip_prefix("0x") {
+        h
+    } else {
+        return "000000".into();
+    };
+    if (hex.len() == 6 || hex.len() == 8) && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        hex[..6].to_string()
+    } else {
+        "000000".into()
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct BackgroundExport {
+    pub bg_kind: String,
+    pub hex0: String,
+    pub hex1: String,
+    pub media_path: Option<PathBuf>,
+    pub fit: String,
+}
+
+/// Validate `composition.background` before FFmpeg: paths under `data_root`, hex allowlist.
+pub(crate) fn prepare_background_export(
+    bg: &serde_json::Value,
+    data_root: &Path,
+) -> Result<BackgroundExport, EngineError> {
+    let bg_kind = bg
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or("color")
+        .to_string();
+    let hex0 = sanitize_bg_hex(
+        bg.get("color")
+            .and_then(|c| c.as_str())
+            .unwrap_or("#000000"),
+    );
+    let hex1 = sanitize_bg_hex(
+        bg.get("color2")
+            .and_then(|c| c.as_str())
+            .unwrap_or("#1a1a2e"),
+    );
+    let fit = bg
+        .get("fit")
+        .and_then(|f| f.as_str())
+        .unwrap_or("cover")
+        .to_string();
+    let path = bg.get("path").and_then(|p| p.as_str()).unwrap_or("");
+    let media_path = if (bg_kind == "image" || bg_kind == "video") && !path.is_empty() {
+        Some(crate::fs_guard::validate_media_path(
+            data_root,
+            Path::new(path),
+        )?)
+    } else {
+        None
+    };
+    Ok(BackgroundExport {
+        bg_kind,
+        hex0,
+        hex1,
+        media_path,
+        fit,
+    })
+}
+
 pub fn export_background_segment(
     bg: &serde_json::Value,
     duration: f64,
     output: &Path,
     width: i32,
     height: i32,
+    data_root: &Path,
 ) -> Result<(), EngineError> {
     let dur = duration.max(0.05);
     let w = width.max(2);
     let h = height.max(2);
-    let bg_type = bg.get("type").and_then(|t| t.as_str()).unwrap_or("color");
-    let color = bg
-        .get("color")
-        .and_then(|c| c.as_str())
-        .unwrap_or("#000000");
-    let color2 = bg
-        .get("color2")
-        .and_then(|c| c.as_str())
-        .unwrap_or("#1a1a2e");
-    let fit = bg.get("fit").and_then(|f| f.as_str()).unwrap_or("cover");
-    let path = bg.get("path").and_then(|p| p.as_str()).unwrap_or("");
+    let prepared = prepare_background_export(bg, data_root)?;
+    let c0 = &prepared.hex0;
+    let c1 = &prepared.hex1;
 
-    let hex = |s: &str| s.trim().trim_start_matches('#').to_ascii_lowercase();
-    let c0 = hex(color);
-    let c1 = hex(color2);
-
-    let scale_pad = if fit == "contain" {
+    let scale_pad = if prepared.fit == "contain" {
         format!(
             "scale={w}:{h}:force_original_aspect_ratio=decrease,\
              pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:0x{c0},setsar=1,format=yuv420p"
@@ -105,18 +177,31 @@ pub fn export_background_segment(
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.arg("-y");
 
-    match bg_type {
+    match prepared.bg_kind.as_str() {
         "gradient" => {
             let lavfi = format!(
                 "gradients=s={w}x{h}:c0=0x{c0}:c1=0x{c1}:x0=0:y0=0:x1=0:y1={h}:d={dur:.3},format=yuv420p"
             );
             cmd.args(["-f", "lavfi", "-i", &lavfi]);
         }
-        "image" if !path.is_empty() && Path::new(path).exists() => {
-            cmd.args(["-loop", "1", "-i", path, "-vf", &scale_pad]);
+        "image" if prepared.media_path.is_some() => {
+            let path = prepared.media_path.as_ref().unwrap();
+            cmd.arg("-loop")
+                .arg("1")
+                .arg("-i")
+                .arg(path)
+                .arg("-vf")
+                .arg(&scale_pad);
         }
-        "video" if !path.is_empty() && Path::new(path).exists() => {
-            cmd.args(["-stream_loop", "-1", "-i", path, "-vf", &scale_pad, "-an"]);
+        "video" if prepared.media_path.is_some() => {
+            let path = prepared.media_path.as_ref().unwrap();
+            cmd.arg("-stream_loop")
+                .arg("-1")
+                .arg("-i")
+                .arg(path)
+                .arg("-vf")
+                .arg(&scale_pad)
+                .arg("-an");
         }
         _ => {
             let lavfi = format!("color=c=0x{c0}:s={w}x{h}:d={dur:.3},format=yuv420p");
@@ -161,7 +246,7 @@ pub fn export_black_segment(
     height: i32,
 ) -> Result<(), EngineError> {
     let bg = serde_json::json!({"type": "color", "color": "#000000"});
-    export_background_segment(&bg, duration, output, width, height)
+    export_background_segment(&bg, duration, output, width, height, &std::env::temp_dir())
 }
 
 pub fn export_clip(
@@ -361,10 +446,46 @@ pub fn clip_audio_af(volume: f64, fade_in: f64, fade_out: f64, out_dur: f64) -> 
 }
 
 /// Mix main timeline audio with extra audio/music clips positioned on the timeline.
-/// Extras: path, timeline_start, clip_start, duration, clip_volume (linear, × music_pct).
+pub struct ExtraAudioMix {
+    pub path: PathBuf,
+    pub timeline_start: f64,
+    pub clip_start: f64,
+    pub duration: f64,
+    pub volume: f64,
+    pub speed: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+fn extra_audio_branch(input_idx: usize, extra: &ExtraAudioMix, volume: f64) -> String {
+    let speed = if extra.speed.is_finite() && extra.speed > 0.01 {
+        extra.speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    let src_dur = (extra.duration * speed).max(0.05);
+    let delay_ms = (extra.timeline_start.max(0.0) * 1000.0) as i64;
+    let lbl = format!("[a{input_idx}]");
+    let mut parts = vec![
+        format!(
+            "[{input_idx}:a]atrim=start={:.3}:duration={src_dur:.3}",
+            extra.clip_start
+        ),
+        "asetpts=PTS-STARTPTS".to_string(),
+    ];
+    if (speed - 1.0).abs() > 0.01 {
+        parts.push(atempo_filter(speed));
+    }
+    parts.push(format!("adelay={delay_ms}|{delay_ms}"));
+    if let Some(af) = clip_audio_af(volume, extra.fade_in, extra.fade_out, extra.duration) {
+        parts.push(af);
+    }
+    format!("{}{lbl}", parts.join(","))
+}
+
 pub fn mix_timeline_audio(
     main_video: &Path,
-    extras: &[(PathBuf, f64, f64, f64, f64)],
+    extras: &[ExtraAudioMix],
     voice_pct: f64,
     music_pct: f64,
     output: &Path,
@@ -379,26 +500,18 @@ pub fn mix_timeline_audio(
 
     let mut cmd = crate::proc::command(ffmpeg());
     cmd.arg("-y").arg("-i").arg(main_video);
-    for (path, _, _, _, _) in extras {
-        cmd.arg("-i").arg(path);
+    for extra in extras {
+        cmd.arg("-i").arg(&extra.path);
     }
 
     let mut filter = format!("[0:a]volume={voice_vol:.3}[a0]");
     let mut labels = vec!["[a0]".to_string()];
-    for (i, (_, timeline_start, clip_start, dur, clip_vol)) in extras.iter().enumerate() {
-        let delay_ms = (timeline_start.max(0.0) * 1000.0) as i64;
-        let lbl = format!("[a{}]", i + 1);
-        let vol = (music_vol * clip_vol.clamp(0.0, 1.5)).clamp(0.0, 1.5);
-        filter.push_str(&format!(
-            ";[{idx}:a]atrim=start={clip_start:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,adelay={delay_ms}|{delay_ms},volume={vol:.3}{lbl}",
-            idx = i + 1,
-            clip_start = clip_start,
-            dur = dur,
-            delay_ms = delay_ms,
-            vol = vol,
-            lbl = lbl
-        ));
-        labels.push(lbl);
+    for (i, extra) in extras.iter().enumerate() {
+        let vol = (music_vol * extra.volume.clamp(0.0, 1.5)).clamp(0.0, 1.5);
+        let branch = extra_audio_branch(i + 1, extra, vol);
+        filter.push(';');
+        filter.push_str(&branch);
+        labels.push(format!("[a{}]", i + 1));
     }
     let inputs = labels.len();
     filter.push_str(&format!(
@@ -428,10 +541,20 @@ pub fn mix_timeline_audio(
     Ok(())
 }
 
+fn overlay_clip_vf(idx: usize, start: f64, speed: f64) -> String {
+    let speed = if speed.is_finite() && speed > 0.01 {
+        speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    format!("[{idx}:v]setpts=(PTS-STARTPTS)/{speed:.6}+{start:.3}/TB,format=yuv420p")
+}
+
 /// Stack extra video tracks over the concat. Later clips paint on top.
+/// Extra tuple: path, timeline_start, source_in, duration, speed.
 pub fn overlay_video_clips(
     base: &Path,
-    extras: &[(PathBuf, f64, f64, f64)], // path, timeline_start, source_in, duration
+    extras: &[(PathBuf, f64, f64, f64, f64)],
     output: &Path,
 ) -> Result<(), EngineError> {
     if extras.is_empty() {
@@ -441,14 +564,15 @@ pub fn overlay_video_clips(
 
     let mut filter = String::new();
     let mut prev = String::from("[0:v]");
-    for (i, (_, start, _, dur)) in extras.iter().enumerate() {
+    for (i, (_, start, _, dur, speed)) in extras.iter().enumerate() {
         let idx = i + 1;
         let end = *start + *dur;
         let scaled = format!("sc{i}");
         let delayed = format!("dl{i}");
         let out = format!("ov{i}");
+        let vf = overlay_clip_vf(idx, *start, *speed);
         filter.push_str(&format!(
-            "[{idx}:v]setpts=PTS-STARTPTS+{start:.3}/TB,format=yuv420p[{delayed}];\
+            "{vf}[{delayed}];\
              [{delayed}]{prev}scale2ref[{scaled}][rf{i}];\
              [rf{i}][{scaled}]overlay=0:0:eof_action=pass:enable='between(t,{start:.3},{end:.3})'[{out}];"
         ));
@@ -468,12 +592,18 @@ pub fn overlay_video_clips(
         let _ = std::fs::remove_file(&out);
         let mut cmd = crate::proc::command(ffmpeg());
         cmd.arg("-y").arg("-i").arg(&base_owned);
-        for (path, _, source_in, dur) in &extras_owned {
+        for (path, _, source_in, dur, speed) in &extras_owned {
+            let speed = if speed.is_finite() && *speed > 0.01 {
+                speed.clamp(0.25, 4.0)
+            } else {
+                1.0
+            };
+            let src_dur = (*dur * speed).max(0.05);
             cmd.args([
                 "-ss",
                 &format!("{source_in:.3}"),
                 "-t",
-                &format!("{dur:.3}"),
+                &format!("{src_dur:.3}"),
                 "-i",
                 path.to_str().unwrap_or(""),
             ]);
@@ -773,11 +903,9 @@ fn detect_face_x(input: &Path) -> Result<Option<f64>, EngineError> {
     extract_thumbnail(input, 1.0, &tmp)?;
     let script = face_sidecar_path();
     let py = crate::sidecars::python_bin();
-    let out = Command::new(py)
-        .arg(&script)
-        .arg(&tmp)
-        .output()
-        .map_err(|e| EngineError::Msg(format!("face sidecar: {e}")))?;
+    let mut cmd = crate::proc::command(py.to_str().unwrap_or("python3"));
+    cmd.arg(&script).arg(&tmp);
+    let out = crate::proc::run_timed(cmd, Some(std::time::Duration::from_secs(30)))?;
     let _ = std::fs::remove_file(&tmp);
     if !out.status.success() {
         return Err(EngineError::Msg("face detect failed".into()));
@@ -915,5 +1043,129 @@ mod tests {
         assert!(af.contains("afade=t=in:st=0:d=0.200"));
         assert!(af.contains("afade=t=out:st=4.700:d=0.300"));
         assert!(clip_audio_af(1.0, 0.0, 0.0, 5.0).is_none());
+    }
+
+    #[test]
+    fn extra_audio_branch_applies_speed_and_fades() {
+        let extra = ExtraAudioMix {
+            path: PathBuf::from("/tmp/a.wav"),
+            timeline_start: 2.0,
+            clip_start: 1.0,
+            duration: 5.0,
+            volume: 0.5,
+            speed: 2.0,
+            fade_in: 0.2,
+            fade_out: 0.3,
+        };
+        let f = extra_audio_branch(1, &extra, 0.5);
+        assert!(f.contains("atrim=start=1.000:duration=10.000"), "{f}");
+        assert!(f.contains("atempo="), "{f}");
+        assert!(f.contains("afade=t=in:st=0:d=0.200"), "{f}");
+        assert!(f.contains("afade=t=out"), "{f}");
+        assert!(f.contains("adelay=2000|2000"), "{f}");
+        assert!(f.contains("volume=0.500"), "{f}");
+        assert!(f.ends_with("[a1]"), "{f}");
+    }
+
+    #[test]
+    fn extra_audio_branch_unity_speed_skips_atempo() {
+        let extra = ExtraAudioMix {
+            path: PathBuf::from("/tmp/a.wav"),
+            timeline_start: 0.0,
+            clip_start: 0.0,
+            duration: 4.0,
+            volume: 1.0,
+            speed: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        };
+        let f = extra_audio_branch(1, &extra, 1.0);
+        assert!(!f.contains("atempo="), "{f}");
+        assert!(f.contains("atrim=start=0.000:duration=4.000"), "{f}");
+    }
+
+    #[test]
+    fn overlay_setpts_uses_speed() {
+        let f = overlay_clip_vf(1, 1.0, 2.0);
+        assert!(f.contains("setpts=(PTS-STARTPTS)/2.000000+1.000/TB"), "{f}");
+        let unity = overlay_clip_vf(1, 0.5, 1.0);
+        assert!(
+            unity.contains("setpts=(PTS-STARTPTS)/1.000000+0.500/TB"),
+            "{unity}"
+        );
+    }
+
+    fn tmp_bg_root(label: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-bg-{label}-{stamp}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn background_image_outside_root_rejected() {
+        let root = tmp_bg_root("out");
+        let outside = std::env::temp_dir().join(format!("studio-bg-secret-{}", std::process::id()));
+        std::fs::write(&outside, b"x").unwrap();
+        let bg = serde_json::json!({
+            "type": "image",
+            "path": outside.to_string_lossy(),
+            "color": "#112233"
+        });
+        let err = prepare_background_export(&bg, &root).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("data_root") || msg.contains("fuera"), "{msg}");
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn background_color_injection_falls_back_to_black() {
+        let root = tmp_bg_root("inj");
+        let bg = serde_json::json!({
+            "type": "color",
+            "color": "#00ff00:s=1x1,movie=/etc/passwd",
+            "color2": "red':x=0"
+        });
+        let got = prepare_background_export(&bg, &root).unwrap();
+        assert_eq!(got.hex0, "000000");
+        assert_eq!(got.hex1, "000000");
+        assert!(got.media_path.is_none());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn background_hex_allowlisted() {
+        let root = tmp_bg_root("hex");
+        let bg = serde_json::json!({
+            "type": "color",
+            "color": "#1a2b3c",
+            "color2": "0xAABBCC"
+        });
+        let got = prepare_background_export(&bg, &root).unwrap();
+        assert_eq!(got.hex0, "1a2b3c");
+        assert_eq!(got.hex1, "aabbcc");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn background_image_under_root_ok() {
+        let root = tmp_bg_root("in");
+        let img = root.join("bg.bin");
+        std::fs::write(&img, b"x").unwrap();
+        let bg = serde_json::json!({
+            "type": "image",
+            "path": img.to_string_lossy(),
+            "color": "#000000"
+        });
+        let got = prepare_background_export(&bg, &root).unwrap();
+        assert_eq!(
+            got.media_path.as_ref().unwrap().canonicalize().unwrap(),
+            img.canonicalize().unwrap()
+        );
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -1,4 +1,5 @@
 #include "preview/MpvWidget.h"
+#include "ui/PreviewEffects.h"
 #include "ui/Theme.h"
 
 #include <QOpenGLContext>
@@ -145,6 +146,9 @@ void MpvWidget::loadFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
   stopLiveFollow();
+  m_extraSig.clear();
+  m_extraAudioPath.clear();
+  mpv_set_property_string(m_mpv, "lavfi-complex", "");
   const bool proxy = path.contains(QLatin1String("/proxies/"));
   mpv_set_property_string(m_mpv, "hr-seek", proxy ? "yes" : "no");
   const QByteArray utf8 = path.toUtf8();
@@ -319,4 +323,48 @@ void MpvWidget::setVideoFilter(const QString &vf) {
   }
   const QByteArray utf8 = vf.toUtf8();
   mpv_set_property_string(m_mpv, "vf", utf8.constData());
+}
+
+void MpvWidget::syncExtraAudio(const QString &path, double sourceTime, double extraGain,
+                              double primaryGain) {
+  if (!m_mpv)
+    return;
+  const double p = qBound(0.0, primaryGain, 1.5);
+  const double e = qBound(0.0, extraGain, 1.5);
+  const double st = qMax(0.0, sourceTime);
+  if (path.isEmpty()) {
+    if (!m_extraSig.isEmpty()) {
+      mpv_set_property_string(m_mpv, "lavfi-complex", "");
+      const char *rm[] = {"audio-remove", nullptr};
+      mpv_command(m_mpv, rm);
+      m_extraAudioPath.clear();
+      m_extraSig.clear();
+    }
+    m_lastExtraSourceTime = -1.0;
+    setVolume(p * 100.0);
+    return;
+  }
+  const bool jumped = vs::extraAudioSourceJumped(m_lastExtraSourceTime, st);
+  m_lastExtraSourceTime = st;
+  const QString sig = vs::extraAudioMixSig(path, e, p);
+  if (sig == m_extraSig && !jumped)
+    return;
+  if (path != m_extraAudioPath) {
+    const char *rm[] = {"audio-remove", nullptr};
+    mpv_command(m_mpv, rm);
+    const QByteArray utf8 = path.toUtf8();
+    const char *cmd[] = {"audio-add", utf8.constData(), "auto", nullptr};
+    mpv_command(m_mpv, cmd);
+    m_extraAudioPath = path;
+  }
+  const QByteArray graph =
+      QStringLiteral("[aid1]volume=%1[a1];[aid2]atrim=start=%2:end=9999,asetpts=PTS-STARTPTS,"
+                     "volume=%3[a2];[a1][a2]amix=inputs=2:duration=first:dropout_transition=0[ao]")
+          .arg(p, 0, 'f', 3)
+          .arg(st, 0, 'f', 3)
+          .arg(e, 0, 'f', 3)
+          .toUtf8();
+  mpv_set_property_string(m_mpv, "lavfi-complex", graph.constData());
+  m_extraSig = sig;
+  setVolume(100.0);
 }

@@ -57,9 +57,11 @@ Ayuda → Doctor (entorno) inside the app shows the same checks.
 
 ### Backlog P1/P2 (not in P0)
 
-- Daemon HTTP: wrap remaining SQLite GET handlers in `spawn_blocking`; stream multipart import to disk.
 - Optional WAL checkpoint.
-- LRU for `m_waveMem` / timeline thumbs; multi-worker job queue; parallel silence-cut segments.
+- Multi-worker job queue; parallel silence-cut segments.
+- Concat stream-copy when the timeline has no look/text/xfade.
+
+Done (2026-08-25): GET daemon handlers in `spawn_blocking`; multipart import streamed to disk (tmp cleaned up); LRU for `m_waveMem` (32 keys, same as filmstrips); title-anim preview skips span work when anim-in/out is off; background export sandboxed; extra +A fades/speed in export.
 
 Done (2026-08-20 CapCut-lite P0/P1/P2 slice): proxy poll skips library rebuild when pending count unchanged; `ResourcesTab` disk scan async; SQLite indexes `jobs(status)`, `job_steps(job_id)`.
 
