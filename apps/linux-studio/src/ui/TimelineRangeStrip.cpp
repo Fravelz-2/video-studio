@@ -21,6 +21,8 @@ void drawHandle(QPainter &p, int cx, int cy, int half) {
   p.drawEllipse(r);
 }
 
+int eventX(const QMouseEvent *event) { return int(event->position().x()); }
+
 } // namespace
 
 TimelineRangeStrip::TimelineRangeStrip(TimelineWidget *timeline, QWidget *parent)
@@ -37,7 +39,7 @@ TimelineRangeStrip::TimelineRangeStrip(TimelineWidget *timeline, QWidget *parent
 double TimelineRangeStrip::timeAtX(int x) const {
   if (!m_timeline)
     return 0.0;
-  return m_timeline->timeAtWidgetX(x);
+  return m_timeline->rawTimeAtWidgetX(x);
 }
 
 int TimelineRangeStrip::xForTime(double t) const {
@@ -46,66 +48,49 @@ int TimelineRangeStrip::xForTime(double t) const {
   return m_timeline->widgetXForTime(t);
 }
 
-TimelineRangeStrip::Hit TimelineRangeStrip::hitTest(int x) const {
-  if (!m_timeline || !m_timeline->hasWorkArea() || x < vs::theme::trackLabelW)
-    return Hit::None;
-
-  const int x0 = xForTime(m_timeline->workAreaIn());
-  const int x1 = xForTime(m_timeline->workAreaOut());
-  if (x1 - x0 < 4)
-    return Hit::None;
-
-  if (qAbs(x - x0) <= kHandleHit)
-    return Hit::LeftHandle;
-  if (qAbs(x - x1) <= kHandleHit)
-    return Hit::RightHandle;
-  if (x > x0 + kHandleHit && x < x1 - kHandleHit)
-    return Hit::Body;
-  return Hit::None;
+TimelineRangeHit TimelineRangeStrip::hitTest(int x) const {
+  if (!m_timeline || !m_timeline->hasWorkArea())
+    return TimelineRangeHit::None;
+  return timelineRangeHitAtX(x, xForTime(m_timeline->workAreaIn()),
+                             xForTime(m_timeline->workAreaOut()), kTimelineRangeHandleHit,
+                             vs::theme::trackLabelW);
 }
 
-void TimelineRangeStrip::updateCursor(Hit hit) {
+void TimelineRangeStrip::updateCursor(TimelineRangeHit hit) {
   switch (hit) {
-  case Hit::LeftHandle:
-  case Hit::RightHandle:
+  case TimelineRangeHit::LeftHandle:
+  case TimelineRangeHit::RightHandle:
     setCursor(Qt::SizeHorCursor);
     break;
-  case Hit::Body:
+  case TimelineRangeHit::Body:
     setCursor(Qt::OpenHandCursor);
     break;
-  case Hit::None:
+  case TimelineRangeHit::None:
     setCursor(Qt::ArrowCursor);
     break;
   }
 }
 
-void TimelineRangeStrip::applyMoveDrag(double seconds) {
+void TimelineRangeStrip::applyDrag(double seconds) {
   if (!m_timeline)
     return;
-  const double dur = m_timeline->workAreaOut() - m_timeline->workAreaIn();
-  double newIn = seconds - m_moveOffset;
+  const TimelineWorkArea wa{m_timeline->workAreaIn(), m_timeline->workAreaOut()};
   const double span = m_timeline->spanSeconds();
-  if (newIn < 0)
-    newIn = 0;
-  if (newIn + dur > span)
-    newIn = qMax(0.0, span - dur);
-  m_timeline->previewWorkArea(newIn, newIn + dur);
-}
-
-void TimelineRangeStrip::applyResizeLeftDrag(double seconds) {
-  if (!m_timeline)
+  TimelineWorkArea next = wa;
+  switch (m_dragMode) {
+  case DragMode::Move:
+    next = moveWorkArea(wa, seconds, m_moveOffset, span);
+    break;
+  case DragMode::ResizeLeft:
+    next = resizeWorkAreaIn(wa, seconds, span);
+    break;
+  case DragMode::ResizeRight:
+    next = resizeWorkAreaOut(wa, seconds, span);
+    break;
+  default:
     return;
-  const double out = m_timeline->workAreaOut();
-  const double newIn = qMin(seconds, out - 0.05);
-  m_timeline->previewWorkArea(newIn, out);
-}
-
-void TimelineRangeStrip::applyResizeRightDrag(double seconds) {
-  if (!m_timeline)
-    return;
-  const double in = m_timeline->workAreaIn();
-  const double newOut = qMax(seconds, in + 0.05);
-  m_timeline->previewWorkArea(in, newOut);
+  }
+  m_timeline->previewWorkArea(next.in, next.out);
 }
 
 void TimelineRangeStrip::paintEvent(QPaintEvent *) {
@@ -157,30 +142,31 @@ void TimelineRangeStrip::paintEvent(QPaintEvent *) {
       p.drawText(QRect(x0 + 10, boxY, boxW - 20, boxH), Qt::AlignVCenter | Qt::AlignLeft, cap);
   } else {
     p.setPen(vs::theme::muted());
-    p.drawText(QRect(labelW + 10, 0, width() - labelW - 16, height()), Qt::AlignVCenter | Qt::AlignLeft,
+    p.drawText(QRect(labelW + 10, 0, width() - labelW - 16, height()),
+               Qt::AlignVCenter | Qt::AlignLeft,
                QStringLiteral("Pulsa «Crear rango» y arrastra los extremos o la caja"));
   }
 }
 
 void TimelineRangeStrip::mousePressEvent(QMouseEvent *event) {
-  if (event->button() != Qt::LeftButton || !m_timeline ||
-      event->pos().x() < vs::theme::trackLabelW) {
+  if (event->button() != Qt::LeftButton || !m_timeline) {
     QWidget::mousePressEvent(event);
     return;
   }
 
-  const Hit hit = hitTest(event->pos().x());
-  if (hit == Hit::None) {
+  const int x = eventX(event);
+  const TimelineRangeHit hit = hitTest(x);
+  if (hit == TimelineRangeHit::None) {
     QWidget::mousePressEvent(event);
     return;
   }
 
-  const double t = timeAtX(event->pos().x());
+  const double t = timeAtX(x);
   grabMouse();
-  if (hit == Hit::LeftHandle) {
+  if (hit == TimelineRangeHit::LeftHandle) {
     m_dragMode = DragMode::ResizeLeft;
     setCursor(Qt::SizeHorCursor);
-  } else if (hit == Hit::RightHandle) {
+  } else if (hit == TimelineRangeHit::RightHandle) {
     m_dragMode = DragMode::ResizeRight;
     setCursor(Qt::SizeHorCursor);
   } else {
@@ -188,34 +174,24 @@ void TimelineRangeStrip::mousePressEvent(QMouseEvent *event) {
     m_moveOffset = t - m_timeline->workAreaIn();
     setCursor(Qt::ClosedHandCursor);
   }
+  event->accept();
   update();
 }
 
 void TimelineRangeStrip::mouseMoveEvent(QMouseEvent *event) {
-  const double t = timeAtX(event->pos().x());
-
+  const int x = eventX(event);
+  // Wayland often reports empty buttons() mid-drag; follow m_dragMode.
   if (m_dragMode != DragMode::None) {
-    switch (m_dragMode) {
-    case DragMode::Move:
-      applyMoveDrag(t);
-      break;
-    case DragMode::ResizeLeft:
-      applyResizeLeftDrag(t);
-      break;
-    case DragMode::ResizeRight:
-      applyResizeRightDrag(t);
-      break;
-    default:
-      break;
-    }
+    applyDrag(timeAtX(x));
+    event->accept();
     update();
     return;
   }
 
-  if (event->pos().x() < vs::theme::trackLabelW || !m_timeline || !m_timeline->hasWorkArea())
+  if (!m_timeline || !m_timeline->hasWorkArea())
     setCursor(Qt::ArrowCursor);
   else
-    updateCursor(hitTest(event->pos().x()));
+    updateCursor(hitTest(x));
   QWidget::mouseMoveEvent(event);
 }
 
@@ -227,7 +203,10 @@ void TimelineRangeStrip::mouseReleaseEvent(QMouseEvent *event) {
 
   m_timeline->commitWorkArea();
   m_dragMode = DragMode::None;
-  releaseMouse();
+  if (mouseGrabber() == this)
+    releaseMouse();
+  updateCursor(hitTest(eventX(event)));
+  event->accept();
   update();
 }
 
