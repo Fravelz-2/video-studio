@@ -97,8 +97,7 @@ void MainWindow::applyCaptionsPreview(const QString &srtBody) {
     m_preview->setSubtitleFile(QString());
     return;
   }
-  const QString tmpPath =
-      EngineBridge::dataRoot() + QStringLiteral("/tmp/preview_captions.srt");
+  const QString tmpPath = EngineBridge::dataRoot() + QStringLiteral("/tmp/preview_captions.srt");
   QDir().mkpath(QFileInfo(tmpPath).absolutePath());
   QFile f(tmpPath);
   if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -132,7 +131,7 @@ void MainWindow::applyLookPreview() {
                  .arg(sph.fov, 0, 'f', 2);
   }
   const bool eqId = qAbs(m_lookBrightness) < 0.001 && qAbs(m_lookContrast - 1.0) < 0.001 &&
-                     qAbs(m_lookSaturation - 1.0) < 0.001;
+                    qAbs(m_lookSaturation - 1.0) < 0.001;
   if (!eqId) {
     parts << QStringLiteral("eq=brightness=%1:contrast=%2:saturation=%3")
                  .arg(m_lookBrightness, 0, 'f', 3)
@@ -182,13 +181,11 @@ void MainWindow::applyLookPreview() {
     // Outgoing transition cue (export xfade ≈ 0.5s).
     const QString tid = vs::outgoingTransitionId(under->effects);
     if (!tid.isEmpty()) {
-      const double st =
-          vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed);
+      const double st = vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed);
       const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
       if (tid == QLatin1String("fadeblack")) {
-        parts << QStringLiteral("fade=t=out:st=%1:d=%2:c=black")
-                     .arg(st, 0, 'f', 3)
-                     .arg(d, 0, 'f', 3);
+        parts
+            << QStringLiteral("fade=t=out:st=%1:d=%2:c=black").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
       } else {
         parts << QStringLiteral("fade=t=out:st=%1:d=%2").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
       }
@@ -280,8 +277,8 @@ void MainWindow::applyGapBackgroundPreview() {
                                   m_background.angle, imgPath, m_background.fit);
   if (!m_timeline || !m_preview)
     return;
-  const bool inGap = m_timeline->clips().isEmpty() ||
-                     m_timeline->playheadInGap(m_timeline->playhead());
+  const bool inGap =
+      m_timeline->clips().isEmpty() || m_timeline->playheadInGap(m_timeline->playhead());
   if (!inGap) {
     m_preview->setLoop(false);
     return;
@@ -415,7 +412,7 @@ void MainWindow::updatePlayIcon(bool playing) {
   if (!m_playBtn)
     return;
   m_playBtn->setIconResource(playing ? QStringLiteral(":/icons/pause.svg")
-                                       : QStringLiteral(":/icons/play.svg"));
+                                     : QStringLiteral(":/icons/play.svg"));
 }
 
 void MainWindow::pollProxies() {
@@ -428,8 +425,8 @@ void MainWindow::pollProxies() {
     m_mediaLibrary->setProxyPendingCount(proxyN);
 
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
-  const bool statusDue = m_lastStatusPollMs <= 0 || (now - m_lastStatusPollMs) >= 2500 ||
-                         proxyChanged || m_dirty;
+  const bool statusDue =
+      m_lastStatusPollMs <= 0 || (now - m_lastStatusPollMs) >= 2500 || proxyChanged || m_dirty;
   if (statusDue) {
     updateStatus();
     m_lastStatusPollMs = now;
@@ -447,8 +444,8 @@ void MainWindow::pollProxies() {
   // ahorra una consulta FFI+SQLite por tick durante toda la sesión.
   if (m_proxyTimer) {
     const bool busy = proxyN > 0 || m_jobsPollNeeded || automateVisible || m_exportBusy;
-    const int wanted = busy ? mainwindow_detail::kProxyPollBusyMs
-                            : mainwindow_detail::kProxyPollIdleMs;
+    const int wanted =
+        busy ? mainwindow_detail::kProxyPollBusyMs : mainwindow_detail::kProxyPollIdleMs;
     if (m_proxyTimer->interval() != wanted)
       m_proxyTimer->setInterval(wanted);
   }
@@ -460,8 +457,7 @@ void MainWindow::pollProxies() {
   } else {
     m_lastProxyPendingCount = proxyN;
   }
-  if (m_previewLocked || m_exportBusy || m_followingTimeline ||
-      m_previewSequenceMode ||
+  if (m_previewLocked || m_exportBusy || m_followingTimeline || m_previewSequenceMode ||
       (m_timeline && !m_timeline->clips().isEmpty()) ||
       (m_automate && m_automate->hasAwaitingReview()))
     return;
@@ -545,7 +541,7 @@ void MainWindow::followTimelinePreview() {
       m_previewHost->setPlayerVisible(false);
       m_previewHost->setGapVisible(true);
       m_previewHost->setEmptyText(QStringLiteral("Secuencia vacía"),
-                                 QStringLiteral("Añade clips a la línea de tiempo."));
+                                  QStringLiteral("Añade clips a la línea de tiempo."));
     }
     setPreviewEmptyVisible(true);
     if (m_transport) {
@@ -567,8 +563,7 @@ void MainWindow::followTimelinePreview() {
     const TimelineClip *c = m_timeline->clipUnderPlayhead();
     if (!c) {
       if (m_timeline->sequenceTrackId() != 0) {
-        m_transport->setFileCaption(
-            QStringLiteral("Secuencia · pista extra (export = pista 0)"));
+        m_transport->setFileCaption(QStringLiteral("Secuencia · pista extra (export = pista 0)"));
         m_transport->setProxyBadge(QStringLiteral("Pista extra"));
       } else {
         m_transport->setFileCaption(QStringLiteral("Secuencia"));
@@ -576,8 +571,7 @@ void MainWindow::followTimelinePreview() {
       }
     } else if (c->track != 0) {
       m_transport->setFileCaption(
-          QStringLiteral("Secuencia · %1 · vista de pista extra (export = pista 0)")
-              .arg(c->label));
+          QStringLiteral("Secuencia · %1 · vista de pista extra (export = pista 0)").arg(c->label));
       m_transport->setProxyBadge(QStringLiteral("Pista extra"));
     } else {
       const QString badge = c->path.contains(QStringLiteral("/proxies/"))
@@ -610,9 +604,7 @@ bool MainWindow::usesTimelineClockPlayback() const {
   return m_timeline->playheadInGap(m_timeline->playhead());
 }
 
-bool MainWindow::usesSequenceTimelineScrub() const {
-  return m_previewSequenceMode && m_timeline;
-}
+bool MainWindow::usesSequenceTimelineScrub() const { return m_previewSequenceMode && m_timeline; }
 
 void MainWindow::stopGapTimer() {
   m_emptySeqPlaying = false;
@@ -639,8 +631,7 @@ void MainWindow::updateEmptySequenceTransport() {
   // Fuente lo pone updateClocks (archivo / Fondo); solo vaciar en secuencia vacía.
   if (isEmptySequencePreview())
     m_transport->setSourceClock(QString());
-  m_transport->setCutClock(
-      QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
+  m_transport->setCutClock(QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
   if (m_scrub) {
     const QSignalBlocker block(m_scrub);
     m_scrub->setValue(static_cast<int>(qBound(0.0, (t / span) * 1000.0, 1000.0)));
@@ -652,8 +643,7 @@ void MainWindow::tickEmptySequence() {
     stopEmptySequencePlayback();
     return;
   }
-  const double speed =
-      m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
+  const double speed = m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
   const double span = m_timeline->spanSeconds();
   // Delta real: con un delta fijo por tick, cualquier retraso del bucle de
   // eventos desincronizaba el reloj de hueco respecto al de reproducción.
@@ -730,9 +720,10 @@ void MainWindow::bindPreviewController() {
 void MainWindow::loadSidecarsAsync() {
   const QString script = mainwindow_detail::findSetupSidecarsScript();
   if (script.isEmpty()) {
-    QMessageBox::warning(this, QStringLiteral("Sidecars"),
-                         QStringLiteral("No se encontró el instalador.\n"
-                                        "Desde el repo: cd apps/linux-studio && ./scripts/setup-sidecars.sh"));
+    QMessageBox::warning(
+        this, QStringLiteral("Sidecars"),
+        QStringLiteral("No se encontró el instalador.\n"
+                       "Desde el repo: cd apps/linux-studio && ./scripts/setup-sidecars.sh"));
     return;
   }
   auto *proc = new QProcess(this);
@@ -770,7 +761,8 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
     const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
     const QString master = o.value(QStringLiteral("master_path")).toString();
     const QString proxy = o.value(QStringLiteral("proxy_path")).toString();
-    if (mediaPath != master && mediaPath != proxy && mediaPath != o.value(QStringLiteral("path")).toString())
+    if (mediaPath != master && mediaPath != proxy &&
+        mediaPath != o.value(QStringLiteral("path")).toString())
       continue;
     if (!thumb.isEmpty() && QFileInfo::exists(thumb)) {
       const QPixmap px(thumb);
@@ -795,8 +787,7 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
             if (!self)
               return;
             self->m_pendingThumbIds.remove(id);
-            if (!self->m_timeline || generatedThumb.isEmpty() ||
-                !QFileInfo::exists(generatedThumb))
+            if (!self->m_timeline || generatedThumb.isEmpty() || !QFileInfo::exists(generatedThumb))
               return;
             const QPixmap px(generatedThumb);
             self->m_timeline->setClipThumb(pathCopy, px);
@@ -823,8 +814,7 @@ void MainWindow::applyPreviewVolume() {
       primary = 0.0;
     else if (c && c->track == 0 && m_timeline->trackMuted(0))
       primary = 0.0;
-    else if ((!c || m_timeline->playheadInGap(t)) &&
-             m_background.type == QLatin1String("video"))
+    else if ((!c || m_timeline->playheadInGap(t)) && m_background.type == QLatin1String("video"))
       primary = 0.0;
     else if (c)
       primary *= vs::clipAudioGain(t - c->start, c->duration, c->volume, c->fadeIn, c->fadeOut);
@@ -840,4 +830,3 @@ void MainWindow::applyPreviewVolume() {
   }
   m_preview->syncExtraAudio(extraPath, extraSrc, extraGain, primary);
 }
-

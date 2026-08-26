@@ -82,10 +82,10 @@ BackgroundPanel::BackgroundPanel(QWidget *parent) : QWidget(parent) {
   sec->setContentLayout(form);
   lay->addWidget(sec);
 
-  m_hint = new QLabel(
-      QStringLiteral("En los huecos vacíos el preview y el export muestran este fondo "
-                     "(no se saltan al siguiente clip)."),
-      this);
+  m_hint =
+      new QLabel(QStringLiteral("En los huecos vacíos el preview y el export muestran este fondo "
+                                "(no se saltan al siguiente clip)."),
+                 this);
   m_hint->setObjectName(QStringLiteral("MutedLabel"));
   m_hint->setWordWrap(true);
   lay->addWidget(m_hint);
@@ -97,14 +97,12 @@ BackgroundPanel::BackgroundPanel(QWidget *parent) : QWidget(parent) {
   });
   connect(m_colorBtn, &QPushButton::clicked, this, [this] { pickColor(false); });
   connect(m_color2Btn, &QPushButton::clicked, this, [this] { pickColor(true); });
-  connect(m_angle, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
-    emitChanged();
-  });
+  connect(m_angle, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+          [this](double) { emitChanged(); });
   connect(m_path, &QLineEdit::editingFinished, this, [this] { emitChanged(); });
   connect(m_browse, &QPushButton::clicked, this, &BackgroundPanel::pickMedia);
-  connect(m_fit, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
-    emitChanged();
-  });
+  connect(m_fit, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this](int) { emitChanged(); });
 
   syncVisibility();
 }

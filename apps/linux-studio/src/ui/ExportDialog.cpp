@@ -99,8 +99,7 @@ void ExportDialog::setBusy(bool on) {
 
 void ExportDialog::setOutputHint(const QString &path) {
   if (m_outHint)
-    m_outHint->setText(path.isEmpty() ? QString()
-                                      : QStringLiteral("Salida: %1").arg(path));
+    m_outHint->setText(path.isEmpty() ? QString() : QStringLiteral("Salida: %1").arg(path));
 }
 
 void ExportDialog::setDefaultAspect(const QString &aspect) {

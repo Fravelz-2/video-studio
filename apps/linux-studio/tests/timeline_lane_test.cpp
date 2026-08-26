@@ -73,9 +73,8 @@ int main() {
   QVector<TimelineInterval> lockedPreferredOccupied{
       {QStringLiteral("locked-preferred-blocker"), 3, 0.0, 10.0},
   };
-  auto fromLockedPreferred =
-      resolveLane(lockedLaneDrop, lockedPreferredOccupied, tracksWithLockedLane,
-                  QStringLiteral("video"), 3, 6, 5);
+  auto fromLockedPreferred = resolveLane(lockedLaneDrop, lockedPreferredOccupied,
+                                         tracksWithLockedLane, QStringLiteral("video"), 3, 6, 5);
   expectTrue(fromLockedPreferred.trackId != 3, "locked preferred lane is never selected");
   expectTrue(!fromLockedPreferred.createdTrack, "locked preferred uses an unlocked existing lane");
 
@@ -98,13 +97,11 @@ int main() {
       {QStringLiteral("near-right"), 0, 10.0, 10.0},
   };
   TimelineInterval nearDrop{QStringLiteral("near-drop"), 0, 12.0, 4.0};
-  expectNear(magnetStartOnTrack(nearDrop, nearestGap, 0), 6.0,
-             "magnet chooses nearest valid gap");
+  expectNear(magnetStartOnTrack(nearDrop, nearestGap, 0), 6.0, "magnet chooses nearest valid gap");
 
   QVector<TimelineInterval> tiedGap{{QStringLiteral("tie"), 0, 10.0, 2.0}};
   TimelineInterval tiedDrop{QStringLiteral("tie-drop"), 0, 10.0, 2.0};
-  expectNear(magnetStartOnTrack(tiedDrop, tiedGap, 0), 12.0,
-             "magnet tie prefers later gap");
+  expectNear(magnetStartOnTrack(tiedDrop, tiedGap, 0), 12.0, "magnet tie prefers later gap");
 
   QVector<TimelineInterval> unordered{
       {QStringLiteral("late"), 0, 10.0, 10.0},
@@ -211,4 +208,3 @@ int main() {
   std::fprintf(stdout, "ok timeline_lane_test\n");
   return 0;
 }
-

@@ -25,8 +25,8 @@ public:
                        double duration = 0, double speed = 1.0, double volume = 1.0,
                        double fadeIn = 0.0, double fadeOut = 0.0, const ClipMask &mask = {},
                        const ClipSpherical &sph = {});
-  void setLook(double brightness, double contrast, double saturation,
-               double temperature = 0.0, double tint = 0.0, const QString &preset = {});
+  void setLook(double brightness, double contrast, double saturation, double temperature = 0.0,
+               double tint = 0.0, const QString &preset = {});
   void setContextTitle(const QString &title, const QString &subtitle);
 
 signals:

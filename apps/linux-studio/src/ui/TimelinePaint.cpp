@@ -27,8 +27,8 @@ static QString trackName(int tr, const QVector<TimelineTrack> &tracks) {
     if (t.type == ty)
       ++total;
   }
-  const QString base = ty == QLatin1String("video") ? QStringLiteral("Vídeo")
-                                                    : QStringLiteral("Audio");
+  const QString base =
+      ty == QLatin1String("video") ? QStringLiteral("Vídeo") : QStringLiteral("Audio");
   if (total <= 1)
     return base;
   return QStringLiteral("%1 %2").arg(base).arg(ordinal);
@@ -108,8 +108,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
         muted ? QStringLiteral(":/icons/volume-x.svg") : QStringLiteral(":/icons/volume-2.svg"),
         muted ? vs::theme::accent() : vs::theme::muted(), vs::theme::trackHeaderBtn);
     const QPixmap lockPm = IconHelper::tintedPixmap(
-        QStringLiteral(":/icons/lock.svg"),
-        locked ? vs::theme::accent() : vs::theme::muted(), vs::theme::trackHeaderBtn);
+        QStringLiteral(":/icons/lock.svg"), locked ? vs::theme::accent() : vs::theme::muted(),
+        vs::theme::trackHeaderBtn);
     p.drawPixmap(muteR, mutePm);
     p.drawPixmap(lockR, lockPm);
   }
@@ -183,8 +183,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
         const int pairs = pk.size() / 2;
         const double mediaDur = c.mediaDuration > 0.05 ? c.mediaDuration : c.duration;
         const int i0 = qBound(0, int(c.sourceIn / mediaDur * pairs), pairs - 1);
-        const int i1 = qBound(i0 + 1, int((c.sourceIn + c.duration) / mediaDur * pairs),
-                              pairs - 1);
+        const int i1 = qBound(i0 + 1, int((c.sourceIn + c.duration) / mediaDur * pairs), pairs - 1);
         p.setPen(QPen(vs::theme::audio(), 1));
         const int mid = y + h / 2;
         const int amp = qMax(2, h / 2 - 4);
@@ -290,8 +289,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int x = qMax(labelW, timeToX(m_dropPreviewTime));
     const int xEnd = timeToX(m_dropPreviewTime + dur);
     const int w = qMax(28, xEnd - x);
-    const bool dropTrackOccupied = m_dropPreviewTrack >= 0 &&
-                                   clipAtTime(m_dropPreviewTime, m_dropPreviewTrack) != nullptr;
+    const bool dropTrackOccupied =
+        m_dropPreviewTrack >= 0 && clipAtTime(m_dropPreviewTime, m_dropPreviewTrack) != nullptr;
     for (int row = 0; row < tracks; ++row) {
       const int trackId = m_tracks[row].id;
       if (m_dropPreviewTrack >= 0 && trackId != m_dropPreviewTrack)
@@ -305,7 +304,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       p.drawRoundedRect(x, y, w, h, 4, 4);
       p.setPen(vs::theme::foreground());
       p.drawText(QRect(x + 8, y, w - 16, h), Qt::AlignVCenter | Qt::AlignLeft,
-                 dropTrackOccupied ? QStringLiteral("→ nueva pista") : QStringLiteral("Soltar aquí"));
+                 dropTrackOccupied ? QStringLiteral("→ nueva pista")
+                                   : QStringLiteral("Soltar aquí"));
     }
   }
   p.setClipping(false);
@@ -358,4 +358,3 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     }
   }
 }
-

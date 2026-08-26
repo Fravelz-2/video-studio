@@ -5,7 +5,7 @@
 namespace vs {
 
 /// Undo/redo stack used by the canvas (max 32 snapshots). Timeline keeps its own stacks.
-template <typename T> struct EditHistory {
+template<typename T> struct EditHistory {
   void push(const T &snapshot) {
     m_undo.push_back(snapshot);
     if (m_undo.size() > 32)

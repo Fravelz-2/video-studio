@@ -73,7 +73,7 @@ void PortalScreencast::disconnectPendingRequest() {
   QDBusConnection::sessionBus().disconnect(
       QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingRequestPath,
       QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
-      SLOT(onResponse(uint,QVariantMap)));
+      SLOT(onResponse(uint, QVariantMap)));
   m_pendingRequestPath.clear();
 }
 
@@ -85,9 +85,7 @@ void PortalScreencast::fail(const QString &error) {
   emit failed(error);
 }
 
-void PortalScreencast::onTimeout() {
-  fail(QStringLiteral("El portal no respondió a tiempo."));
-}
+void PortalScreencast::onTimeout() { fail(QStringLiteral("El portal no respondió a tiempo.")); }
 
 bool PortalScreencast::beginCall(const QString &method, const QList<QVariant> &args, int timeoutMs,
                                  QString *error) {
@@ -117,12 +115,12 @@ bool PortalScreencast::beginCall(const QString &method, const QList<QVariant> &a
   m_waitResults.clear();
   bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingRequestPath,
               QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
-              SLOT(onResponse(uint,QVariantMap)));
+              SLOT(onResponse(uint, QVariantMap)));
 
-  QDBusMessage msg = QDBusMessage::createMethodCall(
-      QStringLiteral("org.freedesktop.portal.Desktop"),
-      QStringLiteral("/org/freedesktop/portal/desktop"),
-      QStringLiteral("org.freedesktop.portal.ScreenCast"), method);
+  QDBusMessage msg =
+      QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                     QStringLiteral("/org/freedesktop/portal/desktop"),
+                                     QStringLiteral("org.freedesktop.portal.ScreenCast"), method);
   msg.setArguments(callArgs);
   // Respuesta inmediata: el portal solo devuelve el handle del Request. La espera
   // real por el usuario llega luego como señal Response.

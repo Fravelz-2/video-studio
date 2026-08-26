@@ -268,7 +268,8 @@ int main(int argc, char **argv) {
     bottom->show();
     right->show();
     app.processEvents();
-    mainwindow_detail::applyFittedSizes(&hs, c0, {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
+    mainwindow_detail::applyFittedSizes(&hs, c0,
+                                        {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
     mainwindow_detail::applyFittedSizes(&v, v0, {200, vs::theme::timelineMin});
     app.processEvents();
     expect(v.height() == hBefore, "fit restore does not grow the vertical splitter");

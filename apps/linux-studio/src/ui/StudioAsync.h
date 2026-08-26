@@ -16,7 +16,6 @@ inline QThreadPool *studioIoPool() {
   return &pool;
 }
 
-template <typename F>
-inline void runIo(F &&fn) {
+template<typename F> inline void runIo(F &&fn) {
   studioIoPool()->start(QRunnable::create(std::forward<F>(fn)));
 }

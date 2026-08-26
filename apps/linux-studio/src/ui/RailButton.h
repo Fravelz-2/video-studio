@@ -5,8 +5,7 @@
 class RailButton : public QToolButton {
   Q_OBJECT
 public:
-  explicit RailButton(const QString &iconResource, const QString &label,
-                      QWidget *parent = nullptr);
+  explicit RailButton(const QString &iconResource, const QString &label, QWidget *parent = nullptr);
   void setActive(bool on);
   void setSatellite(bool on);
 

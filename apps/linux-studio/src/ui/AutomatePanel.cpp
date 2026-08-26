@@ -75,7 +75,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
   lay->addWidget(new PanelHeader(
       QStringLiteral("Automatizar"),
-      QStringLiteral("Copy y highlights son heurísticos (no LLM). Las tareas corren en segundo plano.")));
+      QStringLiteral(
+          "Copy y highlights son heurísticos (no LLM). Las tareas corren en segundo plano.")));
 
   // Sección Asset
   auto *assetSec = new SectionFrame(QStringLiteral("Recurso"), content);
@@ -87,8 +88,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   // Es un requisito que falta, no una nota al pie: debe verse.
   vs::theme::setTone(m_asrBanner, "danger");
   m_asrBanner->setVisible(false);
-  m_assetLabel = new QLabel(
-      QStringLiteral("Suelta un vídeo arriba o selecciónalo en Medios."));
+  m_assetLabel = new QLabel(QStringLiteral("Suelta un vídeo arriba o selecciónalo en Medios."));
   m_assetLabel->setObjectName(QStringLiteral("MutedLabel"));
   m_assetLabel->setWordWrap(true);
   assetLay->addWidget(m_dropZone);
@@ -177,8 +177,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   // Revisión
   m_reviewSection = new SectionFrame(QStringLiteral("Revisión de clips"), content);
   auto *reviewLay = new QVBoxLayout;
-  m_reviewEmpty = new QLabel(
-      QStringLiteral("Cuando un preset de clips (podcast / highlights) pida revisión, aparecen aquí."));
+  m_reviewEmpty = new QLabel(QStringLiteral(
+      "Cuando un preset de clips (podcast / highlights) pida revisión, aparecen aquí."));
   m_reviewEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_reviewEmpty->setWordWrap(true);
   m_reviewClips = new QListWidget;
@@ -231,9 +231,9 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   connect(m_openEditorBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenInEditor);
   connect(exportsBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenExports);
   connect(bedBtn, &QPushButton::clicked, this, [this] {
-    const QString f = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Música de fondo"), QString(),
-        QStringLiteral("Audio (*.mp3 *.wav *.m4a);;Todos (*)"));
+    const QString f =
+        QFileDialog::getOpenFileName(this, QStringLiteral("Música de fondo"), QString(),
+                                     QStringLiteral("Audio (*.mp3 *.wav *.m4a);;Todos (*)"));
     if (!f.isEmpty())
       m_bedMusic->setText(f);
   });
@@ -265,9 +265,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
     onDiscard();
     persistReview();
   });
-  connect(m_reviewClips, &QListWidget::itemChanged, this, [this](QListWidgetItem *) {
-    persistReview();
-  });
+  connect(m_reviewClips, &QListWidget::itemChanged, this,
+          [this](QListWidgetItem *) { persistReview(); });
   connect(m_exportSelectedBtn, &QPushButton::clicked, this, &AutomatePanel::onExportSelected);
 
   updateBedVisibility();
@@ -352,11 +351,10 @@ void AutomatePanel::onProcess() {
     return;
   }
   const QString preset = m_preset->currentData().toString();
-  const bool needsAsr = preset == QLatin1String("captions-only") ||
-                        preset == QLatin1String("talking-head-short") ||
-                        preset == QLatin1String("talking-head-short-mvp") ||
-                        preset == QLatin1String("podcast-clips") ||
-                        preset == QLatin1String("long-highlights");
+  const bool needsAsr =
+      preset == QLatin1String("captions-only") || preset == QLatin1String("talking-head-short") ||
+      preset == QLatin1String("talking-head-short-mvp") ||
+      preset == QLatin1String("podcast-clips") || preset == QLatin1String("long-highlights");
   if (!needsAsr) {
     enqueueSelectedPreset(preset);
     return;
@@ -365,10 +363,9 @@ void AutomatePanel::onProcess() {
   vs::doctor::refresh(this, [this, preset](const QJsonObject &doc) {
     setProcessPending(false);
     if (!doc.value(QStringLiteral("whisper")).toBool()) {
-      QMessageBox::warning(
-          this, QStringLiteral("Whisper no instalado"),
-          QStringLiteral("Este preset requiere transcripción (faster-whisper).\n"
-                         "Usa Ayuda → Doctor e Instalar sidecars."));
+      QMessageBox::warning(this, QStringLiteral("Whisper no instalado"),
+                           QStringLiteral("Este preset requiere transcripción (faster-whisper).\n"
+                                          "Usa Ayuda → Doctor e Instalar sidecars."));
       return;
     }
     enqueueSelectedPreset(preset);
@@ -407,8 +404,7 @@ void AutomatePanel::enqueueSelectedPreset(const QString &preset) {
     }
   }
   const QString lang = m_language->currentData().toString();
-  const bool skipBed =
-      !m_bedBox || !m_bedBox->isVisible() || !m_useBed || !m_useBed->isChecked();
+  const bool skipBed = !m_bedBox || !m_bedBox->isVisible() || !m_useBed || !m_useBed->isChecked();
   const QString job = EngineBridge::enqueueJob(m_assetId, preset, lang, skipBed);
   if (job.isEmpty()) {
     QMessageBox::warning(this, QStringLiteral("Automatizar"), EngineBridge::lastError());
@@ -469,8 +465,8 @@ void AutomatePanel::persistReview() {
       QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
   if (!EngineBridge::updateJobReview(id, json)) {
     // Sin esto la selección de clips se perdía en silencio al cambiar de job.
-    emit jobActivity(QStringLiteral("No se pudo guardar la revisión: %1")
-                         .arg(EngineBridge::lastError()));
+    emit jobActivity(
+        QStringLiteral("No se pudo guardar la revisión: %1").arg(EngineBridge::lastError()));
   }
 }
 
@@ -519,8 +515,7 @@ void AutomatePanel::onJobActivated() {
   const QString result = item->data(Qt::UserRole + 1).toString();
   const QString status = item->data(Qt::UserRole + 2).toString();
   const QJsonObject o = QJsonDocument::fromJson(result.toUtf8()).object();
-  m_retryBtn->setEnabled(status == QLatin1String("failed") ||
-                         status == QLatin1String("cancelled"));
+  m_retryBtn->setEnabled(status == QLatin1String("failed") || status == QLatin1String("cancelled"));
   if (m_cancelBtn)
     m_cancelBtn->setEnabled(status == QLatin1String("running") ||
                             status == QLatin1String("queued"));
@@ -607,7 +602,8 @@ void AutomatePanel::onExportSelected() {
     return;
   applySpinToCurrent();
   const QString id = item->data(Qt::UserRole).toString();
-  const QString json = QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
+  const QString json =
+      QString::fromUtf8(QJsonDocument(selectedClipsJson()).toJson(QJsonDocument::Compact));
   const QString pack = EngineBridge::resumeJob(id, json);
   if (pack.isEmpty()) {
     QMessageBox::warning(this, QStringLiteral("Revisión"), EngineBridge::lastError());
@@ -667,7 +663,8 @@ void AutomatePanel::refreshJobs() {
 
     const QString stepEs = stepLabelEs(step);
     QString line = QStringLiteral("%1 · %2").arg(preset, statusEs);
-    if (!stepEs.isEmpty() && (status == QLatin1String("running") || status == QLatin1String("failed")))
+    if (!stepEs.isEmpty() &&
+        (status == QLatin1String("running") || status == QLatin1String("failed")))
       line += QStringLiteral(" · %1").arg(stepEs);
     auto *item = new QListWidgetItem(line, m_jobs);
     item->setData(Qt::UserRole, id);
@@ -678,11 +675,10 @@ void AutomatePanel::refreshJobs() {
       item->setToolTip(error);
     if (id == cur)
       m_jobs->setCurrentItem(item);
-    const bool cardWorthy = status == QLatin1String("running") ||
-                            status == QLatin1String("queued") ||
-                            status == QLatin1String("awaiting_review") ||
-                            status == QLatin1String("failed") || status == QLatin1String("done") ||
-                            status == QLatin1String("cancelled");
+    const bool cardWorthy =
+        status == QLatin1String("running") || status == QLatin1String("queued") ||
+        status == QLatin1String("awaiting_review") || status == QLatin1String("failed") ||
+        status == QLatin1String("done") || status == QLatin1String("cancelled");
     // Card follows selection (cur) or active job — never an arbitrary later row.
     const bool isPreferred = !cur.isEmpty() ? id == cur : id == m_activeJobId;
     if (cardWorthy && isPreferred) {
@@ -746,11 +742,10 @@ void AutomatePanel::refreshJobs() {
     m_retryBtn->setEnabled(false);
   if (m_openEditorBtn && !m_jobs->currentItem())
     m_openEditorBtn->setEnabled(false);
-  const QString fp =
-      m_jobs->currentItem()
-          ? m_jobs->currentItem()->data(Qt::UserRole).toString() +
-                m_jobs->currentItem()->data(Qt::UserRole + 2).toString()
-          : QString();
+  const QString fp = m_jobs->currentItem()
+                         ? m_jobs->currentItem()->data(Qt::UserRole).toString() +
+                               m_jobs->currentItem()->data(Qt::UserRole + 2).toString()
+                         : QString();
   if (fp != m_reviewFingerprint) {
     m_reviewFingerprint = fp;
     if (m_jobs->currentItem())

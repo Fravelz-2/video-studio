@@ -38,6 +38,16 @@ jobs:
           restore-keys: |
             linux-studio-rust-${{ runner.os }}-
 
+      # Versión fijada: clang-format cambia de salida entre majors, así que la
+      # de apt haría fallar el check contra un árbol formateado en local.
+      - name: C++ format
+        working-directory: apps/linux-studio
+        run: |
+          pipx install 'clang-format==22.1.8'
+          clang-format --version
+          find src include tests \( -name '*.cpp' -o -name '*.h' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror
+
       - name: Rust format
         working-directory: apps/linux-studio
         run: cargo fmt --all --check
@@ -46,9 +56,11 @@ jobs:
         working-directory: apps/linux-studio
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Daemon tests
+      # Todo el workspace, no solo el daemon: los tests de studio-engine y
+      # studio-db no corrían en CI y son la mayoría de los que hay.
+      - name: Rust tests
         working-directory: apps/linux-studio
-        run: cargo test -p studio-daemon -- --test-threads=1
+        run: cargo test --workspace -- --test-threads=1
 
       - name: Build release
         working-directory: apps/linux-studio

@@ -85,11 +85,11 @@ int main() {
     sameAsVideo.duration = 10;
     QVector<TimelineTrack> tracks{{0, QStringLiteral("video"), false, false},
                                   {2, QStringLiteral("audio"), false, false}};
-    const auto none = vs::extraAudioCuesAt(1.0, 1.0, {video, sameAsVideo}, tracks,
-                                           QStringLiteral("/tmp/v.mp4"));
+    const auto none =
+        vs::extraAudioCuesAt(1.0, 1.0, {video, sameAsVideo}, tracks, QStringLiteral("/tmp/v.mp4"));
     expect(none.isEmpty(), "skip extra whose path is the video master");
-    const auto cues = vs::extraAudioCuesAt(3.0, 3.0, {video, bed}, tracks,
-                                           QStringLiteral("/tmp/v.mp4"));
+    const auto cues =
+        vs::extraAudioCuesAt(3.0, 3.0, {video, bed}, tracks, QStringLiteral("/tmp/v.mp4"));
     expect(cues.size() == 1, "one bed overlapping");
     if (!cues.isEmpty()) {
       expect(cues[0].path == QLatin1String("/tmp/bed.wav"), "bed path");

@@ -71,8 +71,7 @@ CapturePreviewFrame::CapturePreviewFrame(CapturePreviewRole role, QWidget *paren
                 loadGrimResult();
             });
 
-    setIdleCopy(QStringLiteral("Grabación de pantalla"),
-                QStringLiteral("Sin fuente seleccionada"));
+    setIdleCopy(QStringLiteral("Grabación de pantalla"), QStringLiteral("Sin fuente seleccionada"));
   } else {
     m_cam = new QVideoWidget(this);
     m_cam->setObjectName(QStringLiteral("CaptureCamOverlay"));

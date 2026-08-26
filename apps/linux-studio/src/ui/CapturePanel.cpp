@@ -238,15 +238,15 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     if (!m_path.isEmpty())
       bytes = QFileInfo(m_path).size();
     if (m_status && m_proc->state() == QProcess::Running) {
-      m_status->setText(bytes > 0
-                            ? QStringLiteral("Grabando… %1 s · %2 KB").arg(m_elapsed).arg(bytes / 1024)
-                            : QStringLiteral("Grabando… %1 s").arg(m_elapsed));
+      m_status->setText(
+          bytes > 0 ? QStringLiteral("Grabando… %1 s · %2 KB").arg(m_elapsed).arg(bytes / 1024)
+                    : QStringLiteral("Grabando… %1 s").arg(m_elapsed));
     }
     emit recordingProgress(bytes);
   });
   connect(m_start, &QPushButton::clicked, this, &CapturePanel::onPrimaryClicked);
-  connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-          this, &CapturePanel::onProcFinished);
+  connect(m_proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+          &CapturePanel::onProcFinished);
   m_stopGuard = new QTimer(this);
   m_stopGuard->setSingleShot(true);
   connect(m_stopGuard, &QTimer::timeout, this, &CapturePanel::escalateStop);
@@ -287,11 +287,10 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     else
       pick = QGuiApplication::primaryScreen();
     if (pick)
-      setOutputName(pick->name(),
-                    QStringLiteral("%1 · %2×%3")
-                        .arg(pick->name())
-                        .arg(pick->size().width())
-                        .arg(pick->size().height()));
+      setOutputName(pick->name(), QStringLiteral("%1 · %2×%3")
+                                      .arg(pick->name())
+                                      .arg(pick->size().width())
+                                      .arg(pick->size().height()));
   }
   applyIdleStatus();
   syncAction();
@@ -346,10 +345,9 @@ void CapturePanel::applyIdleStatus() {
       m_status->setText(QStringLiteral("Falta wf-recorder (pacman -S wf-recorder)."));
     } else {
       const QString enc = captureEncodeLabel(m_idleKind, detectCaptureEncodeCaps());
-      m_status->setText(enc.isEmpty()
-                            ? QStringLiteral("Listo · %1").arg(captureKindLabel(m_idleKind))
-                            : QStringLiteral("Listo · %1 · %2")
-                                  .arg(captureKindLabel(m_idleKind), enc));
+      m_status->setText(
+          enc.isEmpty() ? QStringLiteral("Listo · %1").arg(captureKindLabel(m_idleKind))
+                        : QStringLiteral("Listo · %1 · %2").arg(captureKindLabel(m_idleKind), enc));
     }
   }
   syncAction();
@@ -653,11 +651,11 @@ void CapturePanel::onCaptureStartFailed() {
   if (m_stopGuard)
     m_stopGuard->stop();
   const QString err = QString::fromUtf8(m_proc->readAll()).trimmed();
-  QMessageBox::warning(this, QStringLiteral("Grabar"),
-                       QStringLiteral("No se pudo iniciar %1.\n%2")
-                           .arg(m_pendingProgram, err.isEmpty()
-                                                      ? QStringLiteral("Instala wf-recorder si puedes.")
-                                                      : err));
+  QMessageBox::warning(
+      this, QStringLiteral("Grabar"),
+      QStringLiteral("No se pudo iniciar %1.\n%2")
+          .arg(m_pendingProgram,
+               err.isEmpty() ? QStringLiteral("Instala wf-recorder si puedes.") : err));
   if (m_portal)
     m_portal->closeSession();
   stopScreenPreview();
@@ -733,9 +731,8 @@ void CapturePanel::onPortalFailed(const QString &error) {
   m_path.clear();
   m_kind = CaptureKind::None;
   QMessageBox::warning(this, QStringLiteral("Grabar"),
-                       error.isEmpty()
-                           ? QStringLiteral("No se pudo abrir el portal de captura.")
-                           : error);
+                       error.isEmpty() ? QStringLiteral("No se pudo abrir el portal de captura.")
+                                       : error);
   applyIdleStatus();
 }
 

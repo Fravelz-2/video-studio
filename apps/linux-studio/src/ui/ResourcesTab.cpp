@@ -101,9 +101,8 @@ void ResourcesTab::applyScan(quint64 gen, const LibraryScanResult &scan) {
     m_bodyLay->addWidget(title);
 
     for (const LibraryItem &item : sectionItems) {
-      m_bodyLay->addWidget(LibraryScanner::makeImportRow(m_body, item, [this](const QString &path) {
-        emit importRequested(path);
-      }));
+      m_bodyLay->addWidget(LibraryScanner::makeImportRow(
+          m_body, item, [this](const QString &path) { emit importRequested(path); }));
     }
   }
 

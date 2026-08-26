@@ -35,8 +35,7 @@ private:
   enum class Step { Idle, CreateSession, SelectSources, Start };
 
   /// Despacha `method` y deja la continuación en manos de `onResponse`.
-  bool beginCall(const QString &method, const QList<QVariant> &args, int timeoutMs,
-                 QString *error);
+  bool beginCall(const QString &method, const QList<QVariant> &args, int timeoutMs, QString *error);
   void disconnectPendingRequest();
   void onTimeout();
   void fail(const QString &error);

@@ -68,4 +68,4 @@ QString autosavePath(const QString &dataRoot, const QString &projectId);
 bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json);
 QString readAutosave(const QString &dataRoot, const QString &projectId);
 void clearAutosave(const QString &dataRoot, const QString &projectId);
-}
+} // namespace ProjectSession

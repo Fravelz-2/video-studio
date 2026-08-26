@@ -39,8 +39,7 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(4, 4, 4, 4);
   lay->setSpacing(8);
 
-  m_header = new PanelHeader(QStringLiteral("Medios"),
-                             QStringLiteral("0 medios"), this);
+  m_header = new PanelHeader(QStringLiteral("Medios"), QStringLiteral("0 medios"), this);
   lay->addWidget(m_header);
 
   m_search = new QLineEdit(this);
@@ -106,7 +105,8 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   auto *deleteAction = new QAction(QStringLiteral("Borrar medio"), this);
   deleteAction->setShortcut(QKeySequence::Delete);
   deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-  connect(deleteAction, &QAction::triggered, this, &MediaLibraryPanel::onDeleteCurrentAssetRequested);
+  connect(deleteAction, &QAction::triggered, this,
+          &MediaLibraryPanel::onDeleteCurrentAssetRequested);
   m_assets->addAction(deleteAction);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
@@ -130,9 +130,7 @@ QString MediaLibraryPanel::currentAssetId() const {
   return item ? item->data(Qt::UserRole).toString() : QString();
 }
 
-QString MediaLibraryPanel::assetName(const QString &id) const {
-  return m_assetNames.value(id, id);
-}
+QString MediaLibraryPanel::assetName(const QString &id) const { return m_assetNames.value(id, id); }
 
 QString MediaLibraryPanel::assetMasterPath(const QString &id) const {
   return m_assetMasters.value(id);
@@ -259,8 +257,8 @@ void MediaLibraryPanel::refreshAssets() {
 
   const int total = arr.size();
   if (m_filter.trimmed().isEmpty())
-    m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(total == 1 ? QStringLiteral("medio")
-                                                                             : QStringLiteral("medios")));
+    m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(
+        total == 1 ? QStringLiteral("medio") : QStringLiteral("medios")));
   else
     m_header->setSubtitle(QStringLiteral("%1 de %2 medios").arg(visibleCount).arg(total));
 
@@ -344,14 +342,13 @@ void MediaLibraryPanel::onDeleteCurrentAssetRequested() {
   const QStringList ids = selectedAssetIds();
   if (ids.isEmpty())
     return;
-  const QString title = ids.size() == 1 ? QStringLiteral("Borrar medio")
-                                        : QStringLiteral("Borrar medios");
+  const QString title =
+      ids.size() == 1 ? QStringLiteral("Borrar medio") : QStringLiteral("Borrar medios");
   const QString body =
-      ids.size() == 1
-          ? QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(assetName(ids.first()))
-          : QStringLiteral("¿Eliminar %1 medios del proyecto?").arg(ids.size());
-  const int answer = QMessageBox::question(this, title, body, QMessageBox::Yes | QMessageBox::No,
-                                           QMessageBox::No);
+      ids.size() == 1 ? QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(assetName(ids.first()))
+                      : QStringLiteral("¿Eliminar %1 medios del proyecto?").arg(ids.size());
+  const int answer =
+      QMessageBox::question(this, title, body, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
   if (answer != QMessageBox::Yes)
     return;
   for (const QString &id : ids) {
@@ -373,9 +370,7 @@ void MediaLibraryPanel::dragEnterEvent(QDragEnterEvent *event) {
     event->acceptProposedAction();
 }
 
-void MediaLibraryPanel::dragLeaveEvent(QDragLeaveEvent *event) {
-  QWidget::dragLeaveEvent(event);
-}
+void MediaLibraryPanel::dragLeaveEvent(QDragLeaveEvent *event) { QWidget::dragLeaveEvent(event); }
 
 void MediaLibraryPanel::dropEvent(QDropEvent *event) {
   QStringList paths;

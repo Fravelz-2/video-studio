@@ -338,12 +338,14 @@ ProjectDocument decode(const QString &json) {
     el.text = o.value(QStringLiteral("text")).toString();
     el.style = o.value(QStringLiteral("style")).toString(QStringLiteral("plain"));
     el.fill = o.value(QStringLiteral("fill")).toString();
-    el.rect = QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
-                     o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
+    el.rect =
+        QRectF(o.value(QStringLiteral("x")).toDouble(), o.value(QStringLiteral("y")).toDouble(),
+               o.value(QStringLiteral("w")).toDouble(), o.value(QStringLiteral("h")).toDouble());
     doc.canvas.push_back(el);
   }
   doc.captions = root.value(QStringLiteral("captions")).toString();
-  doc.voiceMix = root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(100.0);
+  doc.voiceMix =
+      root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(100.0);
   const QJsonObject wa = root.value(QStringLiteral("workArea")).toObject();
   if (!wa.isEmpty()) {
     doc.workIn = wa.value(QStringLiteral("in")).toDouble();

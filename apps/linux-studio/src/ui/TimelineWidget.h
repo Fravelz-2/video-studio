@@ -45,7 +45,10 @@ public:
   double playhead() const { return m_playhead; }
   void setPixelsPerSecond(double pps);
   double pixelsPerSecond() const { return m_pps; }
-  void setTool(Tool t) { m_tool = t; update(); }
+  void setTool(Tool t) {
+    m_tool = t;
+    update();
+  }
   void setSnap(bool on) { m_snap = on; }
   bool snap() const { return m_snap; }
   void addMarker(double t, const QString &label);

@@ -81,9 +81,8 @@ void PreviewController::follow() {
   if (refreshPreviewFilters)
     refreshPreviewFilters();
   if (transport)
-    transport->setProxyBadge(path.contains(QStringLiteral("/proxies/"))
-                                 ? QStringLiteral("Vista previa")
-                                 : QString());
+    transport->setProxyBadge(
+        path.contains(QStringLiteral("/proxies/")) ? QStringLiteral("Vista previa") : QString());
   updateClocks();
 }
 
@@ -201,7 +200,8 @@ void PreviewController::onPosition(double s) {
     updateClocks();
     return;
   }
-  if (lastShownPos && lastShownDur && int(s) == int(*lastShownPos) && int(dur) == int(*lastShownDur))
+  if (lastShownPos && lastShownDur && int(s) == int(*lastShownPos) &&
+      int(dur) == int(*lastShownDur))
     return;
   if (lastShownPos)
     *lastShownPos = s;

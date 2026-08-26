@@ -34,9 +34,7 @@ QString EngineBridge::createProject(const QString &name) {
   return takeCString(studio_engine_create_project(utf8.constData()));
 }
 
-QString EngineBridge::currentProject() {
-  return takeCString(studio_engine_current_project());
-}
+QString EngineBridge::currentProject() { return takeCString(studio_engine_current_project()); }
 
 QString EngineBridge::currentProjectName() {
   return takeCString(studio_engine_current_project_name());
@@ -47,9 +45,7 @@ QString EngineBridge::importFile(const QString &path, bool preferCopy) {
   return takeCString(studio_engine_import_file(utf8.constData(), preferCopy ? 1 : 0));
 }
 
-QString EngineBridge::listAssetsJson() {
-  return takeCString(studio_engine_list_assets_json());
-}
+QString EngineBridge::listAssetsJson() { return takeCString(studio_engine_list_assets_json()); }
 
 QString EngineBridge::scrubPath(const QString &assetId) {
   const QByteArray utf8 = assetId.toUtf8();
@@ -61,8 +57,7 @@ QString EngineBridge::generateAssetThumb(const QString &assetId) {
   return takeCString(studio_engine_generate_asset_thumb(utf8.constData()));
 }
 
-QString EngineBridge::extractFrame(const QString &assetId, double atSec,
-                                   const QString &outPath) {
+QString EngineBridge::extractFrame(const QString &assetId, double atSec, const QString &outPath) {
   const QByteArray id = assetId.toUtf8();
   const QByteArray out = outPath.toUtf8();
   return takeCString(studio_engine_extract_frame(id.constData(), atSec,
@@ -81,9 +76,7 @@ bool EngineBridge::deleteAsset(const QString &assetId) {
 
 int EngineBridge::proxyPendingCount() { return studio_engine_proxy_pending_count(); }
 
-QString EngineBridge::proxyPendingJson() {
-  return takeCString(studio_engine_proxy_pending_json());
-}
+QString EngineBridge::proxyPendingJson() { return takeCString(studio_engine_proxy_pending_json()); }
 
 qint64 EngineBridge::freeSpaceBytes() {
   return static_cast<qint64>(studio_engine_free_space_bytes());
@@ -103,9 +96,7 @@ bool EngineBridge::cancelJob(const QString &jobId) {
   return studio_engine_cancel_job(id.constData()) == 0;
 }
 
-QString EngineBridge::listJobsJson() {
-  return takeCString(studio_engine_list_jobs_json());
-}
+QString EngineBridge::listJobsJson() { return takeCString(studio_engine_list_jobs_json()); }
 
 QString EngineBridge::jobStatusJson(const QString &jobId) {
   const QByteArray id = jobId.toUtf8();
@@ -134,17 +125,14 @@ QString EngineBridge::exportTimeline(const QString &timelineJson, int height,
                                      const QString &captionsSrt) {
   const QByteArray json = timelineJson.toUtf8();
   const QByteArray srt = captionsSrt.toUtf8();
-  return takeCString(
-      studio_engine_export_timeline(json.constData(), height, srt.constData()));
+  return takeCString(studio_engine_export_timeline(json.constData(), height, srt.constData()));
 }
 
 bool EngineBridge::cancelExport() { return studio_engine_cancel_export() == 0; }
 
 QString EngineBridge::doctorJson() { return takeCString(studio_engine_doctor_json()); }
 
-QString EngineBridge::latestCaptions() {
-  return takeCString(studio_engine_latest_captions());
-}
+QString EngineBridge::latestCaptions() { return takeCString(studio_engine_latest_captions()); }
 
 QString EngineBridge::jobCaptions(const QString &jobId, const QString &preset) {
   const QByteArray id = jobId.toUtf8();
@@ -163,6 +151,4 @@ bool EngineBridge::openProject(const QString &projectId) {
   return studio_engine_open_project(id.constData()) == 0;
 }
 
-QString EngineBridge::listProjectsJson() {
-  return takeCString(studio_engine_list_projects_json());
-}
+QString EngineBridge::listProjectsJson() { return takeCString(studio_engine_list_projects_json()); }

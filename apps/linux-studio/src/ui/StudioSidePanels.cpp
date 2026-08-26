@@ -46,8 +46,8 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *el = new QWidget(this);
   auto *elLay = new QVBoxLayout(el);
   elLay->setContentsMargins(8, 8, 8, 8);
-  elLay->addWidget(new PanelHeader(QStringLiteral("Título"),
-                                   QStringLiteral("Un título de texto en el canvas")));
+  elLay->addWidget(
+      new PanelHeader(QStringLiteral("Título"), QStringLiteral("Un título de texto en el canvas")));
   m_titleStyle = new QComboBox(el);
   m_titleStyle->addItem(QStringLiteral("Simple"), QStringLiteral("plain"));
   m_titleStyle->addItem(QStringLiteral("Negrita"), QStringLiteral("bold"));
@@ -64,9 +64,8 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   elLay->addWidget(new TextPresetDragLabel(el));
   elLay->addStretch();
   addTab(el, QStringLiteral("Títulos"));
-  connect(addBtn, &QPushButton::clicked, this, [this] {
-    emit elementAddRequested(QStringLiteral("texto"));
-  });
+  connect(addBtn, &QPushButton::clicked, this,
+          [this] { emit elementAddRequested(QStringLiteral("texto")); });
 
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);
@@ -81,7 +80,8 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   m_srtError->hide();
   auto *autoCap = new QPushButton(QStringLiteral("Aplicar SRT del job"), cap);
   autoCap->setObjectName(QStringLiteral("AccentButton"));
-  autoCap->setToolTip(QStringLiteral("Carga el SRT del job Automate activo y lo muestra en preview"));
+  autoCap->setToolTip(
+      QStringLiteral("Carga el SRT del job Automate activo y lo muestra en preview"));
   auto *capHint = new QLabel(
       QStringLiteral("Un clic: trae el SRT del último job con subtítulos y lo quema en preview."),
       cap);
@@ -92,12 +92,9 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   cl->addWidget(capHint);
   cl->addWidget(autoCap);
   addTab(cap, QStringLiteral("Subtítulos"));
-  connect(m_captions, &QPlainTextEdit::textChanged, this, [this] {
-    emit captionsChanged(m_captions->toPlainText());
-  });
-  connect(autoCap, &QPushButton::clicked, this, [this] {
-    emit captionsLoadRequested();
-  });
+  connect(m_captions, &QPlainTextEdit::textChanged, this,
+          [this] { emit captionsChanged(m_captions->toPlainText()); });
+  connect(autoCap, &QPushButton::clicked, this, [this] { emit captionsLoadRequested(); });
 
   auto *au = new QWidget(this);
   auto *auLay = new QVBoxLayout(au);

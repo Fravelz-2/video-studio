@@ -111,7 +111,8 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipSpeed->setCurrentIndex(1);
   m_clipSpeed->setEnabled(false);
   m_clipSpeed->setAccessibleName(QStringLiteral("Velocidad del clip"));
-  auto *speedLabel = new QLabel(QStringLiteral("Velocidad (export y preview del clip)"), m_clipPage);
+  auto *speedLabel =
+      new QLabel(QStringLiteral("Velocidad (export y preview del clip)"), m_clipPage);
   speedLabel->setObjectName(QStringLiteral("MutedLabel"));
   cl->addWidget(speedLabel);
   cl->addWidget(m_clipSpeed);
@@ -198,7 +199,8 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cl->addWidget(m_unlinkBtn);
   m_linkBtn = new QPushButton(QStringLiteral("Vincular A/V"), m_clipPage);
   m_linkBtn->setEnabled(false);
-  m_linkBtn->setToolTip(QStringLiteral("Empareja con un clip de la otra pista que coincida en tiempo"));
+  m_linkBtn->setToolTip(
+      QStringLiteral("Empareja con un clip de la otra pista que coincida en tiempo"));
   cl->addWidget(m_linkBtn);
   cl->addStretch(1);
   m_tabs->addTab(m_clipPage, QStringLiteral("Clip"));
@@ -257,24 +259,19 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   connect(m_tint, qOverload<double>(&QDoubleSpinBox::valueChanged), this, onLookSpin);
 
   connect(m_maskOn, &QCheckBox::toggled, this, [this](bool) { emitMask(); });
-  connect(m_maskKind, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
-    emitMask();
-  });
-  connect(m_maskFeather, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
-    emitMask();
-  });
+  connect(m_maskKind, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this](int) { emitMask(); });
+  connect(m_maskFeather, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+          [this](double) { emitMask(); });
   connect(m_maskInvert, &QCheckBox::toggled, this, [this](bool) { emitMask(); });
 
   connect(m_sphOn, &QCheckBox::toggled, this, [this](bool) { emitSpherical(); });
-  connect(m_sphYaw, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
-    emitSpherical();
-  });
-  connect(m_sphPitch, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
-    emitSpherical();
-  });
-  connect(m_sphFov, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double) {
-    emitSpherical();
-  });
+  connect(m_sphYaw, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+          [this](double) { emitSpherical(); });
+  connect(m_sphPitch, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+          [this](double) { emitSpherical(); });
+  connect(m_sphFov, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+          [this](double) { emitSpherical(); });
   syncEnabled();
 }
 
@@ -371,18 +368,17 @@ void InspectorPanel::setContextTitle(const QString &title, const QString &subtit
 }
 
 void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double start,
-                                     double sourceIn, double duration, double speed,
-                                     double volume, double fadeIn, double fadeOut,
-                                     const ClipMask &mask, const ClipSpherical &sph) {
+                                     double sourceIn, double duration, double speed, double volume,
+                                     double fadeIn, double fadeOut, const ClipMask &mask,
+                                     const ClipSpherical &sph) {
   if (m_clipMeta) {
     if (id.isEmpty())
       m_clipMeta->setText(QStringLiteral("Ningún clip seleccionado"));
     else
-      m_clipMeta->setText(
-          QStringLiteral("Inicio %1 s · In de fuente %2 s · Duración %3 s")
-              .arg(start, 0, 'f', 2)
-              .arg(sourceIn, 0, 'f', 2)
-              .arg(duration, 0, 'f', 2));
+      m_clipMeta->setText(QStringLiteral("Inicio %1 s · In de fuente %2 s · Duración %3 s")
+                              .arg(start, 0, 'f', 2)
+                              .arg(sourceIn, 0, 'f', 2)
+                              .arg(duration, 0, 'f', 2));
   }
   if (m_clipLink) {
     if (id.isEmpty())
@@ -430,7 +426,8 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
     m_maskFeather->setValue(mask.feather);
   if (m_maskInvert)
     m_maskInvert->setChecked(mask.invert);
-  for (QWidget *w : std::initializer_list<QWidget *>{m_maskOn, m_maskKind, m_maskFeather, m_maskInvert}) {
+  for (QWidget *w :
+       std::initializer_list<QWidget *>{m_maskOn, m_maskKind, m_maskFeather, m_maskInvert}) {
     if (w)
       w->setEnabled(!id.isEmpty());
   }

@@ -94,9 +94,7 @@ int StudioSplitterHandle::pick(const QPoint &p) const {
   return orientation() == Qt::Horizontal ? p.x() : p.y();
 }
 
-void StudioSplitterHandle::applyLivePos(int pos) {
-  moveSplitter(closestLegalPosition(pos));
-}
+void StudioSplitterHandle::applyLivePos(int pos) { moveSplitter(closestLegalPosition(pos)); }
 
 void StudioSplitterHandle::paintEvent(QPaintEvent *) {
   QPainter p(this);

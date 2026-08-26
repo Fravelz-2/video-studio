@@ -33,14 +33,14 @@ struct TimelineClip {
   QString path;
   QString masterPath;
   int track = 0;
-  double start = 0;       // timeline position (seconds)
-  double sourceIn = 0;    // in-point in source media
+  double start = 0;    // timeline position (seconds)
+  double sourceIn = 0; // in-point in source media
   double duration = 1;
   double mediaDuration = 0; // 0 = unknown
-  double speed = 1.0;     // timeline = source_span / speed
-  double volume = 1.0;    // linear gain 0–1.5 (1.0 = unity)
-  double fadeIn = 0.0;    // seconds at clip start
-  double fadeOut = 0.0;   // seconds at clip end
+  double speed = 1.0;       // timeline = source_span / speed
+  double volume = 1.0;      // linear gain 0–1.5 (1.0 = unity)
+  double fadeIn = 0.0;      // seconds at clip start
+  double fadeOut = 0.0;     // seconds at clip end
   QString linkedId;
   QStringList effects;
   ClipMask mask;

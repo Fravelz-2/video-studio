@@ -105,14 +105,11 @@ int main(int argc, char **argv) {
   expect(capturePrimaryActionText(CaptureUiPhase::Idle, false) ==
              QStringLiteral("Elige una pantalla para grabar"),
          "idle without source asks to pick a screen");
-  expect(capturePrimaryActionText(CaptureUiPhase::Idle, true) ==
-             QStringLiteral("Grabar pantalla"),
+  expect(capturePrimaryActionText(CaptureUiPhase::Idle, true) == QStringLiteral("Grabar pantalla"),
          "idle with source records");
-  expect(capturePrimaryActionText(CaptureUiPhase::Counting, true) ==
-             QStringLiteral("Cancelar"),
+  expect(capturePrimaryActionText(CaptureUiPhase::Counting, true) == QStringLiteral("Cancelar"),
          "countdown can be cancelled");
-  expect(capturePrimaryActionText(CaptureUiPhase::Recording, true) ==
-             QStringLiteral("Detener"),
+  expect(capturePrimaryActionText(CaptureUiPhase::Recording, true) == QStringLiteral("Detener"),
          "recording stops from the same button");
 
   {
@@ -136,8 +133,7 @@ int main(int argc, char **argv) {
   {
     QStringList args{QStringLiteral("-y")};
     appendCaptureOutputArgs(CaptureKind::X11Ffmpeg, &args, QStringLiteral("DP-1"));
-    expect(args == QStringList({QStringLiteral("-y")}),
-           "x11grab ignores compositor output names");
+    expect(args == QStringList({QStringLiteral("-y")}), "x11grab ignores compositor output names");
   }
 
   {
@@ -146,10 +142,11 @@ int main(int argc, char **argv) {
     CaptureEncodeCaps sw;
     appendCaptureEncodeArgs(CaptureKind::WfRecorder, sw, &args);
     args << QStringLiteral("-f") << QStringLiteral("out.ts");
-    expect(args == QStringList({QStringLiteral("-o"), QStringLiteral("DP-1"), QStringLiteral("-r"),
-                                QStringLiteral("30"), QStringLiteral("-c"), QStringLiteral("libx264"),
-                                QStringLiteral("-p"), QStringLiteral("preset=ultrafast"),
-                                QStringLiteral("-f"), QStringLiteral("out.ts")}),
+    expect(args ==
+               QStringList({QStringLiteral("-o"), QStringLiteral("DP-1"), QStringLiteral("-r"),
+                            QStringLiteral("30"), QStringLiteral("-c"), QStringLiteral("libx264"),
+                            QStringLiteral("-p"), QStringLiteral("preset=ultrafast"),
+                            QStringLiteral("-f"), QStringLiteral("out.ts")}),
            "wf-recorder software encode after -o and before -f");
     expect(captureEncodeLabel(CaptureKind::WfRecorder, sw) == QStringLiteral("libx264"),
            "software encode label is libx264");
@@ -162,8 +159,9 @@ int main(int argc, char **argv) {
     va.vaapiDevice = QStringLiteral("/dev/dri/renderD128");
     appendCaptureEncodeArgs(CaptureKind::WfRecorder, va, &args);
     expect(args == QStringList({QStringLiteral("-o"), QStringLiteral("DP-1"), QStringLiteral("-r"),
-                                QStringLiteral("30"), QStringLiteral("-c"), QStringLiteral("h264_vaapi"),
-                                QStringLiteral("-d"), QStringLiteral("/dev/dri/renderD128")}),
+                                QStringLiteral("30"), QStringLiteral("-c"),
+                                QStringLiteral("h264_vaapi"), QStringLiteral("-d"),
+                                QStringLiteral("/dev/dri/renderD128")}),
            "wf-recorder VAAPI uses -c h264_vaapi -d device");
     expect(captureEncodeLabel(CaptureKind::WfRecorder, va) == QStringLiteral("h264_vaapi"),
            "VAAPI encode label is h264_vaapi");
@@ -183,10 +181,11 @@ int main(int argc, char **argv) {
     va.vaapi = true;
     va.vaapiDevice = QStringLiteral("/dev/dri/renderD128");
     appendCaptureEncodeArgs(CaptureKind::PipeWireFfmpeg, va, &args);
-    expect(args == QStringList({QStringLiteral("-r"), QStringLiteral("30"),
-                                QStringLiteral("-vaapi_device"), QStringLiteral("/dev/dri/renderD128"),
-                                QStringLiteral("-vf"), QStringLiteral("format=nv12,hwupload"),
-                                QStringLiteral("-c:v"), QStringLiteral("h264_vaapi")}),
+    expect(args ==
+               QStringList({QStringLiteral("-r"), QStringLiteral("30"),
+                            QStringLiteral("-vaapi_device"), QStringLiteral("/dev/dri/renderD128"),
+                            QStringLiteral("-vf"), QStringLiteral("format=nv12,hwupload"),
+                            QStringLiteral("-c:v"), QStringLiteral("h264_vaapi")}),
            "ffmpeg pipewire VAAPI uploads nv12");
   }
   {
@@ -215,15 +214,13 @@ int main(int argc, char **argv) {
   {
     const QStringList args =
         screenPreviewArgs(QStringLiteral("eDP-1"), QStringLiteral("/tmp/cap.jpg"));
-    expect(args == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"),
-                                QStringLiteral("-s"), QStringLiteral("0.25"),
-                                QStringLiteral("-o"), QStringLiteral("eDP-1"),
-                                QStringLiteral("/tmp/cap.jpg")}),
+    expect(args == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"), QStringLiteral("-s"),
+                                QStringLiteral("0.25"), QStringLiteral("-o"),
+                                QStringLiteral("eDP-1"), QStringLiteral("/tmp/cap.jpg")}),
            "grim args scale jpeg and pin output");
     const QStringList bare = screenPreviewArgs(QString(), QStringLiteral("/tmp/cap.jpg"));
-    expect(bare == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"),
-                                QStringLiteral("-s"), QStringLiteral("0.25"),
-                                QStringLiteral("/tmp/cap.jpg")}),
+    expect(bare == QStringList({QStringLiteral("-t"), QStringLiteral("jpeg"), QStringLiteral("-s"),
+                                QStringLiteral("0.25"), QStringLiteral("/tmp/cap.jpg")}),
            "grim without output still scales jpeg");
     expect(screenLivePreviewIntervalMs() == 1000, "live thumb ticks at 1 Hz");
   }
@@ -268,8 +265,9 @@ int main(int argc, char **argv) {
 
   {
     const QString prog = screenPreviewProgram();
-    const bool wayland = qEnvironmentVariable("XDG_SESSION_TYPE").toLower() == QLatin1String("wayland") ||
-                         !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
+    const bool wayland =
+        qEnvironmentVariable("XDG_SESSION_TYPE").toLower() == QLatin1String("wayland") ||
+        !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
     if (wayland) {
       expect(prog == QStringLiteral("grim") || prog.isEmpty(),
              "wayland preview is grim or empty if missing");

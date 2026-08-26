@@ -19,16 +19,15 @@ char *studio_engine_scrub_path(const char *asset_id);
 char *studio_engine_generate_asset_thumb(const char *asset_id);
 /// Extract one frame at `at_sec` from asset master/proxy. `out_path` may be null
 /// (writes under data_root/tmp). Returns malloc'd output path, or null on error.
-char *studio_engine_extract_frame(const char *asset_id, double at_sec,
-                                  const char *out_path);
+char *studio_engine_extract_frame(const char *asset_id, double at_sec, const char *out_path);
 /// Media duration in seconds (0 on error / unknown).
 double studio_engine_asset_duration(const char *asset_id);
 int studio_engine_delete_asset(const char *asset_id);
 int studio_engine_proxy_pending_count(void);
 char *studio_engine_proxy_pending_json(void);
 long long studio_engine_free_space_bytes(void);
-char *studio_engine_enqueue_job(const char *asset_id, const char *preset,
-                                const char *language, int skip_bed);
+char *studio_engine_enqueue_job(const char *asset_id, const char *preset, const char *language,
+                                int skip_bed);
 int studio_engine_cancel_job(const char *job_id);
 char *studio_engine_list_jobs_json(void);
 char *studio_engine_job_status(const char *job_id);

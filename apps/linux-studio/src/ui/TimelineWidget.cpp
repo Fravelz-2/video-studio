@@ -148,9 +148,7 @@ int TimelineWidget::minimumUsefulHeight() const {
 
 QSize TimelineWidget::sizeHint() const { return QSize(400, preferredHeight()); }
 
-QSize TimelineWidget::minimumSizeHint() const {
-  return QSize(200, minimumUsefulHeight());
-}
+QSize TimelineWidget::minimumSizeHint() const { return QSize(200, minimumUsefulHeight()); }
 
 int TimelineWidget::trackCountOfType(const QString &type) const {
   int n = 0;
@@ -173,9 +171,7 @@ bool TimelineWidget::isVideoTrack(int trackId) const {
   return trackType(trackId) == QLatin1String("video");
 }
 
-void TimelineWidget::addTrack(const QString &type) {
-  addTrackInternal(type, true);
-}
+void TimelineWidget::addTrack(const QString &type) { addTrackInternal(type, true); }
 
 void TimelineWidget::addTrackInternal(const QString &type, bool undo) {
   if (type != QLatin1String("video") && type != QLatin1String("audio"))
@@ -225,9 +221,8 @@ void TimelineWidget::applyLaneResolve(const QString &clipId, int preferredTrack,
   const QString ty = trackType(requestedTrack);
   TimelineInterval incoming{clipBeforeResolve.id, clipBeforeResolve.track, start,
                             clipBeforeResolve.duration};
-  const LaneResolve r = resolveLane(incoming, intervalsExcept(clipBeforeResolve.id), trackRefs(), ty,
-                                    requestedTrack,
-                                    kMaxTracksPerType, nextTrackId());
+  const LaneResolve r = resolveLane(incoming, intervalsExcept(clipBeforeResolve.id), trackRefs(),
+                                    ty, requestedTrack, kMaxTracksPerType, nextTrackId());
   if (r.trackId < 0)
     return;
   if (r.createdTrack)
@@ -564,9 +559,7 @@ bool TimelineWidget::clipOrLinkLocked(const QString &clipId) const {
   return false;
 }
 
-double TimelineWidget::timeAtWidgetX(int x) const {
-  return clampToSpan(snapTime(xToTime(x)));
-}
+double TimelineWidget::timeAtWidgetX(int x) const { return clampToSpan(snapTime(xToTime(x))); }
 
 double TimelineWidget::rawTimeAtWidgetX(int x) const { return clampToSpan(xToTime(x)); }
 
@@ -641,9 +634,7 @@ void TimelineWidget::setMinSpanSeconds(double seconds) {
   emit viewChanged();
 }
 
-double TimelineWidget::clampToSpan(double t) const {
-  return qBound(0.0, t, spanSeconds());
-}
+double TimelineWidget::clampToSpan(double t) const { return qBound(0.0, t, spanSeconds()); }
 
 void TimelineWidget::updateScrollRange() {
   if (!m_hScroll)
@@ -919,13 +910,13 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
                          : QStringLiteral("No mezclar extras de audio en preview ni export."));
       } else if (lockBtnRect(row).contains(event->pos())) {
         tipKey = QStringLiteral("l%1").arg(row);
-        tip = m_tracks[row].locked
-                  ? QStringLiteral("Desbloquear pista")
-                  : QStringLiteral("Bloquear pista (no recorta ni mueve)");
+        tip = m_tracks[row].locked ? QStringLiteral("Desbloquear pista")
+                                   : QStringLiteral("Bloquear pista (no recorta ni mueve)");
       }
     } else if (addVideoTrackRect().contains(event->pos())) {
       tipKey = QStringLiteral("addv");
-      tip = QStringLiteral("Añadir pista de vídeo (export la superpone; la vista previa sigue un archivo)");
+      tip = QStringLiteral(
+          "Añadir pista de vídeo (export la superpone; la vista previa sigue un archivo)");
     } else if (addAudioTrackRect().contains(event->pos())) {
       tipKey = QStringLiteral("adda");
       tip = QStringLiteral("Añadir pista de audio (se mezcla en el export al 100 %)");
@@ -1032,9 +1023,9 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *event) {
     releaseMouse();
   if (event)
     event->accept();
-  const bool emitClips = m_dragMoved && (m_dragMode == DragMode::ClipMove ||
-                                         m_dragMode == DragMode::TrimLeft ||
-                                         m_dragMode == DragMode::TrimRight);
+  const bool emitClips =
+      m_dragMoved && (m_dragMode == DragMode::ClipMove || m_dragMode == DragMode::TrimLeft ||
+                      m_dragMode == DragMode::TrimRight);
   bool laneResolveEmitted = false;
   if (m_dragMoved && m_dragMode == DragMode::ClipMove && !m_dragId.isEmpty()) {
     int preferred = -1;
@@ -1049,8 +1040,7 @@ void TimelineWidget::mouseReleaseEvent(QMouseEvent *event) {
     applyLaneResolve(m_dragId, preferred, start);
     laneResolveEmitted = true;
   }
-  if (emitClips &&
-      (m_dragMode == DragMode::TrimLeft || m_dragMode == DragMode::TrimRight)) {
+  if (emitClips && (m_dragMode == DragMode::TrimLeft || m_dragMode == DragMode::TrimRight)) {
     for (TimelineClip &c : m_clips) {
       if (c.id != m_dragId && (m_trimLinkedId.isEmpty() || c.id != m_trimLinkedId))
         continue;
@@ -1187,9 +1177,7 @@ int TimelineWidget::sequenceTrackId() const {
   return m_sequenceTrackCached;
 }
 
-bool TimelineWidget::playheadInGap(double t) const {
-  return playheadInGap(t, sequenceTrackId());
-}
+bool TimelineWidget::playheadInGap(double t) const { return playheadInGap(t, sequenceTrackId()); }
 
 bool TimelineWidget::playheadInGap(double t, int trackId) const {
   if (m_clips.isEmpty())
@@ -1247,9 +1235,7 @@ double TimelineWidget::concatDuration() const {
   return spanSeconds();
 }
 
-double TimelineWidget::concatTimeAt(double t) const {
-  return qBound(0.0, t, concatDuration());
-}
+double TimelineWidget::concatTimeAt(double t) const { return qBound(0.0, t, concatDuration()); }
 
 double TimelineWidget::nextClipStart(double t, int trackId) const {
   double best = -1;
@@ -1446,12 +1432,10 @@ void TimelineWidget::showMarkerContextMenu(const QPoint &globalPos, int index) {
   }
   if (chosen == rename) {
     bool ok = false;
-    const QString name = QInputDialog::getText(
-        this, QStringLiteral("Marcador"), QStringLiteral("Nombre"), QLineEdit::Normal,
-        m_markers[index].label, &ok);
+    const QString name =
+        QInputDialog::getText(this, QStringLiteral("Marcador"), QStringLiteral("Nombre"),
+                              QLineEdit::Normal, m_markers[index].label, &ok);
     if (ok)
       renameMarkerAt(index, name.trimmed());
   }
 }
-
-

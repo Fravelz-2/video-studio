@@ -91,17 +91,17 @@ inline QString clipMaskVf(const ClipMask &mask) {
   QString alpha;
   if (mask.invert) {
     if (kind == QLatin1String("rect")) {
-      alpha = QStringLiteral(
-                  "clip(1-min(min((X-W*%1)/(W*%2)\\,(W*%3-X)/(W*%2))\\,min((Y-H*%4)/(H*%2)\\,(H*%5-Y)/"
-                  "(H*%2)))\\,0\\,1)")
-                  .arg(x, 0, 'f', 4)
-                  .arg(soft, 0, 'f', 4)
-                  .arg(x2, 0, 'f', 4)
-                  .arg(y, 0, 'f', 4)
-                  .arg(y2, 0, 'f', 4);
+      alpha =
+          QStringLiteral(
+              "clip(1-min(min((X-W*%1)/(W*%2)\\,(W*%3-X)/(W*%2))\\,min((Y-H*%4)/(H*%2)\\,(H*%5-Y)/"
+              "(H*%2)))\\,0\\,1)")
+              .arg(x, 0, 'f', 4)
+              .arg(soft, 0, 'f', 4)
+              .arg(x2, 0, 'f', 4)
+              .arg(y, 0, 'f', 4)
+              .arg(y2, 0, 'f', 4);
     } else {
-      alpha = QStringLiteral(
-                  "clip((hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4))-1)/%5\\,0\\,1)")
+      alpha = QStringLiteral("clip((hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4))-1)/%5\\,0\\,1)")
                   .arg(cx, 0, 'f', 4)
                   .arg(rx, 0, 'f', 4)
                   .arg(cy, 0, 'f', 4)
@@ -118,16 +118,15 @@ inline QString clipMaskVf(const ClipMask &mask) {
                 .arg(y, 0, 'f', 4)
                 .arg(y2, 0, 'f', 4);
   } else {
-    alpha = QStringLiteral(
-                "clip((1-hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4)))/%5\\,0\\,1)")
+    alpha = QStringLiteral("clip((1-hypot((X-W*%1)/(W*%2)\\,(Y-H*%3)/(H*%4)))/%5\\,0\\,1)")
                 .arg(cx, 0, 'f', 4)
                 .arg(rx, 0, 'f', 4)
                 .arg(cy, 0, 'f', 4)
                 .arg(ry, 0, 'f', 4)
                 .arg(soft, 0, 'f', 4);
   }
-  return QStringLiteral(
-             "geq=lum='lum(X\\,Y)*(%1)':cb='128+(cb(X\\,Y)-128)*(%1)':cr='128+(cr(X\\,Y)-128)*(%1)'")
+  return QStringLiteral("geq=lum='lum(X\\,Y)*(%1)':cb='128+(cb(X\\,Y)-128)*(%1)':cr='128+(cr(X\\,Y)"
+                        "-128)*(%1)'")
       .arg(alpha);
 }
 
@@ -189,10 +188,7 @@ inline QVector<ExtraAudioCue> extraAudioCuesAt(double timelineT, double videoSou
 
 /// lavfi-complex identity: path + rounded gains. Source time is applied on seek, not every tick.
 inline QString extraAudioMixSig(const QString &path, double extraGain, double primaryGain) {
-  return QStringLiteral("%1|%2|%3")
-      .arg(path)
-      .arg(extraGain, 0, 'f', 2)
-      .arg(primaryGain, 0, 'f', 2);
+  return QStringLiteral("%1|%2|%3").arg(path).arg(extraGain, 0, 'f', 2).arg(primaryGain, 0, 'f', 2);
 }
 
 /// True on first sample, scrub, or seek — not a normal play/poll delta.

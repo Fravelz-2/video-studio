@@ -18,15 +18,14 @@ public:
   static QString scrubPath(const QString &assetId);
   static QString generateAssetThumb(const QString &assetId);
   /// Frame grab at `atSec`; empty `outPath` → engine tmp. Returns output path or empty.
-  static QString extractFrame(const QString &assetId, double atSec,
-                              const QString &outPath = {});
+  static QString extractFrame(const QString &assetId, double atSec, const QString &outPath = {});
   static double assetDuration(const QString &assetId);
   static bool deleteAsset(const QString &assetId);
   static int proxyPendingCount();
   static QString proxyPendingJson();
   static qint64 freeSpaceBytes();
-  static QString enqueueJob(const QString &assetId, const QString &preset,
-                            const QString &language, bool skipBed = false);
+  static QString enqueueJob(const QString &assetId, const QString &preset, const QString &language,
+                            bool skipBed = false);
   static bool cancelJob(const QString &jobId);
   static QString listJobsJson();
   static QString jobStatusJson(const QString &jobId);

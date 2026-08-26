@@ -83,9 +83,8 @@ StillStudioWindow::StillStudioWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_panel, &StillPanel::addOverlayRequested, this, &StillStudioWindow::addOverlay);
   connect(m_panel, &StillPanel::removeOverlayRequested, this, &StillStudioWindow::removeOverlay);
   connect(m_panel, &StillPanel::overlayPropsChanged, this, &StillStudioWindow::applyOverlayProps);
-  connect(m_workspace, &StillWorkspace::grabAtScrub, this, [this] {
-    grabAt(m_workspace ? m_workspace->scrubTime() : 0.0);
-  });
+  connect(m_workspace, &StillWorkspace::grabAtScrub, this,
+          [this] { grabAt(m_workspace ? m_workspace->scrubTime() : 0.0); });
   connect(m_workspace, &StillWorkspace::scrubChanged, this, [this](double t) {
     if (m_panel)
       m_panel->setTime(t, -1.0);
@@ -118,8 +117,7 @@ void StillStudioWindow::refreshAssets() {
   if (!m_panel)
     return;
   QVector<QPair<QString, QString>> rows;
-  const QJsonArray arr =
-      QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array();
+  const QJsonArray arr = QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array();
   for (const QJsonValue &v : arr) {
     const QJsonObject o = v.toObject();
     const QString id = o.value(QStringLiteral("id")).toString();
@@ -306,10 +304,10 @@ void StillStudioWindow::download() {
     setNotice(QStringLiteral("Nada que descargar"));
     return;
   }
-  const QString path = QFileDialog::getSaveFileName(
-      this, QStringLiteral("Descargar imagen"),
-      QDir::home().filePath(QStringLiteral("miniatura.png")),
-      QStringLiteral("PNG (*.png);;JPEG (*.jpg *.jpeg)"));
+  const QString path =
+      QFileDialog::getSaveFileName(this, QStringLiteral("Descargar imagen"),
+                                   QDir::home().filePath(QStringLiteral("miniatura.png")),
+                                   QStringLiteral("PNG (*.png);;JPEG (*.jpg *.jpeg)"));
   if (path.isEmpty())
     return;
   const char *fmt = path.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) ||

@@ -68,8 +68,7 @@ int main(int argc, char *argv[]) {
   if (!EngineBridge::init()) {
     QMessageBox::critical(
         nullptr, QStringLiteral("Video Studio"),
-        QStringLiteral("No se pudo inicializar el motor:\n%1")
-            .arg(EngineBridge::lastError()));
+        QStringLiteral("No se pudo inicializar el motor:\n%1").arg(EngineBridge::lastError()));
     return 1;
   }
 

@@ -9,9 +9,7 @@ namespace {
 
 QString formatTime(double sec) {
   sec = qMax(0.0, sec);
-  return QStringLiteral("%1:%2")
-      .arg(int(sec) / 60)
-      .arg(int(sec) % 60, 2, 10, QChar('0'));
+  return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
 }
 
 void drawHandle(QPainter &p, int cx, int cy, int half) {

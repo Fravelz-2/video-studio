@@ -77,15 +77,15 @@ void CanvasOverlay::redo() {
 QRect CanvasOverlay::elementRect(const CanvasElement &el) const {
   const int w = qMax(1, width());
   const int h = qMax(1, height());
-  return QRect(int(el.rect.x() * w), int(el.rect.y() * h),
-               int(el.rect.width() * w), int(el.rect.height() * h));
+  return QRect(int(el.rect.x() * w), int(el.rect.y() * h), int(el.rect.width() * w),
+               int(el.rect.height() * h));
 }
 
 QRect CanvasOverlay::maskPixelRect() const {
   const int w = qMax(1, width());
   const int h = qMax(1, height());
-  return QRect(int(m_mask.rect.x() * w), int(m_mask.rect.y() * h),
-               int(m_mask.rect.width() * w), int(m_mask.rect.height() * h));
+  return QRect(int(m_mask.rect.x() * w), int(m_mask.rect.y() * h), int(m_mask.rect.width() * w),
+               int(m_mask.rect.height() * h));
 }
 
 QRect CanvasOverlay::handleRect(const QRect &r, HitTarget corner) const {
@@ -111,7 +111,8 @@ QRect CanvasOverlay::handleRect(const QRect &r, HitTarget corner) const {
 CanvasOverlay::HitTarget CanvasOverlay::hitTest(const QPoint &pos) const {
   if (m_mask.enabled) {
     const QRect mr = maskPixelRect();
-    for (HitTarget t : {HitTarget::MaskNW, HitTarget::MaskNE, HitTarget::MaskSW, HitTarget::MaskSE}) {
+    for (HitTarget t :
+         {HitTarget::MaskNW, HitTarget::MaskNE, HitTarget::MaskSW, HitTarget::MaskSE}) {
       if (handleRect(mr, t).contains(pos))
         return t;
     }
@@ -314,8 +315,7 @@ void CanvasOverlay::mousePressEvent(QMouseEvent *e) {
 
   m_selected.clear();
   for (int i = m_elements.size() - 1; i >= 0; --i) {
-    if (m_elements[i].kind != QLatin1String("text") &&
-        m_elements[i].kind != QLatin1String("title"))
+    if (m_elements[i].kind != QLatin1String("text") && m_elements[i].kind != QLatin1String("title"))
       continue;
     const QRect r = elementRect(m_elements[i]);
     if (!r.adjusted(-kHandle, -kHandle, kHandle, kHandle).contains(e->pos()))

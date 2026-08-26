@@ -33,8 +33,7 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   m_hint->setAlignment(Qt::AlignCenter);
   m_hint->setWordWrap(true);
 
-  m_subtitle = new QLabel(
-      QStringLiteral("Vídeo o audio · varios a la vez · o pulsa Enter"), this);
+  m_subtitle = new QLabel(QStringLiteral("Vídeo o audio · varios a la vez · o pulsa Enter"), this);
   m_subtitle->setObjectName(QStringLiteral("MutedLabel"));
   m_subtitle->setAlignment(Qt::AlignCenter);
   m_subtitle->setWordWrap(true);
@@ -102,7 +101,8 @@ void DropZoneWidget::setAssetName(const QString &name) {
   m_asset->setText(name);
   m_asset->setVisible(m_hasAsset);
   m_hint->setVisible(!m_hasAsset);
-  m_subtitle->setVisible(!m_hasAsset && m_mode == Mode::EmptyProminent && !m_subtitle->text().isEmpty());
+  m_subtitle->setVisible(!m_hasAsset && m_mode == Mode::EmptyProminent &&
+                         !m_subtitle->text().isEmpty());
   m_icon->setVisible(!m_hasAsset);
 }
 

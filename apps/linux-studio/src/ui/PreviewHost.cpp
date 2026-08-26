@@ -133,9 +133,9 @@ void PreviewHost::setGapBackground(const QString &type, const QString &color, co
   if (same)
     return;
 
-  const bool needLoad = t == QLatin1String("image") && !imagePath.isEmpty() &&
-                        (imagePath != m_gapImagePath || m_gapImage.isNull() ||
-                         m_gapType != QLatin1String("image"));
+  const bool needLoad =
+      t == QLatin1String("image") && !imagePath.isEmpty() &&
+      (imagePath != m_gapImagePath || m_gapImage.isNull() || m_gapType != QLatin1String("image"));
   if (needLoad) {
     m_gapImage = QPixmap();
     m_gapImage.load(imagePath);

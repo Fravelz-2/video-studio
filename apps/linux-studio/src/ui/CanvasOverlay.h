@@ -63,8 +63,20 @@ protected:
   void wheelEvent(QWheelEvent *e) override;
 
 private:
-  enum class HitTarget { None, Body, HandleNW, HandleNE, HandleSW, HandleSE, MaskBody,
-                         MaskNW, MaskNE, MaskSW, MaskSE, Spherical };
+  enum class HitTarget {
+    None,
+    Body,
+    HandleNW,
+    HandleNE,
+    HandleSW,
+    HandleSE,
+    MaskBody,
+    MaskNW,
+    MaskNE,
+    MaskSW,
+    MaskSE,
+    Spherical
+  };
 
   QRect elementRect(const CanvasElement &el) const;
   QRect maskPixelRect() const;

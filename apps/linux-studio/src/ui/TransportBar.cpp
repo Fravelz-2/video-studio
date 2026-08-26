@@ -28,8 +28,8 @@ protected:
     }
     QStyleOptionSlider opt;
     initStyleOption(&opt);
-    const QRect handle = style()->subControlRect(QStyle::CC_Slider, &opt,
-                                                 QStyle::SC_SliderHandle, this);
+    const QRect handle =
+        style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderHandle, this);
     const QPoint pt = event->position().toPoint();
     if (handle.contains(pt)) {
       QSlider::mousePressEvent(event);
@@ -46,8 +46,8 @@ protected:
 
 private:
   int valueAt(const QPoint &pt, const QStyleOptionSlider &opt, const QRect &handle) const {
-    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &opt,
-                                                 QStyle::SC_SliderGroove, this);
+    const QRect groove =
+        style()->subControlRect(QStyle::CC_Slider, &opt, QStyle::SC_SliderGroove, this);
     const int sliderLen = handle.width();
     const int sliderMin = groove.x();
     const int sliderMax = groove.right() - sliderLen + 1;
@@ -55,9 +55,8 @@ private:
     if (span <= 0)
       return QStyle::sliderValueFromPosition(minimum(), maximum(), pt.x(), qMax(1, width()),
                                              invertedAppearance());
-    return QStyle::sliderValueFromPosition(minimum(), maximum(),
-                                           pt.x() - sliderMin - sliderLen / 2, span,
-                                           invertedAppearance());
+    return QStyle::sliderValueFromPosition(minimum(), maximum(), pt.x() - sliderMin - sliderLen / 2,
+                                           span, invertedAppearance());
   }
 };
 } // namespace
@@ -187,8 +186,7 @@ void TransportBar::setFileCaption(const QString &name) {
     return;
   }
   if (name == QLatin1String("__sequence__")) {
-    m_fileCaption->setText(
-        QStringLiteral("Secuencia · recorre pista 0"));
+    m_fileCaption->setText(QStringLiteral("Secuencia · recorre pista 0"));
     return;
   }
   if (name.startsWith(QLatin1String("Secuencia")) || name.startsWith(QLatin1String("Hueco"))) {
@@ -218,7 +216,8 @@ void TransportBar::setScrubRepresentsSequence(bool sequence) {
     return;
   if (sequence) {
     m_scrub->setAccessibleName(QStringLiteral("Posición de la secuencia"));
-    m_scrub->setToolTip(QStringLiteral("Posición en la línea de tiempo (0 … duración del proyecto)"));
+    m_scrub->setToolTip(
+        QStringLiteral("Posición en la línea de tiempo (0 … duración del proyecto)"));
   } else {
     m_scrub->setAccessibleName(QStringLiteral("Posición de la fuente"));
     m_scrub->setToolTip(QStringLiteral("Posición en el archivo de la fuente"));

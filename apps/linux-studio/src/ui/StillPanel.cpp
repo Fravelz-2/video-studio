@@ -19,8 +19,8 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(8);
 
-  m_header = new PanelHeader(QStringLiteral("Foto"),
-                             QStringLiteral("Fotogramas y miniaturas"), this);
+  m_header =
+      new PanelHeader(QStringLiteral("Foto"), QStringLiteral("Fotogramas y miniaturas"), this);
   lay->addWidget(m_header);
 
   auto *src = new SectionFrame(QStringLiteral("Fuente"), this);
@@ -126,8 +126,7 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
   lay->addWidget(ovSec);
 
   auto *hint = new QLabel(
-      QStringLiteral("Captura un fotograma, retoca y usa Agregar a Medios o Descargar."),
-      this);
+      QStringLiteral("Captura un fotograma, retoca y usa Agregar a Medios o Descargar."), this);
   hint->setObjectName(QStringLiteral("MutedLabel"));
   hint->setWordWrap(true);
   lay->addWidget(hint);
@@ -138,21 +137,17 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
     if (!id.isEmpty())
       emit assetChosen(id);
   });
-  connect(m_grab, &QPushButton::clicked, this, [this] {
-    emit grabRequested(m_time->value());
-  });
-  connect(m_crop, &QComboBox::currentIndexChanged, this, [this](int) {
-    emit cropRatioChanged(cropRatio());
-  });
+  connect(m_grab, &QPushButton::clicked, this, [this] { emit grabRequested(m_time->value()); });
+  connect(m_crop, &QComboBox::currentIndexChanged, this,
+          [this](int) { emit cropRatioChanged(cropRatio()); });
   auto lookSlot = [this] { emitLook(); };
   connect(m_brightness, qOverload<double>(&QDoubleSpinBox::valueChanged), this, lookSlot);
   connect(m_contrast, qOverload<double>(&QDoubleSpinBox::valueChanged), this, lookSlot);
   connect(m_saturation, qOverload<double>(&QDoubleSpinBox::valueChanged), this, lookSlot);
   connect(m_temperature, qOverload<double>(&QDoubleSpinBox::valueChanged), this, lookSlot);
   connect(m_tint, qOverload<double>(&QDoubleSpinBox::valueChanged), this, lookSlot);
-  connect(m_preset, &QComboBox::currentIndexChanged, this, [this](int) {
-    applyPreset(m_preset->currentData().toString());
-  });
+  connect(m_preset, &QComboBox::currentIndexChanged, this,
+          [this](int) { applyPreset(m_preset->currentData().toString()); });
   connect(m_addText, &QPushButton::clicked, this,
           [this] { emit addOverlayRequested(QStringLiteral("text")); });
   connect(m_addRect, &QPushButton::clicked, this,
@@ -214,7 +209,8 @@ double StillPanel::timeSec() const { return m_time->value(); }
 
 void StillPanel::setLook(const vs::StillLook &look) {
   m_blockLook = true;
-  const int pi = m_preset->findData(look.preset.isEmpty() ? QStringLiteral("neutral") : look.preset);
+  const int pi =
+      m_preset->findData(look.preset.isEmpty() ? QStringLiteral("neutral") : look.preset);
   if (pi >= 0)
     m_preset->setCurrentIndex(pi);
   m_brightness->setValue(look.brightness);

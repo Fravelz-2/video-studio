@@ -46,9 +46,7 @@ void StillCanvas::setSelectedOverlay(const QString &id) {
   emit selectionChanged(id);
 }
 
-QImage StillCanvas::bake() const {
-  return vs::stillBake(m_base, m_crop, m_look, m_overlays, 0);
-}
+QImage StillCanvas::bake() const { return vs::stillBake(m_base, m_crop, m_look, m_overlays, 0); }
 
 void StillCanvas::rebuildPreview() {
   if (m_base.isNull()) {
@@ -91,8 +89,7 @@ void StillCanvas::paintEvent(QPaintEvent *) {
   p.fillRect(rect(), vs::theme::canvasVoid());
   if (m_preview.isNull()) {
     p.setPen(vs::theme::muted());
-    p.drawText(rect(), Qt::AlignCenter,
-               QStringLiteral("Captura un fotograma desde el panel Foto"));
+    p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Captura un fotograma desde el panel Foto"));
     return;
   }
   const QRectF r = imageRect();

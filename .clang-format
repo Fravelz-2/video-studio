@@ -1,0 +1,26 @@
+# Estilo derivado del código ya escrito en apps/linux-studio/src, no de una
+# preferencia nueva: el objetivo es que `clang-format --check` pase sin un
+# reformateo masivo. p99 de ancho de línea = 95, de ahí ColumnLimit 100.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+IndentWidth: 2
+ColumnLimit: 100
+# Qt pega el & y el * al nombre: `const QString &path`.
+PointerAlignment: Right
+ReferenceAlignment: Right
+# Theme.h y los headers de dominio son decenas de accesores de una línea.
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLambdasOnASingleLine: All
+AllowShortLoopsOnASingleLine: false
+BinPackArguments: true
+BinPackParameters: true
+BreakBeforeBraces: Attach
+Cpp11BracedListStyle: true
+IncludeBlocks: Preserve
+# Los TU ponen su propio header primero; ordenar alfabéticamente lo enterraría
+# y convertiría el primer `clang-format -i` en un diff de miles de líneas.
+SortIncludes: false
+KeepEmptyLinesAtTheStartOfBlocks: false
+SpaceAfterTemplateKeyword: false

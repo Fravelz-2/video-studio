@@ -23,8 +23,7 @@ int main() {
   expectNear(vs::timelineDurationForSource(8.0, 2.0), 4.0, 1e-12, "timeline dur 2x");
   expectNear(vs::clipSourceEnd(1.0, 2.0, 0.5), 2.0, 1e-12, "source end 0.5x");
   expectNear(vs::clipSourceEnd(2.0, 4.0, 2.0), 10.0, 1e-12, "source end 2x");
-  expectNear(vs::timelineFromSource(1.0, 2.0, 6.0, 2.0), 3.0, 1e-12,
-             "timeline from source 2x");
+  expectNear(vs::timelineFromSource(1.0, 2.0, 6.0, 2.0), 3.0, 1e-12, "timeline from source 2x");
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

@@ -112,9 +112,9 @@ void MainWindow::applyOpenedProject(ProjectsDialog &dlg) {
     m_projectName = dlg.selectedTemplate();
     const QString id = EngineBridge::createProject(m_projectName);
     if (id.isEmpty()) {
-      QMessageBox::warning(this, QStringLiteral("Nuevo proyecto"),
-                           QStringLiteral("No se pudo crear el proyecto.\n%1")
-                               .arg(EngineBridge::lastError()));
+      QMessageBox::warning(
+          this, QStringLiteral("Nuevo proyecto"),
+          QStringLiteral("No se pudo crear el proyecto.\n%1").arg(EngineBridge::lastError()));
       return;
     }
     m_projectId = id;
@@ -238,40 +238,41 @@ void MainWindow::runTimelineExport(const QJsonObject &exportOpts, const QString 
   auto *thread = new QThread(this);
   QJsonObject root = QJsonDocument::fromJson(timelineJson().toUtf8()).object();
   root.insert(QStringLiteral("export"), exportOpts);
-  const QString json =
-      QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+  const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
   const int height = exportOpts.value(QStringLiteral("height")).toInt(1080);
   const bool doBurn = exportOpts.value(QStringLiteral("burnCaptions")).toBool(false);
   const QString captions = m_side ? m_side->captionsText() : QString();
-  auto *worker = new ExportWorker(json, height, exportOpts.value(QStringLiteral("aspect")).toString(),
-                                  doBurn, doBurn ? captions : QString());
+  auto *worker =
+      new ExportWorker(json, height, exportOpts.value(QStringLiteral("aspect")).toString(), doBurn,
+                       doBurn ? captions : QString());
   worker->moveToThread(thread);
   connect(thread, &QThread::started, worker, &ExportWorker::run);
-  connect(worker, &ExportWorker::finished, this,
-          [this, thread, worker, doneNotice](const QString &path) {
-            m_exportBusy = false;
-            if (m_studioStatus)
-              m_studioStatus->setNotice(doneNotice);
-            QMessageBox box(this);
-            box.setWindowTitle(QStringLiteral("Exportar"));
-            box.setText(QStringLiteral("Exportación lista.\n%1\n¿Reproducir el archivo?").arg(path));
-            auto *playBtn = box.addButton(QStringLiteral("Reproducir"), QMessageBox::YesRole);
-            auto *keepBtn = box.addButton(QStringLiteral("Seguir en el corte"), QMessageBox::NoRole);
-            box.setDefaultButton(qobject_cast<QPushButton *>(keepBtn));
-            box.exec();
-            if (box.clickedButton() == playBtn) {
-              lockPreview(true);
-              loadPreview(path);
-            }
-            thread->quit();
-            worker->deleteLater();
-          });
+  connect(
+      worker, &ExportWorker::finished, this,
+      [this, thread, worker, doneNotice](const QString &path) {
+        m_exportBusy = false;
+        if (m_studioStatus)
+          m_studioStatus->setNotice(doneNotice);
+        QMessageBox box(this);
+        box.setWindowTitle(QStringLiteral("Exportar"));
+        box.setText(QStringLiteral("Exportación lista.\n%1\n¿Reproducir el archivo?").arg(path));
+        auto *playBtn = box.addButton(QStringLiteral("Reproducir"), QMessageBox::YesRole);
+        auto *keepBtn = box.addButton(QStringLiteral("Seguir en el corte"), QMessageBox::NoRole);
+        box.setDefaultButton(qobject_cast<QPushButton *>(keepBtn));
+        box.exec();
+        if (box.clickedButton() == playBtn) {
+          lockPreview(true);
+          loadPreview(path);
+        }
+        thread->quit();
+        worker->deleteLater();
+      });
   connect(worker, &ExportWorker::failed, this, [this, thread, worker](const QString &err) {
     m_exportBusy = false;
     if (!err.contains(QStringLiteral("cancel"), Qt::CaseInsensitive))
-      QMessageBox::warning(
-          this, QStringLiteral("Exportar"),
-          err.isEmpty() ? QStringLiteral("Timeline vacía o sin rutas de media.") : err);
+      QMessageBox::warning(this, QStringLiteral("Exportar"),
+                           err.isEmpty() ? QStringLiteral("Timeline vacía o sin rutas de media.")
+                                         : err);
     if (m_studioStatus)
       m_studioStatus->setNotice(err.contains(QStringLiteral("cancel"))
                                     ? QStringLiteral("Exportación cancelada")
@@ -323,8 +324,8 @@ void MainWindow::onExport() {
   QPointer<ExportDialog> dlgPtr = &dlg;
   connect(&dlg, &ExportDialog::cancelExportRequested, this, [this] {
     if (!EngineBridge::cancelExport() && m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("No se pudo cancelar: %1")
-                                    .arg(EngineBridge::lastError()));
+      m_studioStatus->setNotice(
+          QStringLiteral("No se pudo cancelar: %1").arg(EngineBridge::lastError()));
   });
   connect(&dlg, &ExportDialog::exportRequested, this,
           [this, dlgPtr](int h, const QString &aspect, bool burn) {
@@ -335,7 +336,8 @@ void MainWindow::onExport() {
             exp.insert(QStringLiteral("aspect"), aspect);
             exp.insert(QStringLiteral("burnCaptions"), burn);
             dlgPtr->setBusy(true);
-            runTimelineExport(exp, QStringLiteral("Exportando…"), QStringLiteral("Exportación lista"));
+            runTimelineExport(exp, QStringLiteral("Exportando…"),
+                              QStringLiteral("Exportación lista"));
             if (dlgPtr)
               dlgPtr->accept();
           });
@@ -394,8 +396,8 @@ void MainWindow::onTtfpsUpdated(double seconds) {
     m_studioStatus->setTtfps(seconds);
 }
 
-void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath,
-                                const QString &jobId, const QString &preset) {
+void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath, const QString &jobId,
+                                const QString &preset) {
   if (path.isEmpty())
     return;
   addPathToTimeline(path, QFileInfo(path).fileName(), path);
@@ -446,10 +448,8 @@ void MainWindow::onRedo() {
 }
 
 void MainWindow::updateUndoRedoActions() {
-  const bool canUndo =
-      (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo());
-  const bool canRedo =
-      (m_timeline && m_timeline->canRedo()) || (m_canvas && m_canvas->canRedo());
+  const bool canUndo = (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo());
+  const bool canRedo = (m_timeline && m_timeline->canRedo()) || (m_canvas && m_canvas->canRedo());
   if (m_actUndo)
     m_actUndo->setEnabled(canUndo);
   if (m_actRedo)
@@ -476,8 +476,7 @@ void MainWindow::onCanvasSelection(const QString &id) {
       m_inspector->setContextTitle(QStringLiteral("Inspector"),
                                    QStringLiteral("Selecciona un clip en la pista"));
     else
-      m_inspector->setContextTitle(QStringLiteral("Título"),
-                                   QStringLiteral("Texto en el canvas"));
+      m_inspector->setContextTitle(QStringLiteral("Título"), QStringLiteral("Texto en el canvas"));
   }
 }
 
@@ -524,12 +523,11 @@ void MainWindow::importPaths(const QStringList &files) {
     need += QFileInfo(f).size() / 20;
   const qint64 free = EngineBridge::freeSpaceBytes();
   if (free > 0 && need > free) {
-    QMessageBox::warning(
-        this, QStringLiteral("Espacio"),
-        QStringLiteral("Puede no haber espacio suficiente para proxies "
-                       "(estimado %1 MB, libre %2 MB).")
-            .arg(need / (1024 * 1024))
-            .arg(free / (1024 * 1024)));
+    QMessageBox::warning(this, QStringLiteral("Espacio"),
+                         QStringLiteral("Puede no haber espacio suficiente para proxies "
+                                        "(estimado %1 MB, libre %2 MB).")
+                             .arg(need / (1024 * 1024))
+                             .arg(free / (1024 * 1024)));
   }
 
   if (m_importPending) {
@@ -557,8 +555,10 @@ void MainWindow::importPaths(const QStringList &files) {
         // El error es global en el engine: leerlo aquí, antes de otra llamada.
         errors << QStringLiteral("%1: %2").arg(QFileInfo(f).fileName(), EngineBridge::lastError());
       } else {
-        const QString id =
-            QJsonDocument::fromJson(imported.toUtf8()).object().value(QStringLiteral("id")).toString();
+        const QString id = QJsonDocument::fromJson(imported.toUtf8())
+                               .object()
+                               .value(QStringLiteral("id"))
+                               .toString();
         if (!id.isEmpty())
           lastId = id;
       }
@@ -587,8 +587,7 @@ void MainWindow::showImportProgress(int done, int total) {
   if (done >= total)
     m_studioStatus->setNotice({});
   else
-    m_studioStatus->setNotice(
-        QStringLiteral("Importando %1 de %2…").arg(done + 1).arg(total));
+    m_studioStatus->setNotice(QStringLiteral("Importando %1 de %2…").arg(done + 1).arg(total));
 }
 
 void MainWindow::finishImport(const QString &lastId, const QStringList &errors) {
@@ -978,8 +977,7 @@ void MainWindow::refreshMarkerMenu() {
   int i = 0;
   for (const TimelineMarker &m : m_timeline->markers()) {
     const int idx = i++;
-    const QString label =
-        QStringLiteral("%1  %2 s").arg(m.label).arg(m.time, 0, 'f', 1);
+    const QString label = QStringLiteral("%1  %2 s").arg(m.label).arg(m.time, 0, 'f', 1);
     menu->addAction(label, this, [this, idx] {
       if (!m_timeline || idx < 0 || idx >= m_timeline->markers().size())
         return;

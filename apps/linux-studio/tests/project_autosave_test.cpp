@@ -94,8 +94,7 @@ int main() {
   const QString projectId = QStringLiteral("proj-abc_123");
 
   // Sin autosave escrito, leer no debe inventar contenido.
-  expectTrue(ProjectSession::readAutosave(root, projectId).isEmpty(),
-             "autosave ausente lee vacio");
+  expectTrue(ProjectSession::readAutosave(root, projectId).isEmpty(), "autosave ausente lee vacio");
 
   const QString json = ProjectSession::encode(sampleDoc());
   expectTrue(!ProjectSession::isEmpty(json), "encode produce json");
@@ -110,7 +109,8 @@ int main() {
   expectTrue(path.startsWith(QDir(root).filePath(QStringLiteral("autosave/"))),
              "autosave vive bajo dataRoot/autosave");
 
-  const ProjectDocument back = ProjectSession::decode(ProjectSession::readAutosave(root, projectId));
+  const ProjectDocument back =
+      ProjectSession::decode(ProjectSession::readAutosave(root, projectId));
 
   // Los cuatro campos que el dirty tracking roto podía perder.
   expectTrue(back.canvas.size() == 1, "canvas round-trip");

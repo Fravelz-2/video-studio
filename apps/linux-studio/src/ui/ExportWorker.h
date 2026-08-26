@@ -6,9 +6,8 @@
 class ExportWorker : public QObject {
   Q_OBJECT
 public:
-  explicit ExportWorker(QString timelineJson, int height, QString aspect,
-                        bool burnCaptions, QString captionsSrt,
-                        QObject *parent = nullptr);
+  explicit ExportWorker(QString timelineJson, int height, QString aspect, bool burnCaptions,
+                        QString captionsSrt, QObject *parent = nullptr);
 
 public slots:
   void run();

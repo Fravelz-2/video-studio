@@ -22,9 +22,9 @@ const struct {
   const char *ext;
   const char *kind;
 } kMediaExt[] = {
-    {".wav", "audio"},  {".mp3", "audio"},  {".m4a", "audio"},  {".aac", "audio"},
-    {".mp4", "video"},  {".mov", "video"},  {".webm", "video"},
-    {".png", "image"},  {".jpg", "image"},  {".jpeg", "image"}, {".webp", "image"},
+    {".wav", "audio"}, {".mp3", "audio"},  {".m4a", "audio"},  {".aac", "audio"},
+    {".mp4", "video"}, {".mov", "video"},  {".webm", "video"}, {".png", "image"},
+    {".jpg", "image"}, {".jpeg", "image"}, {".webp", "image"},
 };
 
 const struct {
@@ -43,8 +43,7 @@ const struct {
 LibrarySection sectionForCategory(const QString &category) {
   for (const auto &s : kSections) {
     if (category == QLatin1String(s.category))
-      return {QString::fromUtf8(s.id), QString::fromUtf8(s.label),
-              QString::fromUtf8(s.category)};
+      return {QString::fromUtf8(s.id), QString::fromUtf8(s.label), QString::fromUtf8(s.category)};
   }
   return {QStringLiteral("otros"), category, category};
 }
@@ -139,10 +138,10 @@ LibraryScanResult LibraryScanner::scan() {
 
   const QDir rootDir(result.root);
   if (!rootDir.exists()) {
-    result.tip = QStringLiteral(
-        "Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, Overlays, "
-        "Pantalla verde")
-                     .arg(result.root);
+    result.tip =
+        QStringLiteral("Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, Overlays, "
+                       "Pantalla verde")
+            .arg(result.root);
     return result;
   }
 
@@ -150,7 +149,8 @@ LibraryScanResult LibraryScanner::scan() {
   while (it.hasNext()) {
     const QString abs = it.next();
     const QFileInfo fi(abs);
-    const QString kind = kindFromExtension(fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix());
+    const QString kind =
+        kindFromExtension(fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix());
     if (kind.isEmpty())
       continue;
 
@@ -179,9 +179,10 @@ LibraryScanResult LibraryScanner::scan() {
   }
 
   if (result.items.isEmpty()) {
-    result.tip = QStringLiteral(
-        "No hay medios en %1\n\nAñade vídeos, audio o imágenes en las carpetas de categoría.")
-                     .arg(result.root);
+    result.tip =
+        QStringLiteral(
+            "No hay medios en %1\n\nAñade vídeos, audio o imágenes en las carpetas de categoría.")
+            .arg(result.root);
   }
 
   return result;
@@ -209,8 +210,8 @@ QWidget *LibraryScanner::makeImportRow(QWidget *parent, const LibraryItem &item,
   info->setSpacing(2);
   auto *name = new QLabel(item.name, row);
   name->setObjectName(QStringLiteral("EmptyTitle"));
-  auto *meta = new QLabel(
-      QStringLiteral("%1 · %2").arg(kindLabel(item.kind), formatBytes(item.bytes)), row);
+  auto *meta =
+      new QLabel(QStringLiteral("%1 · %2").arg(kindLabel(item.kind), formatBytes(item.bytes)), row);
   meta->setObjectName(QStringLiteral("MutedLabel"));
   info->addWidget(name);
   info->addWidget(meta);

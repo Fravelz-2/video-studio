@@ -88,8 +88,6 @@
 #include <QtGlobal>
 #include <thread>
 
-
-
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   setWindowTitle(QStringLiteral("Video Studio"));
   resize(1600, 960);
@@ -98,9 +96,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   if (m_projectId.isEmpty()) {
     m_projectId = EngineBridge::createProject(m_projectName);
     if (m_projectId.isEmpty()) {
-      QMessageBox::critical(this, QStringLiteral("Video Studio"),
-                            QStringLiteral("No se pudo crear proyecto:\n%1")
-                                .arg(EngineBridge::lastError()));
+      QMessageBox::critical(
+          this, QStringLiteral("Video Studio"),
+          QStringLiteral("No se pudo crear proyecto:\n%1").arg(EngineBridge::lastError()));
     }
   } else {
     const QString name = EngineBridge::currentProjectName();
@@ -214,8 +212,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 6)."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
-    m_previewHost->setEmptyText(m_preview->error(),
-                                QStringLiteral("Comprueba DISPLAY o Wayland."));
+    m_previewHost->setEmptyText(m_preview->error(), QStringLiteral("Comprueba DISPLAY o Wayland."));
   }
   m_transport = new TransportBar(m_previewColumn);
   m_transport->setPreviewModeSequence(true);
@@ -274,18 +271,17 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     b->setAutoRaise(true);
     return b;
   };
-  m_toolSelect = makeTool(QStringLiteral(":/icons/mouse-pointer.svg"),
-                          QStringLiteral("Seleccionar (V)"));
-  m_toolRazor = makeTool(QStringLiteral(":/icons/scissors.svg"),
-                         QStringLiteral("Cuchilla (B)"));
+  m_toolSelect =
+      makeTool(QStringLiteral(":/icons/mouse-pointer.svg"), QStringLiteral("Seleccionar (V)"));
+  m_toolRazor = makeTool(QStringLiteral(":/icons/scissors.svg"), QStringLiteral("Cuchilla (B)"));
   m_toolSelect->setProperty("active", true);
   m_toolSelect->setChecked(true);
   m_toolSnap = makeTool(QStringLiteral(":/icons/magnet.svg"),
                         QStringLiteral("Ajustar a rejilla, cabezal y bordes"));
   m_toolSnap->setChecked(true);
   m_toolSnap->setProperty("active", true);
-  m_toolMarker = makeTool(QStringLiteral(":/icons/bookmark.svg"),
-                          QStringLiteral("Añadir marcador (M)"));
+  m_toolMarker =
+      makeTool(QStringLiteral(":/icons/bookmark.svg"), QStringLiteral("Añadir marcador (M)"));
   m_toolMarker->setCheckable(false);
   auto *zoomIn = new IconButton(QStringLiteral(":/icons/plus.svg"), tlWrap);
   auto *zoomOut = new IconButton(QStringLiteral(":/icons/minus.svg"), tlWrap);
@@ -326,8 +322,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_minSpanSpin->setFixedWidth(88);
   m_createRangeBtn = new QPushButton(QStringLiteral("Crear rango"), tlWrap);
   m_createRangeBtn->setCursor(Qt::PointingHandCursor);
-  m_createRangeBtn->setToolTip(
-      QStringLiteral("Añade un rango de exportación desde el cabezal (ajusta los extremos después)"));
+  m_createRangeBtn->setToolTip(QStringLiteral(
+      "Añade un rango de exportación desde el cabezal (ajusta los extremos después)"));
   m_createRangeBtn->setVisible(false);
   m_clearRangeBtn = new QPushButton(QStringLiteral("Limpiar rango"), tlWrap);
   m_clearRangeBtn->setEnabled(false);
@@ -365,8 +361,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   rangeRow->setContentsMargins(0, 0, 0, 0);
   rangeRow->setSpacing(0);
   m_timeline = new TimelineWidget(tlWrap);
-  m_timeline->setEmptyHint(
-      QStringLiteral("Importa un vídeo en Medios o abre un resultado de Auto.\nSuelta un recurso de la biblioteca."));
+  m_timeline->setEmptyHint(QStringLiteral("Importa un vídeo en Medios o abre un resultado de "
+                                          "Auto.\nSuelta un recurso de la biblioteca."));
   m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
   rangeRow->addWidget(m_rangeStrip, 1);
   m_rangeBar = rangeBar;
@@ -400,8 +396,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (ver < mainwindow_detail::kUiLayoutVersion) {
       settings.remove(QStringLiteral("ui/center"));
       settings.remove(QStringLiteral("ui/vertical"));
-      settings.setValue(QStringLiteral("ui/layoutVersion"),
-                        mainwindow_detail::kUiLayoutVersion);
+      settings.setValue(QStringLiteral("ui/layoutVersion"), mainwindow_detail::kUiLayoutVersion);
     } else {
       if (m_centerSplit && settings.contains(QStringLiteral("ui/center")))
         m_centerSplit->restoreState(settings.value(QStringLiteral("ui/center")).toByteArray());
@@ -506,8 +501,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
         m_inspector->setContextTitle(QStringLiteral("Inspector"),
                                      QStringLiteral("Selecciona un clip en la pista"));
       else
-        m_inspector->setContextTitle(QStringLiteral("Clip"),
-                                     QStringLiteral("Recorte lineal A/V"));
+        m_inspector->setContextTitle(QStringLiteral("Clip"), QStringLiteral("Recorte lineal A/V"));
     }
     syncMotionPanel();
   });
@@ -547,19 +541,20 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     applyLookPreview();
     markDirty();
   });
-  connect(m_inspector, &InspectorPanel::fillChanged, this, [this](const QString &id, const QString &fill) {
-    if (!m_canvas)
-      return;
-    auto els = m_canvas->elements();
-    for (CanvasElement &el : els) {
-      if (el.id == id) {
-        el.fill = fill;
-        break;
-      }
-    }
-    m_canvas->setElements(els);
-    markDirty();
-  });
+  connect(m_inspector, &InspectorPanel::fillChanged, this,
+          [this](const QString &id, const QString &fill) {
+            if (!m_canvas)
+              return;
+            auto els = m_canvas->elements();
+            for (CanvasElement &el : els) {
+              if (el.id == id) {
+                el.fill = fill;
+                break;
+              }
+            }
+            m_canvas->setElements(els);
+            markDirty();
+          });
   connect(m_automate, &AutomatePanel::openExportFolder, this, [this] {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Carpeta exports abierta"));
@@ -595,8 +590,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_previewSequenceMode = true;
     followTimelinePreview();
   });
-  connect(m_transport->speedCombo(),
-          qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
+  connect(m_transport->speedCombo(), qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this](int idx) {
             if (m_preview)
               m_preview->setSpeed(m_transport->speedCombo()->itemData(idx).toDouble());
           });
@@ -694,12 +689,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_timeline)
       m_timeline->linkSelected();
   });
-  connect(zoomIn, &QPushButton::clicked, this, [this] {
-    m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() * 1.2);
-  });
-  connect(zoomOut, &QPushButton::clicked, this, [this] {
-    m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() / 1.2);
-  });
+  connect(zoomIn, &QPushButton::clicked, this,
+          [this] { m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() * 1.2); });
+  connect(zoomOut, &QPushButton::clicked, this,
+          [this] { m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() / 1.2); });
   connect(m_centerSplit, &QSplitter::splitterMoved, this, &MainWindow::persistSplitters);
   connect(m_verticalSplit, &QSplitter::splitterMoved, this, &MainWindow::persistSplitters);
   connect(m_studioStatus, &StudioStatusBar::projectClicked, this, &MainWindow::onProjects);
@@ -792,8 +785,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       el.kind = QStringLiteral("text");
       el.text = QStringLiteral("Título");
       el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
-      el.rect = QRectF(qBound(0.0, norm.x() - 0.15, 0.7), qBound(0.0, norm.y() - 0.05, 0.9), 0.3,
-                       0.1);
+      el.rect =
+          QRectF(qBound(0.0, norm.x() - 0.15, 0.7), qBound(0.0, norm.y() - 0.05, 0.9), 0.3, 0.1);
       els.push_back(el);
       m_canvas->setElements(els);
       m_canvas->setSelected(el.id);
@@ -838,4 +831,3 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   bindPreviewController();
   updateExportRangeLabel();
 }
-

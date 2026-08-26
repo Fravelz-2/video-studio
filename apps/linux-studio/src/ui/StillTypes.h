@@ -14,9 +14,9 @@
 namespace vs {
 
 struct StillLook {
-  double brightness = 0.0; // -1..1
-  double contrast = 1.0;   // 0..2
-  double saturation = 1.0; // 0..2
+  double brightness = 0.0;  // -1..1
+  double contrast = 1.0;    // 0..2
+  double saturation = 1.0;  // 0..2
   double temperature = 0.0; // -1..1
   double tint = 0.0;        // -1..1
   QString preset;
@@ -97,8 +97,8 @@ inline QImage stillApplyLook(const QImage &src, const StillLook &look) {
   const double s = look.saturation;
   const double temp = look.temperature;
   const double tint = look.tint;
-  if (qFuzzyIsNull(b) && qFuzzyCompare(c, 1.0) && qFuzzyCompare(s, 1.0) &&
-      qFuzzyIsNull(temp) && qFuzzyIsNull(tint))
+  if (qFuzzyIsNull(b) && qFuzzyCompare(c, 1.0) && qFuzzyCompare(s, 1.0) && qFuzzyIsNull(temp) &&
+      qFuzzyIsNull(tint))
     return img;
 
   for (int y = 0; y < img.height(); ++y) {

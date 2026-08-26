@@ -1,0 +1,5 @@
+# CI ya corre `cargo fmt --all --check`; esto solo fija los valores para que un
+# editor con otra configuración no genere diffs que el CI rechaza.
+edition = "2021"
+max_width = 100
+use_field_init_shorthand = true

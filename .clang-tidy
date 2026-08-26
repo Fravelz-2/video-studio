@@ -1,0 +1,15 @@
+# Arranque conservador: solo comprobaciones que señalan bugs reales, no estilo.
+# No se amplía sin dejar el árbol limpio primero, o el aviso se vuelve ruido
+# que nadie lee.
+---
+Checks: >
+  -*,
+  bugprone-*,
+  modernize-use-nullptr,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-branch-clone
+
+WarningsAsErrors: ''
+HeaderFilterRegex: 'apps/linux-studio/src/.*'
+FormatStyle: file

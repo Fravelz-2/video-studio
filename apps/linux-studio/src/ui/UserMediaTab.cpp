@@ -27,8 +27,8 @@ UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
   srcRow->addWidget(pickBtn);
   connect(pickBtn, &QPushButton::clicked, this, [this] {
     const QString cur = LibraryScanner::userMediaRoot();
-    const QString dir = QFileDialog::getExistingDirectory(
-        this, QStringLiteral("Carpeta a escanear"), cur);
+    const QString dir =
+        QFileDialog::getExistingDirectory(this, QStringLiteral("Carpeta a escanear"), cur);
     if (dir.isEmpty())
       return;
     QSettings().setValue(QStringLiteral("library/scanRoot"), dir);
@@ -104,9 +104,8 @@ void UserMediaTab::applyScan(quint64 gen, const QVector<LibraryItem> &items, con
     m_tip->setText(QStringLiteral("Mostrando los primeros 200 archivos."));
   }
   for (const LibraryItem &item : items) {
-    m_bodyLay->addWidget(LibraryScanner::makeImportRow(m_body, item, [this](const QString &path) {
-      emit importRequested(path);
-    }));
+    m_bodyLay->addWidget(LibraryScanner::makeImportRow(
+        m_body, item, [this](const QString &path) { emit importRequested(path); }));
   }
   m_bodyLay->addStretch();
 }

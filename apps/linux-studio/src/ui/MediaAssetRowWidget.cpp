@@ -15,8 +15,7 @@ constexpr int kIconSz = 28;
 QPixmap coverPixmap(const QPixmap &px, const QSize &sz) {
   if (px.isNull() || sz.isEmpty())
     return px;
-  const QPixmap scaled =
-      px.scaled(sz, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+  const QPixmap scaled = px.scaled(sz, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
   const int x = qMax(0, (scaled.width() - sz.width()) / 2);
   const int y = qMax(0, (scaled.height() - sz.height()) / 2);
   return scaled.copy(x, y, sz.width(), sz.height());
@@ -38,9 +37,8 @@ MediaAssetRowWidget::MediaAssetRowWidget(QWidget *parent) : QFrame(parent) {
   m_thumb->setFixedHeight(kThumbH);
   m_thumb->setAlignment(Qt::AlignCenter);
   m_thumb->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  m_thumb->setPixmap(
-      IconHelper::tintedPixmap(QStringLiteral(":/icons/clapperboard.svg"), vs::theme::accent(),
-                               kIconSz));
+  m_thumb->setPixmap(IconHelper::tintedPixmap(QStringLiteral(":/icons/clapperboard.svg"),
+                                              vs::theme::accent(), kIconSz));
 
   m_name = new QLabel(this);
   m_name->setObjectName(QStringLiteral("EmptyTitle"));

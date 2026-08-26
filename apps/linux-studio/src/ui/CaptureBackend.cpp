@@ -41,9 +41,7 @@ CaptureChoice chooseCaptureBackend(const CaptureCaps &caps) {
   return out;
 }
 
-static bool hasBin(const QString &name) {
-  return !QStandardPaths::findExecutable(name).isEmpty();
-}
+static bool hasBin(const QString &name) { return !QStandardPaths::findExecutable(name).isEmpty(); }
 
 static bool runOk(const QString &program, const QStringList &args, int timeoutMs = 4000) {
   QProcess p;
@@ -110,7 +108,8 @@ CaptureCaps probeCaptureCapsUncached() {
   CaptureProbeInput in;
   in.wfRecorder = hasBin(QStringLiteral("wf-recorder"));
   const QString session = qEnvironmentVariable("XDG_SESSION_TYPE").toLower();
-  in.wayland = session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
+  in.wayland =
+      session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
   in.x11 = !in.wayland &&
            (session == QLatin1String("x11") || !qEnvironmentVariable("DISPLAY").isEmpty());
   in.vaapiEncoder = ffmpegHasVaapiEncoder();
@@ -122,11 +121,9 @@ CaptureCaps probeCaptureCapsUncached() {
   in.ffmpeg = hasBin(QStringLiteral("ffmpeg"));
   in.ffmpegPipewire = in.ffmpeg && ffmpegHasPipewire();
   if (hasBin(QStringLiteral("gst-launch-1.0")) && hasBin(QStringLiteral("gst-inspect-1.0"))) {
-    in.gstPipewire =
-        runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("pipewiresrc")});
-    in.gstTheoraMux =
-        runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("theoraenc")}) &&
-        runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("oggmux")});
+    in.gstPipewire = runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("pipewiresrc")});
+    in.gstTheoraMux = runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("theoraenc")}) &&
+                      runOk(QStringLiteral("gst-inspect-1.0"), {QStringLiteral("oggmux")});
   }
   return assembleCaptureCaps(in);
 }
@@ -153,11 +150,10 @@ CaptureCaps probeCaptureCaps(bool force) {
 }
 
 QString captureMissingHint() {
-  return QStringLiteral(
-      "No hay un grabador usable.\n\n"
-      "En Sway/Hyprland instala wf-recorder:\n"
-      "  pacman -S wf-recorder\n\n"
-      "También sirve gpu-screen-recorder o un ffmpeg compilado con PipeWire.");
+  return QStringLiteral("No hay un grabador usable.\n\n"
+                        "En Sway/Hyprland instala wf-recorder:\n"
+                        "  pacman -S wf-recorder\n\n"
+                        "También sirve gpu-screen-recorder o un ffmpeg compilado con PipeWire.");
 }
 
 QString captureOutputExtension(CaptureKind kind) {
@@ -248,8 +244,8 @@ CaptureEncodeCaps detectCaptureEncodeCaps() {
   // El dispositivo no basta: hace falta que este ffmpeg traiga h264_vaapi.
   // Mientras el sondeo no haya corrido, software: mejor un fallback silencioso
   // que un arranque fallido que pierde los primeros fotogramas.
-  caps.vaapi = !g_forceSoftwareEncode && QFile::exists(caps.vaapiDevice) &&
-               captureCapsCached() && probeCaptureCaps().vaapiEncoder;
+  caps.vaapi = !g_forceSoftwareEncode && QFile::exists(caps.vaapiDevice) && captureCapsCached() &&
+               probeCaptureCaps().vaapiEncoder;
   return caps;
 }
 

@@ -51,7 +51,8 @@ private:
   static QString pathKey(const QString &path);
   static QString filmBaseKey(const QString &path, double sourceIn, double duration);
   static QString filmKey(const QString &path, double sourceIn, double duration, int tileCount);
-  bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration, int tileCount);
+  bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration,
+                                int tileCount);
   bool tryLoadWaveformFromDisk(const QString &path);
   void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
   void insertWaveformCache(const QString &key, QVector<qint8> &&peaks);

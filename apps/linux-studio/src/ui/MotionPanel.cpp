@@ -63,11 +63,11 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   anima->setContentLayout(animaLay);
   lay->addWidget(anima);
 
-  auto *animaHint = new QLabel(
-      QStringLiteral("Afecta a todos los títulos del proyecto, no al clip seleccionado: "
-                     "los títulos viven en el canvas. Atenúa ≈ 0,5 s al inicio y al fin "
-                     "del corte, en preview y en el export."),
-      this);
+  auto *animaHint =
+      new QLabel(QStringLiteral("Afecta a todos los títulos del proyecto, no al clip seleccionado: "
+                                "los títulos viven en el canvas. Atenúa ≈ 0,5 s al inicio y al fin "
+                                "del corte, en preview y en el export."),
+                 this);
   animaHint->setObjectName(QStringLiteral("MutedLabel"));
   animaHint->setWordWrap(true);
   lay->addWidget(animaHint);
@@ -107,9 +107,8 @@ void MotionPanel::applyEnabled(bool on) {
 void MotionPanel::setClipContext(bool hasClip, const QStringList &effects) {
   applyEnabled(hasClip);
   if (m_header) {
-    m_header->setSubtitle(hasClip
-                              ? QStringLiteral("Transición del clip seleccionado")
-                              : QStringLiteral("Selecciona un clip para la transición"));
+    m_header->setSubtitle(hasClip ? QStringLiteral("Transición del clip seleccionado")
+                                  : QStringLiteral("Selecciona un clip para la transición"));
   }
   if (!m_group)
     return;

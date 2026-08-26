@@ -46,8 +46,8 @@ inline int countTracksOfType(const QVector<TimelineTrackRef> &tracks, const QStr
   return n;
 }
 
-inline bool trackFreeFor(const TimelineInterval &incoming, const QVector<TimelineInterval> &occupied,
-                         int trackId) {
+inline bool trackFreeFor(const TimelineInterval &incoming,
+                         const QVector<TimelineInterval> &occupied, int trackId) {
   TimelineInterval probe = incoming;
   probe.track = trackId;
   for (const TimelineInterval &o : occupied) {
@@ -70,9 +70,7 @@ inline double magnetStartOnTrack(const TimelineInterval &incoming,
     onTrack.push_back(o);
   }
   std::sort(onTrack.begin(), onTrack.end(),
-            [](const TimelineInterval &a, const TimelineInterval &b) {
-              return a.start < b.start;
-            });
+            [](const TimelineInterval &a, const TimelineInterval &b) { return a.start < b.start; });
 
   QVector<double> candidates{incoming.start};
   for (const TimelineInterval &o : onTrack) {
@@ -221,4 +219,3 @@ inline QVector<TimelineInterval> liftRemoveIds(const QVector<TimelineInterval> &
   }
   return next;
 }
-

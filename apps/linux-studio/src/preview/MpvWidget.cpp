@@ -9,15 +9,13 @@
 #include <cstring>
 
 static void wakeup(void *ctx) {
-  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "handleMpvEvents",
-                            Qt::QueuedConnection);
+  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "handleMpvEvents", Qt::QueuedConnection);
 }
 
 void MpvWidget::onMpvEvents(void *ctx) { wakeup(ctx); }
 
 void MpvWidget::onMpvUpdate(void *ctx) {
-  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "update",
-                            Qt::QueuedConnection);
+  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "update", Qt::QueuedConnection);
 }
 
 void *MpvWidget::getProcAddress(void * /*ctx*/, const char *name) {
@@ -71,8 +69,7 @@ void MpvWidget::initializeGL() {
     return;
   mpv_opengl_init_params gl_init{getProcAddress, this};
   mpv_render_param params[] = {
-      {MPV_RENDER_PARAM_API_TYPE,
-       const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+      {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
       {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init},
       {MPV_RENDER_PARAM_INVALID, nullptr}};
   if (mpv_render_context_create(&m_mpvGl, m_mpv, params) < 0) {
@@ -90,8 +87,7 @@ void MpvWidget::paintGL() {
     glClear(GL_COLOR_BUFFER_BIT);
     return;
   }
-  mpv_opengl_fbo fbo{static_cast<int>(defaultFramebufferObject()), width(),
-                     height(), 0};
+  mpv_opengl_fbo fbo{static_cast<int>(defaultFramebufferObject()), width(), height(), 0};
   int flip = 1;
   mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
                                {MPV_RENDER_PARAM_FLIP_Y, &flip},
@@ -113,9 +109,9 @@ void MpvWidget::handleMpvEvents() {
       }
     } else if (event->event_id == MPV_EVENT_END_FILE) {
       auto *end = static_cast<mpv_event_end_file *>(event->data);
-      const bool liveEof = m_liveFollow && end &&
-                           (end->reason == MPV_END_FILE_REASON_EOF ||
-                            end->reason == MPV_END_FILE_REASON_ERROR);
+      const bool liveEof =
+          m_liveFollow && end &&
+          (end->reason == MPV_END_FILE_REASON_EOF || end->reason == MPV_END_FILE_REASON_ERROR);
       if (liveEof && !m_liveReloadQueued && !m_livePath.isEmpty()) {
         m_liveReloadQueued = true;
         QTimer::singleShot(250, this, &MpvWidget::reloadLiveFile);
@@ -298,8 +294,8 @@ void MpvWidget::setSubtitleFile(const QString &path) {
 void MpvWidget::setVideoEq(double brightness, double contrast, double saturation) {
   if (!m_mpv)
     return;
-  const bool identity = qAbs(brightness) < 0.001 && qAbs(contrast - 1.0) < 0.001 &&
-                        qAbs(saturation - 1.0) < 0.001;
+  const bool identity =
+      qAbs(brightness) < 0.001 && qAbs(contrast - 1.0) < 0.001 && qAbs(saturation - 1.0) < 0.001;
   if (identity) {
     setVideoFilter(QString());
     return;
@@ -326,7 +322,7 @@ void MpvWidget::setVideoFilter(const QString &vf) {
 }
 
 void MpvWidget::syncExtraAudio(const QString &path, double sourceTime, double extraGain,
-                              double primaryGain) {
+                               double primaryGain) {
   if (!m_mpv)
     return;
   const double p = qBound(0.0, primaryGain, 1.5);

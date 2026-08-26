@@ -68,8 +68,7 @@ inline bool visibleSplitterSizesSane(const QSplitter *sp, const QList<int> &mins
 }
 
 inline bool nleCenterLayoutSane(const QSplitter *sp) {
-  return visibleSplitterSizesSane(
-      sp, {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
+  return visibleSplitterSizesSane(sp, {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
 }
 
 inline bool nleVerticalLayoutSane(const QSplitter *sp) {

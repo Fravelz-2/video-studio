@@ -25,8 +25,7 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   auto *openTab = new QWidget;
   auto *openLay = new QVBoxLayout(openTab);
   m_existing = new QListWidget(openTab);
-  const QJsonArray arr =
-      QJsonDocument::fromJson(EngineBridge::listProjectsJson().toUtf8()).array();
+  const QJsonArray arr = QJsonDocument::fromJson(EngineBridge::listProjectsJson().toUtf8()).array();
   for (const QJsonValue &v : arr) {
     const QJsonObject o = v.toObject();
     const QString id = o.value(QStringLiteral("id")).toString();
@@ -53,8 +52,10 @@ ProjectsDialog::ProjectsDialog(QWidget *parent) : QDialog(parent) {
   m_name->setText(QStringLiteral("Proyecto local"));
   newLay->addWidget(new QLabel(QStringLiteral("Nombre"), newTab));
   newLay->addWidget(m_name);
-  newLay->addWidget(new QLabel(
-      QStringLiteral("El proyecto se crea en 1080p. La proporción se configura en Ver → Proporción o en la barra de reproducción."), newTab));
+  newLay->addWidget(
+      new QLabel(QStringLiteral("El proyecto se crea en 1080p. La proporción se configura en Ver → "
+                                "Proporción o en la barra de reproducción."),
+                 newTab));
   m_tabs->addTab(newTab, QStringLiteral("Nuevo"));
 
   lay->addWidget(m_tabs, 1);
@@ -85,8 +86,9 @@ void ProjectsDialog::syncOkLabel() {
 void ProjectsDialog::acceptOpen() {
   auto *item = m_existing->currentItem();
   if (!item || !(item->flags() & Qt::ItemIsSelectable)) {
-    QMessageBox::information(this, QStringLiteral("Proyectos"),
-                             QStringLiteral("Selecciona un proyecto existente o usa la pestaña Nuevo."));
+    QMessageBox::information(
+        this, QStringLiteral("Proyectos"),
+        QStringLiteral("Selecciona un proyecto existente o usa la pestaña Nuevo."));
     return;
   }
   const QString id = item->data(Qt::UserRole).toString();

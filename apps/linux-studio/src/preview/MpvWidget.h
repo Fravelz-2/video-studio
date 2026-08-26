@@ -26,8 +26,7 @@ public:
   void setVolume(double percent); // 0–150
   void setSpeed(double rate);
   /// Mix one extra audio file. `atrim` is applied on path change or seek, not every tick.
-  void syncExtraAudio(const QString &path, double sourceTime, double extraGain,
-                      double primaryGain);
+  void syncExtraAudio(const QString &path, double sourceTime, double extraGain, double primaryGain);
   void setSubtitleFile(const QString &path);
   void setVideoEq(double brightness, double contrast, double saturation);
   /// Full libmpv `vf` chain (empty clears). Prefer this when combining look + v360.

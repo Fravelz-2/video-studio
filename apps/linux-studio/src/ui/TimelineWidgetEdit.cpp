@@ -118,7 +118,7 @@ QSet<QString> TimelineWidget::expandSelectionWithLinks(const QSet<QString> &ids)
 }
 
 QVector<TimelineClip> TimelineWidget::cloneClipsRemapped(const QVector<TimelineClip> &src,
-                                                        double timeDelta) const {
+                                                         double timeDelta) const {
   QHash<QString, QString> idMap;
   for (const TimelineClip &c : src)
     idMap.insert(c.id, QUuid::createUuid().toString(QUuid::WithoutBraces));
@@ -171,13 +171,14 @@ void TimelineWidget::duplicateSelected() {
   QVector<TimelineClip> clones = cloneClipsRemapped(src, 0.1);
   for (const TimelineClip &c : clones)
     m_clips.push_back(c);
-  std::stable_sort(clones.begin(), clones.end(), [this](const TimelineClip &a, const TimelineClip &b) {
-    const bool av = isVideoTrack(a.track);
-    const bool bv = isVideoTrack(b.track);
-    if (av != bv)
-      return av;
-    return a.start < b.start;
-  });
+  std::stable_sort(clones.begin(), clones.end(),
+                   [this](const TimelineClip &a, const TimelineClip &b) {
+                     const bool av = isVideoTrack(a.track);
+                     const bool bv = isVideoTrack(b.track);
+                     if (av != bv)
+                       return av;
+                     return a.start < b.start;
+                   });
   QSet<QString> resolved;
   QSet<QString> newIds;
   QString newPrimary;
@@ -224,13 +225,14 @@ bool TimelineWidget::pasteAtPlayhead() {
   QVector<TimelineClip> clones = cloneClipsRemapped(m_clipboard, delta);
   for (const TimelineClip &c : clones)
     m_clips.push_back(c);
-  std::stable_sort(clones.begin(), clones.end(), [this](const TimelineClip &a, const TimelineClip &b) {
-    const bool av = isVideoTrack(a.track);
-    const bool bv = isVideoTrack(b.track);
-    if (av != bv)
-      return av;
-    return a.start < b.start;
-  });
+  std::stable_sort(clones.begin(), clones.end(),
+                   [this](const TimelineClip &a, const TimelineClip &b) {
+                     const bool av = isVideoTrack(a.track);
+                     const bool bv = isVideoTrack(b.track);
+                     if (av != bv)
+                       return av;
+                     return a.start < b.start;
+                   });
   QSet<QString> resolved;
   QSet<QString> newIds;
   QString newPrimary;
@@ -535,8 +537,8 @@ void TimelineWidget::linkSelected() {
       continue;
     if (isVideoTrack(o.track) == selVideo)
       continue;
-    const double overlap = qMin(sel->start + sel->duration, o.start + o.duration) -
-                           qMax(sel->start, o.start);
+    const double overlap =
+        qMin(sel->start + sel->duration, o.start + o.duration) - qMax(sel->start, o.start);
     const double startDelta = qAbs(o.start - sel->start);
     if (overlap < 0.05 && startDelta > 0.12)
       continue;
@@ -713,4 +715,3 @@ ClipSpherical TimelineWidget::selectedClipSpherical() const {
   }
   return {};
 }
-
