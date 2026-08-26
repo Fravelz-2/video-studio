@@ -2,6 +2,9 @@
 
 Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars Python.
 
+~19,6k LOC C++ en 114 archivos (`src/`, `include/`) y ~8,8k LOC Rust en
+`crates/`. 92 tests de Cargo y 14 binarios de CTest.
+
 ## Grafo
 
 ```
@@ -44,11 +47,20 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Tarea | Abrir |
 | --- | --- |
 | Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
+| Reglas que el agente debe respetar | `.cursor/rules/linux-studio-ui-thread.mdc`, `-ffi.mdc`, `-ui-tokens.mdc` |
+| Verificar antes de commit | `.cursor/skills/linux-studio-verify/SKILL.md` |
 | Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` |
 | Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, mute/lock, marcadores, ripple/lift, rango export) |
-| Tokens / QSS | `src/ui/Theme.h`, `resources/theme.qss` |
+| Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h` |
+| Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `LruOrder.h` |
+| Parseo del JSON del engine | `EngineJson.h` (assets, id de import, proxies pendientes) |
+| Estado del sistema (ffmpeg, whisper…) | `DoctorCache.h` — nunca `EngineBridge::doctorJson()` directo |
+| Trabajo fuera del hilo de UI | `StudioAsync.h` (`runIo`) |
+| Deshacer / rehacer | `EditHistory.h` |
+| Tokens / QSS | `src/ui/Theme.h` (incluye `setTone` para roles `danger`/`ok`/`accent`), `resources/theme.qss` |
+| Iconos (HiDPI) | `IconHelper.*` — rasteriza por `devicePixelRatio` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
@@ -57,6 +69,9 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |
 | Status bar | `StudioStatusBar.*` |
 | Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
+| Elección de backend de captura | `CaptureBackend.*` (`assembleCaptureCaps` es puro y tiene test) |
+| Portal de pantalla en Wayland | `PortalScreencast.*` (sesión D-Bus asíncrona, sin bucle anidado) |
+| Efectos de preview | `PreviewEffects.h` |
 | Still Studio (Foto) | `StillStudioWindow.*` (ventana satélite, tecla 7); `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
 | Efectos / transiciones | `MotionPanel.*` (guarda `effects`; export xfade; preview fade cue + hint) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
@@ -74,11 +89,22 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Sidecars Python | `crates/studio-engine/src/sidecars.rs`, `python/transcribe.py`, `python/detect_face.py` |
 | Encoder HW | `crates/studio-engine/src/encode.rs` |
 | Filtros vf | `crates/studio-engine/src/composite.rs` |
-| SQLite schema | `crates/studio-db/src/lib.rs` |
+| SQLite schema y migraciones | `crates/studio-db/src/lib.rs` (`SCHEMA_VERSION`, v3 = índices por `project_id`) |
+| Guardas de escritura en disco | `crates/studio-engine/src/fs_guard.rs` |
 | Presets y tipos | `crates/studio-domain/src/lib.rs` |
-| Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` |
+| Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` (LTO thin, PCH de Qt) |
+| Formato / lint | `.clang-format`, `.clang-tidy`, `rustfmt.toml`, `.editorconfig` |
 
-`MainWindow.cpp` es el shell: leer por símbolo. Persistencia JSON está en `ProjectSession`; playback/proxies en `PreviewController`.
+`MainWindow` está partido en cuatro unidades de traducción que comparten
+`MainWindow.h`: `MainWindow.cpp` (shell, rail, menús), `MainWindowShell.cpp`
+(construcción de paneles y diálogos), `MainWindowPreview.cpp` (playback,
+proxies, thumbs) y `MainWindowProject.cpp` (import, guardado, export). Leer por
+símbolo, no de arriba abajo. Persistencia JSON está en `ProjectSession`;
+playback/proxies en `PreviewController`.
+
+Los cinco archivos más grandes: `TimelineWidget.cpp` (1423),
+`MainWindowProject.cpp` (996), `MainWindow.cpp` (830),
+`MainWindowPreview.cpp` (821), `CapturePanel.cpp` (816).
 
 ## Presets (`studio-domain::PresetId`)
 

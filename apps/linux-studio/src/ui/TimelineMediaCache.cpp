@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
 #include <QImage>
 #include <QMetaObject>
 #include <QPointer>
@@ -486,8 +487,22 @@ QString TimelineMediaCache::cacheRoot() {
 }
 
 QString TimelineMediaCache::pathKey(const QString &path) {
-  return QString::fromLatin1(
+  // `waveformPeaks` llama aquí desde `paintEvent`, una vez por clip de audio y
+  // por repintado, así que el SHA-1 se pagaba en cada frame del scroll. El
+  // resultado solo depende de la ruta, y los hilos de trabajo también entran
+  // aquí: `thread_local` evita el mutex sin compartir estado.
+  thread_local QHash<QString, QString> memo;
+  auto it = memo.constFind(path);
+  if (it != memo.constEnd())
+    return it.value();
+  const QString key = QString::fromLatin1(
       QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex());
+  // Un proyecto no llega a mil rutas distintas; si pasa, se vacía y se rehace
+  // antes que crecer sin límite en una sesión larga.
+  if (memo.size() > 1024)
+    memo.clear();
+  memo.insert(path, key);
+  return key;
 }
 
 QString TimelineMediaCache::filmBaseKey(const QString &path, double sourceIn, double duration) {

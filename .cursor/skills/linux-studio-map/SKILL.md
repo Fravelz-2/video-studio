@@ -5,7 +5,8 @@ description: Use when editing the Linux native studio (apps/linux-studio, Qt, Ru
 
 # Linux studio map
 
-Mapa del NLE nativo. El código activo es ~11k LOC / ~70 archivos. Grep dirigido gana a leer el árbol.
+Mapa del NLE nativo: ~19,6k LOC C++ en 114 archivos más ~8,8k LOC Rust. Grep
+dirigido gana a leer el árbol.
 
 ## Protocolo
 
@@ -13,6 +14,9 @@ Mapa del NLE nativo. El código activo es ~11k LOC / ~70 archivos. Grep dirigido
 2. Si falta un símbolo: `rg` en `apps/linux-studio/` (excluir `build*`, `target`).
 3. Cambiar ABI C: `include/studio_engine.h` + `EngineBridge.*` + `extern "C"` en `ffi.rs` en el mismo cambio.
 4. UI habla con el engine **solo** vía `EngineBridge` (no `dlsym` / ABI directo desde paneles).
+5. Nada que espere en `src/ui`: sin `QProcess::waitFor*` ni `QEventLoop::exec()`.
+   Trabajo pesado por `StudioAsync.h`.
+6. Verificar con la skill `linux-studio-verify` antes de dar algo por hecho.
 
 ## Prácticas
 
