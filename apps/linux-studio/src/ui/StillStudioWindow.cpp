@@ -1,4 +1,5 @@
 #include "ui/StillStudioWindow.h"
+#include "ui/EngineJson.h"
 #include "ui/StillPanel.h"
 #include "ui/StillWorkspace.h"
 #include "ui/StillCanvas.h"
@@ -16,9 +17,6 @@
 #include <QFrame>
 #include <QFutureWatcher>
 #include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QPair>
 #include <QPointer>
@@ -117,15 +115,8 @@ void StillStudioWindow::refreshAssets() {
   if (!m_panel)
     return;
   QVector<QPair<QString, QString>> rows;
-  const QJsonArray arr = QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array();
-  for (const QJsonValue &v : arr) {
-    const QJsonObject o = v.toObject();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    if (id.isEmpty())
-      continue;
-    const QString name = o.value(QStringLiteral("original_name")).toString(id);
-    rows.push_back({id, name});
-  }
+  for (const vs::engine::Asset &a : vs::engine::parseAssets(EngineBridge::listAssetsJson()))
+    rows.push_back({a.id, a.displayName()});
   m_panel->setAssets(rows);
   loadAssetDuration(m_panel->selectedAsset());
 }

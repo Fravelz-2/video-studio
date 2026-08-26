@@ -1,5 +1,6 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/AssetListWidget.h"
+#include "ui/EngineJson.h"
 #include "ui/DropZoneWidget.h"
 #include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
@@ -15,9 +16,6 @@
 #include <QDropEvent>
 #include <QFileInfo>
 #include <QItemSelectionModel>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -183,7 +181,7 @@ void MediaLibraryPanel::refreshAssets() {
   m_lastFilter = m_filter;
   m_lastProxyPending = m_proxyPending;
 
-  const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
+  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(json);
   const QString cur = currentAssetId();
   const QStringList selected = selectedAssetIds();
   const QSet<QString> keptSelected(selected.begin(), selected.end());
@@ -191,11 +189,9 @@ void MediaLibraryPanel::refreshAssets() {
 
   m_assetNames.clear();
   m_assetMasters.clear();
-  for (const QJsonValue &v : arr) {
-    const QJsonObject o = v.toObject();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    m_assetNames.insert(id, o.value(QStringLiteral("original_name")).toString());
-    m_assetMasters.insert(id, o.value(QStringLiteral("master_path")).toString());
+  for (const vs::engine::Asset &a : assets) {
+    m_assetNames.insert(a.id, a.originalName);
+    m_assetMasters.insert(a.id, a.masterPath);
   }
 
   QSignalBlocker blocker(m_assets);
@@ -204,16 +200,15 @@ void MediaLibraryPanel::refreshAssets() {
   QListWidgetItem *currentRestored = nullptr;
   QListWidgetItem *firstSelected = nullptr;
   int visibleCount = 0;
-  for (const QJsonValue &v : arr) {
-    const QJsonObject o = v.toObject();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    const QString name = o.value(QStringLiteral("original_name")).toString();
+  for (const vs::engine::Asset &a : assets) {
+    const QString id = a.id;
+    const QString name = a.originalName;
     if (!q.isEmpty() && !name.toLower().contains(q))
       continue;
 
     ++visibleCount;
-    const bool hasProxy = !o.value(QStringLiteral("proxy_path")).toString().isEmpty();
-    const qint64 bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
+    const bool hasProxy = a.hasProxy();
+    const qint64 bytes = a.bytes;
     const QString rawKind = kindFromName(name);
     QString kindKey = rawKind;
     if (rawKind == QLatin1String("vídeo"))
@@ -234,9 +229,8 @@ void MediaLibraryPanel::refreshAssets() {
 
     auto *row = new MediaAssetRowWidget(m_assets);
     row->setAsset(name, kind, meta);
-    const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
-    if (!thumb.isEmpty())
-      row->setThumbPath(thumb);
+    if (!a.thumbPath.isEmpty())
+      row->setThumbPath(a.thumbPath);
     m_assets->setItemWidget(item, row);
 
     if (keptSelected.contains(id)) {
@@ -255,7 +249,7 @@ void MediaLibraryPanel::refreshAssets() {
   else if (m_assets->count() > 0 && keptSelected.isEmpty())
     m_assets->setCurrentRow(0);
 
-  const int total = arr.size();
+  const int total = assets.size();
   if (m_filter.trimmed().isEmpty())
     m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(
         total == 1 ? QStringLiteral("medio") : QStringLiteral("medios")));

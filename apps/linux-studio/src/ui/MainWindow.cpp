@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
+#include "ui/EngineJson.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
@@ -44,9 +45,6 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QUuid>
@@ -429,8 +427,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       return;
     }
     refreshAssets();
-    const QString lastId =
-        QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("id")).toString();
+    const QString lastId = vs::engine::parseImportedId(json);
     if (!lastId.isEmpty()) {
       if (m_mediaLibrary)
         m_mediaLibrary->selectAsset(lastId);

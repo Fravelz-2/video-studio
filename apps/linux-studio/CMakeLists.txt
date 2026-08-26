@@ -218,6 +218,15 @@ target_include_directories(timeline_span_test PRIVATE
 target_link_libraries(timeline_span_test PRIVATE Qt6::Core)
 add_test(NAME timeline_span_test COMMAND timeline_span_test)
 
+add_executable(engine_json_test
+  tests/engine_json_test.cpp
+)
+target_include_directories(engine_json_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(engine_json_test PRIVATE Qt6::Core)
+add_test(NAME engine_json_test COMMAND engine_json_test)
+
 add_executable(timeline_snap_test
   tests/timeline_snap_test.cpp
 )

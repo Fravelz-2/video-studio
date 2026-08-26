@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
+#include "ui/EngineJson.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
@@ -555,10 +556,7 @@ void MainWindow::importPaths(const QStringList &files) {
         // El error es global en el engine: leerlo aquí, antes de otra llamada.
         errors << QStringLiteral("%1: %2").arg(QFileInfo(f).fileName(), EngineBridge::lastError());
       } else {
-        const QString id = QJsonDocument::fromJson(imported.toUtf8())
-                               .object()
-                               .value(QStringLiteral("id"))
-                               .toString();
+        const QString id = vs::engine::parseImportedId(imported);
         if (!id.isEmpty())
           lastId = id;
       }
@@ -604,14 +602,9 @@ void MainWindow::finishImport(const QString &lastId, const QStringList &errors) 
   if (m_mediaLibrary)
     m_mediaLibrary->selectAsset(lastId);
   QString name = lastId;
-  for (const QJsonValue &v :
-       QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
-    const QJsonObject o = v.toObject();
-    if (o.value(QStringLiteral("id")).toString() == lastId) {
-      name = o.value(QStringLiteral("original_name")).toString();
-      break;
-    }
-  }
+  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(EngineBridge::listAssetsJson());
+  if (const vs::engine::Asset *a = vs::engine::findById(assets, lastId))
+    name = a->displayName();
   if (m_automate)
     m_automate->setSelectedAssetId(lastId, name);
 }
@@ -752,12 +745,7 @@ void MainWindow::updateStatus() {
     const int proxyN = EngineBridge::proxyPendingCount();
     QString proxyTip;
     if (proxyN > 0) {
-      const QJsonObject o =
-          QJsonDocument::fromJson(EngineBridge::proxyPendingJson().toUtf8()).object();
-      const QJsonArray items = o.value(QStringLiteral("items")).toArray();
-      QStringList lines;
-      for (const QJsonValue &v : items)
-        lines.append(v.toString());
+      const QStringList lines = vs::engine::parseProxyPending(EngineBridge::proxyPendingJson());
       proxyTip = lines.isEmpty()
                      ? QStringLiteral("Generando proxies…")
                      : QStringLiteral("Pendientes:\n%1").arg(lines.join(QStringLiteral("\n")));

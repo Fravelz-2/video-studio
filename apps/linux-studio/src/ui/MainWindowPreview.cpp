@@ -2,6 +2,7 @@
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
 #include "ui/DoctorCache.h"
+#include "ui/EngineJson.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
@@ -46,9 +47,6 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QRectF>
@@ -754,25 +752,17 @@ void MainWindow::updateTransportClocks() { m_previewCtl.updateClocks(); }
 void MainWindow::applyClipThumb(const QString &mediaPath) {
   if (!m_timeline || mediaPath.isEmpty())
     return;
-  for (const QJsonValue &v :
-       QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
-    const QJsonObject o = v.toObject();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    const QString thumb = o.value(QStringLiteral("thumb_path")).toString();
-    const QString master = o.value(QStringLiteral("master_path")).toString();
-    const QString proxy = o.value(QStringLiteral("proxy_path")).toString();
-    if (mediaPath != master && mediaPath != proxy &&
-        mediaPath != o.value(QStringLiteral("path")).toString())
-      continue;
-    if (!thumb.isEmpty() && QFileInfo::exists(thumb)) {
-      const QPixmap px(thumb);
+  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(EngineBridge::listAssetsJson());
+  if (const vs::engine::Asset *a = vs::engine::findByPath(assets, mediaPath)) {
+    const QString id = a->id;
+    const QString master = a->masterPath;
+    if (!a->thumbPath.isEmpty() && QFileInfo::exists(a->thumbPath)) {
+      const QPixmap px(a->thumbPath);
       m_timeline->setClipThumb(mediaPath, px);
       if (!master.isEmpty() && master != mediaPath)
         m_timeline->setClipThumb(master, px);
       return;
     }
-    if (id.isEmpty())
-      return;
     if (m_pendingThumbIds.contains(id))
       return;
     m_pendingThumbIds.insert(id);
@@ -796,7 +786,6 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
           },
           Qt::QueuedConnection);
     });
-    return;
   }
 }
 
