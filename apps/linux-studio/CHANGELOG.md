@@ -12,7 +12,9 @@
 - Export extras: `afade`/`atempo` en +A; `setpts` de velocidad en +V
 
 ### Changed
-- Splitters: arrastre vivo (los paneles siguen el puntero; sin banda fantasma)
+- Splitters: el divisor preview/timeline ya no es un `QSplitter` (barra invisible
+  en reposo, acento al hover; el timeline cambia de alto al arrastrar).
+  Catálogo/inspector siguen en `StudioSplitter`.
 - Foto: editor en ventana satélite (tecla 7); el rail del NLE tiene 6 módulos y no oculta timeline/inspector
 - Daemon n8n: GET SQLite en `spawn_blocking`; import multipart a disco por chunks (tmp se borra al terminar)
 - Timeline media cache: LRU de waveforms (32 claves, como filmstrips); re-touch no duplica la cola

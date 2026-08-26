@@ -153,7 +153,7 @@ inline void applyFittedSizes(QSplitter *sp, const QList<int> &wanted, const QLis
 
 /// Drop splitter blobs from Foto hide() of NLE children (size 0) and from
 /// layoutVersion 2 restores that could not recover after a Wayland/mpv resize.
-constexpr int kUiLayoutVersion = 3;
+constexpr int kUiLayoutVersion = 4;
 
 inline QString findSetupSidecarsScript() {
   const QString appDir = QCoreApplication::applicationDirPath();

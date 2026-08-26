@@ -67,7 +67,7 @@ void GapBackgroundLayer::paintEvent(QPaintEvent *event) {
 
 PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   setObjectName(QStringLiteral("PreviewWell"));
-  setMinimumHeight(280);
+  setMinimumHeight(120);
   setMinimumWidth(320);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setAcceptDrops(true);

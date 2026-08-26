@@ -185,7 +185,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   root->addWidget(rail);
 
   auto *mainCol = new QWidget(central);
-  m_verticalSplit = new StudioSplitter(Qt::Vertical, mainCol);
+  m_verticalSplit = new StudioStackSplit(mainCol);
+  m_verticalSplit->setTopMin(160);
+  m_verticalSplit->setBottomMin(vs::theme::timelineMin);
 
   m_centerSplit = new StudioSplitter(Qt::Horizontal, m_verticalSplit);
   auto *split = m_centerSplit;
@@ -249,8 +251,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   split->addWidget(m_rightPanel);
 
   showModule(mainwindow_detail::RailMedios);
-
-  m_verticalSplit->addWidget(m_centerSplit);
 
   auto *tlWrap = new QWidget;
   auto *tlLay = new QVBoxLayout(tlWrap);
@@ -370,9 +370,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlLay->addWidget(m_timeline, 1);
   m_timelinePanel = wrapRegion(tlWrap);
   m_timelinePanel->setMinimumHeight(vs::theme::timelineMin);
-  m_verticalSplit->addWidget(m_timelinePanel);
-  m_verticalSplit->setStretchFactor(0, 1);
-  m_verticalSplit->setStretchFactor(1, 0);
+  m_verticalSplit->setPanes(m_centerSplit, m_timelinePanel);
+  m_verticalSplit->setBottomHeight(vs::theme::timelineDefault);
 
   auto *mainLay = new QVBoxLayout(mainCol);
   mainLay->setContentsMargins(0, 0, 0, 0);
@@ -394,12 +393,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (ver < mainwindow_detail::kUiLayoutVersion) {
       settings.remove(QStringLiteral("ui/center"));
       settings.remove(QStringLiteral("ui/vertical"));
+      settings.remove(QStringLiteral("ui/timelineH"));
       settings.setValue(QStringLiteral("ui/layoutVersion"), mainwindow_detail::kUiLayoutVersion);
     } else {
       if (m_centerSplit && settings.contains(QStringLiteral("ui/center")))
         m_centerSplit->restoreState(settings.value(QStringLiteral("ui/center")).toByteArray());
-      if (m_verticalSplit && settings.contains(QStringLiteral("ui/vertical")))
-        m_verticalSplit->restoreState(settings.value(QStringLiteral("ui/vertical")).toByteArray());
+      if (m_verticalSplit && settings.contains(QStringLiteral("ui/timelineH")))
+        m_verticalSplit->setBottomHeight(settings.value(QStringLiteral("ui/timelineH")).toInt());
     }
   }
 
@@ -622,13 +622,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       return;
     const int widgetNeed = m_timeline->preferredHeight();
     const int paneNeed = widgetNeed + vs::theme::toolbarH + 12;
-    QList<int> s = m_verticalSplit->sizes();
-    if (s.size() < 2 || s[1] >= paneNeed)
+    if (m_verticalSplit->bottomHeight() >= paneNeed)
       return;
-    const int extra = paneNeed - s[1];
-    s[0] = qMax(240, s[0] - extra);
-    s[1] += extra;
-    m_verticalSplit->setSizes(s);
+    m_verticalSplit->setBottomHeight(paneNeed);
   };
   connect(addVideoTrackBtn, &QPushButton::clicked, this, [this, growTimelinePane] {
     if (m_timeline)
@@ -691,7 +687,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(zoomOut, &QPushButton::clicked, this,
           [this] { m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() / 1.2); });
   connect(m_centerSplit, &QSplitter::splitterMoved, this, &MainWindow::persistSplitters);
-  connect(m_verticalSplit, &QSplitter::splitterMoved, this, &MainWindow::persistSplitters);
+  connect(m_verticalSplit, &StudioStackSplit::panesResized, this, &MainWindow::persistSplitters);
   connect(m_studioStatus, &StudioStatusBar::projectClicked, this, &MainWindow::onProjects);
   connect(m_canvas, &CanvasOverlay::selectionChanged, this, &MainWindow::onCanvasSelection);
   connect(m_canvas, &CanvasOverlay::elementMoved, this,

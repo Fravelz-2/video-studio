@@ -49,7 +49,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
 | Reglas que el agente debe respetar | `.cursor/rules/linux-studio-ui-thread.mdc`, `-ffi.mdc`, `-ui-tokens.mdc` |
 | Verificar antes de commit | `.cursor/skills/linux-studio-verify/SKILL.md` |
-| Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` |
+| Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` (`StudioStackSplit` = preview/timeline) |
 | Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, mute/lock, marcadores, ripple/lift, rango export) |

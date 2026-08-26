@@ -23,12 +23,16 @@ static void expect(bool ok, const char *msg) {
   ++g_fails;
 }
 
-static void sendMouse(QWidget *w, QEvent::Type type, const QPointF &local, Qt::MouseButton button,
-                      Qt::MouseButtons buttons) {
-  const QPointF scene = w->mapTo(w->window(), local.toPoint());
+static void sendMouseAt(QWidget *w, QEvent::Type type, const QPointF &local, const QPointF &scene,
+                        Qt::MouseButton button, Qt::MouseButtons buttons) {
   const QPointF global = w->mapToGlobal(local.toPoint());
   QMouseEvent ev(type, local, scene, global, button, buttons, Qt::NoModifier);
   QApplication::sendEvent(w, &ev);
+}
+
+static void sendMouse(QWidget *w, QEvent::Type type, const QPointF &local, Qt::MouseButton button,
+                      Qt::MouseButtons buttons) {
+  sendMouseAt(w, type, local, w->mapTo(w->window(), local.toPoint()), button, buttons);
 }
 
 int main(int argc, char **argv) {
@@ -160,6 +164,49 @@ int main(int argc, char **argv) {
     const QList<int> afterCursorJump = split.sizes();
     expect(afterCursorJump.size() >= 2 && afterCursorJump[0] >= 150 && afterCursorJump[0] <= 280,
            "QCursor::pos jump must not snap vertical sash to ~0/100%");
+
+    // Wayland: grabMouse is a no-op, so moves stay on the handle. After the sash
+    // follows the pointer, local coords freeze at the grab point; only
+    // scenePosition (window) keeps tracking. mapToParent(local) would stick.
+    split.setSizes({200, 200});
+    app.processEvents();
+    {
+      const QPointF grab = h->rect().center();
+      const QPointF scene0 = h->mapTo(h->window(), grab.toPoint());
+      const int top0 = split.sizes().value(0);
+      sendMouseAt(h, QEvent::MouseButtonPress, grab, scene0, Qt::LeftButton, Qt::LeftButton);
+      sendMouseAt(h, QEvent::MouseMove, grab, scene0 + QPointF(0, 20), Qt::NoButton,
+                  Qt::LeftButton);
+      app.processEvents();
+      sendMouseAt(h, QEvent::MouseMove, grab, scene0 + QPointF(0, 80), Qt::NoButton,
+                  Qt::LeftButton);
+      app.processEvents();
+      expect(qAbs(split.sizes().value(0) - (top0 + 80)) <= 4,
+             "handle-local stuck + scenePosition +80 follows the pointer");
+      sendMouseAt(h, QEvent::MouseButtonRelease, grab, scene0 + QPointF(0, 80), Qt::LeftButton,
+                  Qt::NoButton);
+      app.processEvents();
+    }
+
+    // Cursor left the 12px sash: the next move is delivered to a pane, not the
+    // handle or the splitter. The drag must still follow scenePosition.
+    split.setSizes({200, 200});
+    app.processEvents();
+    {
+      const QPointF grab = h->rect().center();
+      const QPointF scene0 = h->mapTo(h->window(), grab.toPoint());
+      const int top0 = split.sizes().value(0);
+      sendMouseAt(h, QEvent::MouseButtonPress, grab, scene0, Qt::LeftButton, Qt::LeftButton);
+      const QPointF paneLocal(bottom->width() / 2.0, 8.0);
+      const QPointF paneScene = scene0 + QPointF(0, 70);
+      sendMouseAt(bottom, QEvent::MouseMove, paneLocal, paneScene, Qt::NoButton, Qt::LeftButton);
+      app.processEvents();
+      expect(qAbs(split.sizes().value(0) - (top0 + 70)) <= 8,
+             "move delivered to a pane still resizes via scenePosition");
+      sendMouseAt(bottom, QEvent::MouseButtonRelease, paneLocal, paneScene, Qt::LeftButton,
+                  Qt::NoButton);
+      app.processEvents();
+    }
   }
 
   // Horizontal 3-pane sash (catalog | preview | inspector) follows live.
@@ -409,6 +456,94 @@ int main(int argc, char **argv) {
       }
       app.setStyleSheet(QString());
     }
+  }
+
+  // Vertical preview/timeline split is not a QSplitter: the sash is a real
+  // widget, bottom height is explicit, scenePosition tracks even if local coords freeze.
+  {
+    StudioStackSplit split;
+    auto *top = new QWidget;
+    auto *bottom = new QWidget;
+    top->setMinimumHeight(40);
+    bottom->setMinimumHeight(40);
+    split.setTopMin(80);
+    split.setBottomMin(80);
+    split.setPanes(top, bottom);
+    split.resize(400, 700);
+    split.setBottomHeight(280);
+    split.show();
+    app.processEvents();
+    expect(qAbs(split.bottomHeight() - 280) <= 4, "stack split honors bottom height");
+    QWidget *sash = split.sash();
+    expect(sash != nullptr, "stack sash exists");
+    expect(sash && sash->cursor().shape() == Qt::SplitVCursor, "SplitVCursor on stack sash");
+    expect(sash && sash->testAttribute(Qt::WA_OpaquePaintEvent), "stack sash is opaque");
+    expect(split.layoutSane(), "stack split sane after show");
+
+    if (sash) {
+      const QPointF grab = sash->rect().center();
+      const QPointF scene0 = sash->mapTo(sash->window(), grab.toPoint());
+      const int bot0 = split.bottomHeight();
+      sendMouseAt(sash, QEvent::MouseButtonPress, grab, scene0, Qt::LeftButton, Qt::LeftButton);
+      sendMouseAt(sash, QEvent::MouseMove, grab, scene0 + QPointF(0, 80), Qt::NoButton,
+                  Qt::LeftButton);
+      app.processEvents();
+      expect(qAbs(split.bottomHeight() - (bot0 - 80)) <= 8,
+             "dragging the stack sash down shrinks the timeline live");
+      sendMouseAt(sash, QEvent::MouseMove, grab, scene0 + QPointF(0, 120), Qt::NoButton,
+                  Qt::LeftButton);
+      app.processEvents();
+      expect(qAbs(split.bottomHeight() - (bot0 - 120)) <= 8,
+             "stuck handle-local + scenePosition still follows");
+      sendMouseAt(sash, QEvent::MouseButtonRelease, grab, scene0 + QPointF(0, 120), Qt::LeftButton,
+                  Qt::NoButton);
+      app.processEvents();
+    }
+  }
+
+  {
+    StudioStackSplit v;
+    auto *hs = new StudioSplitter(Qt::Horizontal);
+    auto *left = new QWidget;
+    auto *mid = new QWidget;
+    auto *right = new QWidget;
+    auto *bottom = new QWidget;
+    left->setMinimumWidth(vs::theme::catalogMin);
+    mid->setMinimumHeight(280);
+    right->setMinimumWidth(vs::theme::inspectorMin);
+    bottom->setMinimumHeight(vs::theme::timelineMin);
+    hs->addWidget(left);
+    hs->addWidget(mid);
+    hs->addWidget(right);
+    hs->setStretchFactor(1, 1);
+    v.setTopMin(160);
+    v.setBottomMin(vs::theme::timelineMin);
+    v.setPanes(hs, bottom);
+    v.resize(1200, 800);
+    v.setBottomHeight(300);
+    v.show();
+    app.processEvents();
+    const int bot0 = v.bottomHeight();
+    QWidget *sash = v.sash();
+    expect(sash != nullptr, "nested stack sash exists");
+    if (sash) {
+      const QPointF grab = sash->rect().center();
+      const QPointF scene0 = sash->mapTo(sash->window(), grab.toPoint());
+      sendMouseAt(sash, QEvent::MouseButtonPress, grab, scene0, Qt::LeftButton, Qt::LeftButton);
+      sendMouseAt(sash, QEvent::MouseMove, grab, scene0 + QPointF(0, -80), Qt::NoButton,
+                  Qt::LeftButton);
+      app.processEvents();
+      expect(v.bottomHeight() >= bot0 + 70, "nested inner splitter does not pin the sash");
+      expect(v.bottomHeight() <= bot0 + 90, "nested drag lands near +80");
+      const QPointF paneLocal(bottom->width() / 2.0, 8.0);
+      const QPointF paneScene = scene0 + QPointF(0, -40);
+      sendMouseAt(bottom, QEvent::MouseMove, paneLocal, paneScene, Qt::NoButton, Qt::LeftButton);
+      app.processEvents();
+      expect(v.bottomHeight() >= bot0 + 30 && v.bottomHeight() <= bot0 + 50,
+             "stack drag continues when the pointer is over the timeline");
+      sendMouseAt(sash, QEvent::MouseButtonRelease, grab, paneScene, Qt::LeftButton, Qt::NoButton);
+    }
+    expect(v.layoutSane(), "nested stack split stays sane");
   }
 
   if (g_fails) {

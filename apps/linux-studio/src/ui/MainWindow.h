@@ -25,6 +25,7 @@ class QActionGroup;
 class QWidget;
 class QMenu;
 class QToolButton;
+class StudioStackSplit;
 class MpvWidget;
 class AutomatePanel;
 class TimelineWidget;
@@ -193,7 +194,7 @@ private:
   QStackedWidget *m_leftStack = nullptr;
   QWidget *m_previewColumn = nullptr;
   QSplitter *m_centerSplit = nullptr;
-  QSplitter *m_verticalSplit = nullptr;
+  StudioStackSplit *m_verticalSplit = nullptr;
   QWidget *m_mediaPanel = nullptr;
   QWidget *m_rightPanel = nullptr;
   QWidget *m_timelinePanel = nullptr;

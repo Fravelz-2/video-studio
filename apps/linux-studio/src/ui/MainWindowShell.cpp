@@ -20,6 +20,7 @@
 #include "ui/IconButton.h"
 #include "ui/IconHelper.h"
 #include "ui/Theme.h"
+#include "ui/StudioSplitter.h"
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 #include "ui/ProjectSession.h"
@@ -537,11 +538,7 @@ void MainWindow::applyDefaultLayout() {
   mainwindow_detail::applyFittedSizes(m_centerSplit,
                                       {vs::theme::catalogDefault, mid, vs::theme::inspectorDefault},
                                       {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
-  const int totalH =
-      m_verticalSplit->height() > 0 ? m_verticalSplit->height() : qMax(600, height() - 40);
-  mainwindow_detail::applyFittedSizes(
-      m_verticalSplit, {qMax(200, totalH - vs::theme::timelineDefault), vs::theme::timelineDefault},
-      {200, vs::theme::timelineMin});
+  m_verticalSplit->setBottomHeight(vs::theme::timelineDefault);
 }
 
 void MainWindow::restoreUiLayout(const QJsonObject &ui) {
@@ -561,10 +558,7 @@ void MainWindow::restoreUiLayout(const QJsonObject &ui) {
   const int mid = qMax(400, totalW - cat - insp);
   mainwindow_detail::applyFittedSizes(m_centerSplit, {cat, mid, insp},
                                       {vs::theme::catalogMin, 200, vs::theme::inspectorMin});
-  const int totalH =
-      m_verticalSplit->height() > 0 ? m_verticalSplit->height() : qMax(400, height() - 40);
-  mainwindow_detail::applyFittedSizes(m_verticalSplit, {qMax(200, totalH - tl), tl},
-                                      {200, vs::theme::timelineMin});
+  m_verticalSplit->setBottomHeight(tl);
   if (m_timeline) {
     if (ui.contains(QStringLiteral("pps")))
       m_timeline->setPixelsPerSecond(ui.value(QStringLiteral("pps")).toDouble(40.0));
@@ -585,10 +579,8 @@ QJsonObject MainWindow::uiLayoutJson() const {
     ui.insert(QStringLiteral("catalog"), s[0]);
     ui.insert(QStringLiteral("inspector"), s[2]);
   }
-  if (m_verticalSplit && m_verticalSplit->count() >= 2) {
-    const QList<int> s = m_verticalSplit->sizes();
-    ui.insert(QStringLiteral("timeline"), s[1]);
-  }
+  if (m_verticalSplit)
+    ui.insert(QStringLiteral("timeline"), m_verticalSplit->bottomHeight());
   if (m_timeline) {
     ui.insert(QStringLiteral("pps"), m_timeline->pixelsPerSecond());
     ui.insert(QStringLiteral("playhead"), m_timeline->playhead());
@@ -657,12 +649,12 @@ void MainWindow::persistSplitters() {
   if (m_centerSplit)
     settings.setValue(QStringLiteral("ui/center"), m_centerSplit->saveState());
   if (m_verticalSplit)
-    settings.setValue(QStringLiteral("ui/vertical"), m_verticalSplit->saveState());
+    settings.setValue(QStringLiteral("ui/timelineH"), m_verticalSplit->bottomHeight());
 }
 
 bool MainWindow::nleLayoutSane() const {
-  return mainwindow_detail::nleCenterLayoutSane(m_centerSplit) &&
-         mainwindow_detail::nleVerticalLayoutSane(m_verticalSplit);
+  return mainwindow_detail::nleCenterLayoutSane(m_centerSplit) && m_verticalSplit &&
+         m_verticalSplit->layoutSane();
 }
 
 void MainWindow::openStillStudio() {
