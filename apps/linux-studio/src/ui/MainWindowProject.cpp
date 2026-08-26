@@ -23,6 +23,7 @@
 #include "engine/EngineBridge.h"
 #include "preview/MpvWidget.h"
 #include "ui/ProjectSession.h"
+#include "ui/StudioAsync.h"
 #include "ui/SequencePlayback.h"
 
 #include <cmath>
@@ -531,37 +532,89 @@ void MainWindow::importPaths(const QStringList &files) {
             .arg(free / (1024 * 1024)));
   }
 
-  QString lastId;
-  for (const QString &f : files) {
-    const QString imported = EngineBridge::importFile(f, false);
-    if (imported.isEmpty()) {
-      QMessageBox::warning(this, QStringLiteral("Importar"), EngineBridge::lastError());
-      continue;
-    }
-    const QJsonObject o = QJsonDocument::fromJson(imported.toUtf8()).object();
-    const QString id = o.value(QStringLiteral("id")).toString();
-    if (!id.isEmpty())
-      lastId = id;
+  if (m_importPending) {
+    QMessageBox::information(this, QStringLiteral("Importar"),
+                             QStringLiteral("Ya hay una importación en curso. Espera a que "
+                                            "termine antes de añadir más medios."));
+    return;
   }
+
+  // `importFile` copia el archivo entero: con varios GB esto congelaba la ventana
+  // sin ningún progreso. Va al pool y la UI se entera archivo a archivo.
+  m_importPending = true;
+  const int total = files.size();
+  showImportProgress(0, total);
+  showModule(mainwindow_detail::RailMedios);
+
+  QPointer<MainWindow> self(this);
+  runIo([self, files, total] {
+    QString lastId;
+    QStringList errors;
+    int done = 0;
+    for (const QString &f : files) {
+      const QString imported = EngineBridge::importFile(f, false);
+      if (imported.isEmpty()) {
+        // El error es global en el engine: leerlo aquí, antes de otra llamada.
+        errors << QStringLiteral("%1: %2").arg(QFileInfo(f).fileName(), EngineBridge::lastError());
+      } else {
+        const QString id =
+            QJsonDocument::fromJson(imported.toUtf8()).object().value(QStringLiteral("id")).toString();
+        if (!id.isEmpty())
+          lastId = id;
+      }
+      ++done;
+      QMetaObject::invokeMethod(
+          qApp,
+          [self, done, total] {
+            if (self)
+              self->showImportProgress(done, total);
+          },
+          Qt::QueuedConnection);
+    }
+    QMetaObject::invokeMethod(
+        qApp,
+        [self, lastId, errors] {
+          if (self)
+            self->finishImport(lastId, errors);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void MainWindow::showImportProgress(int done, int total) {
+  if (!m_studioStatus)
+    return;
+  if (done >= total)
+    m_studioStatus->setNotice({});
+  else
+    m_studioStatus->setNotice(
+        QStringLiteral("Importando %1 de %2…").arg(done + 1).arg(total));
+}
+
+void MainWindow::finishImport(const QString &lastId, const QStringList &errors) {
+  m_importPending = false;
+  if (m_studioStatus)
+    m_studioStatus->setNotice({});
   refreshAssets();
   updateStatus();
   markDirty();
-  if (!lastId.isEmpty()) {
-    if (m_mediaLibrary)
-      m_mediaLibrary->selectAsset(lastId);
-    QString name = lastId;
-    for (const QJsonValue &v :
-         QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
-      const QJsonObject o = v.toObject();
-      if (o.value(QStringLiteral("id")).toString() == lastId) {
-        name = o.value(QStringLiteral("original_name")).toString();
-        break;
-      }
+  if (!errors.isEmpty())
+    QMessageBox::warning(this, QStringLiteral("Importar"), errors.join(QLatin1Char('\n')));
+  if (lastId.isEmpty())
+    return;
+  if (m_mediaLibrary)
+    m_mediaLibrary->selectAsset(lastId);
+  QString name = lastId;
+  for (const QJsonValue &v :
+       QJsonDocument::fromJson(EngineBridge::listAssetsJson().toUtf8()).array()) {
+    const QJsonObject o = v.toObject();
+    if (o.value(QStringLiteral("id")).toString() == lastId) {
+      name = o.value(QStringLiteral("original_name")).toString();
+      break;
     }
-    if (m_automate)
-      m_automate->setSelectedAssetId(lastId, name);
   }
-  showModule(mainwindow_detail::RailMedios);
+  if (m_automate)
+    m_automate->setSelectedAssetId(lastId, name);
 }
 
 void MainWindow::refreshAssets() {

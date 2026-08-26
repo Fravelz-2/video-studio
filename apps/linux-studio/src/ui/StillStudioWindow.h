@@ -18,6 +18,9 @@ signals:
   void mediaAdded();
 
 private:
+  /// Probes `assetId` off the UI thread; ffprobe can stall for seconds.
+  void loadAssetDuration(const QString &assetId);
+  void applyAssetDuration(double durationSec);
   void grabAt(double atSec);
   void addOverlay(const QString &kind);
   void removeOverlay();
@@ -30,4 +33,5 @@ private:
   StillWorkspace *m_workspace = nullptr;
   class QLabel *m_notice = nullptr;
   quint64 m_grabSeq = 0;
+  quint64 m_durationSeq = 0;
 };

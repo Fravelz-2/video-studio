@@ -54,6 +54,10 @@ private slots:
   void onDiscard();
 
 private:
+  /// Copia el bed si toca y encola el preset. El chequeo de Whisper ya pasó.
+  void enqueueSelectedPreset(const QString &preset);
+  /// Bloquea el botón mientras el sondeo de sidecars viaja por el pool de I/O.
+  void setProcessPending(bool pending);
   void updateEmptyState();
   QJsonArray selectedClipsJson() const;
   void applySpinToCurrent();
@@ -62,6 +66,7 @@ private:
 
   QString activeJobId() const;
 
+  bool m_processPending = false;
   QString m_assetId;
   QString m_activeJobId;
   QString m_reviewFingerprint;

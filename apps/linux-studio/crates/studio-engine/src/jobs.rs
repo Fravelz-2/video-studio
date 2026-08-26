@@ -544,6 +544,20 @@ pub fn enqueue_proxy(id: String) {
     }
 }
 
+/// One-shot sweep that seeds `PROXY_QUEUE` so `proxy_pending_count()` reports the
+/// real backlog right away. The proxy worker would rediscover these on its own, but
+/// only one at a time, leaving the UI showing 0 pending while work remains.
+pub fn start_proxy_backfill_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+    thread::spawn(move || {
+        let engine = Engine::from_db(db, data_root);
+        if let Ok(ids) = engine.ids_needing_proxy() {
+            for id in ids {
+                enqueue_proxy(id);
+            }
+        }
+    });
+}
+
 pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
     thread::spawn(move || {
         let engine = Engine::from_db(db, data_root);

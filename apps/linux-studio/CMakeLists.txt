@@ -98,6 +98,8 @@ add_executable(video-studio
   src/preview/MpvWidget.h
   src/ui/AutomatePanel.cpp
   src/ui/AutomatePanel.h
+  src/ui/DoctorCache.cpp
+  src/ui/DoctorCache.h
   src/ui/TimelineMediaCache.cpp
   src/ui/TimelineMediaCache.h
   src/ui/TimelineWidget.cpp
@@ -172,6 +174,23 @@ target_compile_options(video-studio PRIVATE
   -Wextra
 )
 
+# Solo cabeceras de Qt: nada del proyecto, para que editar un .h nuestro no
+# invalide el PCH y con él las ~60 unidades de traducción.
+target_precompile_headers(video-studio PRIVATE
+  <QApplication>
+  <QWidget>
+  <QLabel>
+  <QPushButton>
+  <QBoxLayout>
+  <QPainter>
+  <QPixmap>
+  <QString>
+  <QStringList>
+  <QTimer>
+  <QPointer>
+  <QDebug>
+)
+
 set_target_properties(video-studio PROPERTIES
   BUILD_RPATH "${STUDIO_RUST_TARGET_DIR}/${STUDIO_CARGO_PROFILE}"
   INSTALL_RPATH_USE_LINK_PATH TRUE
@@ -198,6 +217,15 @@ target_include_directories(timeline_span_test PRIVATE
 )
 target_link_libraries(timeline_span_test PRIVATE Qt6::Core)
 add_test(NAME timeline_span_test COMMAND timeline_span_test)
+
+add_executable(timeline_range_test
+  tests/timeline_range_test.cpp
+)
+target_include_directories(timeline_range_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_range_test PRIVATE Qt6::Core)
+add_test(NAME timeline_range_test COMMAND timeline_range_test)
 add_executable(timeline_lane_test
   tests/timeline_lane_test.cpp
 )

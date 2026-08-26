@@ -37,8 +37,13 @@ private slots:
   void startCapture();
   void stopCapture();
   void onProcFinished(int code, QProcess::ExitStatus st);
+  /// El portal ya dio fd + node: seguimos con la línea de comandos.
+  void onPortalReady();
+  void onPortalFailed(const QString &error);
 
 private:
+  /// Compone y lanza la captura con `m_pendingEnc`; el portal, si hacía falta, ya está listo.
+  void launchBuiltCapture();
   /// Rellena m_pendingProgram/Args/InheritFd para m_kind. El portal, si hace
   /// falta, debe estar ya abierto: esto sólo compone la línea de comandos.
   bool buildCaptureCommand(const CaptureEncodeCaps &enc);
@@ -84,7 +89,10 @@ private:
   QString m_outputLabel;
   QString m_pendingProgram;
   QStringList m_pendingArgs;
+  CaptureEncodeCaps m_pendingEnc{};
   int m_pendingInheritFd = -1;
+  /// El diálogo del portal está abierto: ignorar clics de grabar hasta resolver.
+  bool m_awaitingPortal = false;
   /// Se pidió VAAPI; si el proceso no arranca, reintentar en software.
   bool m_vaapiFallbackPending = false;
   CaptureKind m_kind = CaptureKind::None;

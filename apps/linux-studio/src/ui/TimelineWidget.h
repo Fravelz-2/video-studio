@@ -71,6 +71,8 @@ public:
   void previewWorkArea(double a, double b);
   void commitWorkArea();
   double timeAtWidgetX(int x) const;
+  /// Tiempo en X sin snap (arrastre de rango / asa).
+  double rawTimeAtWidgetX(int x) const;
   int widgetXForTime(double t) const;
   QVector<TimelineClip> clips() const { return m_clips; }
   void setEmptyHint(const QString &text);
@@ -193,8 +195,7 @@ private:
   void showMarkerContextMenu(const QPoint &globalPos, int index);
   void scheduleVisibleMedia();
   double dropPreviewDuration(const QMimeData *mime) const;
-  void startAsyncDurationProbe(const QString &assetId, const QString &path) const;
-  static double probeMediaDuration(const QString &path);
+  void startAsyncDurationProbe(const QString &assetId) const;
   void invalidateSequenceTrackCache() { m_sequenceTrackDirty = true; }
   void emitSelectionChanged();
   bool isClipSelected(const QString &id) const;
@@ -218,6 +219,11 @@ private:
   double m_playhead = 0;
   double m_pps = 40;
   double m_scroll = 0;
+  /// Último viewport para el que se emitió `viewChanged`. Evita reencolar
+  /// filmstrips en cada repintado (`paintEvent` -> `updateScrollRange`).
+  double m_lastViewScroll = -1;
+  int m_lastMaxScroll = -1;
+  int m_lastViewW = -1;
   double m_workA = 0;
   double m_workB = -1;
   double m_minSpanSeconds = 10.0;

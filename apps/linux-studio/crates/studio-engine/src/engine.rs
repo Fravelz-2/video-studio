@@ -289,15 +289,14 @@ impl Engine {
     }
 
     /// Start job+proxy threads if this process wins `worker.lock`. Keep the guard alive.
+    ///
+    /// Returns without touching disk: the initial proxy sweep runs ffprobe twice per
+    /// asset, so it must never sit between the caller and its first frame of UI.
     pub fn try_become_worker_leader(&self) -> Option<crate::lock::WorkerLock> {
         let lock = crate::lock::try_acquire_worker_lock(&self.data_root)?;
         Self::start_job_worker_background(self.db.clone(), self.data_root.clone());
         crate::jobs::start_proxy_worker_background(self.db.clone(), self.data_root.clone());
-        if let Ok(ids) = self.ids_needing_proxy() {
-            for id in ids {
-                crate::jobs::enqueue_proxy(id);
-            }
-        }
+        crate::jobs::start_proxy_backfill_background(self.db.clone(), self.data_root.clone());
         Some(lock)
     }
 

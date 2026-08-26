@@ -27,7 +27,6 @@
 #include <QDropEvent>
 #include <QHash>
 #include <QMimeData>
-#include <QProcess>
 #include <QSet>
 #include <QtMath>
 #include <algorithm>
@@ -310,17 +309,37 @@ void TimelineWidget::scheduleVisibleMedia() {
   if (!m_media || m_dragMode != DragMode::None)
     return;
   const int labelW = vs::theme::trackLabelW;
+
+  // La cola se vacía en serie, así que el orden de encolado es la prioridad:
+  // lo que el usuario está mirando (bajo el cabezal) va primero.
+  QVector<const TimelineClip *> visible;
+  visible.reserve(m_clips.size());
   for (const TimelineClip &c : m_clips) {
     const int x = timeToX(c.start);
     const int xEnd = timeToX(c.start + c.duration);
     if (xEnd < labelW || x > width())
       continue;
-    const QString decode = clipDecodePath(c);
-    if (isVideoTrack(c.track)) {
-      const int w = qMax(4, xEnd - x);
+    visible.push_back(&c);
+  }
+  const double playhead = m_playhead;
+  std::sort(visible.begin(), visible.end(),
+            [playhead](const TimelineClip *a, const TimelineClip *b) {
+              const auto gap = [playhead](const TimelineClip *c) {
+                if (playhead < c->start)
+                  return c->start - playhead;
+                const double end = c->start + c->duration;
+                return playhead > end ? playhead - end : 0.0;
+              };
+              return gap(a) < gap(b);
+            });
+
+  for (const TimelineClip *c : visible) {
+    const QString decode = clipDecodePath(*c);
+    if (isVideoTrack(c->track)) {
+      const int w = qMax(4, timeToX(c->start + c->duration) - timeToX(c->start));
       const int tiles =
           qBound(1, (w + vs::theme::filmstripTileW - 1) / vs::theme::filmstripTileW, 24);
-      m_media->requestFilmstrip(decode, c.sourceIn, c.duration, tiles);
+      m_media->requestFilmstrip(decode, c->sourceIn, c->duration, tiles);
     } else {
       m_media->requestWaveform(decode);
     }
@@ -549,6 +568,8 @@ double TimelineWidget::timeAtWidgetX(int x) const {
   return clampToSpan(snapTime(xToTime(x)));
 }
 
+double TimelineWidget::rawTimeAtWidgetX(int x) const { return clampToSpan(xToTime(x)); }
+
 int TimelineWidget::widgetXForTime(double t) const { return timeToX(t); }
 
 void TimelineWidget::setEmptyHint(const QString &text) {
@@ -635,6 +656,15 @@ void TimelineWidget::updateScrollRange() {
   if (m_scroll > maxScroll)
     m_scroll = maxScroll;
   m_hScroll->setValue(int(m_scroll));
+  // `paintEvent` llama aquí en cada repintado. Emitir sin condición encadenaba
+  // `viewChanged` -> `scheduleVisibleMedia`, reencolando ffmpeg por frame.
+  const bool viewportMoved = maxScroll != m_lastMaxScroll || viewW != m_lastViewW ||
+                             !qFuzzyCompare(m_scroll + 1.0, m_lastViewScroll + 1.0);
+  if (!viewportMoved)
+    return;
+  m_lastMaxScroll = maxScroll;
+  m_lastViewW = viewW;
+  m_lastViewScroll = m_scroll;
   emit viewChanged();
 }
 
@@ -798,7 +828,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     update();
     return;
   }
-  const double t = snapTime(xToTime(event->pos().x()));
+  const double t = snapTime(xToTime(int(event->position().x())));
   if (m_tool == Razor) {
     const int track = trackAtY(event->pos().y());
     const double cut = clampToSpan(t);
@@ -821,6 +851,8 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     m_trimLinkedId = hit->linkedId;
     pushUndo();
     update();
+    grabMouse();
+    event->accept();
     return;
   }
   if (edge == HitTarget::RightEdge && hit) {
@@ -836,6 +868,8 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     m_trimLinkedId = hit->linkedId;
     pushUndo();
     update();
+    grabMouse();
+    event->accept();
     return;
   }
   if (edge == HitTarget::Body && hit) {
@@ -847,14 +881,18 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
       m_dragOrigin = t;
       m_dragClipStart = hit->start;
       m_dragMoved = false;
+      grabMouse();
     }
     update();
+    event->accept();
     return;
   }
   clearSelection();
   m_dragMode = DragMode::Playhead;
   m_playhead = clampToSpan(t);
   emit playheadChanged(m_playhead);
+  grabMouse();
+  event->accept();
   update();
 }
 
@@ -901,15 +939,17 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       QToolTip::showText(event->globalPosition().toPoint(), tip, this);
   }
   TimelineClip *hover = nullptr;
-  hitTestDetailed(event->pos(), &hover);
+  hitTestDetailed(event->position().toPoint(), &hover);
   m_hoverId = hover ? hover->id : QString();
   if (m_dragMode == DragMode::None) {
     update();
     return;
   }
-  if (event->pos().x() < vs::theme::trackLabelW)
-    return;
-  const double t = snapTime(xToTime(event->pos().x()));
+  event->accept();
+  int x = int(event->position().x());
+  if (x < vs::theme::trackLabelW)
+    x = vs::theme::trackLabelW;
+  const double t = snapTime(xToTime(x));
   m_snapGuide = t;
   if (m_dragMode == DragMode::Playhead) {
     m_playhead = clampToSpan(t);
@@ -923,7 +963,7 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       m_dragMoved = true;
     }
     const double newStart = qMax(0.0, m_dragClipStart + (t - m_dragOrigin));
-    const int destTrack = trackAtY(event->pos().y());
+    const int destTrack = trackAtY(int(event->position().y()));
     QString linked;
     QString srcType;
     for (TimelineClip &c : m_clips) {
@@ -987,7 +1027,11 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
   }
 }
 
-void TimelineWidget::mouseReleaseEvent(QMouseEvent *) {
+void TimelineWidget::mouseReleaseEvent(QMouseEvent *event) {
+  if (mouseGrabber() == this)
+    releaseMouse();
+  if (event)
+    event->accept();
   const bool emitClips = m_dragMoved && (m_dragMode == DragMode::ClipMove ||
                                          m_dragMode == DragMode::TrimLeft ||
                                          m_dragMode == DragMode::TrimRight);
@@ -1153,35 +1197,6 @@ bool TimelineWidget::playheadInGap(double t, int trackId) const {
   return clipAtTime(t, trackId) == nullptr;
 }
 
-double TimelineWidget::probeMediaDuration(const QString &path) {
-  if (path.isEmpty())
-    return -1.0;
-  QProcess proc;
-  const QString ffprobe =
-      qEnvironmentVariable("FFPROBE_PATH", QStringLiteral("ffprobe"));
-  const QStringList args{
-      QStringLiteral("-v"),
-      QStringLiteral("error"),
-      QStringLiteral("-show_entries"),
-      QStringLiteral("format=duration"),
-      QStringLiteral("-of"),
-      QStringLiteral("default=noprint_wrappers=1:nokey=1"),
-      path,
-  };
-  proc.start(ffprobe, args);
-  if (!proc.waitForStarted(1200))
-    return -1.0;
-  if (!proc.waitForFinished(2500))
-    return -1.0;
-  if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0)
-    return -1.0;
-  bool ok = false;
-  const double dur = QString::fromUtf8(proc.readAllStandardOutput()).trimmed().toDouble(&ok);
-  if (!ok || dur <= 0.01)
-    return -1.0;
-  return dur;
-}
-
 double TimelineWidget::dropPreviewDuration(const QMimeData *mime) const {
   if (!mime)
     return 3.0;
@@ -1191,20 +1206,19 @@ double TimelineWidget::dropPreviewDuration(const QMimeData *mime) const {
     return 3.0;
   if (m_dropDurationByAsset.contains(assetId))
     return m_dropDurationByAsset.value(assetId);
-  const QString previewPath = EngineBridge::scrubPath(assetId);
-  startAsyncDurationProbe(assetId, previewPath);
+  startAsyncDurationProbe(assetId);
   return 3.0;
 }
 
-void TimelineWidget::startAsyncDurationProbe(const QString &assetId, const QString &path) const {
-  if (assetId.isEmpty() || path.isEmpty())
+void TimelineWidget::startAsyncDurationProbe(const QString &assetId) const {
+  if (assetId.isEmpty())
     return;
   if (m_dropProbePending.contains(assetId) || m_dropDurationByAsset.contains(assetId))
     return;
   m_dropProbePending.insert(assetId);
   QPointer<TimelineWidget> self(const_cast<TimelineWidget *>(this));
-  runIo([self, assetId, path] {
-    const double dur = probeMediaDuration(path);
+  runIo([self, assetId] {
+    const double dur = EngineBridge::assetDuration(assetId);
     QMetaObject::invokeMethod(
         qApp,
         [self, assetId, dur] {

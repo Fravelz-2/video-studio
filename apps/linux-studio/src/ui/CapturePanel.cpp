@@ -193,6 +193,8 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
 
   connect(m_previewDelay, &QTimer::timeout, this, &CapturePanel::startScreenPreview);
   connect(m_countdownTimer, &QTimer::timeout, this, &CapturePanel::tickCountdown);
+  connect(m_portal, &PortalScreencast::ready, this, &CapturePanel::onPortalReady);
+  connect(m_portal, &PortalScreencast::failed, this, &CapturePanel::onPortalFailed);
   connect(m_camToggle, &QAbstractButton::toggled, this, [this](bool on) {
     m_wantCamera = on;
     setCameraEnabled(on && isVisible());
@@ -386,6 +388,8 @@ void CapturePanel::syncAction() {
     m_customCount->setEnabled(m_phase == CaptureUiPhase::Idle);
   if (m_camToggle)
     m_camToggle->setEnabled(m_camPreview && m_camPreview->hasCamera());
+  if (m_awaitingPortal)
+    m_start->setEnabled(false);
 }
 
 void CapturePanel::onPrimaryClicked() {
@@ -664,7 +668,7 @@ void CapturePanel::onCaptureStartFailed() {
 }
 
 void CapturePanel::startCapture() {
-  if (m_proc->state() != QProcess::NotRunning)
+  if (m_proc->state() != QProcess::NotRunning || m_awaitingPortal)
     return;
 
   const CaptureChoice choice = chooseCaptureBackend(probeCaptureCaps());
@@ -686,31 +690,53 @@ void CapturePanel::startCapture() {
   m_vaapiFallbackPending =
       enc.vaapi && captureEncodeLabel(m_kind, enc) == QStringLiteral("h264_vaapi");
 
+  m_pendingEnc = enc;
+
   if (m_kind == CaptureKind::PortalGst) {
+    // El portal abre un diálogo del sistema: continuamos en onPortalReady.
     if (m_status)
       m_status->setText(QStringLiteral("Elige la pantalla o región…"));
-    QString portalErr;
-    if (!m_portal->start(&portalErr)) {
-      QMessageBox::warning(this, QStringLiteral("Grabar"),
-                           portalErr.isEmpty()
-                               ? QStringLiteral("No se pudo abrir el portal de captura.")
-                               : portalErr);
-      applyIdleStatus();
-      m_path.clear();
-      m_kind = CaptureKind::None;
-      return;
-    }
-  } else if (m_kind == CaptureKind::PipeWireFfmpeg) {
+    m_awaitingPortal = true;
+    syncAction();
+    m_portal->start();
+    return;
+  }
+  if (m_kind == CaptureKind::PipeWireFfmpeg) {
     if (m_status)
       m_status->setText(QStringLiteral("Esperando permiso del portal…"));
   }
 
-  if (!buildCaptureCommand(enc)) {
+  launchBuiltCapture();
+}
+
+void CapturePanel::launchBuiltCapture() {
+  if (!buildCaptureCommand(m_pendingEnc)) {
     m_path.clear();
     m_kind = CaptureKind::None;
+    syncAction();
     return;
   }
   launchPendingCapture();
+}
+
+void CapturePanel::onPortalReady() {
+  if (!m_awaitingPortal)
+    return;
+  m_awaitingPortal = false;
+  launchBuiltCapture();
+}
+
+void CapturePanel::onPortalFailed(const QString &error) {
+  if (!m_awaitingPortal)
+    return;
+  m_awaitingPortal = false;
+  m_path.clear();
+  m_kind = CaptureKind::None;
+  QMessageBox::warning(this, QStringLiteral("Grabar"),
+                       error.isEmpty()
+                           ? QStringLiteral("No se pudo abrir el portal de captura.")
+                           : error);
+  applyIdleStatus();
 }
 
 void CapturePanel::stopCapture() {

@@ -299,7 +299,6 @@ void TimelineWidget::previewWorkArea(double a, double b) {
   m_workA = qMin(a, b);
   m_workB = qMax(a, b);
   update();
-  emit viewChanged();
 }
 
 void TimelineWidget::commitWorkArea() {

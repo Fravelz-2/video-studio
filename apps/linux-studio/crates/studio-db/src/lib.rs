@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// Fila de `assets`: id, nombre original, master, proxy, bytes.
 pub type AssetRow = (String, String, String, Option<String>, u64);
@@ -125,6 +125,24 @@ impl StudioDb {
                 "
                 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
                 CREATE INDEX IF NOT EXISTS idx_job_steps_job_id ON job_steps(job_id);
+                ",
+            )?;
+            self.conn.pragma_update(None, "user_version", 2)?;
+        }
+        let ver: i32 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if ver < 3 {
+            // Los tres listados de la app filtran por project_id y hacían SCAN.
+            // Las columnas extra cubren el ORDER BY, así que se evita el sort.
+            self.conn.execute_batch(
+                "
+                CREATE INDEX IF NOT EXISTS idx_assets_project
+                    ON assets(project_id, original_name);
+                CREATE INDEX IF NOT EXISTS idx_jobs_project
+                    ON jobs(project_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_transcripts_project
+                    ON transcripts(project_id);
                 ",
             )?;
             self.conn

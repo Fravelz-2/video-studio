@@ -4,6 +4,7 @@
 #include "ui/ProjectSession.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QList>
 #include <QMainWindow>
@@ -84,6 +85,9 @@ private slots:
   void updateUndoRedoActions();
   void onDoctor();
   void onFirstRun();
+  /// Continuaciones de onDoctor / onFirstRun: el sondeo llega desde el pool de I/O.
+  void showDoctorDialog(const QJsonObject &doctor);
+  void showFirstRunDialog(const QJsonObject &doctor);
   void onOpenInEditor(const QString &path, const QString &srtPath, const QString &jobId,
                       const QString &preset);
   void onTtfpsUpdated(double seconds);
@@ -112,6 +116,9 @@ private:
   QString timelineJson() const;
   void restoreTimeline(const QString &json);
   void importPaths(const QStringList &files);
+  /// Progreso y cierre de la importación asíncrona lanzada por `importPaths`.
+  void showImportProgress(int done, int total);
+  void finishImport(const QString &lastId, const QStringList &errors);
   void applyDefaultLayout();
   void restoreUiLayout(const QJsonObject &ui);
   QJsonObject uiLayoutJson() const;
@@ -175,6 +182,8 @@ private:
   QTimer *m_proxyTimer = nullptr;
   QTimer *m_autosaveTimer = nullptr;
   QTimer *m_emptySeqTimer = nullptr;
+  /// Reloj de pared del avance en hueco: el timer puede llegar tarde.
+  QElapsedTimer m_emptySeqClock;
   bool m_emptySeqPlaying = false;
   bool m_sequencePlaying = false;
   AutomatePanel *m_automate = nullptr;
@@ -217,6 +226,7 @@ private:
   /// setters de timeline/canvas no son ediciones del usuario.
   bool m_restoringProject = false;
   bool m_exportBusy = false;
+  bool m_importPending = false;
   bool m_onCaptureRail = false;
   bool m_followingTimeline = false;
   bool m_previewSequenceMode = false;

@@ -269,6 +269,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     b->setCheckable(true);
     b->setFixedSize(32, 32);
     b->setToolTip(tip);
+    // Botones solo-icono: sin esto un lector de pantalla solo dice "botón".
+    b->setAccessibleName(tip);
     b->setAutoRaise(true);
     return b;
   };
@@ -293,6 +295,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   zoomOut->setFixedSize(32, 32);
   zoomIn->setToolTip(QStringLiteral("Acercar (Ctrl+rueda)"));
   zoomOut->setToolTip(QStringLiteral("Alejar (Ctrl+rueda)"));
+  zoomIn->setAccessibleName(zoomIn->toolTip());
+  zoomOut->setAccessibleName(zoomOut->toolTip());
   auto *addAtHead = new QPushButton(QStringLiteral("Añadir en el cabezal"), tlWrap);
   addAtHead->setToolTip(QStringLiteral("Añade el recurso seleccionado en el cabezal"));
   addAtHead->setCursor(Qt::PointingHandCursor);
@@ -813,7 +817,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_autosaveTimer, &QTimer::timeout, this, &MainWindow::autosaveTick);
   m_autosaveTimer->start(30000);
   m_emptySeqTimer = new QTimer(this);
-  m_emptySeqTimer->setInterval(33);
+  // 60 ms basta para el cabezal sobre un fondo estático y ahorra la mitad de
+  // invalidaciones. El avance se calcula con el reloj real, no con el intervalo.
+  m_emptySeqTimer->setInterval(60);
   connect(m_emptySeqTimer, &QTimer::timeout, this, &MainWindow::tickEmptySequence);
 
   QTimer::singleShot(0, this, [this] {

@@ -58,18 +58,29 @@ static bool runOk(const QString &program, const QStringList &args, int timeoutMs
   return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
 }
 
-static bool ffmpegHasPipewire() {
+/// Salida de `ffmpeg <flag>`, o vacío si falla. Bloquea: solo hilo de trabajo.
+static QString ffmpegListing(const QString &flag) {
   if (!hasBin(QStringLiteral("ffmpeg")))
-    return false;
+    return {};
   QProcess p;
   p.setProcessChannelMode(QProcess::MergedChannels);
-  p.start(QStringLiteral("ffmpeg"), {QStringLiteral("-hide_banner"), QStringLiteral("-devices")});
+  p.start(QStringLiteral("ffmpeg"), {QStringLiteral("-hide_banner"), flag});
   if (!p.waitForFinished(4000)) {
     p.kill();
     p.waitForFinished(1000);
-    return false;
+    return {};
   }
-  return QString::fromUtf8(p.readAll()).contains(QLatin1String("pipewire"), Qt::CaseInsensitive);
+  return QString::fromUtf8(p.readAll());
+}
+
+static bool ffmpegHasPipewire() {
+  return ffmpegListing(QStringLiteral("-devices"))
+      .contains(QLatin1String("pipewire"), Qt::CaseInsensitive);
+}
+
+static bool ffmpegHasVaapiEncoder() {
+  return ffmpegListing(QStringLiteral("-encoders"))
+      .contains(QLatin1String("h264_vaapi"), Qt::CaseInsensitive);
 }
 
 CaptureCaps assembleCaptureCaps(const CaptureProbeInput &in) {
@@ -77,6 +88,8 @@ CaptureCaps assembleCaptureCaps(const CaptureProbeInput &in) {
   c.wayland = in.wayland;
   c.x11 = in.x11 && !in.wayland;
   c.wfRecorder = in.wfRecorder;
+  // Antes del corte por wf-recorder: ese backend también recibe -c h264_vaapi.
+  c.vaapiEncoder = in.vaapiEncoder;
   if (in.wfRecorder)
     return c;
   c.wlScreenrec = in.wlScreenrec;
@@ -100,6 +113,7 @@ CaptureCaps probeCaptureCapsUncached() {
   in.wayland = session == QLatin1String("wayland") || !qEnvironmentVariable("WAYLAND_DISPLAY").isEmpty();
   in.x11 = !in.wayland &&
            (session == QLatin1String("x11") || !qEnvironmentVariable("DISPLAY").isEmpty());
+  in.vaapiEncoder = ffmpegHasVaapiEncoder();
   if (in.wfRecorder)
     return assembleCaptureCaps(in);
 
@@ -231,7 +245,11 @@ void preferSoftwareCaptureEncode() { g_forceSoftwareEncode = true; }
 CaptureEncodeCaps detectCaptureEncodeCaps() {
   CaptureEncodeCaps caps;
   caps.vaapiDevice = captureVaapiDevicePath();
-  caps.vaapi = !g_forceSoftwareEncode && QFile::exists(caps.vaapiDevice);
+  // El dispositivo no basta: hace falta que este ffmpeg traiga h264_vaapi.
+  // Mientras el sondeo no haya corrido, software: mejor un fallback silencioso
+  // que un arranque fallido que pierde los primeros fotogramas.
+  caps.vaapi = !g_forceSoftwareEncode && QFile::exists(caps.vaapiDevice) &&
+               captureCapsCached() && probeCaptureCaps().vaapiEncoder;
   return caps;
 }
 

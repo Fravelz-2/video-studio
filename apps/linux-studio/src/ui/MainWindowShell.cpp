@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
+#include "ui/DoctorCache.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
@@ -420,7 +421,19 @@ void MainWindow::syncMotionPanel() {
 }
 
 void MainWindow::onDoctor() {
-  const QJsonObject o = QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Comprobando herramientas…"));
+  vs::doctor::refresh(
+      this,
+      [this](const QJsonObject &o) {
+        if (m_studioStatus)
+          m_studioStatus->setNotice({});
+        showDoctorDialog(o);
+      },
+      true);
+}
+
+void MainWindow::showDoctorDialog(const QJsonObject &o) {
   const auto yn = [](bool v) { return v ? QStringLiteral("correcto") : QStringLiteral("falta"); };
   QMessageBox box(this);
   box.setWindowTitle(QStringLiteral("Doctor"));
@@ -451,7 +464,10 @@ void MainWindow::onDoctor() {
 }
 
 void MainWindow::onFirstRun() {
-  const QJsonObject o = QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
+  vs::doctor::refresh(this, [this](const QJsonObject &o) { showFirstRunDialog(o); });
+}
+
+void MainWindow::showFirstRunDialog(const QJsonObject &o) {
   const bool whisperReady = o.value(QStringLiteral("whisper")).toBool();
   const auto yn = [](bool v) { return v ? QStringLiteral("correcto") : QStringLiteral("falta"); };
   QMessageBox box(this);

@@ -3,11 +3,13 @@
 #include "ui/StillWorkspace.h"
 #include "ui/StillCanvas.h"
 #include "ui/StillTypes.h"
+#include "ui/StudioAsync.h"
 #include "ui/StudioSplitter.h"
 #include "ui/Theme.h"
 #include "engine/EngineBridge.h"
 
 #include <algorithm>
+#include <QApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -19,6 +21,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QPair>
+#include <QPointer>
 #include <QStatusBar>
 #include <QtConcurrent>
 #include <QUuid>
@@ -63,15 +66,8 @@ StillStudioWindow::StillStudioWindow(QWidget *parent) : QMainWindow(parent) {
   m_notice = notice;
   statusBar()->addPermanentWidget(notice, 1);
 
-  connect(m_panel, &StillPanel::assetChosen, this, [this](const QString &id) {
-    if (id.isEmpty())
-      return;
-    const double dur = EngineBridge::assetDuration(id);
-    if (m_workspace)
-      m_workspace->setScrubRange(dur > 0 ? dur : 60.0);
-    if (m_panel)
-      m_panel->setTime(m_panel->timeSec(), dur > 0 ? dur : 60.0);
-  });
+  connect(m_panel, &StillPanel::assetChosen, this,
+          [this](const QString &id) { loadAssetDuration(id); });
   connect(m_panel, &StillPanel::grabRequested, this, [this](double t) { grabAt(t); });
   connect(m_panel, &StillPanel::cropRatioChanged, this, [this](const QString &ratio) {
     if (!m_workspace)
@@ -133,13 +129,34 @@ void StillStudioWindow::refreshAssets() {
     rows.push_back({id, name});
   }
   m_panel->setAssets(rows);
-  const QString sel = m_panel->selectedAsset();
-  if (!sel.isEmpty()) {
-    const double dur = EngineBridge::assetDuration(sel);
-    if (m_workspace)
-      m_workspace->setScrubRange(dur > 0 ? dur : 60.0);
-    m_panel->setTime(m_panel->timeSec(), dur > 0 ? dur : 60.0);
-  }
+  loadAssetDuration(m_panel->selectedAsset());
+}
+
+void StillStudioWindow::loadAssetDuration(const QString &assetId) {
+  if (assetId.isEmpty())
+    return;
+  const quint64 seq = ++m_durationSeq;
+  QPointer<StillStudioWindow> self(this);
+  runIo([self, assetId, seq] {
+    const double dur = EngineBridge::assetDuration(assetId);
+    QMetaObject::invokeMethod(
+        qApp,
+        [self, dur, seq] {
+          // A newer pick already superseded this probe.
+          if (!self || seq != self->m_durationSeq)
+            return;
+          self->applyAssetDuration(dur);
+        },
+        Qt::QueuedConnection);
+  });
+}
+
+void StillStudioWindow::applyAssetDuration(double durationSec) {
+  const double dur = durationSec > 0 ? durationSec : 60.0;
+  if (m_workspace)
+    m_workspace->setScrubRange(dur);
+  if (m_panel)
+    m_panel->setTime(m_panel->timeSec(), dur);
 }
 
 void StillStudioWindow::grabAt(double atSec) {

@@ -1,9 +1,11 @@
 #include "ui/AutomatePanel.h"
 #include "engine/EngineBridge.h"
+#include "ui/DoctorCache.h"
 #include "ui/DropZoneWidget.h"
 #include "ui/JobCardWidget.h"
 #include "ui/PanelHeader.h"
 #include "ui/SectionFrame.h"
+#include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -81,8 +83,9 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_dropZone = new DropZoneWidget;
   m_dropZone->setHint(QStringLiteral("Suelta un vídeo aquí\nLuego elige preset y Procesar."));
   m_asrBanner = new QLabel;
-  m_asrBanner->setObjectName(QStringLiteral("MutedLabel"));
   m_asrBanner->setWordWrap(true);
+  // Es un requisito que falta, no una nota al pie: debe verse.
+  vs::theme::setTone(m_asrBanner, "danger");
   m_asrBanner->setVisible(false);
   m_assetLabel = new QLabel(
       QStringLiteral("Suelta un vídeo arriba o selecciónalo en Medios."));
@@ -94,24 +97,24 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   assetSec->setContentLayout(assetLay);
   lay->addWidget(assetSec);
 
-  // Sección Preset
-  auto *presetSec = new SectionFrame(QStringLiteral("Preset"), content);
+  // Sección Preajuste
+  auto *presetSec = new SectionFrame(QStringLiteral("Preajuste"), content);
   auto *presetLay = new QVBoxLayout;
   m_preset = new QComboBox;
-  m_preset->addItem(QStringLiteral("Talking Head (heurística, no LLM)"),
+  m_preset->addItem(QStringLiteral("Vídeo hablado (heurística, sin LLM)"),
                     QStringLiteral("talking-head-short"));
-  m_preset->addItem(QStringLiteral("Talking Head (rápido, sin música)"),
+  m_preset->addItem(QStringLiteral("Vídeo hablado (rápido, sin música)"),
                     QStringLiteral("talking-head-short-mvp"));
   m_preset->addItem(QStringLiteral("Solo silencio"), QStringLiteral("silence-only"));
   m_preset->addItem(QStringLiteral("Solo subtítulos"), QStringLiteral("captions-only"));
   m_preset->addItem(QStringLiteral("Clips de podcast (tramos con voz)"),
                     QStringLiteral("podcast-clips"));
-  m_preset->addItem(QStringLiteral("Highlights largos (tramos con voz)"),
+  m_preset->addItem(QStringLiteral("Momentos destacados (tramos con voz)"),
                     QStringLiteral("long-highlights"));
-  presetLay->addWidget(new QLabel(QStringLiteral("Preset")));
+  presetLay->addWidget(new QLabel(QStringLiteral("Preajuste")));
   presetLay->addWidget(m_preset);
   m_language = new QComboBox;
-  m_language->addItem(QStringLiteral("Auto"), QStringLiteral("auto"));
+  m_language->addItem(QStringLiteral("Detectar automáticamente"), QStringLiteral("auto"));
   m_language->addItem(QStringLiteral("Español"), QStringLiteral("es"));
   m_language->addItem(QStringLiteral("Inglés"), QStringLiteral("en"));
   presetLay->addWidget(new QLabel(QStringLiteral("Idioma")));
@@ -131,7 +134,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   bedBoxLay->addWidget(m_useBed);
   bedBoxLay->addLayout(bedRow);
   presetLay->addWidget(m_bedBox);
-  m_processBtn = new QPushButton(QStringLiteral("Procesar con preset"));
+  m_processBtn = new QPushButton(QStringLiteral("Procesar con preajuste"));
   m_processBtn->setObjectName(QStringLiteral("AccentButton"));
   presetLay->addWidget(m_processBtn);
   presetSec->setContentLayout(presetLay);
@@ -298,15 +301,16 @@ void AutomatePanel::updateEmptyState() {
   m_outSpin->setVisible(hasReview && m_reviewClips->count() > 0);
   m_keepBtn->setVisible(hasReview && m_reviewClips->count() > 0);
   m_discardBtn->setVisible(hasReview && m_reviewClips->count() > 0);
-  const QJsonObject doc =
-      QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
-  const bool whisper = doc.value(QStringLiteral("whisper")).toBool();
-  if (m_asrBanner) {
-    m_asrBanner->setVisible(!whisper);
+  // Este refresco es periódico: el sondeo va al pool y el banner se actualiza
+  // cuando llegue, nunca bloqueando el tick.
+  vs::doctor::refresh(this, [this](const QJsonObject &doc) {
+    if (!m_asrBanner)
+      return;
+    m_asrBanner->setVisible(!doc.value(QStringLiteral("whisper")).toBool());
     m_asrBanner->setText(
         QStringLiteral("Falta Whisper. Instálalo con Ayuda → Doctor antes de presets con "
                        "transcripción."));
-  }
+  });
 }
 
 void AutomatePanel::updateBedVisibility() {
@@ -348,20 +352,39 @@ void AutomatePanel::onProcess() {
     return;
   }
   const QString preset = m_preset->currentData().toString();
-  const QJsonObject doc =
-      QJsonDocument::fromJson(EngineBridge::doctorJson().toUtf8()).object();
   const bool needsAsr = preset == QLatin1String("captions-only") ||
                         preset == QLatin1String("talking-head-short") ||
                         preset == QLatin1String("talking-head-short-mvp") ||
                         preset == QLatin1String("podcast-clips") ||
                         preset == QLatin1String("long-highlights");
-  if (needsAsr && !doc.value(QStringLiteral("whisper")).toBool()) {
-    QMessageBox::warning(
-        this, QStringLiteral("Whisper no instalado"),
-        QStringLiteral("Este preset requiere transcripción (faster-whisper).\n"
-                       "Usa Ayuda → Doctor e Instalar sidecars."));
+  if (!needsAsr) {
+    enqueueSelectedPreset(preset);
     return;
   }
+  setProcessPending(true);
+  vs::doctor::refresh(this, [this, preset](const QJsonObject &doc) {
+    setProcessPending(false);
+    if (!doc.value(QStringLiteral("whisper")).toBool()) {
+      QMessageBox::warning(
+          this, QStringLiteral("Whisper no instalado"),
+          QStringLiteral("Este preset requiere transcripción (faster-whisper).\n"
+                         "Usa Ayuda → Doctor e Instalar sidecars."));
+      return;
+    }
+    enqueueSelectedPreset(preset);
+  });
+}
+
+void AutomatePanel::setProcessPending(bool pending) {
+  m_processPending = pending;
+  if (m_processBtn) {
+    m_processBtn->setEnabled(!pending);
+    m_processBtn->setText(pending ? QStringLiteral("Comprobando…")
+                                  : QStringLiteral("Procesar con preajuste"));
+  }
+}
+
+void AutomatePanel::enqueueSelectedPreset(const QString &preset) {
   if (m_useBed && m_useBed->isChecked() && m_bedBox && m_bedBox->isVisible() &&
       !m_bedMusic->text().trimmed().isEmpty()) {
     const QString dest = EngineBridge::dataRoot() + QStringLiteral("/music/bed.mp3");

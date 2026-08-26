@@ -23,6 +23,10 @@ struct CaptureCaps {
   bool gstTheoraMux = false;
   bool wayland = false;
   bool x11 = false;
+  /// `ffmpeg -encoders` lista h264_vaapi. Que exista `/dev/dri/renderD128` no
+  /// implica que este ffmpeg pueda usarlo: pedirlo sin soporte mata la
+  /// grabación y pierde los primeros fotogramas al reintentar.
+  bool vaapiEncoder = false;
 };
 
 struct CaptureChoice {
@@ -47,6 +51,7 @@ struct CaptureProbeInput {
   bool gstTheoraMux = false;
   bool wayland = false;
   bool x11 = false;
+  bool vaapiEncoder = false;
 };
 
 CaptureChoice chooseCaptureBackend(const CaptureCaps &caps);

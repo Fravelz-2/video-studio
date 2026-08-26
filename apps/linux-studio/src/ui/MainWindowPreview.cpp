@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
+#include "ui/DoctorCache.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
@@ -262,7 +263,7 @@ void MainWindow::setProjectBackground(const ProjectBackground &bg, bool dirty) {
   if (m_background.type.isEmpty())
     m_background.type = QStringLiteral("color");
   if (m_background.color.isEmpty())
-    m_background.color = QStringLiteral("#000000");
+    m_background.color = vs::background::defaultColor();
   if (m_backgroundPanel)
     m_backgroundPanel->setBackground(m_background);
   applyGapBackgroundPreview();
@@ -382,6 +383,7 @@ void MainWindow::onPlayPause() {
       m_timeline->setPlayhead(0.0);
     m_sequencePlaying = true;
     m_emptySeqPlaying = true;
+    m_emptySeqClock.start();
     if (m_emptySeqTimer)
       m_emptySeqTimer->start();
     updatePlayIcon(true);
@@ -614,6 +616,7 @@ bool MainWindow::usesSequenceTimelineScrub() const {
 
 void MainWindow::stopGapTimer() {
   m_emptySeqPlaying = false;
+  m_emptySeqClock.invalidate();
   if (m_emptySeqTimer)
     m_emptySeqTimer->stop();
 }
@@ -652,7 +655,11 @@ void MainWindow::tickEmptySequence() {
   const double speed =
       m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
   const double span = m_timeline->spanSeconds();
-  double t = m_timeline->playhead() + 0.033 * speed;
+  // Delta real: con un delta fijo por tick, cualquier retraso del bucle de
+  // eventos desincronizaba el reloj de hueco respecto al de reproducción.
+  const qint64 elapsedMs = m_emptySeqClock.isValid() ? m_emptySeqClock.restart() : 0;
+  const double dt = elapsedMs > 0 ? qMin(elapsedMs, qint64(250)) / 1000.0 : 0.0;
+  double t = m_timeline->playhead() + dt * speed;
   if (t >= span - 0.001) {
     if (m_transport && m_transport->loopButton() && m_transport->loopButton()->isChecked()) {
       t = 0.0;
@@ -702,6 +709,7 @@ void MainWindow::bindPreviewController() {
       return;
     m_sequencePlaying = true;
     m_emptySeqPlaying = true;
+    m_emptySeqClock.start();
     if (m_emptySeqTimer)
       m_emptySeqTimer->start();
     updatePlayIcon(true);
@@ -737,6 +745,7 @@ void MainWindow::loadSidecarsAsync() {
               QMessageBox::information(
                   this, QStringLiteral("Sidecars"),
                   QStringLiteral("Sidecars instalados. Abre Ayuda → Doctor para verificar."));
+              vs::doctor::invalidate();
               onDoctor();
             } else {
               QMessageBox::warning(this, QStringLiteral("Sidecars"),

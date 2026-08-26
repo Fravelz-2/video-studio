@@ -92,6 +92,30 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control,
   return succeeded;
 }
 
+/// Sprite horizontal con los `tileCount` fotogramas del clip, en un solo archivo.
+QString filmstripSpritePath(const QString &root, const QString &pathHash, double sourceIn,
+                            double duration, int tileCount) {
+  const QString directory = QDir(root).filePath(QStringLiteral("filmstrips/%1").arg(pathHash));
+  return QDir(directory).filePath(QStringLiteral("strip_%1_%2_%3.jpg")
+                                      .arg(numberKey(normalizeTime(sourceIn)),
+                                           numberKey(normalizeTime(duration)))
+                                      .arg(tileCount));
+}
+
+QVector<QImage> sliceFilmstripSprite(const QString &spritePath, int tileCount) {
+  const QImage sprite(spritePath);
+  if (sprite.isNull() || sprite.height() <= 0)
+    return {};
+  const int columns = qMin(tileCount, sprite.width() / kTileWidth);
+  if (columns <= 0)
+    return {};
+  QVector<QImage> tiles;
+  tiles.reserve(columns);
+  for (int i = 0; i < columns; ++i)
+    tiles.push_back(sprite.copy(QRect(i * kTileWidth, 0, kTileWidth, sprite.height())));
+  return tiles;
+}
+
 QVector<QImage> generateFilmstrip(const QString &path,
                                   double sourceIn,
                                   double duration,
@@ -100,52 +124,55 @@ QVector<QImage> generateFilmstrip(const QString &path,
                                   const QString &root,
                                   const QString &pathHash,
                                   const std::shared_ptr<TimelineProcessControl> &control) {
-  const QString directory = QDir(root).filePath(QStringLiteral("filmstrips/%1").arg(pathHash));
-  if (!QDir().mkpath(directory))
-    return {};
-
-  QVector<QImage> images;
-  images.reserve(tileCount);
   const double normalizedSourceIn = normalizeTime(sourceIn);
   const double normalizedDuration = normalizeTime(duration);
-  const QString sourceKey = numberKey(normalizedSourceIn);
-  const QString durationKey = numberKey(normalizedDuration);
+  if (tileCount <= 0 || normalizedDuration <= 0.01)
+    return {};
 
-  for (int i = 0; i < tileCount; ++i) {
-    const QString output = QDir(directory).filePath(
-        QStringLiteral("f_%1_%2_%3_%4.jpg").arg(sourceKey, durationKey).arg(tileCount).arg(i));
-    if (!QFile::exists(output)) {
-      const double timestamp = normalizedSourceIn + (i * normalizedDuration / tileCount);
-      const qint64 tileTimeout =
-          qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 8000LL);
-      const QStringList arguments{
-          QStringLiteral("-hide_banner"),
-          QStringLiteral("-loglevel"),
-          QStringLiteral("error"),
-          QStringLiteral("-i"),
-          path,
-          QStringLiteral("-ss"),
-          numberKey(timestamp),
-          QStringLiteral("-frames:v"),
-          QStringLiteral("1"),
-          QStringLiteral("-vf"),
-          QStringLiteral("scale=80:58:force_original_aspect_ratio=increase,crop=80:58"),
-          QStringLiteral("-q:v"),
-          QStringLiteral("5"),
-          output,
-      };
-      if (!runProcess(control, program, arguments, tileTimeout)) {
-        QFile::remove(output);
-        continue;
-      }
+  const QString sprite =
+      filmstripSpritePath(root, pathHash, sourceIn, duration, tileCount);
+  if (!QDir().mkpath(QFileInfo(sprite).absolutePath()))
+    return {};
+
+  if (!QFile::exists(sprite)) {
+    // Una sola pasada por clip. Antes era una invocación de ffmpeg por tile
+    // (hasta 24) y con `-ss` detrás de `-i`, o sea decodificando desde el
+    // principio para cada una.
+    const double fps = tileCount / normalizedDuration;
+    // Medio fotograma de margen para que `tile` no rellene la última celda en negro.
+    const double window = normalizedDuration + 0.5 / fps;
+    const QStringList arguments{
+        QStringLiteral("-hide_banner"),
+        QStringLiteral("-loglevel"),
+        QStringLiteral("error"),
+        QStringLiteral("-ss"),
+        numberKey(normalizedSourceIn),
+        QStringLiteral("-t"),
+        numberKey(window),
+        QStringLiteral("-i"),
+        path,
+        QStringLiteral("-vf"),
+        QStringLiteral("fps=%1,scale=%2:%3:force_original_aspect_ratio=increase,"
+                       "crop=%2:%3,tile=%4x1")
+            .arg(QString::number(fps, 'f', 6))
+            .arg(kTileWidth)
+            .arg(kTileHeight)
+            .arg(tileCount),
+        QStringLiteral("-frames:v"),
+        QStringLiteral("1"),
+        QStringLiteral("-q:v"),
+        QStringLiteral("5"),
+        QStringLiteral("-y"),
+        sprite,
+    };
+    const qint64 timeout = qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 2000LL);
+    if (!runProcess(control, program, arguments, timeout)) {
+      QFile::remove(sprite);
+      return {};
     }
-
-    QImage image(output);
-    if (image.isNull())
-      continue;
-    images.push_back(std::move(image));
   }
-  return images;
+
+  return sliceFilmstripSprite(sprite, tileCount);
 }
 
 QVector<qint8> loadPeaks(const QString &path) {
@@ -548,23 +575,15 @@ bool TimelineMediaCache::tryLoadFilmstripFromDisk(const QString &path,
   const QString key = filmKey(path, sourceIn, duration, tileCount);
   if (m_filmMem.contains(key))
     return true;
-  const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("filmstrips/%1").arg(pathKey(path)));
-  const QString sourceKey = numberKey(normalizeTime(sourceIn));
-  const QString durationKey = numberKey(normalizeTime(duration));
-  QVector<QPixmap> pixmaps;
-  pixmaps.reserve(tileCount);
-  for (int i = 0; i < tileCount; ++i) {
-    const QString fp = QDir(directory).filePath(
-        QStringLiteral("f_%1_%2_%3_%4.jpg").arg(sourceKey, durationKey).arg(tileCount).arg(i));
-    if (!QFile::exists(fp))
-      continue;
-    QPixmap px(fp);
-    if (px.isNull())
-      continue;
-    pixmaps.push_back(std::move(px));
-  }
-  if (pixmaps.isEmpty())
+  const QString sprite =
+      filmstripSpritePath(cacheRoot(), pathKey(path), sourceIn, duration, tileCount);
+  const QVector<QImage> tiles = sliceFilmstripSprite(sprite, tileCount);
+  if (tiles.isEmpty())
     return false;
+  QVector<QPixmap> pixmaps;
+  pixmaps.reserve(tiles.size());
+  for (const QImage &tile : tiles)
+    pixmaps.push_back(QPixmap::fromImage(tile));
   insertFilmstripCache(key, std::move(pixmaps));
   return m_filmMem.contains(key);
 }

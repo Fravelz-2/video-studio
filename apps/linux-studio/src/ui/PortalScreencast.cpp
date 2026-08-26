@@ -5,7 +5,6 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusUnixFileDescriptor>
-#include <QEventLoop>
 #include <QRandomGenerator>
 #include <QTimer>
 #include <QVariant>
@@ -47,7 +46,11 @@ static uint nodeIdFromStreamsValue(const QVariant &streamsVar) {
 }
 } // namespace
 
-PortalScreencast::PortalScreencast(QObject *parent) : QObject(parent) {}
+PortalScreencast::PortalScreencast(QObject *parent) : QObject(parent) {
+  m_timeout = new QTimer(this);
+  m_timeout->setSingleShot(true);
+  connect(m_timeout, &QTimer::timeout, this, &PortalScreencast::onTimeout);
+}
 
 PortalScreencast::~PortalScreencast() { closeSession(); }
 
@@ -64,15 +67,30 @@ QString PortalScreencast::newToken() {
                                     QLatin1Char('0'));
 }
 
-void PortalScreencast::onResponse(uint response, const QVariantMap &results) {
-  m_waitCode = response;
-  m_waitResults = results;
-  if (m_waitLoop)
-    m_waitLoop->quit();
+void PortalScreencast::disconnectPendingRequest() {
+  if (m_pendingRequestPath.isEmpty())
+    return;
+  QDBusConnection::sessionBus().disconnect(
+      QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingRequestPath,
+      QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
+      SLOT(onResponse(uint,QVariantMap)));
+  m_pendingRequestPath.clear();
 }
 
-bool PortalScreencast::callPortal(const QString &method, const QList<QVariant> &args, int timeoutMs,
-                                  QString *error) {
+void PortalScreencast::fail(const QString &error) {
+  m_timeout->stop();
+  disconnectPendingRequest();
+  m_step = Step::Idle;
+  closeSession();
+  emit failed(error);
+}
+
+void PortalScreencast::onTimeout() {
+  fail(QStringLiteral("El portal no respondió a tiempo."));
+}
+
+bool PortalScreencast::beginCall(const QString &method, const QList<QVariant> &args, int timeoutMs,
+                                 QString *error) {
   auto bus = QDBusConnection::sessionBus();
   if (!bus.isConnected()) {
     if (error)
@@ -91,12 +109,13 @@ bool PortalScreencast::callPortal(const QString &method, const QList<QVariant> &
   options.insert(QStringLiteral("handle_token"), token);
   callArgs.last() = options;
 
-  const QString reqPath =
+  disconnectPendingRequest();
+  m_pendingRequestPath =
       QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(senderToken(), token);
 
   m_waitCode = 255;
   m_waitResults.clear();
-  bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), reqPath,
+  bus.connect(QStringLiteral("org.freedesktop.portal.Desktop"), m_pendingRequestPath,
               QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
               SLOT(onResponse(uint,QVariantMap)));
 
@@ -105,86 +124,110 @@ bool PortalScreencast::callPortal(const QString &method, const QList<QVariant> &
       QStringLiteral("/org/freedesktop/portal/desktop"),
       QStringLiteral("org.freedesktop.portal.ScreenCast"), method);
   msg.setArguments(callArgs);
+  // Respuesta inmediata: el portal solo devuelve el handle del Request. La espera
+  // real por el usuario llega luego como señal Response.
   const QDBusMessage reply = bus.call(msg, QDBus::Block, 8000);
   if (reply.type() == QDBusMessage::ErrorMessage) {
-    bus.disconnect(QStringLiteral("org.freedesktop.portal.Desktop"), reqPath,
-                   QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"),
-                   this, SLOT(onResponse(uint,QVariantMap)));
+    disconnectPendingRequest();
     if (error)
       *error = reply.errorMessage();
     return false;
   }
 
-  if (m_waitCode == 255) {
-    QEventLoop loop;
-    m_waitLoop = &loop;
-    QTimer::singleShot(timeoutMs, &loop, &QEventLoop::quit);
-    loop.exec();
-    m_waitLoop = nullptr;
-  }
-
-  bus.disconnect(QStringLiteral("org.freedesktop.portal.Desktop"), reqPath,
-                 QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"), this,
-                 SLOT(onResponse(uint,QVariantMap)));
-
-  if (m_waitCode == 255) {
-    if (error)
-      *error = QStringLiteral("El portal no respondió a tiempo.");
-    return false;
-  }
-  if (m_waitCode != 0) {
-    if (error)
-      *error = m_waitCode == 1 ? QStringLiteral("Captura cancelada.")
-                               : QStringLiteral("El portal rechazó la captura.");
-    return false;
-  }
+  m_timeout->start(timeoutMs);
   return true;
 }
 
-bool PortalScreencast::start(QString *error) {
+void PortalScreencast::onResponse(uint response, const QVariantMap &results) {
+  if (m_step == Step::Idle)
+    return;
+  m_timeout->stop();
+  disconnectPendingRequest();
+  m_waitCode = response;
+  m_waitResults = results;
+
+  if (response != 0) {
+    fail(response == 1 ? QStringLiteral("Captura cancelada.")
+                       : QStringLiteral("El portal rechazó la captura."));
+    return;
+  }
+
+  switch (m_step) {
+  case Step::CreateSession:
+    advanceAfterCreateSession();
+    return;
+  case Step::SelectSources:
+    advanceAfterSelectSources();
+    return;
+  case Step::Start:
+    advanceAfterStart();
+    return;
+  case Step::Idle:
+    return;
+  }
+}
+
+void PortalScreencast::start() {
   closeSession();
+  m_step = Step::CreateSession;
 
   QVariantMap createOpts;
   createOpts.insert(QStringLiteral("session_handle_token"), newToken());
-  if (!callPortal(QStringLiteral("CreateSession"), {createOpts}, 8000, error))
-    return false;
+  QString error;
+  if (!beginCall(QStringLiteral("CreateSession"), {createOpts}, 8000, &error))
+    fail(error);
+}
+
+void PortalScreencast::advanceAfterCreateSession() {
   const QVariant sessionVar = m_waitResults.value(QStringLiteral("session_handle"));
   m_sessionPath = sessionVar.canConvert<QDBusObjectPath>()
                       ? sessionVar.value<QDBusObjectPath>().path()
                       : sessionVar.toString();
   if (m_sessionPath.isEmpty()) {
-    if (error)
-      *error = QStringLiteral("El portal no devolvió una sesión.");
-    return false;
+    fail(QStringLiteral("El portal no devolvió una sesión."));
+    return;
   }
 
+  m_step = Step::SelectSources;
   QVariantMap selectOpts;
   selectOpts.insert(QStringLiteral("types"), quint32(1));
   selectOpts.insert(QStringLiteral("multiple"), false);
   selectOpts.insert(QStringLiteral("cursor_mode"), quint32(2));
-  if (!callPortal(QStringLiteral("SelectSources"),
-                  {QVariant::fromValue(QDBusObjectPath(m_sessionPath)), selectOpts}, 8000, error)) {
-    closeSession();
-    return false;
-  }
+  QString error;
+  if (!beginCall(QStringLiteral("SelectSources"),
+                 {QVariant::fromValue(QDBusObjectPath(m_sessionPath)), selectOpts}, 8000, &error))
+    fail(error);
+}
 
+void PortalScreencast::advanceAfterSelectSources() {
+  m_step = Step::Start;
   QVariantMap startOpts;
-  if (!callPortal(QStringLiteral("Start"),
-                  {QVariant::fromValue(QDBusObjectPath(m_sessionPath)), QString(), startOpts},
-                  180000, error)) {
-    closeSession();
-    return false;
-  }
+  QString error;
+  // 180 s: aquí es donde el usuario elige pantalla o región en el diálogo.
+  if (!beginCall(QStringLiteral("Start"),
+                 {QVariant::fromValue(QDBusObjectPath(m_sessionPath)), QString(), startOpts},
+                 180000, &error))
+    fail(error);
+}
 
+void PortalScreencast::advanceAfterStart() {
   const QVariant streamsVar = m_waitResults.value(QStringLiteral("streams"));
   m_nodeId = nodeIdFromStreamsValue(streamsVar);
   if (m_nodeId == 0) {
-    if (error)
-      *error = QStringLiteral("El portal no dio ninguna pista de vídeo.");
-    closeSession();
-    return false;
+    fail(QStringLiteral("El portal no dio ninguna pista de vídeo."));
+    return;
   }
 
+  QString error;
+  if (!openPipeWireRemote(&error)) {
+    fail(error);
+    return;
+  }
+  m_step = Step::Idle;
+  emit ready();
+}
+
+bool PortalScreencast::openPipeWireRemote(QString *error) {
   QDBusMessage pwMsg = QDBusMessage::createMethodCall(
       QStringLiteral("org.freedesktop.portal.Desktop"),
       QStringLiteral("/org/freedesktop/portal/desktop"),
@@ -196,27 +239,27 @@ bool PortalScreencast::start(QString *error) {
       *error = pwReply.type() == QDBusMessage::ErrorMessage
                    ? pwReply.errorMessage()
                    : QStringLiteral("OpenPipeWireRemote no devolvió un fd.");
-    closeSession();
     return false;
   }
   const auto ufd = pwReply.arguments().at(0).value<QDBusUnixFileDescriptor>();
   if (!ufd.isValid()) {
     if (error)
       *error = QStringLiteral("Fd de PipeWire inválido.");
-    closeSession();
     return false;
   }
   m_pwFd = ::dup(ufd.fileDescriptor());
   if (m_pwFd < 0) {
     if (error)
       *error = QStringLiteral("No se pudo duplicar el fd de PipeWire.");
-    closeSession();
     return false;
   }
   return true;
 }
 
 void PortalScreencast::closeSession() {
+  m_timeout->stop();
+  disconnectPendingRequest();
+  m_step = Step::Idle;
   if (m_pwFd >= 0) {
     ::close(m_pwFd);
     m_pwFd = -1;
