@@ -1,5 +1,7 @@
 #include "ui/TimelineWidget.h"
+#include "ui/TimelineMath.h"
 #include "ui/TimelineMediaCache.h"
+#include "ui/TimelineSnap.h"
 #include "ui/TimelineSpan.h"
 #include "ui/Theme.h"
 #include "ui/IconHelper.h"
@@ -570,43 +572,24 @@ void TimelineWidget::setEmptyHint(const QString &text) {
   update();
 }
 
-double TimelineWidget::xToTime(int x) const {
-  return (x - vs::theme::trackLabelW + m_scroll) / m_pps;
-}
+vs::TimelineView TimelineWidget::view() const { return {m_pps, m_scroll, vs::theme::trackLabelW}; }
 
-int TimelineWidget::timeToX(double t) const {
-  return vs::theme::trackLabelW + int(t * m_pps - m_scroll);
-}
+double TimelineWidget::xToTime(int x) const { return vs::xToTime(view(), x); }
+
+int TimelineWidget::timeToX(double t) const { return vs::timeToX(view(), t); }
 
 double TimelineWidget::snapTime(double t) const {
   if (!m_snap)
     return t;
-  const double thresh = vs::theme::snapPx / qMax(1.0, m_pps);
-  const double grid = 0.1;
-  double best = qRound(t / grid) * grid;
-  double bestDist = qAbs(t - best);
-  const double playDist = qAbs(t - m_playhead);
-  if (playDist < thresh && playDist < bestDist) {
-    best = m_playhead;
-    bestDist = playDist;
-  }
+  vs::SnapResolver snap(t, vs::snapThresholdSec(vs::theme::snapPx, m_pps));
+  snap.offer(m_playhead);
   for (const TimelineClip &c : m_clips) {
-    for (double edge : {c.start, c.start + c.duration}) {
-      const double d = qAbs(t - edge);
-      if (d < thresh && d < bestDist) {
-        best = edge;
-        bestDist = d;
-      }
-    }
+    snap.offer(c.start);
+    snap.offer(c.start + c.duration);
   }
-  for (const TimelineMarker &m : m_markers) {
-    const double d = qAbs(t - m.time);
-    if (d < thresh && d < bestDist) {
-      best = m.time;
-      bestDist = d;
-    }
-  }
-  return best;
+  for (const TimelineMarker &m : m_markers)
+    snap.offer(m.time);
+  return snap.result();
 }
 
 double TimelineWidget::spanSeconds() const {
@@ -1226,8 +1209,7 @@ double TimelineWidget::mappedSourceTime(double t, int trackId) const {
   const TimelineClip *c = clipAtTime(t, trackId);
   if (!c)
     return 0;
-  const double speed = c->speed > 0.01 ? c->speed : 1.0;
-  return qMax(0.0, c->sourceIn + (t - c->start) * speed);
+  return qMax(0.0, vs::sourceFromTimeline(c->start, c->sourceIn, t, c->speed));
 }
 
 double TimelineWidget::concatDuration() const {

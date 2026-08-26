@@ -31,4 +31,11 @@ inline double timelineFromSource(double clipStart, double sourceIn, double sourc
   return clipStart + (sourcePos - sourceIn) / safeSpeed(speed);
 }
 
+/// Inversa de `timelineFromSource`: posición en la fuente para un tiempo del
+/// timeline. Es lo que necesita el preview para pedirle un frame a mpv.
+inline double sourceFromTimeline(double clipStart, double sourceIn, double timelinePos,
+                                 double speed) {
+  return sourceIn + (timelinePos - clipStart) * safeSpeed(speed);
+}
+
 } // namespace vs

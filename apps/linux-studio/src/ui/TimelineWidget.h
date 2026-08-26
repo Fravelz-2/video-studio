@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QWidget>
 
+#include "ui/TimelineCoordinate.h"
 #include "ui/TimelineLane.h"
 #include "ui/TimelineTypes.h"
 
@@ -173,6 +174,7 @@ private:
   TimelineEditSnapshot snapshot() const;
   void applySnapshot(const TimelineEditSnapshot &snap);
   void updateCursorFromPos(const QPoint &pos);
+  vs::TimelineView view() const;
   double xToTime(int x) const;
   int timeToX(double t) const;
   double snapTime(double t) const;
