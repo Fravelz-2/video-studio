@@ -1,0 +1,47 @@
+---
+description: Contrato FFI entre el engine Rust y la UI Qt
+globs: apps/linux-studio/include/studio_engine.h,apps/linux-studio/src/engine/**,apps/linux-studio/crates/studio-engine/src/ffi.rs
+alwaysApply: false
+---
+
+# El FFI son tres archivos, siempre en el mismo cambio
+
+Una función del engine solo existe si aparece en los tres:
+
+1. `crates/studio-engine/src/ffi.rs` — el `pub extern "C"`.
+2. `include/studio_engine.h` — la declaración que ve el compilador de C++.
+3. `src/engine/EngineBridge.{h,cpp}` — el envoltorio con tipos de Qt.
+
+Tocar uno solo compila y falla al enlazar, o peor: enlaza y corrompe memoria si
+las firmas no coinciden. No hay verificación automática de que coincidan.
+
+## Memoria
+
+Todo `char *` que devuelve el engine se libera con
+`studio_engine_string_free`. En C++ eso no se hace a mano: se pasa por el
+helper de `EngineBridge.cpp` que convierte y libera en la misma línea. Un
+`QString::fromUtf8(studio_engine_algo())` sin liberar es una fuga.
+
+Los `const char *` (solo `studio_engine_version`) son estáticos y **no** se
+liberan.
+
+## Errores
+
+El FFI no lanza excepciones. Devuelve `nullptr`, `0` o `-1` y deja el detalle
+en `studio_engine_last_error()`. Un `EngineBridge` que ignora el retorno
+convierte un fallo del engine en un panel vacío sin explicación.
+
+## Prohibido
+
+- `dlsym` o carga dinámica desde los paneles: el `.so` se enlaza en el binario.
+- Llamar a `studio_engine_*` desde `src/ui`. Los paneles hablan con
+  `EngineBridge`, nunca con el símbolo de C.
+- Cruzar structs de C++ por el límite. El transporte es JSON o escalares.
+
+## Al añadir una función
+
+```
+rg -n "nombre_nuevo" apps/linux-studio/include apps/linux-studio/src apps/linux-studio/crates
+```
+
+Tres coincidencias mínimo, o el cambio está a medias.

@@ -1,0 +1,56 @@
+---
+description: Colores, espaciado e iconos pasan por Theme.h y theme.qss
+globs: apps/linux-studio/src/ui/**/*.cpp,apps/linux-studio/src/ui/**/*.h,apps/linux-studio/resources/theme.qss
+alwaysApply: false
+---
+
+# Un color se define una vez
+
+Todo color vive en `src/ui/Theme.h` (C++) o como variable de `resources/theme.qss`
+(hojas de estilo). No hay tema claro: `Theme.h` es solo oscuro, y añadir uno no
+está en alcance.
+
+## Prohibido
+
+| Patrón | En su lugar |
+| --- | --- |
+| `QColor("#1a1a2e")` en un widget | Un token de `vs::theme::` |
+| `setStyleSheet(QStringLiteral("color: #f07178"))` | `vs::theme::setTone(label, "danger")` |
+| Hex literal en `theme.qss` | Una variable `{{nombre}}` sustituida al cargar |
+| `QPixmap(size, size)` para un icono | `IconHelper::tinted(...)`, que ya escala por dpr |
+
+## Tonos semánticos
+
+Un `QLabel` que informa de estado no elige su color: declara qué significa.
+
+```cpp
+vs::theme::setTone(m_status, "danger");  // error visible para el usuario
+vs::theme::setTone(m_status, "ok");      // operación completada
+vs::theme::setTone(m_status, "accent");  // en curso / destacado
+```
+
+El QSS resuelve el color. Así un cambio de paleta no obliga a buscar
+`setStyleSheet` por todo el árbol, y dos paneles no muestran dos rojos
+distintos para el mismo error.
+
+## Iconos y HiDPI
+
+Siempre por `ui/IconHelper.h`. Rasteriza a `size * devicePixelRatio` y mete el
+dpr en la clave del caché. Un `QPixmap` creado a mano sale borroso en pantallas
+escaladas, que es la mayoría de portátiles.
+
+## Foco y hover
+
+Un widget que acepta `TabFocus` dibuja anillo de foco (patrón de
+`IconButton.cpp`) y un widget interactivo responde al hover. Sin eso el teclado
+navega a ciegas.
+
+## Verificación
+
+Hoy ambos comandos devuelven cero. Si uno devuelve algo, el cambio metió un
+color fuera de los tokens.
+
+```
+rg -n 'QColor\("#' apps/linux-studio/src/ui --glob '!Theme.h'
+rg -n 'setStyleSheet' apps/linux-studio/src/ui | rg '#[0-9a-fA-F]{6}'
+```

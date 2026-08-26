@@ -1,0 +1,56 @@
+---
+description: Nunca bloquear el hilo de UI en apps/linux-studio/src
+globs: apps/linux-studio/src/**/*.cpp,apps/linux-studio/src/**/*.h
+alwaysApply: false
+---
+
+# Hilo de UI: nada que espere
+
+Todo lo que está en `src/ui` y `src/preview` corre en el hilo de la interfaz.
+Si algo espera ahí, la ventana deja de repintar y el usuario ve la app colgada.
+
+## Prohibido en `src/ui` y `src/preview`
+
+| Patrón | Por qué |
+| --- | --- |
+| `QProcess::waitForFinished` / `waitForStarted` | Un `ffprobe` lento congela el arrastre del timeline |
+| `QEventLoop::exec()` | El portal de captura tuvo la ventana muerta hasta 180 s |
+| `QThread::sleep` / `msleep` | Igual, sin excusa |
+| `EngineBridge::doctorJson()` directo | Lanza ffmpeg, ffprobe e imports de Python en serie |
+| Copiar archivos con `QFile::copy` en bucle | Import de gigabytes sin repintar ni mostrar progreso |
+| `probeCaptureCaps()` sin comprobar `captureCapsCached()` | Sondea binarios y lanza `gst-inspect-1.0` |
+
+## Qué usar
+
+- **Trabajo pesado**: `ui/StudioAsync.h` (`runIo`), que ya devuelve al hilo de UI.
+- **Estado del sistema**: `ui/DoctorCache.h` (`vs::doctor::refresh`), con TTL y
+  coalescencia de peticiones concurrentes.
+- **D-Bus**: señales y slots, nunca un bucle anidado esperando la respuesta.
+- **Duración de un asset**: `EngineBridge::assetDuration`, jamás un `ffprobe`
+  propio desde un widget.
+
+## Reglas de forma
+
+- Al volver de un hilo, capturar `QPointer` del widget: el usuario pudo cerrar
+  el panel mientras el trabajo corría.
+- Un contador de secuencia (`m_durationSeq`) para descartar respuestas viejas
+  cuando el usuario cambió de selección.
+- Mientras haya trabajo en vuelo, deshabilitar el botón que lo lanzó y decir
+  qué está pasando. Un botón que no responde parece roto.
+
+## Verificación
+
+```
+rg -n "waitForFinished|waitForStarted|QEventLoop" apps/linux-studio/src/ui apps/linux-studio/src/preview
+```
+
+Hay ocho coincidencias legítimas y ninguna corre en el hilo de UI:
+
+| Archivo | Por qué está permitido |
+| --- | --- |
+| `CaptureBackend.cpp` (4) | El sondeo de binarios solo se llama desde el hilo de trabajo de `CapturePanel::ensureCapsProbed` |
+| `TimelineMediaCache.cpp` (3) | ffmpeg y ffprobe para filmstrips y waveforms, dentro del `QThreadPool` |
+| `CapturePreviewFrame.cpp` (1) | Espera acotada de 500 ms tras `kill()` al cerrar el proceso |
+
+Cualquier coincidencia nueva fuera de esos tres archivos, o dentro de ellos en
+una función a la que llegue el hilo de UI, es el bug que esta regla evita.
