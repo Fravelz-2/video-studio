@@ -10,6 +10,8 @@
 #include <QPushButton>
 #include <QSplitterHandle>
 #include <QString>
+#include <QStyle>
+#include <QVariant>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolButton>
@@ -23,6 +25,8 @@ inline QColor panelElevated() { return QColor("#1c1c22"); }
 inline QColor foreground() { return QColor("#f4f4f7"); }
 inline QColor muted() { return QColor("#9a9aa6"); }
 inline QColor border() { return QColor("#2a2a32"); }
+/// Borde en hover: un paso más claro que `border`.
+inline QColor borderStrong() { return QColor("#3a3a42"); }
 inline QColor accent() { return QColor("#a855f7"); }
 inline QColor accentHover() { return QColor("#9333ea"); }
 inline QColor accentSoft() { return QColor("#2a1840"); }
@@ -31,6 +35,10 @@ inline QColor videoClipBorder() { return QColor("#8b9cff"); }
 inline QColor audio() { return QColor("#2dd4a0"); }
 inline QColor audioSoft() { return QColor("#0f3d32"); }
 inline QColor danger() { return QColor("#f07178"); }
+inline QColor dangerHover() { return QColor("#ff8a90"); }
+/// Texto sobre relleno accent / danger: fijo, no sigue al resto de la paleta.
+inline QColor onAccent() { return QColor("#ffffff"); }
+inline QColor onDanger() { return QColor("#14080a"); }
 inline QColor ok() { return QColor("#7fd962"); }
 inline QColor disabledBg() { return QColor("#16161a"); }
 inline QColor disabledText() { return QColor("#5c5c66"); }
@@ -41,7 +49,14 @@ inline QColor marker() { return QColor(220, 180, 60); }
 inline QColor canvasVoid() { return QColor("#0a0a0c"); }
 inline QColor toggleTrackOff() { return QColor("#3a3a42"); }
 inline QColor scrim() { return QColor(0, 0, 0, 140); }
+/// Scrim del letterbox: más opaco que el genérico para que el marco de export
+/// destaque sobre el vídeo.
+inline QColor scrimStrong() { return QColor(0, 0, 0, 175); }
 inline QColor shadowInk() { return QColor(0, 0, 0, 180); }
+inline QColor hover() { return QColor("#222228"); }
+inline QColor pressed() { return QColor("#18181c"); }
+inline QColor previewVoid() { return QColor("#16161b"); }
+inline QColor wellBg() { return QColor("#25252b"); }
 
 constexpr int regionPad = 0;
 constexpr int regionGap = 12;
@@ -89,12 +104,35 @@ inline QString applyTokens(QString qss) {
       {QStringLiteral("{{ok}}"), ok().name()},
       {QStringLiteral("{{disabledBg}}"), disabledBg().name()},
       {QStringLiteral("{{disabledText}}"), disabledText().name()},
+      {QStringLiteral("{{hover}}"), hover().name()},
+      {QStringLiteral("{{pressed}}"), pressed().name()},
+      {QStringLiteral("{{borderStrong}}"), borderStrong().name()},
+      {QStringLiteral("{{previewVoid}}"), previewVoid().name()},
+      {QStringLiteral("{{wellBg}}"), wellBg().name()},
+      {QStringLiteral("{{canvasVoid}}"), canvasVoid().name()},
+      {QStringLiteral("{{dangerHover}}"), dangerHover().name()},
+      {QStringLiteral("{{onAccent}}"), onAccent().name()},
+      {QStringLiteral("{{onDanger}}"), onDanger().name()},
       {QStringLiteral("{{regionGap}}"), QString::number(regionGap)},
       {QStringLiteral("{{regionRadius}}"), QString::number(regionRadius)},
   };
   for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
     qss.replace(it.key(), it.value());
   return qss;
+}
+
+/// Tono semántico de una etiqueta vía QSS (`QLabel[tone="…"]`).
+/// Preferir esto a `setStyleSheet` inline: el estilo inline gana siempre y deja
+/// al widget fuera del tema.
+inline void setTone(QWidget *w, const char *tone) {
+  if (!w)
+    return;
+  const QVariant next = tone ? QVariant(QLatin1String(tone)) : QVariant();
+  if (w->property("tone") == next)
+    return;
+  w->setProperty("tone", next);
+  w->style()->unpolish(w);
+  w->style()->polish(w);
 }
 
 inline void polishTabWidget(QTabWidget *tabs) {

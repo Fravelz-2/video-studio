@@ -25,7 +25,7 @@ void AspectGuideOverlay::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
 
-  const QColor shade(0, 0, 0, 175);
+  const QColor shade = vs::theme::scrimStrong();
   p.fillRect(0, 0, width(), frame.top(), shade);
   p.fillRect(0, frame.bottom() + 1, width(), height() - frame.bottom() - 1, shade);
   p.fillRect(0, frame.top(), frame.left(), frame.height(), shade);

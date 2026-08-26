@@ -42,6 +42,11 @@ protected:
   void mousePressEvent(QMouseEvent *event) override;
   void mouseMoveEvent(QMouseEvent *event) override;
   void mouseReleaseEvent(QMouseEvent *event) override;
+  /// QSplitterHandle sobrescribe paintEvent, así que la regla
+  /// `QSplitterHandle:hover` del QSS nunca llega a dibujarse aquí.
+  void paintEvent(QPaintEvent *event) override;
+  void enterEvent(QEnterEvent *event) override;
+  void leaveEvent(QEvent *event) override;
 
 private:
   void applyOpaqueHitTarget();
@@ -49,4 +54,5 @@ private:
 
   StudioSplitter *m_owner = nullptr;
   bool m_dragging = false;
+  bool m_hover = false;
 };

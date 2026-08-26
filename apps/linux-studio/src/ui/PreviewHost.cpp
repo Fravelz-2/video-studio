@@ -2,6 +2,7 @@
 #include "preview/MpvWidget.h"
 #include "ui/AspectGuideOverlay.h"
 #include "ui/CanvasOverlay.h"
+#include "ui/ProjectSession.h"
 
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
@@ -25,8 +26,8 @@ GapBackgroundLayer::GapBackgroundLayer(QWidget *parent) : QWidget(parent) {
 void GapBackgroundLayer::setBackground(const QString &type, const QColor &c1, const QColor &c2,
                                        double angle, const QPixmap &image, const QString &fit) {
   m_type = type.isEmpty() ? QStringLiteral("color") : type;
-  m_c1 = c1.isValid() ? c1 : Qt::black;
-  m_c2 = c2.isValid() ? c2 : QColor(0x1a, 0x1a, 0x2e);
+  m_c1 = c1.isValid() ? c1 : QColor(vs::background::defaultColor());
+  m_c2 = c2.isValid() ? c2 : QColor(vs::background::defaultColor2());
   m_angle = angle;
   m_image = image;
   m_fit = fit.isEmpty() ? QStringLiteral("cover") : fit;

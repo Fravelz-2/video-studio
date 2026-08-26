@@ -76,8 +76,8 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   m_captions = new QPlainTextEdit(cap);
   m_captions->setPlaceholderText(QStringLiteral("Subtítulos SRT…"));
   m_srtError = new QLabel(cap);
-  m_srtError->setObjectName(QStringLiteral("MutedLabel"));
   m_srtError->setWordWrap(true);
+  vs::theme::setTone(m_srtError, "danger");
   m_srtError->hide();
   auto *autoCap = new QPushButton(QStringLiteral("Aplicar SRT del job"), cap);
   autoCap->setObjectName(QStringLiteral("AccentButton"));

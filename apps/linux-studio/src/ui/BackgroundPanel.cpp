@@ -1,6 +1,7 @@
 #include "ui/BackgroundPanel.h"
 #include "ui/PanelHeader.h"
 #include "ui/SectionFrame.h"
+#include "ui/Theme.h"
 
 #include <QColorDialog>
 #include <QComboBox>
@@ -17,7 +18,8 @@
 namespace {
 
 QString swatchStyle(const QString &hex) {
-  return QStringLiteral("background:%1; border:1px solid #3f3f46; min-height:22px;").arg(hex);
+  return QStringLiteral("background:%1; border:1px solid %2; min-height:22px;")
+      .arg(hex, vs::theme::border().name());
 }
 
 } // namespace
@@ -109,8 +111,8 @@ BackgroundPanel::BackgroundPanel(QWidget *parent) : QWidget(parent) {
 
 void BackgroundPanel::setBackground(const ProjectBackground &bg) {
   m_block = true;
-  m_color = bg.color.isEmpty() ? QStringLiteral("#000000") : bg.color;
-  m_color2 = bg.color2.isEmpty() ? QStringLiteral("#1a1a2e") : bg.color2;
+  m_color = bg.color.isEmpty() ? vs::background::defaultColor() : bg.color;
+  m_color2 = bg.color2.isEmpty() ? vs::background::defaultColor2() : bg.color2;
   const int typeIdx = m_type->findData(bg.type);
   m_type->setCurrentIndex(typeIdx >= 0 ? typeIdx : 0);
   m_colorBtn->setStyleSheet(swatchStyle(m_color));
@@ -155,7 +157,7 @@ void BackgroundPanel::syncVisibility() {
 void BackgroundPanel::pickColor(bool secondary) {
   QColor cur(secondary ? m_color2 : m_color);
   if (!cur.isValid())
-    cur = secondary ? QColor(QStringLiteral("#1a1a2e")) : Qt::black;
+    cur = QColor(secondary ? vs::background::defaultColor2() : vs::background::defaultColor());
   const QColor c = QColorDialog::getColor(cur, this, QStringLiteral("Color de fondo"));
   if (!c.isValid())
     return;

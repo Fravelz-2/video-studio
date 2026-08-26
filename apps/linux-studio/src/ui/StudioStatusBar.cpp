@@ -65,11 +65,11 @@ void StudioStatusBar::setProjectName(const QString &name) {
 void StudioStatusBar::setSaveStatus(const QString &text, const QString &colorClass) {
   m_save->setText(text);
   if (colorClass == QLatin1String("danger"))
-    m_save->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::danger().name()));
+    vs::theme::setTone(m_save, "danger");
   else if (colorClass == QLatin1String("accent"))
-    m_save->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::accent().name()));
+    vs::theme::setTone(m_save, "accent");
   else
-    m_save->setStyleSheet({});
+    vs::theme::setTone(m_save, nullptr);
 }
 
 void StudioStatusBar::setJobStatus(const QString &text) { m_job->setText(text); }

@@ -10,6 +10,8 @@ constexpr int kTrackW = 42;
 constexpr int kTrackH = 24;
 constexpr int kThumb = 18;
 constexpr int kPad = 3;
+/// Margen reservado alrededor del carril para que el anillo de foco no lo tape.
+constexpr int kFocusPad = 2;
 } // namespace
 
 ToggleSwitch::ToggleSwitch(QWidget *parent) : QAbstractButton(parent) {
@@ -21,7 +23,9 @@ ToggleSwitch::ToggleSwitch(QWidget *parent) : QAbstractButton(parent) {
   connect(this, &QAbstractButton::toggled, this, qOverload<>(&QWidget::update));
 }
 
-QSize ToggleSwitch::sizeHint() const { return QSize(kTrackW, kTrackH); }
+QSize ToggleSwitch::sizeHint() const {
+  return QSize(kTrackW + 2 * kFocusPad, kTrackH + 2 * kFocusPad);
+}
 
 QSize ToggleSwitch::minimumSizeHint() const { return sizeHint(); }
 
@@ -30,7 +34,7 @@ void ToggleSwitch::paintEvent(QPaintEvent *event) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
 
-  const QRectF track(0.5, 0.5, kTrackW - 1.0, kTrackH - 1.0);
+  const QRectF track(kFocusPad + 0.5, kFocusPad + 0.5, kTrackW - 1.0, kTrackH - 1.0);
   const qreal radius = track.height() / 2.0;
 
   QColor trackFill = isChecked() ? vs::theme::accent() : vs::theme::toggleTrackOff();
@@ -47,14 +51,21 @@ void ToggleSwitch::paintEvent(QPaintEvent *event) {
   p.setBrush(trackFill);
   p.drawRoundedRect(track, radius, radius);
 
-  const qreal thumbY = (kTrackH - kThumb) / 2.0;
-  const qreal thumbX = isChecked() ? (kTrackW - kPad - kThumb) : kPad;
+  const qreal thumbY = kFocusPad + (kTrackH - kThumb) / 2.0;
+  const qreal thumbX = kFocusPad + (isChecked() ? (kTrackW - kPad - kThumb) : kPad);
   const QRectF thumb(thumbX, thumbY, kThumb, kThumb);
 
   QColor knob = isEnabled() ? vs::theme::foreground() : vs::theme::disabledText();
   p.setPen(Qt::NoPen);
   p.setBrush(knob);
   p.drawEllipse(thumb);
+
+  if (hasFocus()) {
+    const QRectF ring = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(vs::theme::accent(), 2));
+    p.drawRoundedRect(ring, ring.height() / 2.0, ring.height() / 2.0);
+  }
 }
 
 void ToggleSwitch::enterEvent(QEnterEvent *event) {

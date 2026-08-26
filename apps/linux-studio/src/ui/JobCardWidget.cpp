@@ -38,17 +38,16 @@ void JobCardWidget::setJob(const QString &jobId, const QString &preset, const QS
   m_step->setText(step);
   m_progress->setValue(progress);
   if (status.contains(QStringLiteral("falló")) || status.contains(QStringLiteral("failed"))) {
-    m_status->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::danger().name()));
+    vs::theme::setTone(m_status, "danger");
   } else if (status.contains(QStringLiteral("listo")) || status.contains(QStringLiteral("done"))) {
-    m_status->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::ok().name()));
+    vs::theme::setTone(m_status, "ok");
   } else {
-    m_status->setObjectName(QStringLiteral("MutedLabel"));
-    m_status->setStyleSheet({});
+    vs::theme::setTone(m_status, nullptr);
   }
   if (!error.isEmpty()) {
     m_error->setText(error);
     m_error->show();
-    m_error->setStyleSheet(QStringLiteral("color:%1;").arg(vs::theme::danger().name()));
+    vs::theme::setTone(m_error, "danger");
   } else if (m_error) {
     m_error->hide();
   }

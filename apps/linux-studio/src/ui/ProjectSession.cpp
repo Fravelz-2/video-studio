@@ -320,8 +320,10 @@ ProjectDocument decode(const QString &json) {
   const QJsonObject bg = composition.value(QStringLiteral("background")).toObject();
   if (!bg.isEmpty()) {
     doc.background.type = bg.value(QStringLiteral("type")).toString(QStringLiteral("color"));
-    doc.background.color = bg.value(QStringLiteral("color")).toString(QStringLiteral("#000000"));
-    doc.background.color2 = bg.value(QStringLiteral("color2")).toString(QStringLiteral("#1a1a2e"));
+    doc.background.color =
+        bg.value(QStringLiteral("color")).toString(vs::background::defaultColor());
+    doc.background.color2 =
+        bg.value(QStringLiteral("color2")).toString(vs::background::defaultColor2());
     doc.background.angle = bg.value(QStringLiteral("angle")).toDouble(180.0);
     doc.background.path = bg.value(QStringLiteral("path")).toString();
     doc.background.fit = bg.value(QStringLiteral("fit")).toString(QStringLiteral("cover"));

@@ -1,8 +1,11 @@
 #include "ui/StudioSplitter.h"
 #include "ui/Theme.h"
 
+#include <QEnterEvent>
 #include <QEvent>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPaintEvent>
 #include <QPalette>
 #include <QShowEvent>
 
@@ -95,9 +98,32 @@ void StudioSplitterHandle::applyLivePos(int pos) {
   moveSplitter(closestLegalPosition(pos));
 }
 
+void StudioSplitterHandle::paintEvent(QPaintEvent *) {
+  QPainter p(this);
+  QColor fill = vs::theme::background();
+  if (m_dragging)
+    fill = vs::theme::accent();
+  else if (m_hover)
+    fill = vs::theme::border();
+  p.fillRect(rect(), fill);
+}
+
+void StudioSplitterHandle::enterEvent(QEnterEvent *event) {
+  QSplitterHandle::enterEvent(event);
+  m_hover = true;
+  update();
+}
+
+void StudioSplitterHandle::leaveEvent(QEvent *event) {
+  QSplitterHandle::leaveEvent(event);
+  m_hover = false;
+  update();
+}
+
 void StudioSplitterHandle::mousePressEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && m_owner) {
     m_dragging = true;
+    update();
     m_owner->beginLiveDrag(this, pick(event->position().toPoint()));
     m_owner->grabMouse();
     event->accept();
@@ -121,6 +147,7 @@ void StudioSplitterHandle::mouseMoveEvent(QMouseEvent *event) {
 void StudioSplitterHandle::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton && m_dragging) {
     m_dragging = false;
+    update();
     if (m_owner)
       m_owner->endLiveDrag(mapToParent(event->position().toPoint()));
     event->accept();

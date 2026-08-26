@@ -50,10 +50,10 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   spin(m_y, -2, 2);
   spin(m_w, 0.01, 2);
   spin(m_h, 0.01, 2);
-  xf->addRow(QStringLiteral("X"), m_x);
-  xf->addRow(QStringLiteral("Y"), m_y);
-  xf->addRow(QStringLiteral("W"), m_w);
-  xf->addRow(QStringLiteral("H"), m_h);
+  xf->addRow(QStringLiteral("Posición X"), m_x);
+  xf->addRow(QStringLiteral("Posición Y"), m_y);
+  xf->addRow(QStringLiteral("Ancho"), m_w);
+  xf->addRow(QStringLiteral("Alto"), m_h);
   auto *unitHint = new QLabel(QStringLiteral("Unidades: fracción del fotograma"), m_xfPage);
   unitHint->setObjectName(QStringLiteral("MutedLabel"));
   unitHint->setWordWrap(true);
@@ -64,11 +64,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto *cf = new QFormLayout(m_colorPage);
   m_lookPreset = new QComboBox(m_colorPage);
   m_lookPreset->addItem(QStringLiteral("Personalizado"), QString());
-  m_lookPreset->addItem(QStringLiteral("Neutral"), QStringLiteral("neutral"));
-  m_lookPreset->addItem(QStringLiteral("Vivid"), QStringLiteral("vivid"));
+  m_lookPreset->addItem(QStringLiteral("Neutro"), QStringLiteral("neutral"));
+  m_lookPreset->addItem(QStringLiteral("Intenso"), QStringLiteral("vivid"));
   m_lookPreset->addItem(QStringLiteral("Cálido"), QStringLiteral("warm"));
   m_lookPreset->addItem(QStringLiteral("Frío"), QStringLiteral("cool"));
-  cf->addRow(QStringLiteral("Preset"), m_lookPreset);
+  cf->addRow(QStringLiteral("Preajuste"), m_lookPreset);
   auto colorSpin = [&](QDoubleSpinBox *&s, double a, double b, double v) {
     s = new QDoubleSpinBox(m_colorPage);
     s->setRange(a, b);

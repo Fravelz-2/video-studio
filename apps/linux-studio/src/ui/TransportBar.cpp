@@ -125,6 +125,7 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_modeSequence->setCursor(Qt::PointingHandCursor);
   m_modeSequence->setToolTip(
       QStringLiteral("Reproducir la secuencia de pista 0 (clip bajo el cabezal)"));
+  m_modeSequence->setAccessibleName(QStringLiteral("Vista previa: secuencia"));
   m_modeMedia = new QToolButton(this);
   m_modeMedia->setObjectName(QStringLiteral("PreviewModeButton"));
   m_modeMedia->setProperty("segment", QStringLiteral("right"));
@@ -132,6 +133,7 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_modeMedia->setCheckable(true);
   m_modeMedia->setCursor(Qt::PointingHandCursor);
   m_modeMedia->setToolTip(QStringLiteral("Ver el medio seleccionado en biblioteca"));
+  m_modeMedia->setAccessibleName(QStringLiteral("Vista previa: medio"));
   m_modeSequence->setAutoExclusive(true);
   m_modeMedia->setAutoExclusive(true);
   row->addWidget(m_play);

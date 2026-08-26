@@ -16,11 +16,18 @@ struct ProjectLook {
   double tint = 0.0;        // -1..1
 };
 
+/// Colores por defecto del fondo de composición. Son datos del documento, no
+/// tokens de chrome: el preview, el panel Fondo y el export deben coincidir.
+namespace vs::background {
+inline QString defaultColor() { return QStringLiteral("#000000"); }
+inline QString defaultColor2() { return QStringLiteral("#1a1a2e"); }
+} // namespace vs::background
+
 /// Composition background for empty timeline gaps (preview + export).
 struct ProjectBackground {
   QString type = QStringLiteral("color"); // color | gradient | image | video
-  QString color = QStringLiteral("#000000");
-  QString color2 = QStringLiteral("#1a1a2e");
+  QString color = vs::background::defaultColor();
+  QString color2 = vs::background::defaultColor2();
   double angle = 180.0;
   QString path;
   QString fit = QStringLiteral("cover"); // cover | contain

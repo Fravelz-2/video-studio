@@ -93,6 +93,14 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (May
 
 Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Aplicar SRT del job, Doctor «correcto»/«falta», Pista bloqueada, A/V vinculado.
 
+**Sin `tr()`.** La chrome es español fijo (`QStringLiteral`), decisión de producto: `QTranslator` está en DEFER arriba. No envolver strings en `tr()` ni introducir `.ts` / `.qm`; el coste del refactor no compra nada mientras no haya un segundo idioma comprometido.
+
+Términos acordados (no mezclar con el inglés): **preajuste** (no «preset»), **vídeo hablado** (no «talking head»), **momentos destacados** (no «highlights»), **detectar automáticamente** (no «auto» en el selector de idioma), **neutro / intenso / cálido / frío** para los ajustes de color, **Posición X/Y**, **Ancho**, **Alto** en el inspector. Los ids de código siguen en inglés (`talking-head-short`, `vivid`), solo cambia lo que se lee en pantalla.
+
+## Tono semántico
+
+Errores y avisos que bloquean una acción van en rojo vía `vs::theme::setTone(w, "danger")`, no como `MutedLabel`. `setTone` mueve la propiedad `tone` y repolisa; hay reglas `QLabel[tone="danger"|"ok"|"accent"]` en `theme.qss`. Prohibido `setStyleSheet("color:…")` inline: gana al tema y deja el widget fuera de la paleta.
+
 ## Verificación
 
 Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; Mayús+Supr deja hueco; export default no cambia el archivo; espacios vacíos sin hatch; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par; Corte sin huecos; captura abre Auto; Fundido en export con xfade; fade in/out se oye en preview; extra +A se oye sobre el clip; resize de título en canvas = export; máscara elipse en export; 360 reframe en export.

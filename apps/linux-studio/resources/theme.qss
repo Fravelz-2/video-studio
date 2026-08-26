@@ -72,6 +72,12 @@ QPushButton#AccentButton:disabled {
 }
 
 QLabel#MutedLabel { color: {{muted}}; }
+
+/* Tono semántico: vs::theme::setTone(widget, "danger"|"ok"|"accent").
+   Gana al objectName por especificidad, así que un MutedLabel con tono se ve. */
+QLabel[tone="danger"] { color: {{danger}}; }
+QLabel[tone="ok"] { color: {{ok}}; }
+QLabel[tone="accent"] { color: {{accent}}; }
 QLabel#EmptyHint {
   color: {{muted}};
   padding: 16px 8px;
@@ -99,11 +105,11 @@ QPushButton, QDialogButtonBox QPushButton {
   padding: 8px 12px;
   min-height: 20px;
 }
-QPushButton:hover { background-color: #222228; border-color: #3a3a42; }
-QPushButton:pressed { background-color: #18181c; }
+QPushButton:hover { background-color: {{hover}}; border-color: {{borderStrong}}; }
+QPushButton:pressed { background-color: {{pressed}}; }
 QPushButton#AccentButton {
   background-color: {{accent}};
-  color: #ffffff;
+  color: {{onAccent}};
   border: none;
   font-weight: 600;
 }
@@ -125,7 +131,7 @@ QPushButton#RailButton[active="true"], QToolButton#RailButton[active="true"] {
 }
 QPushButton#RailExportButton, QToolButton#RailExportButton {
   background-color: {{accent}};
-  color: #ffffff;
+  color: {{onAccent}};
   border: none;
   border-radius: 8px;
   padding: 8px 4px;
@@ -355,7 +361,7 @@ QWidget#TransportBar {
   border-top: 1px solid {{border}};
 }
 QWidget#PreviewModeSwitch {
-  background: #16161b;
+  background: {{previewVoid}};
   border: 1px solid {{border}};
   border-radius: 8px;
   padding: 0;
@@ -381,7 +387,7 @@ QToolButton#PreviewModeButton[segment="right"] {
   border-bottom-left-radius: 0;
 }
 QToolButton#PreviewModeButton:hover {
-  background: #25252b;
+  background: {{wellBg}};
   color: {{fg}};
 }
 QToolButton#PreviewModeButton:checked {
@@ -393,7 +399,7 @@ QWidget#PreviewWell {
   background: {{bg}};
 }
 QWidget#CapturePreviewFrame {
-  background: #0a0a0c;
+  background: {{canvasVoid}};
   border: 1px solid {{border}};
   border-radius: 8px;
 }
@@ -439,13 +445,13 @@ QPushButton#CaptureGhost {
 }
 QPushButton#DangerButton {
   background-color: {{danger}};
-  color: #14080a;
+  color: {{onDanger}};
   border: none;
   font-weight: 600;
 }
-QPushButton#DangerButton:hover { background-color: #ff8a90; }
+QPushButton#DangerButton:hover { background-color: {{dangerHover}}; }
 QVideoWidget#CaptureCamOverlay {
-  background: #000;
+  background: {{bg}};
   border: none;
   border-radius: 8px;
 }
@@ -479,6 +485,9 @@ QToolButton#ToolToggle {
 }
 QToolButton#ToolToggle:hover {
   background: {{elevated}};
+}
+QToolButton#ToolToggle:pressed {
+  background: {{pressed}};
 }
 
 QPushButton,
