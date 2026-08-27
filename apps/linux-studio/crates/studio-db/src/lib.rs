@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
-/// Fila de `assets`: id, nombre original, master, proxy, bytes.
-pub type AssetRow = (String, String, String, Option<String>, u64);
+/// Fila de `assets`: id, nombre original, master, proxy, bytes, source_path.
+pub type AssetRow = (String, String, String, Option<String>, u64, Option<String>);
 /// Fila de `jobs`: id, proyecto, preset, estado, progreso, payload, resultado.
 pub type JobRow = (String, String, String, String, f64, String, Option<String>);
 /// Listado de jobs: id, preset, estado, progreso, result_json.
@@ -145,6 +145,15 @@ impl StudioDb {
                     ON transcripts(project_id);
                 ",
             )?;
+            self.conn.pragma_update(None, "user_version", 3)?;
+        }
+        let ver: i32 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if ver < 4 {
+            // Ruta del archivo importado (fuera de data_root) para «Eliminar de disco».
+            self.conn
+                .execute_batch("ALTER TABLE assets ADD COLUMN source_path TEXT;")?;
             self.conn
                 .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
@@ -198,6 +207,14 @@ impl StudioDb {
         Ok(())
     }
 
+    pub fn set_asset_source_path(&self, id: &str, source_path: &str) -> Result<(), DbError> {
+        self.conn.execute(
+            "UPDATE assets SET source_path = ?1 WHERE id = ?2",
+            params![source_path, id],
+        )?;
+        Ok(())
+    }
+
     pub fn set_proxy_path(&self, asset_id: &str, proxy_path: &str) -> Result<(), DbError> {
         self.conn.execute(
             "UPDATE assets SET proxy_path = ?1 WHERE id = ?2",
@@ -208,7 +225,7 @@ impl StudioDb {
 
     pub fn list_assets(&self, project_id: &str) -> Result<Vec<AssetRow>, DbError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE project_id = ?1 ORDER BY original_name",
+            "SELECT id, original_name, master_path, proxy_path, bytes, source_path FROM assets WHERE project_id = ?1 ORDER BY original_name",
         )?;
         let rows = stmt.query_map(params![project_id], |r| {
             Ok((
@@ -217,6 +234,7 @@ impl StudioDb {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, i64>(4)? as u64,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut out = Vec::new();
@@ -246,7 +264,7 @@ impl StudioDb {
 
     pub fn get_asset(&self, id: &str) -> Result<Option<AssetRow>, DbError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, original_name, master_path, proxy_path, bytes FROM assets WHERE id = ?1",
+            "SELECT id, original_name, master_path, proxy_path, bytes, source_path FROM assets WHERE id = ?1",
         )?;
         let mut rows = stmt.query_map(params![id], |r| {
             Ok((
@@ -255,6 +273,7 @@ impl StudioDb {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<String>>(3)?,
                 r.get::<_, i64>(4)? as u64,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         Ok(rows.next().transpose()?)
@@ -620,6 +639,27 @@ mod tests {
         let db = StudioDb::open(&dir).expect("open");
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn asset_source_path_roundtrip() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-src-{stamp}"));
+        let db = StudioDb::open(&dir).expect("open");
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        db.insert_asset("a1", "p1", "clip.mp4", "/m/clip.mp4", None, 12)
+            .unwrap();
+        db.set_asset_source_path("a1", "/home/u/Videos/clip.mp4")
+            .unwrap();
+        let row = db.get_asset("a1").unwrap().unwrap();
+        assert_eq!(row.5.as_deref(), Some("/home/u/Videos/clip.mp4"));
+        let listed = db.list_assets("p1").unwrap();
+        assert_eq!(listed[0].5.as_deref(), Some("/home/u/Videos/clip.mp4"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

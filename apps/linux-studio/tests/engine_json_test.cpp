@@ -14,6 +14,7 @@ static void expect(bool cond, const char *msg) {
 static const char *kAssets = R"([
   {"id":"a1","original_name":"clip.mp4","path":"/m/clip.mp4",
    "master_path":"/m/clip.mp4","proxy_path":"/p/a1.mp4","thumb_path":"/t/a1.jpg",
+   "source_path":"/home/u/Videos/clip.mp4",
    "bytes":5368709120},
   {"id":"a2","original_name":"foto.png","path":"/m/foto.png",
    "master_path":"/m/foto.png","proxy_path":"","thumb_path":""},
@@ -26,6 +27,7 @@ static void testAssets() {
   expect(assets.size() == 2, "descarta assets sin id");
   expect(assets[0].originalName == QLatin1String("clip.mp4"), "lee original_name");
   expect(assets[0].thumbPath == QLatin1String("/t/a1.jpg"), "lee thumb_path");
+  expect(assets[0].sourcePath == QLatin1String("/home/u/Videos/clip.mp4"), "lee source_path");
   expect(assets[0].hasProxy(), "detecta proxy");
   expect(!assets[1].hasProxy(), "proxy vacio no cuenta");
   // 5 GiB no cabe en int: si se leyera como toInt() el tamaño saldría a 0.

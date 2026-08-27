@@ -23,6 +23,9 @@ char *studio_engine_extract_frame(const char *asset_id, double at_sec, const cha
 /// Media duration in seconds (0 on error / unknown).
 double studio_engine_asset_duration(const char *asset_id);
 int studio_engine_delete_asset(const char *asset_id);
+/// Same as delete_asset, and also unlinks the original imported file on disk.
+/// `source_hint` may be null (uses the path stored at import).
+int studio_engine_delete_asset_local(const char *asset_id, const char *source_hint);
 int studio_engine_proxy_pending_count(void);
 char *studio_engine_proxy_pending_json(void);
 long long studio_engine_free_space_bytes(void);

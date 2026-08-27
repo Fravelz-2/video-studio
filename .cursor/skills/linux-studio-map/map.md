@@ -3,7 +3,7 @@
 Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars Python.
 
 ~19,6k LOC C++ en 114 archivos (`src/`, `include/`) y ~8,8k LOC Rust en
-`crates/`. 92 tests de Cargo y 14 binarios de CTest.
+`crates/`. 92 tests de Cargo y 16 binarios de CTest.
 
 ## Grafo
 
@@ -77,7 +77,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
-| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `asset_duration`) |
+| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `asset_duration`, `delete_asset_local`) |
 | API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |
 | Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
 | Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
@@ -89,7 +89,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Sidecars Python | `crates/studio-engine/src/sidecars.rs`, `python/transcribe.py`, `python/detect_face.py` |
 | Encoder HW | `crates/studio-engine/src/encode.rs` |
 | Filtros vf | `crates/studio-engine/src/composite.rs` |
-| SQLite schema y migraciones | `crates/studio-db/src/lib.rs` (`SCHEMA_VERSION`, v3 = índices por `project_id`) |
+| SQLite schema y migraciones | `crates/studio-db/src/lib.rs` (`SCHEMA_VERSION`, v4 = `source_path` en assets) |
 | Guardas de escritura en disco | `crates/studio-engine/src/fs_guard.rs` |
 | Presets y tipos | `crates/studio-domain/src/lib.rs` |
 | Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` (LTO thin, PCH de Qt) |

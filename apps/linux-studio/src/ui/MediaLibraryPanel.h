@@ -27,6 +27,7 @@ public:
   QString currentAssetId() const;
   QString assetName(const QString &id) const;
   QString assetMasterPath(const QString &id) const;
+  bool assetsHaveFocus() const;
 
 signals:
   void importRequested();
@@ -45,11 +46,15 @@ private slots:
   void onAssetDoubleClicked(QListWidgetItem *item);
   void onAssetContextMenuRequested(const QPoint &pos);
   void onDeleteCurrentAssetRequested();
+  void onDeleteLocalAssetRequested();
 
 private:
   void updateDropZoneMode();
   void updateRowSelection();
   QStringList selectedAssetIds() const;
+  void deleteSelected(bool purgeLocal);
+  QString guessLocalSource(const QString &id) const;
+  static bool sourceIsAppResource(const QString &path);
   static QString kindFromName(const QString &name);
   static QString formatBytes(qint64 bytes);
 
@@ -69,4 +74,5 @@ private:
   int m_lastProxyPending = -1;
   QHash<QString, QString> m_assetNames;
   QHash<QString, QString> m_assetMasters;
+  QHash<QString, QString> m_assetSources;
 };

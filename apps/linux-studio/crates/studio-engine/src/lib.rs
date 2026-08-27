@@ -20,7 +20,10 @@ pub use engine::{
     extra_audio_exportable, muted_track_ids, silence_muxed_video_audio, Engine, ImportMode,
 };
 pub use ffi::*;
-pub use fs_guard::{ensure_under_root, sanitize_project_id, validate_media_path};
+pub use fs_guard::{
+    ensure_under_root, local_source_to_remove, remove_file_under_root, sanitize_project_id,
+    validate_media_path,
+};
 pub use jobs::enqueue_proxy;
 pub use lock::{try_acquire_worker_lock, worker_lock_held_by_other, WorkerLock};
 pub use proc::{clear_cancel, is_cancelled, kill_tracked, request_cancel};
@@ -76,6 +79,80 @@ mod tests {
         assert!(
             mode == ImportMode::Hardlink || mode == ImportMode::Symlink || mode == ImportMode::Copy
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_asset_keeps_source_local_removes_it() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-del-{stamp}"));
+        let data = dir.join("data");
+        let orig = dir.join("orig.bin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&orig, b"hello-video").unwrap();
+        let eng = Engine::open(&data).unwrap();
+        let p = eng.create_project("t").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &orig, true).unwrap();
+        assert!(orig.is_file());
+        eng.delete_asset(&asset.id).unwrap();
+        assert!(orig.is_file(), "borrar del proyecto conserva el original");
+        assert!(!PathBuf::from(&asset.master_path).exists());
+
+        let (asset2, _) = eng.import_master(&p.id, &orig, true).unwrap();
+        eng.delete_asset_local(&asset2.id).unwrap();
+        assert!(!orig.exists(), "eliminar de disco borra el original");
+        assert!(!PathBuf::from(&asset2.master_path).exists());
+
+        std::fs::write(&orig, b"hello-video").unwrap();
+        let (asset3, mode) = eng.import_master(&p.id, &orig, false).unwrap();
+        if mode == ImportMode::Hardlink || mode == ImportMode::Symlink {
+            eng.delete_asset_local(&asset3.id).unwrap();
+            assert!(!orig.exists(), "hardlink/symlink también borra el original");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_asset_local_hint_without_stored_source() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-del-hint-{stamp}"));
+        let data = dir.join("data");
+        let orig = dir.join("legacy.bin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&orig, b"legacy").unwrap();
+        let eng = Engine::open(&data).unwrap();
+        let p = eng.create_project("t").unwrap();
+        let dest_dir = data.join("uploads").join(&p.id);
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        let dest = dest_dir.join("id_legacy.bin");
+        if std::fs::hard_link(&orig, &dest).is_err() {
+            std::fs::copy(&orig, &dest).unwrap();
+        }
+        {
+            let db = eng.db.lock().unwrap();
+            db.insert_asset(
+                "legacy-id",
+                &p.id,
+                "legacy.bin",
+                dest.to_str().unwrap(),
+                None,
+                6,
+            )
+            .unwrap();
+        }
+        eng.delete_asset_local_hint("legacy-id", orig.to_str())
+            .unwrap();
+        assert!(
+            !orig.exists(),
+            "hint borra el original aunque no haya source_path"
+        );
+        assert!(!dest.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -1,6 +1,7 @@
 #include "ui/TimelineWidget.h"
 #include "ui/TimelineMath.h"
 #include "ui/TimelineMediaCache.h"
+#include "ui/TimelineMediaKeys.h"
 #include "ui/TimelineSnap.h"
 #include "ui/TimelineSpan.h"
 #include "ui/Theme.h"
@@ -79,9 +80,7 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
 }
 
 QString TimelineWidget::clipDecodePath(const TimelineClip &c) {
-  if (!c.masterPath.isEmpty() && QFileInfo::exists(c.masterPath))
-    return c.masterPath;
-  return c.path;
+  return vs::timeline::clipDecodePath(c.path, c.masterPath);
 }
 
 void TimelineWidget::invalidateMediaForClip(const TimelineClip &c) {
@@ -332,14 +331,10 @@ void TimelineWidget::scheduleVisibleMedia() {
 
   for (const TimelineClip *c : visible) {
     const QString decode = clipDecodePath(*c);
-    if (isVideoTrack(c->track)) {
-      const int w = qMax(4, timeToX(c->start + c->duration) - timeToX(c->start));
-      const int tiles =
-          qBound(1, (w + vs::theme::filmstripTileW - 1) / vs::theme::filmstripTileW, 24);
-      m_media->requestFilmstrip(decode, c->sourceIn, c->duration, tiles);
-    } else {
+    if (isVideoTrack(c->track))
+      m_media->requestFilmstrip(decode, c->sourceIn, c->duration);
+    else
       m_media->requestWaveform(decode);
-    }
   }
 }
 

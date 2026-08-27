@@ -1,5 +1,6 @@
 #include "TimelineMediaCache.h"
 #include "LruOrder.h"
+#include "TimelineMediaKeys.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -8,6 +9,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QImage>
 #include <QMetaObject>
@@ -30,21 +32,16 @@ struct TimelineProcessControl {
 };
 
 namespace {
-constexpr int kTileWidth = 80;
-constexpr int kTileHeight = 58;
 constexpr int kWaveSampleRate = 200;
 constexpr int kMaxBuckets = 60000;
 constexpr int kMaxFilmCacheKeys = 32;
 constexpr int kMaxWaveCacheKeys = 32;
 constexpr qint64 kFailedRetryCooldownMs = 4000;
 
-QString numberKey(double value) { return QString::number(value, 'g', 17); }
-
-double normalizeTime(double value) { return std::round(value * 1000.0) / 1000.0; }
-
 bool runProcess(const std::shared_ptr<TimelineProcessControl> &control, const QString &program,
                 const QStringList &arguments, qint64 timeoutMs,
-                const std::function<void(const QByteArray &)> &consumeOutput = {}) {
+                const std::function<void(const QByteArray &)> &consumeOutput = {},
+                QByteArray *stderrOut = nullptr) {
   QProcess process;
   process.setProcessChannelMode(QProcess::SeparateChannels);
   QObject::connect(&process, &QProcess::stateChanged, &process,
@@ -60,6 +57,7 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control, const QS
   bool started = !interrupted && process.waitForStarted(5000);
   if (started)
     control->runningPid.store(process.processId(), std::memory_order_release);
+  QByteArray stderrAcc;
   QElapsedTimer timer;
   timer.start();
   while (started && process.state() != QProcess::NotRunning) {
@@ -67,7 +65,7 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control, const QS
     const QByteArray output = process.readAllStandardOutput();
     if (consumeOutput && !output.isEmpty())
       consumeOutput(output);
-    process.readAllStandardError();
+    stderrAcc += process.readAllStandardError();
 
     if (QThread::currentThread()->isInterruptionRequested() || timer.elapsed() >= timeoutMs) {
       interrupted = true;
@@ -80,89 +78,134 @@ bool runProcess(const std::shared_ptr<TimelineProcessControl> &control, const QS
   const QByteArray output = process.readAllStandardOutput();
   if (consumeOutput && !output.isEmpty())
     consumeOutput(output);
-  process.readAllStandardError();
+  stderrAcc += process.readAllStandardError();
+  if (stderrOut)
+    *stderrOut = stderrAcc;
   const bool succeeded = started && !interrupted && process.exitStatus() == QProcess::NormalExit &&
                          process.exitCode() == 0;
   control->runningPid.store(0, std::memory_order_release);
   return succeeded;
 }
 
-/// Sprite horizontal con los `tileCount` fotogramas del clip, en un solo archivo.
+/// Sprite horizontal con teselas de 80 px. El recuento sale de la duración, no del zoom.
 QString filmstripSpritePath(const QString &root, const QString &pathHash, double sourceIn,
                             double duration, int tileCount) {
   const QString directory = QDir(root).filePath(QStringLiteral("filmstrips/%1").arg(pathHash));
-  return QDir(directory).filePath(
-      QStringLiteral("strip_%1_%2_%3.jpg")
-          .arg(numberKey(normalizeTime(sourceIn)), numberKey(normalizeTime(duration)))
-          .arg(tileCount));
+  return QDir(directory).filePath(QStringLiteral("strip_%1_%2_%3.jpg")
+                                      .arg(vs::timeline::timeMs(sourceIn))
+                                      .arg(vs::timeline::timeMs(duration))
+                                      .arg(tileCount));
 }
 
-QVector<QImage> sliceFilmstripSprite(const QString &spritePath, int tileCount) {
-  const QImage sprite(spritePath);
-  if (sprite.isNull() || sprite.height() <= 0)
+void logFfmpegFailure(const char *kind, const QString &path, const QByteArray &stderrBytes) {
+  const QString err = QString::fromUtf8(stderrBytes.trimmed().left(400));
+  if (err.isEmpty())
+    qWarning("TimelineMediaCache %s failed path=%s", kind, qUtf8Printable(path));
+  else
+    qWarning("TimelineMediaCache %s failed path=%s: %s", kind, qUtf8Printable(path),
+             qUtf8Printable(err));
+}
+
+QVector<QImage> loadFilmstripSprite(const QString &sprite, int tileCount) {
+  QVector<QImage> tiles = vs::timeline::sliceFilmstripSprite(sprite, tileCount);
+  if (tiles.isEmpty() && QFile::exists(sprite))
+    tiles = vs::timeline::sliceFilmstripSprite(sprite, 1);
+  return tiles;
+}
+
+QVector<QImage>
+generateSingleFrameFallback(const QString &path, double sourceIn, const QString &program,
+                            const QString &sprite,
+                            const std::shared_ptr<TimelineProcessControl> &control) {
+  QFile::remove(sprite);
+  const QStringList arguments{
+      QStringLiteral("-hide_banner"),
+      QStringLiteral("-loglevel"),
+      QStringLiteral("error"),
+      QStringLiteral("-ss"),
+      QString::number(qMax(0.0, sourceIn), 'f', 3),
+      QStringLiteral("-i"),
+      path,
+      QStringLiteral("-frames:v"),
+      QStringLiteral("1"),
+      QStringLiteral("-vf"),
+      QStringLiteral("scale=%1:%2:force_original_aspect_ratio=increase,crop=%1:%2")
+          .arg(vs::timeline::kFilmstripTileW)
+          .arg(vs::timeline::kFilmstripTileH),
+      QStringLiteral("-q:v"),
+      QStringLiteral("5"),
+      QStringLiteral("-y"),
+      sprite,
+  };
+  QByteArray err;
+  if (!runProcess(control, program, arguments, 15000, {}, &err)) {
+    QFile::remove(sprite);
+    logFfmpegFailure("filmstrip-fallback", path, err);
     return {};
-  const int columns = qMin(tileCount, sprite.width() / kTileWidth);
-  if (columns <= 0)
-    return {};
-  QVector<QImage> tiles;
-  tiles.reserve(columns);
-  for (int i = 0; i < columns; ++i)
-    tiles.push_back(sprite.copy(QRect(i * kTileWidth, 0, kTileWidth, sprite.height())));
+  }
+  QVector<QImage> tiles = vs::timeline::sliceFilmstripSprite(sprite, 1);
+  if (tiles.isEmpty())
+    QFile::remove(sprite);
   return tiles;
 }
 
 QVector<QImage> generateFilmstrip(const QString &path, double sourceIn, double duration,
-                                  int tileCount, const QString &program, const QString &root,
+                                  const QString &program, const QString &root,
                                   const QString &pathHash,
                                   const std::shared_ptr<TimelineProcessControl> &control) {
-  const double normalizedSourceIn = normalizeTime(sourceIn);
-  const double normalizedDuration = normalizeTime(duration);
-  if (tileCount <= 0 || normalizedDuration <= 0.01)
+  const int tileCount = vs::timeline::filmstripTileCount(duration);
+  if (vs::timeline::timeMs(duration) <= 10)
     return {};
 
   const QString sprite = filmstripSpritePath(root, pathHash, sourceIn, duration, tileCount);
   if (!QDir().mkpath(QFileInfo(sprite).absolutePath()))
     return {};
 
-  if (!QFile::exists(sprite)) {
-    // Una sola pasada por clip. Antes era una invocación de ffmpeg por tile
-    // (hasta 24) y con `-ss` detrás de `-i`, o sea decodificando desde el
-    // principio para cada una.
-    const double fps = tileCount / normalizedDuration;
-    // Medio fotograma de margen para que `tile` no rellene la última celda en negro.
-    const double window = normalizedDuration + 0.5 / fps;
-    const QStringList arguments{
-        QStringLiteral("-hide_banner"),
-        QStringLiteral("-loglevel"),
-        QStringLiteral("error"),
-        QStringLiteral("-ss"),
-        numberKey(normalizedSourceIn),
-        QStringLiteral("-t"),
-        numberKey(window),
-        QStringLiteral("-i"),
-        path,
-        QStringLiteral("-vf"),
-        QStringLiteral("fps=%1,scale=%2:%3:force_original_aspect_ratio=increase,"
-                       "crop=%2:%3,tile=%4x1")
-            .arg(QString::number(fps, 'f', 6))
-            .arg(kTileWidth)
-            .arg(kTileHeight)
-            .arg(tileCount),
-        QStringLiteral("-frames:v"),
-        QStringLiteral("1"),
-        QStringLiteral("-q:v"),
-        QStringLiteral("5"),
-        QStringLiteral("-y"),
-        sprite,
-    };
-    const qint64 timeout = qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 2000LL);
-    if (!runProcess(control, program, arguments, timeout)) {
-      QFile::remove(sprite);
-      return {};
-    }
+  if (QFile::exists(sprite)) {
+    QVector<QImage> cached = loadFilmstripSprite(sprite, tileCount);
+    if (!cached.isEmpty())
+      return cached;
+    QFile::remove(sprite);
   }
 
-  return sliceFilmstripSprite(sprite, tileCount);
+  const double fps = tileCount / qMax(0.05, duration);
+  const double window = duration + 0.5 / fps;
+  const QStringList arguments{
+      QStringLiteral("-hide_banner"),
+      QStringLiteral("-loglevel"),
+      QStringLiteral("error"),
+      QStringLiteral("-ss"),
+      QString::number(qMax(0.0, sourceIn), 'f', 3),
+      QStringLiteral("-t"),
+      QString::number(window, 'f', 3),
+      QStringLiteral("-i"),
+      path,
+      QStringLiteral("-vf"),
+      QStringLiteral("fps=%1,scale=%2:%3:force_original_aspect_ratio=increase,"
+                     "crop=%2:%3,tile=%4x1")
+          .arg(QString::number(fps, 'f', 6))
+          .arg(vs::timeline::kFilmstripTileW)
+          .arg(vs::timeline::kFilmstripTileH)
+          .arg(tileCount),
+      QStringLiteral("-frames:v"),
+      QStringLiteral("1"),
+      QStringLiteral("-q:v"),
+      QStringLiteral("5"),
+      QStringLiteral("-y"),
+      sprite,
+  };
+  const qint64 timeout = qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 2000LL);
+  QByteArray err;
+  if (!runProcess(control, program, arguments, timeout, {}, &err)) {
+    logFfmpegFailure("filmstrip", path, err);
+    return generateSingleFrameFallback(path, sourceIn, program, sprite, control);
+  }
+
+  QVector<QImage> tiles = loadFilmstripSprite(sprite, tileCount);
+  if (!tiles.isEmpty())
+    return tiles;
+  QFile::remove(sprite);
+  return generateSingleFrameFallback(path, sourceIn, program, sprite, control);
 }
 
 QVector<qint8> loadPeaks(const QString &path) {
@@ -314,9 +357,13 @@ QVector<qint8> generateWaveform(const QString &path, const QString &program,
       QStringLiteral("pipe:1"),
   };
   IncrementalPeaks accumulator;
-  if (!runProcess(control, program, arguments, timeoutMs,
-                  [&accumulator](const QByteArray &chunk) { accumulator.consume(chunk); }))
+  QByteArray err;
+  if (!runProcess(
+          control, program, arguments, timeoutMs,
+          [&accumulator](const QByteArray &chunk) { accumulator.consume(chunk); }, &err)) {
+    logFfmpegFailure("waveform", path, err);
     return {};
+  }
 
   QVector<qint8> peaks = accumulator.finish();
   if (!peaks.isEmpty())
@@ -343,15 +390,12 @@ TimelineMediaCache::~TimelineMediaCache() {
   m_worker = nullptr;
 }
 
-void TimelineMediaCache::requestFilmstrip(const QString &path, double sourceIn, double duration,
-                                          int tileCount) {
-  if (path.isEmpty() || duration <= 0 || tileCount <= 0)
+void TimelineMediaCache::requestFilmstrip(const QString &path, double sourceIn, double duration) {
+  if (path.isEmpty() || duration <= 0.01)
     return;
 
-  FilmJob job{path, sourceIn, duration, std::min(tileCount, 24)};
-  const QString baseKey = filmBaseKey(path, sourceIn, duration);
-  const QString key = filmKey(path, sourceIn, duration, job.tileCount);
-  m_lastFilmTileCount.insert(baseKey, job.tileCount);
+  FilmJob job{path, sourceIn, duration};
+  const QString key = filmKey(path, sourceIn, duration);
   const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
   if (m_failedFilms.contains(key)) {
     const qint64 failedAt = m_failedFilmAtMs.value(key, 0);
@@ -392,20 +436,7 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
 
 QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path, double sourceIn,
                                                double duration) const {
-  const QString baseKey = filmBaseKey(path, sourceIn, duration);
-  const int requestedTileCount = m_lastFilmTileCount.value(baseKey);
-  if (requestedTileCount > 0) {
-    const QString requestedKey = filmKey(path, sourceIn, duration, requestedTileCount);
-    if (m_filmMem.contains(requestedKey))
-      return m_filmMem.value(requestedKey);
-  }
-
-  for (int tileCount = 24; tileCount > 0; --tileCount) {
-    const QString key = filmKey(path, sourceIn, duration, tileCount);
-    if (m_filmMem.contains(key))
-      return m_filmMem.value(key);
-  }
-  return {};
+  return m_filmMem.value(filmKey(path, sourceIn, duration));
 }
 
 QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
@@ -430,14 +461,6 @@ void TimelineMediaCache::invalidatePath(const QString &path) {
     m_failedFilmAtMs.remove(key);
     m_pendingFilms.remove(key);
   }
-
-  QStringList baseKeys;
-  for (auto it = m_lastFilmTileCount.constBegin(); it != m_lastFilmTileCount.constEnd(); ++it) {
-    if (it.key().startsWith(pathPrefix))
-      baseKeys.append(it.key());
-  }
-  for (const QString &key : baseKeys)
-    m_lastFilmTileCount.remove(key);
 
   m_waveMem.remove(waveKey);
   m_waveInsertionOrder.removeAll(waveKey);
@@ -466,15 +489,11 @@ void TimelineMediaCache::invalidateFilmstrip(const QString &path, double sourceI
                                              double duration) {
   if (path.isEmpty())
     return;
-  const QString baseKey = filmBaseKey(path, sourceIn, duration);
-  for (int tileCount = 1; tileCount <= 24; ++tileCount) {
-    const QString key = filmKey(path, sourceIn, duration, tileCount);
-    m_filmMem.remove(key);
-    m_failedFilms.remove(key);
-    m_failedFilmAtMs.remove(key);
-    m_pendingFilms.remove(key);
-  }
-  m_lastFilmTileCount.remove(baseKey);
+  const QString key = filmKey(path, sourceIn, duration);
+  m_filmMem.remove(key);
+  m_failedFilms.remove(key);
+  m_failedFilmAtMs.remove(key);
+  m_pendingFilms.remove(key);
 }
 
 QString TimelineMediaCache::ffmpegBin() {
@@ -505,14 +524,8 @@ QString TimelineMediaCache::pathKey(const QString &path) {
   return key;
 }
 
-QString TimelineMediaCache::filmBaseKey(const QString &path, double sourceIn, double duration) {
-  return QStringLiteral("%1|%2|%3")
-      .arg(path, numberKey(normalizeTime(sourceIn)), numberKey(normalizeTime(duration)));
-}
-
-QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double duration,
-                                    int tileCount) {
-  return QStringLiteral("%1|%2").arg(filmBaseKey(path, sourceIn, duration)).arg(tileCount);
+QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double duration) {
+  return vs::timeline::filmBaseKey(path, sourceIn, duration);
 }
 
 void TimelineMediaCache::insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps) {
@@ -558,89 +571,22 @@ qint64 TimelineMediaCache::probeDurationMs(const QString &path) {
   return qBound<qint64>(15000LL, static_cast<qint64>(durationSec * 500.0), 120000LL);
 }
 
-bool TimelineMediaCache::tryLoadFilmstripFromDisk(const QString &path, double sourceIn,
-                                                  double duration, int tileCount) {
-  if (path.isEmpty() || tileCount <= 0)
-    return false;
-  const QString key = filmKey(path, sourceIn, duration, tileCount);
-  if (m_filmMem.contains(key))
-    return true;
-  const QString sprite =
-      filmstripSpritePath(cacheRoot(), pathKey(path), sourceIn, duration, tileCount);
-  const QVector<QImage> tiles = sliceFilmstripSprite(sprite, tileCount);
-  if (tiles.isEmpty())
-    return false;
-  QVector<QPixmap> pixmaps;
-  pixmaps.reserve(tiles.size());
-  for (const QImage &tile : tiles)
-    pixmaps.push_back(QPixmap::fromImage(tile));
-  insertFilmstripCache(key, std::move(pixmaps));
-  return m_filmMem.contains(key);
-}
-
-bool TimelineMediaCache::tryLoadWaveformFromDisk(const QString &path) {
-  if (path.isEmpty())
-    return false;
-  const QString key = pathKey(path);
-  if (m_waveMem.contains(key))
-    return true;
-  const QString fp = QDir(cacheRoot()).filePath(QStringLiteral("waveforms/%1.peaks").arg(key));
-  QVector<qint8> peaks = loadPeaks(fp);
-  if (peaks.isEmpty())
-    return false;
-  insertWaveformCache(key, std::move(peaks));
-  return true;
-}
-
 void TimelineMediaCache::pump() {
   if (m_busy)
     return;
-  if (!m_films.isEmpty()) {
-    m_busy = true;
-    const FilmJob job = m_films.dequeue();
-    const std::shared_ptr<TimelineProcessControl> control = m_processControl;
-    const QPointer<TimelineMediaCache> self(this);
-    QMetaObject::invokeMethod(
-        m_worker,
-        [self, job, control] {
-          const QString key = filmKey(job.path, job.sourceIn, job.duration, job.tileCount);
-          const QString program = ffmpegBin();
-          const QString root = cacheRoot();
-          const QString pathHash = pathKey(job.path);
-          QVector<QImage> images =
-              generateFilmstrip(job.path, job.sourceIn, job.duration, job.tileCount, program, root,
-                                pathHash, control);
-          if (!self)
-            return;
-          QMetaObject::invokeMethod(
-              self,
-              [self, key, images = std::move(images)]() mutable {
-                if (!self)
-                  return;
-                QVector<QPixmap> pixmaps;
-                pixmaps.reserve(images.size());
-                for (const QImage &image : images)
-                  pixmaps.push_back(QPixmap::fromImage(image));
-                if (!pixmaps.isEmpty()) {
-                  self->insertFilmstripCache(key, std::move(pixmaps));
-                } else {
-                  self->m_failedFilms.insert(key);
-                  self->m_failedFilmAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
-                }
-                self->m_pendingFilms.remove(key);
-                self->m_busy = false;
-                if (!self->m_failedFilms.contains(key))
-                  emit self->mediaReady();
-                self->pump();
-              },
-              Qt::QueuedConnection);
-        },
-        Qt::QueuedConnection);
-  } else if (!m_waves.isEmpty()) {
-    m_busy = true;
+  const bool haveFilm = !m_films.isEmpty();
+  const bool haveWave = !m_waves.isEmpty();
+  if (!haveFilm && !haveWave)
+    return;
+
+  const bool takeWave = haveWave && (!haveFilm || m_lastPumpedFilm);
+  m_busy = true;
+  m_lastPumpedFilm = !takeWave;
+  const std::shared_ptr<TimelineProcessControl> control = m_processControl;
+  const QPointer<TimelineMediaCache> self(this);
+
+  if (takeWave) {
     const WaveJob job = m_waves.dequeue();
-    const std::shared_ptr<TimelineProcessControl> control = m_processControl;
-    const QPointer<TimelineMediaCache> self(this);
     QMetaObject::invokeMethod(
         m_worker,
         [self, job, control] {
@@ -650,7 +596,6 @@ void TimelineMediaCache::pump() {
           QVector<qint8> peaks;
           if (QDir().mkpath(directory)) {
             const QString outputPath = QDir(directory).filePath(key + QStringLiteral(".peaks"));
-            // Prefer disk cache; otherwise probe duration on this worker thread.
             if (QFile::exists(outputPath)) {
               peaks = loadPeaks(outputPath);
               if (peaks.isEmpty())
@@ -685,5 +630,43 @@ void TimelineMediaCache::pump() {
               Qt::QueuedConnection);
         },
         Qt::QueuedConnection);
+    return;
   }
+
+  const FilmJob job = m_films.dequeue();
+  QMetaObject::invokeMethod(
+      m_worker,
+      [self, job, control] {
+        const QString key = filmKey(job.path, job.sourceIn, job.duration);
+        const QString program = ffmpegBin();
+        const QString root = cacheRoot();
+        const QString pathHash = pathKey(job.path);
+        QVector<QImage> images = generateFilmstrip(job.path, job.sourceIn, job.duration, program,
+                                                   root, pathHash, control);
+        if (!self)
+          return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, key, images = std::move(images)]() mutable {
+              if (!self)
+                return;
+              QVector<QPixmap> pixmaps;
+              pixmaps.reserve(images.size());
+              for (const QImage &image : images)
+                pixmaps.push_back(QPixmap::fromImage(image));
+              if (!pixmaps.isEmpty()) {
+                self->insertFilmstripCache(key, std::move(pixmaps));
+              } else {
+                self->m_failedFilms.insert(key);
+                self->m_failedFilmAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+              }
+              self->m_pendingFilms.remove(key);
+              self->m_busy = false;
+              if (!self->m_failedFilms.contains(key))
+                emit self->mediaReady();
+              self->pump();
+            },
+            Qt::QueuedConnection);
+      },
+      Qt::QueuedConnection);
 }

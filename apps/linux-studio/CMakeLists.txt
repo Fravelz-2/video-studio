@@ -327,3 +327,41 @@ target_include_directories(media_asset_list_test PRIVATE
 )
 target_link_libraries(media_asset_list_test PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
 add_test(NAME media_asset_list_test COMMAND media_asset_list_test)
+
+add_executable(timeline_paint_test
+  src/ui/TimelineWidget.cpp
+  src/ui/TimelineWidgetEdit.cpp
+  src/ui/TimelinePaint.cpp
+  src/ui/TimelineMediaCache.cpp
+  src/ui/IconHelper.cpp
+  src/ui/TimelineWidget.h
+  tests/engine_bridge_stub.cpp
+  tests/timeline_paint_test.cpp
+)
+target_include_directories(timeline_paint_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_paint_test PRIVATE Qt6::Widgets Qt6::Svg Qt6::Test)
+add_test(NAME timeline_paint_test COMMAND timeline_paint_test)
+
+add_executable(timeline_media_cache_test
+  src/ui/TimelineMediaCache.cpp
+  src/ui/TimelineMediaCache.h
+  tests/timeline_media_cache_test.cpp
+)
+target_include_directories(timeline_media_cache_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_media_cache_test PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME timeline_media_cache_test COMMAND timeline_media_cache_test)
+
+add_executable(inspector_panel_test
+  src/ui/InspectorPanel.cpp
+  src/ui/PanelHeader.cpp
+  tests/inspector_panel_test.cpp
+)
+target_include_directories(inspector_panel_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(inspector_panel_test PRIVATE Qt6::Widgets Qt6::Test)
+add_test(NAME inspector_panel_test COMMAND inspector_panel_test)

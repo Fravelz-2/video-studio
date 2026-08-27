@@ -343,6 +343,32 @@ pub extern "C" fn studio_engine_delete_asset(asset_id: *const c_char) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_delete_asset_local(
+    asset_id: *const c_char,
+    source_hint: *const c_char,
+) -> i32 {
+    let id = unsafe {
+        if asset_id.is_null() {
+            return 1;
+        }
+        CStr::from_ptr(asset_id).to_str().unwrap_or("")
+    };
+    let hint = unsafe {
+        if source_hint.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(source_hint).to_str().unwrap_or(""))
+        }
+    };
+    with_engine(|eng| {
+        eng.delete_asset_local_hint(id, hint.filter(|s| !s.is_empty()))?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_proxy_pending_count() -> i32 {
     ffi_catch_i32(proxy_pending_count)
 }

@@ -756,11 +756,16 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
   if (const vs::engine::Asset *a = vs::engine::findByPath(assets, mediaPath)) {
     const QString id = a->id;
     const QString master = a->masterPath;
+    const QString proxy = a->proxyPath;
+    auto stamp = [this](const QString &path, const QPixmap &px) {
+      if (!path.isEmpty())
+        m_timeline->setClipThumb(path, px);
+    };
     if (!a->thumbPath.isEmpty() && QFileInfo::exists(a->thumbPath)) {
       const QPixmap px(a->thumbPath);
-      m_timeline->setClipThumb(mediaPath, px);
-      if (!master.isEmpty() && master != mediaPath)
-        m_timeline->setClipThumb(master, px);
+      stamp(mediaPath, px);
+      stamp(master, px);
+      stamp(proxy, px);
       return;
     }
     if (m_pendingThumbIds.contains(id))
@@ -769,11 +774,12 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
     QPointer<MainWindow> self(this);
     const QString pathCopy = mediaPath;
     const QString masterCopy = master;
-    runIo([self, id, pathCopy, masterCopy] {
+    const QString proxyCopy = proxy;
+    runIo([self, id, pathCopy, masterCopy, proxyCopy] {
       const QString generatedThumb = EngineBridge::generateAssetThumb(id);
       QMetaObject::invokeMethod(
           qApp,
-          [self, id, pathCopy, masterCopy, generatedThumb] {
+          [self, id, pathCopy, masterCopy, proxyCopy, generatedThumb] {
             if (!self)
               return;
             self->m_pendingThumbIds.remove(id);
@@ -783,6 +789,8 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
             self->m_timeline->setClipThumb(pathCopy, px);
             if (!masterCopy.isEmpty() && masterCopy != pathCopy)
               self->m_timeline->setClipThumb(masterCopy, px);
+            if (!proxyCopy.isEmpty() && proxyCopy != pathCopy && proxyCopy != masterCopy)
+              self->m_timeline->setClipThumb(proxyCopy, px);
           },
           Qt::QueuedConnection);
     });

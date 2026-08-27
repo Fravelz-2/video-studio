@@ -184,6 +184,8 @@ void MainWindow::buildMenus() {
   auto *actRipple = edit->addAction(QStringLiteral("Borrar clip (ripple)"));
   actRipple->setShortcut(Qt::Key_Delete);
   connect(actRipple, &QAction::triggered, this, [this] {
+    if (m_mediaLibrary && m_mediaLibrary->assetsHaveFocus())
+      return;
     if (!m_timeline)
       return;
     m_timeline->rippleDeleteSelected();

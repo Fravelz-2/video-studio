@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+- Timeline: el cabezal se pinta siempre, también en secuencia vacía (reloj de 10 s)
+- Inspector: pestañas con scroll vertical; el contenido Clip no se comprime y deja aire entre controles
+- Timeline: filmstrip y waveform usan el proxy (no el master `.ts`/GB), claves en ms y cola justa; el poster del catálogo cubre el hueco
+
 ### Added
+- Medios: Supr elimina el medio del proyecto **y** el archivo original en disco; «Borrar medio» del menú solo lo quita del proyecto
 - Timeline lift: quitar clip dejando hueco (Mayús+Supr + menú)
 - Preview: envelope de fade in/out por clip; mezcla del primer extra +A que solapa
 - Canvas: rehacer (Ctrl+Y / Ctrl+Mayús+Z) alineado con la línea de tiempo

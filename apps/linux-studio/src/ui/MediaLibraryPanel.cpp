@@ -12,8 +12,11 @@
 
 #include <QAbstractItemView>
 #include <QAction>
+#include <QApplication>
+#include <QDirIterator>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QFile>
 #include <QFileInfo>
 #include <QItemSelectionModel>
 #include <QKeySequence>
@@ -29,6 +32,24 @@
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
+
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
+
+namespace {
+#ifdef Q_OS_UNIX
+bool sameInode(const QString &a, const QString &b) {
+  struct stat sa{};
+  struct stat sb{};
+  if (::stat(QFile::encodeName(a).constData(), &sa) != 0)
+    return false;
+  if (::stat(QFile::encodeName(b).constData(), &sb) != 0)
+    return false;
+  return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+#endif
+} // namespace
 
 MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   setAcceptDrops(true);
@@ -101,11 +122,16 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   connect(m_assets, &QWidget::customContextMenuRequested, this,
           &MediaLibraryPanel::onAssetContextMenuRequested);
   auto *deleteAction = new QAction(QStringLiteral("Borrar medio"), this);
-  deleteAction->setShortcut(QKeySequence::Delete);
   deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
   connect(deleteAction, &QAction::triggered, this,
           &MediaLibraryPanel::onDeleteCurrentAssetRequested);
   m_assets->addAction(deleteAction);
+  auto *deleteLocalAction = new QAction(QStringLiteral("Eliminar de disco"), this);
+  deleteLocalAction->setShortcut(QKeySequence::Delete);
+  deleteLocalAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+  connect(deleteLocalAction, &QAction::triggered, this,
+          &MediaLibraryPanel::onDeleteLocalAssetRequested);
+  m_assets->addAction(deleteLocalAction);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
     switchToProjectTab();
@@ -189,9 +215,11 @@ void MediaLibraryPanel::refreshAssets() {
 
   m_assetNames.clear();
   m_assetMasters.clear();
+  m_assetSources.clear();
   for (const vs::engine::Asset &a : assets) {
     m_assetNames.insert(a.id, a.originalName);
     m_assetMasters.insert(a.id, a.masterPath);
+    m_assetSources.insert(a.id, a.sourcePath);
   }
 
   QSignalBlocker blocker(m_assets);
@@ -325,28 +353,107 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
   QMenu menu(this);
   QAction *del = menu.addAction(n > 1 ? QStringLiteral("Borrar %1 medios").arg(n)
                                       : QStringLiteral("Borrar medio"));
-  del->setShortcut(QKeySequence::Delete);
   del->setToolTip(QStringLiteral("Eliminar del proyecto"));
+  QAction *purge = menu.addAction(n > 1 ? QStringLiteral("Eliminar %1 de disco").arg(n)
+                                        : QStringLiteral("Eliminar de disco"));
+  purge->setShortcut(QKeySequence::Delete);
+  purge->setToolTip(QStringLiteral("Eliminar del proyecto y del archivo en disco"));
   const QAction *picked = menu.exec(m_assets->viewport()->mapToGlobal(pos));
   if (picked == del)
     onDeleteCurrentAssetRequested();
+  else if (picked == purge)
+    onDeleteLocalAssetRequested();
 }
 
-void MediaLibraryPanel::onDeleteCurrentAssetRequested() {
+void MediaLibraryPanel::onDeleteCurrentAssetRequested() { deleteSelected(false); }
+
+void MediaLibraryPanel::onDeleteLocalAssetRequested() { deleteSelected(true); }
+
+bool MediaLibraryPanel::assetsHaveFocus() const {
+  QWidget *w = QApplication::focusWidget();
+  if (!w || !m_assets)
+    return false;
+  return w == m_assets || w == m_assets->viewport() || m_assets->isAncestorOf(w);
+}
+
+bool MediaLibraryPanel::sourceIsAppResource(const QString &path) {
+  if (path.isEmpty())
+    return false;
+  const QString root = QFileInfo(LibraryScanner::resourcesRoot()).canonicalFilePath();
+  if (root.isEmpty())
+    return false;
+  const QString canon = QFileInfo(path).canonicalFilePath();
+  return !canon.isEmpty() && (canon == root || canon.startsWith(root + QLatin1Char('/')));
+}
+
+QString MediaLibraryPanel::guessLocalSource(const QString &id) const {
+  const QString stored = m_assetSources.value(id);
+  if (!stored.isEmpty())
+    return stored;
+#ifdef Q_OS_UNIX
+  const QString master = m_assetMasters.value(id);
+  const QString name = assetName(id);
+  if (master.isEmpty() || name.isEmpty())
+    return {};
+  const QString root = LibraryScanner::userMediaRoot();
+  if (root.isEmpty() || !QFileInfo::exists(root))
+    return {};
+  QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories);
+  int n = 0;
+  while (it.hasNext() && n < 200) {
+    const QString p = it.next();
+    ++n;
+    if (QFileInfo(p).fileName() != name)
+      continue;
+    if (p == master)
+      continue;
+    if (sameInode(p, master))
+      return p;
+  }
+#endif
+  return {};
+}
+
+void MediaLibraryPanel::deleteSelected(bool purgeLocal) {
   const QStringList ids = selectedAssetIds();
   if (ids.isEmpty())
     return;
-  const QString title =
-      ids.size() == 1 ? QStringLiteral("Borrar medio") : QStringLiteral("Borrar medios");
-  const QString body =
-      ids.size() == 1 ? QStringLiteral("¿Eliminar \"%1\" del proyecto?").arg(assetName(ids.first()))
-                      : QStringLiteral("¿Eliminar %1 medios del proyecto?").arg(ids.size());
+  const QString title = purgeLocal ? QStringLiteral("Eliminar de disco")
+                                   : (ids.size() == 1 ? QStringLiteral("Borrar medio")
+                                                      : QStringLiteral("Borrar medios"));
+  QString body;
+  if (purgeLocal) {
+    if (ids.size() == 1) {
+      body = QStringLiteral("¿Eliminar \"%1\" del proyecto y borrar el archivo en disco?\n"
+                            "Esta acción no se puede deshacer.")
+                 .arg(assetName(ids.first()));
+      const QString src = guessLocalSource(ids.first());
+      if (!src.isEmpty() && !sourceIsAppResource(src))
+        body += QStringLiteral("\n\nSe borrará:\n%1").arg(src);
+    } else {
+      body = QStringLiteral("¿Eliminar %1 medios del proyecto y borrar sus archivos en disco?\n"
+                            "Esta acción no se puede deshacer.")
+                 .arg(ids.size());
+    }
+  } else {
+    body =
+        ids.size() == 1
+            ? QStringLiteral(
+                  "¿Eliminar \"%1\" del proyecto?\nEl archivo original se queda en disco.")
+                  .arg(assetName(ids.first()))
+            : QStringLiteral(
+                  "¿Eliminar %1 medios del proyecto?\nLos archivos originales se quedan en disco.")
+                  .arg(ids.size());
+  }
   const int answer =
       QMessageBox::question(this, title, body, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
   if (answer != QMessageBox::Yes)
     return;
   for (const QString &id : ids) {
-    if (!EngineBridge::deleteAsset(id)) {
+    const QString src = guessLocalSource(id);
+    const bool local = purgeLocal && !sourceIsAppResource(src);
+    const bool ok = local ? EngineBridge::deleteAssetLocal(id, src) : EngineBridge::deleteAsset(id);
+    if (!ok) {
       QMessageBox::warning(this, title,
                            QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
       refreshAssets();
@@ -354,6 +461,8 @@ void MediaLibraryPanel::onDeleteCurrentAssetRequested() {
     }
   }
   refreshAssets();
+  if (purgeLocal && m_userMedia)
+    m_userMedia->reload();
   const QString next = currentAssetId();
   if (!next.isEmpty())
     emit assetSelected(next);

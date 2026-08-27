@@ -842,8 +842,11 @@ void MainWindow::restoreTimeline(const QString &json) {
     applyPreviewVolume();
   }
   if (m_timeline) {
-    for (const TimelineClip &c : m_timeline->clips())
+    for (const TimelineClip &c : m_timeline->clips()) {
       applyClipThumb(c.path);
+      if (!c.masterPath.isEmpty() && c.masterPath != c.path)
+        applyClipThumb(c.masterPath);
+    }
   }
   followTimelinePreview();
   applyLookPreview();

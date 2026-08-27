@@ -379,6 +379,10 @@ impl Engine {
         let dest_dir = self.data_root.join("uploads").join(project_id);
         std::fs::create_dir_all(&dest_dir)?;
         let dest = dest_dir.join(format!("{id}_{original_name}"));
+        let source_path = source
+            .canonicalize()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned());
 
         let mode = if prefer_copy {
             std::fs::copy(source, &dest)?;
@@ -421,6 +425,9 @@ impl Engine {
                 None,
                 asset.bytes,
             )?;
+            if let Some(src) = source_path.as_deref() {
+                db.set_asset_source_path(&asset.id, src)?;
+            }
             Ok(())
         })?;
         Ok((asset, mode))
@@ -429,7 +436,7 @@ impl Engine {
     /// Generate ~540p CFR H.264 proxy with ffmpeg (DB lock only for metadata).
     pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
         let master = self.with_db(|db| {
-            let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
+            let Some((_, _, master, _, _, _)) = db.get_asset(asset_id)? else {
                 return Err(EngineError::Msg("asset not found".into()));
             };
             Ok(master)
@@ -550,7 +557,7 @@ impl Engine {
         asset_id: &str,
     ) -> Result<Option<PathBuf>, EngineError> {
         let master = self.with_db(|db| {
-            let Some((_, _, master, _, _)) = db.get_asset(asset_id)? else {
+            let Some((_, _, master, _, _, _)) = db.get_asset(asset_id)? else {
                 return Err(EngineError::Msg("asset not found".into()));
             };
             Ok(master)
@@ -610,7 +617,7 @@ impl Engine {
 
     pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
         self.with_db(|db| {
-            let Some((_, _, master, proxy, _)) = db.get_asset(asset_id)? else {
+            let Some((_, _, master, proxy, _, _)) = db.get_asset(asset_id)? else {
                 return Err(EngineError::Msg("asset not found".into()));
             };
             if let Some(p) = proxy {
@@ -626,7 +633,7 @@ impl Engine {
             let rows = db.list_assets(project_id)?;
             let items: Vec<_> = rows
                 .into_iter()
-                .map(|(id, name, master, proxy, bytes)| {
+                .map(|(id, name, master, proxy, bytes, source)| {
                     let thumb = data_root.join("thumbs").join(format!("{id}.jpg"));
                     let thumb_path = thumb
                         .is_file()
@@ -637,6 +644,7 @@ impl Engine {
                         "master_path": master,
                         "proxy_path": proxy,
                         "thumb_path": thumb_path,
+                        "source_path": source,
                         "bytes": bytes,
                     })
                 })
@@ -646,7 +654,29 @@ impl Engine {
     }
 
     pub fn delete_asset(&self, asset_id: &str) -> Result<(), EngineError> {
-        let (id, _, master, proxy, _) = self.with_db(|db| {
+        self.delete_asset_ex(asset_id, false, None)
+    }
+
+    /// Remove from the project and unlink the original imported file.
+    pub fn delete_asset_local(&self, asset_id: &str) -> Result<(), EngineError> {
+        self.delete_asset_local_hint(asset_id, None)
+    }
+
+    pub fn delete_asset_local_hint(
+        &self,
+        asset_id: &str,
+        source_hint: Option<&str>,
+    ) -> Result<(), EngineError> {
+        self.delete_asset_ex(asset_id, true, source_hint)
+    }
+
+    fn delete_asset_ex(
+        &self,
+        asset_id: &str,
+        purge_source: bool,
+        source_hint: Option<&str>,
+    ) -> Result<(), EngineError> {
+        let (id, _, master, proxy, _, source) = self.with_db(|db| {
             let Some(asset) = db.get_asset(asset_id)? else {
                 return Err(EngineError::Msg("asset not found".into()));
             };
@@ -660,20 +690,22 @@ impl Engine {
             Ok(())
         })?;
 
-        if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&master)) {
-            let _ = std::fs::remove_file(p);
-        }
-        if let Some(proxy_path) = proxy {
-            if let Ok(p) =
-                crate::fs_guard::ensure_under_root(&self.data_root, Path::new(&proxy_path))
+        if purge_source {
+            let stored = source.as_deref().filter(|s| !s.is_empty());
+            let hint = source_hint.filter(|s| !s.is_empty());
+            if let Some(path) =
+                crate::fs_guard::local_source_to_remove(stored.or(hint), Path::new(&master))
             {
-                let _ = std::fs::remove_file(p);
+                let _ = std::fs::remove_file(path);
             }
         }
-        let thumb = self.data_root.join("thumbs").join(format!("{id}.jpg"));
-        if let Ok(p) = crate::fs_guard::ensure_under_root(&self.data_root, &thumb) {
-            let _ = std::fs::remove_file(p);
+        let _ = crate::fs_guard::remove_file_under_root(&self.data_root, Path::new(&master));
+        if let Some(proxy_path) = proxy {
+            let _ =
+                crate::fs_guard::remove_file_under_root(&self.data_root, Path::new(&proxy_path));
         }
+        let thumb = self.data_root.join("thumbs").join(format!("{id}.jpg"));
+        let _ = crate::fs_guard::remove_file_under_root(&self.data_root, &thumb);
         Ok(())
     }
 

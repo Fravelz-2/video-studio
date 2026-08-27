@@ -25,6 +25,7 @@ struct Asset {
   QString masterPath;
   QString proxyPath;
   QString thumbPath;
+  QString sourcePath;
   qint64 bytes = 0;
 
   bool hasProxy() const { return !proxyPath.isEmpty(); }
@@ -52,6 +53,7 @@ inline Asset assetFromObject(const QJsonObject &o) {
   a.masterPath = o.value(QStringLiteral("master_path")).toString();
   a.proxyPath = o.value(QStringLiteral("proxy_path")).toString();
   a.thumbPath = o.value(QStringLiteral("thumb_path")).toString();
+  a.sourcePath = o.value(QStringLiteral("source_path")).toString();
   // El engine serializa el tamaño como número JSON, que puede no caber en int.
   a.bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
   return a;

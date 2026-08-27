@@ -30,6 +30,73 @@ pub fn validate_media_path(root: &Path, path: &Path) -> Result<PathBuf, EngineEr
     Ok(p)
 }
 
+/// Unlink `candidate` if its parent directory resolves under `root`.
+///
+/// Unlike [`ensure_under_root`], this does not follow a final symlink: a
+/// hardlink/symlink in `uploads/` can point outside `data_root`, and we still
+/// want to remove that directory entry without touching the original file.
+pub fn remove_file_under_root(root: &Path, candidate: &Path) -> Result<(), EngineError> {
+    let root_c = root
+        .canonicalize()
+        .map_err(|e| EngineError::Msg(format!("data_root inválido {}: {e}", root.display())))?;
+    let name = candidate
+        .file_name()
+        .ok_or_else(|| EngineError::Msg(format!("path sin nombre: {}", candidate.display())))?;
+    let parent = candidate.parent().filter(|p| !p.as_os_str().is_empty());
+    let parent = parent.unwrap_or_else(|| Path::new("."));
+    let parent_c = parent
+        .canonicalize()
+        .map_err(|e| EngineError::Msg(format!("canonicalize parent {}: {e}", parent.display())))?;
+    if !parent_c.starts_with(&root_c) {
+        return Err(EngineError::Msg(format!(
+            "path fuera de data_root: {}",
+            candidate.display()
+        )));
+    }
+    std::fs::remove_file(parent_c.join(name))
+        .map_err(|e| EngineError::Msg(format!("remove {}: {e}", candidate.display())))?;
+    Ok(())
+}
+
+/// Original file to unlink on «Eliminar de disco», if it is a regular file
+/// distinct from the studio master path.
+pub fn local_source_to_remove(stored_source: Option<&str>, master: &Path) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(s) = stored_source.filter(|s| !s.is_empty()) {
+        candidates.push(PathBuf::from(s));
+    }
+    if let Ok(meta) = master.symlink_metadata() {
+        if meta.file_type().is_symlink() {
+            if let Ok(target) = std::fs::read_link(master) {
+                let abs = if target.is_absolute() {
+                    target
+                } else {
+                    master
+                        .parent()
+                        .unwrap_or_else(|| Path::new("."))
+                        .join(target)
+                };
+                candidates.push(abs);
+            }
+        }
+    }
+    for c in candidates {
+        // Same path string only: a hardlink twin must still be purged, and a
+        // symlink master must not hide the original via canonicalize().
+        if c == master {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&c) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        return Some(c);
+    }
+    None
+}
+
 /// Project ids must be UUID (hyphenated or simple).
 pub fn sanitize_project_id(id: &str) -> Result<&str, EngineError> {
     let t = id.trim();
@@ -139,5 +206,64 @@ mod tests {
         assert!(sanitize_project_id("../etc").is_err());
         assert!(sanitize_project_id("not-a-uuid").is_err());
         assert!(sanitize_project_id("a/b").is_err());
+    }
+
+    #[test]
+    fn local_source_prefers_stored_path() {
+        let root = tmp_root("src");
+        let orig = root
+            .parent()
+            .unwrap()
+            .join(format!("studio-fsguard-orig-{}", std::process::id()));
+        fs::write(&orig, b"media").unwrap();
+        let master = root.join("uploads").join("copy.bin");
+        fs::create_dir_all(master.parent().unwrap()).unwrap();
+        fs::copy(&orig, &master).unwrap();
+        let got = local_source_to_remove(Some(orig.to_str().unwrap()), &master).unwrap();
+        assert_eq!(got, orig);
+        assert!(local_source_to_remove(Some(master.to_str().unwrap()), &master).is_none());
+        let _ = fs::remove_file(&orig);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn local_source_follows_symlink_master() {
+        let root = tmp_root("symsrc");
+        let orig = root
+            .parent()
+            .unwrap()
+            .join(format!("studio-fsguard-symorig-{}", std::process::id()));
+        fs::write(&orig, b"media").unwrap();
+        let master = root.join("uploads").join("link.bin");
+        fs::create_dir_all(master.parent().unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&orig, &master).unwrap();
+            let got = local_source_to_remove(None, &master).unwrap();
+            assert_eq!(got, orig);
+        }
+        let _ = fs::remove_file(&orig);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unlink_symlink_keeps_target() {
+        let root = tmp_root("unlink");
+        let orig = root
+            .parent()
+            .unwrap()
+            .join(format!("studio-fsguard-keep-{}", std::process::id()));
+        fs::write(&orig, b"keep").unwrap();
+        let link = root.join("uploads").join("link.bin");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&orig, &link).unwrap();
+            remove_file_under_root(&root, &link).unwrap();
+            assert!(!link.exists());
+            assert!(orig.is_file());
+        }
+        let _ = fs::remove_file(&orig);
+        let _ = fs::remove_dir_all(root);
     }
 }

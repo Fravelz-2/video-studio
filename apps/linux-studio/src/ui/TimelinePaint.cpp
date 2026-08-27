@@ -206,23 +206,29 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     if (ty == QLatin1String("video") && w > 24) {
       const QVector<QPixmap> tiles = m_media->filmstrip(decodePath, c.sourceIn, c.duration);
       if (!tiles.isEmpty()) {
-        const int tw = vs::theme::filmstripTileW;
-        for (int i = 0; i < tiles.size(); ++i) {
-          const int tx = clipLeft + 1 + i * tw;
+        const int n = tiles.size();
+        const int clipW = qMax(1, clipRight - clipLeft);
+        for (int i = 0; i < n; ++i) {
+          const int tx = clipLeft + (i * clipW) / n;
+          const int txNext = clipLeft + ((i + 1) * clipW) / n;
           const int drawLeft = qMax(tx, x + 1);
-          const int drawRight = qMin(tx + tw, x + w - 1);
+          const int drawRight = qMin(txNext, x + w - 1);
           if (drawLeft >= drawRight)
             continue;
-          if (tx >= x + w - 1)
-            break;
-          const int sourceLeft = qMax(0, drawLeft - tx);
+          const int tileW = qMax(1, txNext - tx);
+          const int srcW = qMax(1, tiles[i].width());
+          const int srcH = qMax(1, tiles[i].height());
+          const int srcLeft = (drawLeft - tx) * srcW / tileW;
+          const int srcVis = qMax(1, (drawRight - drawLeft) * srcW / tileW);
           p.drawPixmap(QRect(drawLeft, y + 1, drawRight - drawLeft, h - 2), tiles[i],
-                       QRect(sourceLeft, 0, drawRight - drawLeft, tiles[i].height()));
+                       QRect(srcLeft, 0, qMin(srcVis, srcW - srcLeft), srcH));
         }
       } else {
         QPixmap thumb = m_thumbs.value(decodePath);
         if (thumb.isNull())
           thumb = m_thumbs.value(c.path);
+        if (thumb.isNull() && !c.masterPath.isEmpty())
+          thumb = m_thumbs.value(c.masterPath);
         if (!thumb.isNull())
           p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
       }
@@ -335,17 +341,15 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.drawLine(gx, 0, gx, height());
   }
 
-  if (!m_clips.isEmpty()) {
-    const int px = timeToX(m_playhead);
-    p.setPen(QPen(vs::theme::accent(), 2));
-    p.drawLine(px, 0, px, height() - scrollH);
-    const int d = 6;
-    QPolygon diamond;
-    diamond << QPoint(px, header - d) << QPoint(px + d, header) << QPoint(px, header + d)
-            << QPoint(px - d, header);
-    p.setBrush(vs::theme::accent());
-    p.drawPolygon(diamond);
-  }
+  const int px = timeToX(m_playhead);
+  p.setPen(QPen(vs::theme::accent(), 2));
+  p.drawLine(px, 0, px, height() - scrollH);
+  const int d = 6;
+  QPolygon diamond;
+  diamond << QPoint(px, header - d) << QPoint(px + d, header) << QPoint(px, header + d)
+          << QPoint(px - d, header);
+  p.setBrush(vs::theme::accent());
+  p.drawPolygon(diamond);
 
   const qint64 paintMs = paintTimer.elapsed();
   if (paintMs > 16) {

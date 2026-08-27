@@ -20,7 +20,7 @@ public:
   explicit TimelineMediaCache(QObject *parent = nullptr);
   ~TimelineMediaCache() override;
 
-  void requestFilmstrip(const QString &path, double sourceIn, double duration, int tileCount);
+  void requestFilmstrip(const QString &path, double sourceIn, double duration);
   void requestWaveform(const QString &path);
   /// RAM-only; never does disk I/O (safe from paintEvent).
   QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;
@@ -37,7 +37,6 @@ private:
     QString path;
     double sourceIn = 0;
     double duration = 1;
-    int tileCount = 1;
   };
 
   struct WaveJob {
@@ -49,11 +48,7 @@ private:
   static QString ffmpegBin();
   static QString cacheRoot();
   static QString pathKey(const QString &path);
-  static QString filmBaseKey(const QString &path, double sourceIn, double duration);
-  static QString filmKey(const QString &path, double sourceIn, double duration, int tileCount);
-  bool tryLoadFilmstripFromDisk(const QString &path, double sourceIn, double duration,
-                                int tileCount);
-  bool tryLoadWaveformFromDisk(const QString &path);
+  static QString filmKey(const QString &path, double sourceIn, double duration);
   void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
   void insertWaveformCache(const QString &key, QVector<qint8> &&peaks);
   /// Blocking ffprobe — call only from the media worker thread.
@@ -73,8 +68,8 @@ private:
   QHash<QString, qint64> m_failedWaveAtMs;
   QHash<QString, QVector<QPixmap>> m_filmMem;
   QQueue<QString> m_filmInsertionOrder;
-  QHash<QString, int> m_lastFilmTileCount;
   QHash<QString, QVector<qint8>> m_waveMem;
   QQueue<QString> m_waveInsertionOrder;
   bool m_busy = false;
+  bool m_lastPumpedFilm = false;
 };

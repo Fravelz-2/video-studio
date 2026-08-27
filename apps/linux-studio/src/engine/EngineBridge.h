@@ -21,6 +21,7 @@ public:
   static QString extractFrame(const QString &assetId, double atSec, const QString &outPath = {});
   static double assetDuration(const QString &assetId);
   static bool deleteAsset(const QString &assetId);
+  static bool deleteAssetLocal(const QString &assetId, const QString &sourceHint = {});
   static int proxyPendingCount();
   static QString proxyPendingJson();
   static qint64 freeSpaceBytes();

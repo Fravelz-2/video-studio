@@ -94,7 +94,7 @@ impl Engine {
 
         let result = (|| -> Result<serde_json::Value, EngineError> {
             let master = self.with_db(|db| {
-                let Some((_, _, master, _, _)) = db.get_asset(&asset_id)? else {
+                let Some((_, _, master, _, _, _)) = db.get_asset(&asset_id)? else {
                     return Err(EngineError::Msg("asset missing".into()));
                 };
                 Ok(master)
