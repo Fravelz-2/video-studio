@@ -156,7 +156,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       {QStringLiteral(":/icons/monitor-play.svg"), QStringLiteral("Grabar"),
        QStringLiteral("Grabar pantalla")},
       {QStringLiteral(":/icons/bot.svg"), QStringLiteral("Auto"),
-       QStringLiteral("Automatizar (presets y cola)")},
+       QStringLiteral("Automatizar (preajustes y cola)")},
   };
   for (int i = 0; i < modules.size(); ++i) {
     auto *b = new RailButton(modules[i].icon, modules[i].label, modulesWrap);
@@ -213,7 +213,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_canvas = m_previewHost->overlay();
   m_previewHost->setEmptyText(
       QStringLiteral("Sin clip"),
-      QStringLiteral("Importa un vídeo, suéltalo aquí o abre un resultado de Auto (tecla 6)."));
+      QStringLiteral("Importa o graba un vídeo, suéltalo aquí o ábrelo desde Automatizar "
+                     "(tecla 6).\nRevisa en Secuencia y exporta (Ctrl+E)."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
     m_previewHost->setEmptyText(m_preview->error(), QStringLiteral("Comprueba DISPLAY o Wayland."));
@@ -369,8 +370,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(m_timeline->mediaCache(), &TimelineMediaCache::mediaReady, this,
             [this] { updateSequenceCompositor(); });
   }
-  m_timeline->setEmptyHint(QStringLiteral("Importa un vídeo en Medios o abre un resultado de "
-                                          "Auto.\nSuelta un recurso de la biblioteca."));
+  m_timeline->setEmptyHint(
+      QStringLiteral("Importa o graba, o abre un resultado de Automatizar (tecla 6).\n"
+                     "Revisa en Secuencia y exporta (Ctrl+E)."));
   m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
   rangeRow->addWidget(m_rangeStrip, 1);
   m_rangeBar = rangeBar;
@@ -424,6 +426,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_automate, &AutomatePanel::packReady, this, &MainWindow::onPackReady);
   connect(m_automate, &AutomatePanel::hydrateCaptions, this, &MainWindow::onHydrateCaptions);
   connect(m_automate, &AutomatePanel::openInEditor, this, &MainWindow::onOpenInEditor);
+  connect(m_automate, &AutomatePanel::exportTimelineRequested, this, &MainWindow::onExport);
   connect(m_automate, &AutomatePanel::ttfpsUpdated, this, &MainWindow::onTtfpsUpdated);
   connect(m_capture, &CapturePanel::recordingFinished, this, [this](const QString &path) {
     const QString json = EngineBridge::importFile(path, false);

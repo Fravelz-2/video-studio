@@ -1,4 +1,5 @@
 #include "ui/AutomatePanel.h"
+#include "ui/AutomateLabels.h"
 #include "engine/EngineBridge.h"
 #include "ui/DoctorCache.h"
 #include "ui/DropZoneWidget.h"
@@ -32,38 +33,6 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-namespace {
-QString stepLabelEs(const QString &step) {
-  if (step == QLatin1String("probe"))
-    return QStringLiteral("Analizar");
-  if (step == QLatin1String("silence-cut"))
-    return QStringLiteral("Cortar silencios");
-  if (step == QLatin1String("transcribe"))
-    return QStringLiteral("Transcribir");
-  if (step == QLatin1String("fit-vertical"))
-    return QStringLiteral("Ajustar vertical");
-  if (step == QLatin1String("burn-captions"))
-    return QStringLiteral("Quemar subtítulos");
-  if (step == QLatin1String("thumbnail"))
-    return QStringLiteral("Miniatura");
-  if (step == QLatin1String("export"))
-    return QStringLiteral("Exportar");
-  if (step == QLatin1String("noise-reduce"))
-    return QStringLiteral("Reducir ruido");
-  if (step == QLatin1String("auto-zoom"))
-    return QStringLiteral("Zoom fijo 1.06×");
-  if (step == QLatin1String("bed-music"))
-    return QStringLiteral("Cama de música");
-  if (step == QLatin1String("copywriting"))
-    return QStringLiteral("Copy heurístico");
-  if (step == QLatin1String("highlight-detect"))
-    return QStringLiteral("Tramos con voz");
-  if (step == QLatin1String("clip-batch"))
-    return QStringLiteral("Recortar clips");
-  return step;
-}
-} // namespace
-
 AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *scroll = new QScrollArea(this);
   scroll->setWidgetResizable(true);
@@ -75,14 +44,14 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
   lay->addWidget(new PanelHeader(
       QStringLiteral("Automatizar"),
-      QStringLiteral(
-          "Copy y highlights son heurísticos (no LLM). Las tareas corren en segundo plano.")));
+      QStringLiteral("El mismo proyecto: recorta silencios y subtítulos; el corte queda en la "
+                     "línea de tiempo. Copy y momentos destacados son heurísticos (no LLM).")));
 
   // Sección Asset
   auto *assetSec = new SectionFrame(QStringLiteral("Recurso"), content);
   auto *assetLay = new QVBoxLayout;
   m_dropZone = new DropZoneWidget;
-  m_dropZone->setHint(QStringLiteral("Suelta un vídeo aquí\nLuego elige preset y Procesar."));
+  m_dropZone->setHint(QStringLiteral("Suelta un vídeo aquí\nLuego elige un preajuste y Procesar."));
   m_asrBanner = new QLabel;
   m_asrBanner->setWordWrap(true);
   // Es un requisito que falta, no una nota al pie: debe verse.
@@ -101,15 +70,17 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *presetSec = new SectionFrame(QStringLiteral("Preajuste"), content);
   auto *presetLay = new QVBoxLayout;
   m_preset = new QComboBox;
-  m_preset->addItem(QStringLiteral("Vídeo hablado (heurística, sin LLM)"),
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("talking-head-short")),
                     QStringLiteral("talking-head-short"));
-  m_preset->addItem(QStringLiteral("Vídeo hablado (rápido, sin música)"),
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("talking-head-short-mvp")),
                     QStringLiteral("talking-head-short-mvp"));
-  m_preset->addItem(QStringLiteral("Solo silencio"), QStringLiteral("silence-only"));
-  m_preset->addItem(QStringLiteral("Solo subtítulos"), QStringLiteral("captions-only"));
-  m_preset->addItem(QStringLiteral("Clips de podcast (tramos con voz)"),
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("silence-only")),
+                    QStringLiteral("silence-only"));
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("captions-only")),
+                    QStringLiteral("captions-only"));
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("podcast-clips")),
                     QStringLiteral("podcast-clips"));
-  m_preset->addItem(QStringLiteral("Momentos destacados (tramos con voz)"),
+  m_preset->addItem(vs::presetLabelEs(QStringLiteral("long-highlights")),
                     QStringLiteral("long-highlights"));
   presetLay->addWidget(new QLabel(QStringLiteral("Preajuste")));
   presetLay->addWidget(m_preset);
@@ -119,7 +90,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_language->addItem(QStringLiteral("Inglés"), QStringLiteral("en"));
   presetLay->addWidget(new QLabel(QStringLiteral("Idioma")));
   presetLay->addWidget(m_language);
-  m_useBed = new QCheckBox(QStringLiteral("Usar cama de música (bed.mp3)"));
+  m_useBed = new QCheckBox(QStringLiteral("Usar cama de música"));
   m_useBed->setChecked(true);
   auto *bedRow = new QHBoxLayout;
   m_bedMusic = new QLineEdit;
@@ -151,10 +122,13 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   m_retryBtn->setEnabled(false);
   m_openEditorBtn = new QPushButton(QStringLiteral("Abrir en editor"));
   m_openEditorBtn->setEnabled(false);
+  m_exportCutBtn = new QPushButton(QStringLiteral("Exportar corte"));
+  m_exportCutBtn->setEnabled(false);
   auto *jobBtnRow = new QHBoxLayout;
   jobBtnRow->addWidget(cancelBtn);
   jobBtnRow->addWidget(m_retryBtn);
   jobBtnRow->addWidget(m_openEditorBtn);
+  jobBtnRow->addWidget(m_exportCutBtn);
   jobLay->addWidget(m_jobCard);
   jobLay->addLayout(jobBtnRow);
   jobSec->setContentLayout(jobLay);
@@ -164,7 +138,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   auto *queueSec = new SectionFrame(QStringLiteral("Historial"), content);
   auto *queueLay = new QVBoxLayout;
   m_jobsEmpty = new QLabel(
-      QStringLiteral("No hay tareas todavía.\nEl progreso de la tarea activa está arriba."));
+      QStringLiteral("No hay tareas todavía.\nImporta o graba, elige un preajuste y Procesar. "
+                     "Luego pule en Secuencia y exporta (Ctrl+E)."));
   m_jobsEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_jobsEmpty->setWordWrap(true);
   m_jobs = new QListWidget;
@@ -177,8 +152,8 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   // Revisión
   m_reviewSection = new SectionFrame(QStringLiteral("Revisión de clips"), content);
   auto *reviewLay = new QVBoxLayout;
-  m_reviewEmpty = new QLabel(QStringLiteral(
-      "Cuando un preset de clips (podcast / highlights) pida revisión, aparecen aquí."));
+  m_reviewEmpty = new QLabel(QStringLiteral("Cuando un preajuste de clips (podcast / momentos "
+                                            "destacados) pida revisión, aparecen aquí."));
   m_reviewEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_reviewEmpty->setWordWrap(true);
   m_reviewClips = new QListWidget;
@@ -229,6 +204,7 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
   connect(cancelBtn, &QPushButton::clicked, this, &AutomatePanel::onCancel);
   connect(m_retryBtn, &QPushButton::clicked, this, &AutomatePanel::onRetry);
   connect(m_openEditorBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenInEditor);
+  connect(m_exportCutBtn, &QPushButton::clicked, this, &AutomatePanel::exportTimelineRequested);
   connect(exportsBtn, &QPushButton::clicked, this, &AutomatePanel::onOpenExports);
   connect(bedBtn, &QPushButton::clicked, this, [this] {
     const QString f =
@@ -307,7 +283,7 @@ void AutomatePanel::updateEmptyState() {
       return;
     m_asrBanner->setVisible(!doc.value(QStringLiteral("whisper")).toBool());
     m_asrBanner->setText(
-        QStringLiteral("Falta Whisper. Instálalo con Ayuda → Doctor antes de presets con "
+        QStringLiteral("Falta Whisper. Instálalo con Ayuda → Doctor antes de preajustes con "
                        "transcripción."));
   });
 }
@@ -363,9 +339,10 @@ void AutomatePanel::onProcess() {
   vs::doctor::refresh(this, [this, preset](const QJsonObject &doc) {
     setProcessPending(false);
     if (!doc.value(QStringLiteral("whisper")).toBool()) {
-      QMessageBox::warning(this, QStringLiteral("Whisper no instalado"),
-                           QStringLiteral("Este preset requiere transcripción (faster-whisper).\n"
-                                          "Usa Ayuda → Doctor e Instalar sidecars."));
+      QMessageBox::warning(
+          this, QStringLiteral("Whisper no instalado"),
+          QStringLiteral("Este preajuste requiere transcripción (faster-whisper).\n"
+                         "Usa Ayuda → Doctor e Instalar sidecars."));
       return;
     }
     enqueueSelectedPreset(preset);
@@ -521,6 +498,8 @@ void AutomatePanel::onJobActivated() {
                             status == QLatin1String("queued"));
   m_openEditorBtn->setEnabled(status == QLatin1String("done") &&
                               !o.value(QStringLiteral("output")).toString().isEmpty());
+  if (m_exportCutBtn)
+    m_exportCutBtn->setEnabled(m_openEditorBtn->isEnabled());
   m_reviewClips->clear();
   QSignalBlocker blocker(m_reviewClips);
   const QJsonArray clips = o.value(QStringLiteral("clips")).toArray();
@@ -632,7 +611,6 @@ void AutomatePanel::refreshJobs() {
     cur = m_activeJobId;
   m_jobs->clear();
   int activePct = 0;
-  QString activeText = QStringLiteral("Sin tareas activas");
   QString stepText;
   QString activePreset;
   QString activeStatusEs;
@@ -661,8 +639,8 @@ void AutomatePanel::refreshJobs() {
     else if (status == QLatin1String("cancelled"))
       statusEs = QStringLiteral("cancelado");
 
-    const QString stepEs = stepLabelEs(step);
-    QString line = QStringLiteral("%1 · %2").arg(preset, statusEs);
+    const QString stepEs = vs::stepLabelEs(step);
+    QString line = QStringLiteral("%1 · %2").arg(vs::presetLabelEs(preset), statusEs);
     if (!stepEs.isEmpty() &&
         (status == QLatin1String("running") || status == QLatin1String("failed")))
       line += QStringLiteral(" · %1").arg(stepEs);
@@ -683,7 +661,6 @@ void AutomatePanel::refreshJobs() {
     const bool isPreferred = !cur.isEmpty() ? id == cur : id == m_activeJobId;
     if (cardWorthy && isPreferred) {
       activePct = pct;
-      activeText = line;
       activePreset = preset;
       activeStatusEs = statusEs;
       cardJobId = id;
@@ -729,9 +706,11 @@ void AutomatePanel::refreshJobs() {
   }
   if (m_jobCard) {
     if (activePreset.isEmpty())
-      m_jobCard->setJob({}, QStringLiteral("—"), activeText, activePct, stepText, activeError);
+      m_jobCard->setJob({}, QStringLiteral("Sin tarea activa"),
+                        QStringLiteral("Elige un preajuste y pulsa Procesar."), 0, {}, {});
     else
-      m_jobCard->setJob(cardJobId, activePreset, activeStatusEs, activePct, stepText, activeError);
+      m_jobCard->setJob(cardJobId, vs::presetLabelEs(activePreset), activeStatusEs, activePct,
+                        stepText, activeError);
   }
   const QString activeStatus =
       m_jobs->currentItem() ? m_jobs->currentItem()->data(Qt::UserRole + 2).toString() : QString();
@@ -742,6 +721,8 @@ void AutomatePanel::refreshJobs() {
     m_retryBtn->setEnabled(false);
   if (m_openEditorBtn && !m_jobs->currentItem())
     m_openEditorBtn->setEnabled(false);
+  if (m_exportCutBtn && !m_jobs->currentItem())
+    m_exportCutBtn->setEnabled(false);
   const QString fp = m_jobs->currentItem()
                          ? m_jobs->currentItem()->data(Qt::UserRole).toString() +
                                m_jobs->currentItem()->data(Qt::UserRole + 2).toString()

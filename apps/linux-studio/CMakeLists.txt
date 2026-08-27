@@ -266,6 +266,14 @@ target_include_directories(sequence_playback_test PRIVATE
 )
 target_link_libraries(sequence_playback_test PRIVATE Qt6::Core)
 add_test(NAME sequence_playback_test COMMAND sequence_playback_test)
+add_executable(automate_labels_test
+  tests/automate_labels_test.cpp
+)
+target_include_directories(automate_labels_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(automate_labels_test PRIVATE Qt6::Core)
+add_test(NAME automate_labels_test COMMAND automate_labels_test)
 
 add_executable(timeline_math_test
   tests/timeline_math_test.cpp

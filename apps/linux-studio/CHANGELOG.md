@@ -9,6 +9,9 @@
 - Timeline: el `drawRoundedRect` del clip ya no tapa filmstrip/onda (pincel de +V/+A); costuras entre teselas; «Sin audio» si no hay pista
 
 ### Added
+- Identidad nativa: loop grabar/importar → Automatizar → pulir en Secuencia → exportar (Acerca de, primeros pasos, empty states)
+- Automate: «Abrir en editor» deja el corte en modo Secuencia; botón Exportar corte; nombres de preajuste en español
+- Tests: `automate_labels_test` (etiquetas ES de preajuste y paso)
 - NLE CapCut-class: grafo `transition`/`filters`/`transform`/`keyframes`, pila de filtros, xfade con duración, compositor de secuencia, LUT/chromakey, pegatinas, PiP +V
 - Tests: `effect_catalog`, `keyframe_math`, `composition_resolve`, `transition_blend`
 - Medios: Supr quita el medio del proyecto; «Eliminar de disco» solo en el menú, sin atajo

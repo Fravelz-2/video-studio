@@ -1,7 +1,7 @@
 # Linux Studio — prácticas de código
 
 Contrato para agentes y humanos en `apps/linux-studio/`.
-Producto: [ux-honesty.md](ux-honesty.md). Build: [linux-native.md](linux-native.md).
+Producto: [product-identity.md](product-identity.md), [ux-honesty.md](ux-honesty.md). Build: [linux-native.md](linux-native.md).
 Diseño: `docs/superpowers/specs/2026-08-20-linux-studio-code-practices-design.md`.
 
 ## Capas
@@ -10,7 +10,7 @@ Diseño: `docs/superpowers/specs/2026-08-20-linux-studio-code-practices-design.m
 | --- | --- | --- |
 | UI widgets | `src/ui`, `src/preview` | signals/paint/input; no FFmpeg/SQLite directo; nada que bloquee el hilo de UI |
 | Controllers | `PreviewController`, `ProjectSession`, … | orquestan; no duplicar math de timeline |
-| Puro C++ | `SequencePlayback.h`, `TimelineLane.h`, `TimelineMath.h`, `TimelineSnap.h`, `TimelineCoordinate.h`, `TimelineRange.h`, `EngineJson.h` | testeable sin Qt widgets/mpv |
+| Puro C++ | `SequencePlayback.h`, `AutomateLabels.h`, `TimelineLane.h`, `TimelineMath.h`, `TimelineSnap.h`, `TimelineCoordinate.h`, `TimelineRange.h`, `EngineJson.h` | testeable sin Qt widgets/mpv |
 | Bridge | `EngineBridge` + `studio_engine.h` | único ABI desde UI |
 | Engine | `crates/studio-engine` | jobs/export/db; sin QWidget |
 | Daemon | `crates/studio-daemon` | HTTP local; sin lógica NLE UI |

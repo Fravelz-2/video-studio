@@ -28,6 +28,8 @@ JobCardWidget::JobCardWidget(QWidget *parent) : QFrame(parent) {
   lay->addWidget(m_step);
   lay->addWidget(m_error);
   lay->addWidget(m_progress);
+  setJob({}, QStringLiteral("Sin tarea activa"),
+         QStringLiteral("Elige un preajuste y pulsa Procesar."), 0, {}, {});
 }
 
 void JobCardWidget::setJob(const QString &jobId, const QString &preset, const QString &status,
@@ -36,7 +38,9 @@ void JobCardWidget::setJob(const QString &jobId, const QString &preset, const QS
   m_title->setText(preset);
   m_status->setText(status);
   m_step->setText(step);
+  m_step->setVisible(!step.isEmpty());
   m_progress->setValue(progress);
+  m_progress->setVisible(!jobId.isEmpty());
   if (status.contains(QStringLiteral("falló")) || status.contains(QStringLiteral("failed"))) {
     vs::theme::setTone(m_status, "danger");
   } else if (status.contains(QStringLiteral("listo")) || status.contains(QStringLiteral("done"))) {

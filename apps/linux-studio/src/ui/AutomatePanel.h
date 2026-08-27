@@ -40,6 +40,7 @@ signals:
   void hydrateCaptions();
   void openInEditor(const QString &path, const QString &srtPath, const QString &jobId,
                     const QString &preset);
+  void exportTimelineRequested();
   void ttfpsUpdated(double seconds);
 
 private slots:
@@ -89,6 +90,7 @@ private:
   QPushButton *m_cancelBtn = nullptr;
   QPushButton *m_retryBtn = nullptr;
   QPushButton *m_openEditorBtn = nullptr;
+  QPushButton *m_exportCutBtn = nullptr;
   QPushButton *m_exportSelectedBtn = nullptr;
   QPushButton *m_keepBtn = nullptr;
   QPushButton *m_discardBtn = nullptr;

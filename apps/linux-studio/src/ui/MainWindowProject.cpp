@@ -381,8 +381,8 @@ void MainWindow::onHydrateCaptions() {
   if (srt.trimmed().isEmpty()) {
     m_side->setCaptionsText(QString());
     m_side->setCaptionsError(m_captionsJobId.isEmpty()
-                                 ? QStringLiteral("No hay SRT. Ejecuta Automate con subtítulos.")
-                                 : QStringLiteral("Este job no tiene SRT."));
+                                 ? QStringLiteral("No hay SRT. Ejecuta Automatizar con subtítulos.")
+                                 : QStringLiteral("Esta tarea no tiene SRT."));
     if (m_preview)
       m_preview->setSubtitleFile(QString());
     return;
@@ -401,9 +401,11 @@ void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath, con
                                 const QString &preset) {
   if (path.isEmpty())
     return;
+  lockPreview(false);
+  m_previewSequenceMode = true;
+  if (m_transport)
+    m_transport->setPreviewModeSequence(true);
   addPathToTimeline(path, QFileInfo(path).fileName(), path);
-  loadPreview(path);
-  setPreviewEmptyVisible(false);
   QString srtBody;
   if (!srtPath.isEmpty() && QFileInfo::exists(srtPath)) {
     QFile f(srtPath);
@@ -417,12 +419,13 @@ void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath, con
   if (m_side && !srtBody.trimmed().isEmpty())
     m_side->setCaptionsText(srtBody);
   applyCaptionsPreview(srtBody);
-  lockPreview(true);
-  m_workPreviewPath = path;
-  showModule(mainwindow_detail::RailTextos);
-  if (m_side)
-    m_side->showCaptionsTab();
-  markDirty();
+  followTimelinePreview();
+  QString notice =
+      QStringLiteral("Resultado en la línea de tiempo. Revisa en Secuencia y exporta (Ctrl+E).");
+  if (!srtBody.trimmed().isEmpty())
+    notice += QStringLiteral(" Subtítulos en Textos (tecla 3).");
+  if (m_studioStatus)
+    m_studioStatus->setNotice(notice);
 }
 
 void MainWindow::onPackReady(const QString &path) {

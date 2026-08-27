@@ -494,24 +494,26 @@ void MainWindow::showFirstRunDialog(const QJsonObject &o) {
   const auto yn = [](bool v) { return v ? QStringLiteral("correcto") : QStringLiteral("falta"); };
   QMessageBox box(this);
   box.setWindowTitle(QStringLiteral("Primeros pasos"));
+  box.setText(QStringLiteral("De la grabación al corte publicable.\n\n"
+                             "1. Importa o graba.\n"
+                             "2. Automatiza silencios y subtítulos.\n"
+                             "3. Pule en la línea de tiempo (Secuencia).\n"
+                             "4. Exporta (Ctrl+E)."));
   if (!whisperReady) {
-    box.setText(QStringLiteral(
-        "Importa un vídeo para editar, o instala Whisper para Automatizar con subtítulos. "
-        "Cara y música son opcionales."));
-    box.setInformativeText(QStringLiteral("Whisper: %1\nOpenCV: %2\nMúsica: %3")
+    box.setInformativeText(QStringLiteral("Whisper: %1 — hace falta para subtítulos automáticos.\n"
+                                          "OpenCV: %2\nMúsica: %3")
                                .arg(yn(o.value(QStringLiteral("whisper")).toBool()),
                                     yn(o.value(QStringLiteral("face")).toBool()),
                                     yn(o.value(QStringLiteral("music")).toBool())));
   } else {
-    box.setText(QStringLiteral(
-        "Importa tu primer vídeo para empezar a editar en la línea de tiempo o Automatizar."));
-    box.setInformativeText(QStringLiteral("También puedes soltar un archivo en Medios o en Auto."));
+    box.setInformativeText(
+        QStringLiteral("Suelta un archivo en Medios o graba la pantalla (tecla 5)."));
   }
-  auto *importBtn = box.addButton(QStringLiteral("Importar vídeo"), QMessageBox::AcceptRole);
+  auto *importBtn = box.addButton(QStringLiteral("Importar"), QMessageBox::AcceptRole);
+  auto *grabBtn = box.addButton(QStringLiteral("Grabar"), QMessageBox::ActionRole);
   QAbstractButton *installBtn = nullptr;
   if (!whisperReady)
-    installBtn = box.addButton(QStringLiteral("Instalar sidecars"), QMessageBox::ActionRole);
-  box.addButton(QStringLiteral("Ver doctor"), QMessageBox::ActionRole);
+    installBtn = box.addButton(QStringLiteral("Instalar Whisper"), QMessageBox::ActionRole);
   auto *laterBtn = box.addButton(QStringLiteral("Más tarde"), QMessageBox::RejectRole);
   box.exec();
   if (box.clickedButton() == importBtn) {
@@ -519,16 +521,17 @@ void MainWindow::showFirstRunDialog(const QJsonObject &o) {
     onImport();
     return;
   }
+  if (box.clickedButton() == grabBtn) {
+    QSettings().setValue(QStringLiteral("onboarding/done"), true);
+    showModule(mainwindow_detail::RailGrabar);
+    return;
+  }
   if (installBtn && box.clickedButton() == installBtn) {
     loadSidecarsAsync();
     return;
   }
-  if (box.clickedButton() == laterBtn) {
+  if (box.clickedButton() == laterBtn)
     QSettings().setValue(QStringLiteral("onboarding/done"), true);
-    return;
-  }
-  if (box.buttonRole(box.clickedButton()) == QMessageBox::ActionRole)
-    onDoctor();
 }
 
 void MainWindow::applyDefaultLayout() {
@@ -633,13 +636,18 @@ void MainWindow::closeEvent(QCloseEvent *event) {
 void MainWindow::onAbout() {
   QMessageBox::about(
       this, QStringLiteral("Acerca de Video Studio"),
-      QStringLiteral("Video Studio %1\n\nEditor nativo Qt 6 + Rust.\n"
-                     "Vista previa: un archivo en libmpv (el clip bajo el cabezal).\n"
-                     "Exportación: concat de la pista de vídeo, look, títulos y SRT opcional.\n"
-                     "Los espacios vacíos del timeline se rellenan con el fondo de composición "
-                     "(rail Fondo), tanto en la vista previa como en la exportación.\n"
-                     "Autoguardado cada 30 s; al arrancar se ofrece recuperar si la sesión "
-                     "anterior no cerró bien.")
+      QStringLiteral(
+          "Video Studio %1\n\n"
+          "De la grabación al corte publicable: automatiza lo repetitivo, "
+          "pule en la línea de tiempo. Todo en local, en Linux.\n\n"
+          "1. Importa o graba.\n"
+          "2. Automatiza silencios y subtítulos (tecla 6).\n"
+          "3. Pule en la línea de tiempo (vista Secuencia).\n"
+          "4. Exporta (Ctrl+E).\n\n"
+          "Vista previa Secuencia: el corte (pista 0, huecos, fondo, PiP).\n"
+          "Vista previa Medio: un archivo (el clip bajo el cabezal).\n"
+          "Exportación: concat FFmpeg de pista 0 + look, títulos, SRT y transiciones.\n\n"
+          "Editor nativo Qt 6 + Rust. Autoguardado cada 30 s.")
           .arg(EngineBridge::version()));
 }
 

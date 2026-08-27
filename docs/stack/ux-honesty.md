@@ -1,6 +1,6 @@
 # Linux Studio UX honesty
 
-Contrato de producto del chrome Qt: una affordance = un comportamiento del engine. Tokens y layout en código: `apps/linux-studio/src/ui/Theme.h` + `resources/theme.qss`. Build / SLA / preview backend: [linux-native.md](linux-native.md).
+Contrato de producto del chrome Qt: una affordance = un comportamiento del engine. Identidad y loop (grabar/importar → Automatizar → pulir en Secuencia → exportar): [product-identity.md](product-identity.md). Tokens y layout en código: `apps/linux-studio/src/ui/Theme.h` + `resources/theme.qss`. Build / SLA / preview backend: [linux-native.md](linux-native.md).
 
 ## Goal
 
@@ -65,8 +65,9 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (May
 
 ## Automate
 
-- JobCard guarda `jobId`; Cancelar / Reintentar / Abrir usan esa id. Sin job: botones deshabilitados.
-- Historial (preset + estado), sin `%` duplicado. Pasos en español (`probe` → Analizar).
+- JobCard guarda `jobId`; Cancelar / Reintentar / Abrir / Exportar corte usan esa id. Sin job: título «Sin tarea activa» y botones deshabilitados.
+- Historial (etiqueta ES del preajuste + estado), sin `%` duplicado ni ids crudos (`talking-head-short`). Pasos en español (`probe` → Analizar).
+- «Abrir en editor»: añade el MP4 al timeline, hidrata SRT en Textos **sin** cambiar de rail, activa modo **Secuencia** (no `lockPreview` / Medio). Aviso en la barra de estado. «Exportar corte» abre el diálogo de export (Ctrl+E).
 - Revisión visible solo si el **job activo** está `awaiting_review`.
 - Checkbox cama solo en `talking-head-short`. Desmarcado omite el step `bed-music` (`enqueue_job(..., skip_bed)`).
 - `pollProxies` no recarga preview si `previewLocked`, `exportBusy`, hay clips en timeline o hay `awaiting_review`.
@@ -75,7 +76,7 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (May
 
 ## Inspector / canvas
 
-- Tabs: Texto (contenido + color `#RRGGBB`), Transformar (X Y W H, rotación, opacidad, escala, diamantes de keyframe), Color (presets Neutral/Vivid/Cálido/Frío + B/C/S + temperatura/tinte), Clip (in/out + velocidad + volumen/fades + máscara + 360 + A/V vinculado + Desvincular).
+- Tabs: Texto (contenido + color `#RRGGBB`), Transformar (X Y W H, rotación, opacidad, escala, diamantes de keyframe), Color (preajustes Neutro/Intenso/Cálido/Frío + B/C/S + temperatura/tinte), Clip (in/out + velocidad + volumen/fades + máscara + 360 + A/V vinculado + Desvincular).
 - `setTarget` rellena texto, fill y rect. Canvas pinta `text`/`title` con estilos, handles de resize y opacidad de animación de título. Sin elementos / máscara / 360: overlay transparente al ratón.
 - Arrastrar título desde Textos (`application/x-studio-text-preset`) crea elemento bajo el cursor.
 
@@ -103,4 +104,4 @@ Errores y avisos que bloquean una acción van en rojo vía `vs::theme::setTone(w
 
 ## Verificación
 
-Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; Mayús+Supr deja hueco; export default no cambia el archivo; espacios vacíos sin hatch; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par; Corte sin huecos; captura abre Auto; Fundido en export con xfade; fade in/out se oye en preview; extra +A se oye sobre el clip; resize de título en canvas = export; máscara elipse en export; 360 reframe en export.
+Build debug, `cargo test -p studio-engine`, doctor. Manual: cama off no mezcla; Talking Head sin Revisión; SRT no dispara Space; ripple mueve el par siguiente; Mayús+Supr deja hueco; export default no cambia el archivo; espacios vacíos sin hatch; Play salta al siguiente clip; mute audio omite extras; mute vídeo silencia muxed; lock no recorta; marcador sobrevive guardar/abrir; Desvincular deja de ripple-mover el par; Corte sin huecos; captura abre Auto; Fundido en export con xfade; fade in/out se oye en preview; extra +A se oye sobre el clip; resize de título en canvas = export; máscara elipse en export; 360 reframe en export; Abrir en editor deja Secuencia (pista 0) sin saltar a Textos; Exportar corte abre el diálogo.

@@ -62,8 +62,8 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
   auto *lookSec = new SectionFrame(QStringLiteral("Look"), this);
   auto *lf = new QFormLayout();
   m_preset = new QComboBox(this);
-  m_preset->addItem(QStringLiteral("Neutral"), QStringLiteral("neutral"));
-  m_preset->addItem(QStringLiteral("Vivid"), QStringLiteral("vivid"));
+  m_preset->addItem(QStringLiteral("Neutro"), QStringLiteral("neutral"));
+  m_preset->addItem(QStringLiteral("Intenso"), QStringLiteral("vivid"));
   m_preset->addItem(QStringLiteral("Cálido"), QStringLiteral("warm"));
   m_preset->addItem(QStringLiteral("Frío"), QStringLiteral("cool"));
   auto spin = [&](QDoubleSpinBox *&s, double a, double b, double step) {
@@ -79,7 +79,7 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
   m_saturation->setValue(1.0);
   spin(m_temperature, -1.0, 1.0, 0.05);
   spin(m_tint, -1.0, 1.0, 0.05);
-  lf->addRow(QStringLiteral("Preset"), m_preset);
+  lf->addRow(QStringLiteral("Preajuste"), m_preset);
   lf->addRow(QStringLiteral("Brillo"), m_brightness);
   lf->addRow(QStringLiteral("Contraste"), m_contrast);
   lf->addRow(QStringLiteral("Saturación"), m_saturation);

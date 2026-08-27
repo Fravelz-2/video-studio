@@ -251,8 +251,9 @@ private:
   double m_trimOrigStart = 0;
   double m_trimOrigSourceIn = 0;
   double m_trimOrigDuration = 0;
-  QString m_emptyHint = QStringLiteral(
-      "Importa un vídeo o abre un resultado de Auto.\nSuelta un recurso de la biblioteca.");
+  QString m_emptyHint =
+      QStringLiteral("Importa o graba, o abre un resultado de Automatizar (tecla 6).\n"
+                     "Revisa en Secuencia y exporta (Ctrl+E).");
   QString m_trimLinkedId;
   QVector<TimelineEditSnapshot> m_undo;
   QVector<TimelineEditSnapshot> m_redo;

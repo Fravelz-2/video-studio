@@ -3,7 +3,7 @@
 Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars Python.
 
 ~19,6k LOC C++ en 114 archivos (`src/`, `include/`) y ~8,8k LOC Rust en
-`crates/`. 92 tests de Cargo y 16 binarios de CTest.
+`crates/`. 92 tests de Cargo y 22 binarios de CTest.
 
 ## Grafo
 
@@ -46,6 +46,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 
 | Tarea | Abrir |
 | --- | --- |
+| Identidad / loop | `docs/stack/product-identity.md` |
 | Prácticas / límites de capas | `docs/stack/linux-studio-code-practices.md` |
 | Reglas que el agente debe respetar | `.cursor/rules/linux-studio-ui-thread.mdc`, `-ffi.mdc`, `-ui-tokens.mdc` |
 | Verificar antes de commit | `.cursor/skills/linux-studio-verify/SKILL.md` |
@@ -63,7 +64,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Iconos (HiDPI) | `IconHelper.*` — rasteriza por `devicePixelRatio` |
 | Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
 | Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
-| Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*` |
+| Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*`, `AutomateLabels.h` (etiquetas ES + test) |
 | Overlay canvas (text/transform) | `CanvasOverlay.*` |
 | Inspector | `InspectorPanel.*` |
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |

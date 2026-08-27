@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Video Studio
-Comment=Native Linux video studio (offline)
+Comment=Editor de vídeo offline: automatiza, pule y exporta
 Exec=video-studio
 Icon=video-studio
 Terminal=false

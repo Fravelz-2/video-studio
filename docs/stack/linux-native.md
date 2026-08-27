@@ -1,6 +1,6 @@
 # Linux native Video Studio
 
-Offline desktop app: **Qt 6 C++** UI + **Rust** engine. This branch does not contain the Next.js web app (`main`).
+Offline desktop app: **Qt 6 C++** UI + **Rust** engine. Product loop: [product-identity.md](product-identity.md). This branch does not contain the Next.js web app (`main`).
 
 Chrome tokens and product contract: [ux-honesty.md](ux-honesty.md) (`src/ui/Theme.h` + `resources/theme.qss`). Code practices / layers: [linux-studio-code-practices.md](linux-studio-code-practices.md). Distro packages: [install.md](../../apps/linux-studio/docs/install.md).
 

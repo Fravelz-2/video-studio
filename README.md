@@ -1,6 +1,6 @@
 # Video Studio (Linux)
 
-App de escritorio **offline**: Qt 6 (C++) + engine Rust. Esta rama (`feat/linux-native-studio`) **no incluye** el stack web.
+App de escritorio **offline**: Qt 6 (C++) + engine Rust. De la grabación al corte publicable: automatiza lo repetitivo, pule en la línea de tiempo. Esta rama (`feat/linux-native-studio`) **no incluye** el stack web.
 
 El editor Next.js, worker, MCP y paquetes TS viven en `main`.
 
@@ -83,6 +83,7 @@ Instalación en `$HOME/.local`: `./scripts/build-release.sh && ./scripts/install
 
 ## Docs
 
+- Identidad / loop: [`docs/stack/product-identity.md`](docs/stack/product-identity.md)
 - Stack nativo: [`docs/stack/linux-native.md`](docs/stack/linux-native.md)
 - Contrato UX / tokens: [`docs/stack/ux-honesty.md`](docs/stack/ux-honesty.md)
 - Índice de producto: [`docs/README.md`](docs/README.md)
