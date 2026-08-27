@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPaintEvent>
+#include <QPixmap>
 #include <QWheelEvent>
 #include <QtMath>
 
@@ -55,6 +56,11 @@ void CanvasOverlay::setTransitionHint(const QString &id) {
   if (m_transitionHint == id)
     return;
   m_transitionHint = id;
+  update();
+}
+
+void CanvasOverlay::setPipRects(const QVector<QRectF> &rects) {
+  m_pipRects = rects;
   update();
 }
 
@@ -122,7 +128,8 @@ CanvasOverlay::HitTarget CanvasOverlay::hitTest(const QPoint &pos) const {
 
   for (int i = m_elements.size() - 1; i >= 0; --i) {
     const CanvasElement &el = m_elements[i];
-    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
+    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title") &&
+        el.kind != QLatin1String("image"))
       continue;
     const QRect r = elementRect(el);
     if (el.id == m_selected) {
@@ -234,10 +241,11 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
       p.drawRect(handleRect(mr, t));
   }
 
-  if (m_transitionHint == QLatin1String("slide") || m_transitionHint == QLatin1String("wipe")) {
+  if (m_transitionHint.startsWith(QLatin1String("slide")) ||
+      m_transitionHint.startsWith(QLatin1String("wipe"))) {
     const int band = qMax(12, width() / 14);
     QLinearGradient g(width() - band, 0, width(), 0);
-    if (m_transitionHint == QLatin1String("wipe")) {
+    if (m_transitionHint.startsWith(QLatin1String("wipe"))) {
       g.setColorAt(0.0, Qt::transparent);
       g.setColorAt(1.0, vs::theme::scrim());
     } else {
@@ -249,19 +257,43 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
     p.fillRect(width() - band, 0, band, height(), g);
   }
 
+  p.setOpacity(1.0);
+  for (const QRectF &nr : m_pipRects) {
+    const QRect pr = QRect(int(nr.x() * width()), int(nr.y() * height()), int(nr.width() * width()),
+                           int(nr.height() * height()));
+    p.setPen(QPen(vs::theme::accent(), 1, Qt::DashLine));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(pr);
+  }
+
   p.setOpacity(m_titleOpacity);
   for (const CanvasElement &el : m_elements) {
+    const QRect r = elementRect(el);
+    if (el.kind == QLatin1String("image")) {
+      if (!el.path.isEmpty()) {
+        QPixmap px(el.path);
+        if (!px.isNull())
+          p.drawPixmap(r, px);
+      }
+      if (el.id == m_selected) {
+        p.setPen(QPen(vs::theme::danger(), 1, Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(r);
+        p.setBrush(vs::theme::danger());
+        p.setPen(Qt::NoPen);
+        for (HitTarget t :
+             {HitTarget::HandleNW, HitTarget::HandleNE, HitTarget::HandleSW, HitTarget::HandleSE})
+          p.drawRect(handleRect(r, t));
+      }
+      continue;
+    }
     if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
       continue;
-    const QRect r = elementRect(el);
-    if (el.style == QLatin1String("box") || el.style == QLatin1String("bold") ||
-        el.style == QLatin1String("plain") || el.style.isEmpty()) {
-      QColor box = vs::theme::background();
-      box.setAlpha(el.style == QLatin1String("box") ? 200 : 120);
-      p.setBrush(box);
-      p.setPen(Qt::NoPen);
-      p.drawRoundedRect(r.adjusted(-4, -2, 4, 2), 4, 4);
-    }
+    QColor box = vs::theme::background();
+    box.setAlpha(el.style == QLatin1String("box") ? 200 : 120);
+    p.setBrush(box);
+    p.setPen(Qt::NoPen);
+    p.drawRoundedRect(r.adjusted(-4, -2, 4, 2), 4, 4);
     QColor fill = vs::theme::foreground();
     if (!el.fill.isEmpty())
       fill = QColor(el.fill);

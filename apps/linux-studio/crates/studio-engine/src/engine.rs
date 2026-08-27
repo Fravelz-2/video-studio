@@ -778,10 +778,11 @@ impl Engine {
         let mut files: Vec<PathBuf> = Vec::new();
         let mut concat_map: Vec<composite::ConcatClip> = Vec::new();
         let mut seg_durs: Vec<f64> = Vec::new();
-        let mut pending_transition: Option<&'static str> = None;
-        let mut transition_after: Vec<Option<&'static str>> = Vec::new();
+        let mut pending_transition: Option<(&'static str, f64)> = None;
+        let mut transition_after: Vec<Option<(&'static str, f64)>> = Vec::new();
         let mut legacy_anim_in = false;
         let mut legacy_anim_out = false;
+        let mut file_i: usize = 0;
         let data_root = self.data_root.clone();
         let work = data_root
             .join("tmp")
@@ -807,13 +808,14 @@ impl Engine {
 
         let muted_tracks = muted_track_ids(&v);
 
-        for (i, piece) in pieces.iter().enumerate() {
+        for piece in pieces.iter() {
             if crate::proc::is_cancelled() {
                 return Err(crate::proc::cancelled_error());
             }
             match piece {
                 ConcatPiece::Background { duration: dur } => {
-                    let seg = work.join(format!("s{i}.mp4"));
+                    let seg = work.join(format!("s{file_i}.mp4"));
+                    file_i += 1;
                     clips::export_background_segment(
                         &background,
                         *dur,
@@ -867,7 +869,7 @@ impl Engine {
                     if composite::effects_have(&effects_refs, "anim-out") {
                         legacy_anim_out = true;
                     }
-                    let clip_fx = composite::clip_effects_vf(&effects_refs);
+                    let clip_fx = composite::clip_filters_from_clip_ex(c, Some(&data_root));
                     let mask_vf = c.get("mask").and_then(composite::clip_mask_vf);
                     let sph_vf = c
                         .get("spherical")
@@ -877,8 +879,6 @@ impl Engine {
                         "scale={export_w}:{export_h_dim}:force_original_aspect_ratio=decrease,\
                          pad={export_w}:{export_h_dim}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p"
                     );
-                    // Order: spherical reframe → fit → clip FX → mask
-                    let clip_vf = composite::chain_vf(&[sph_vf, Some(fit), clip_fx, mask_vf]);
                     let speed = c
                         .get("speed")
                         .and_then(|s| s.as_f64())
@@ -903,29 +903,53 @@ impl Engine {
                         .filter(|s| s.is_finite())
                         .unwrap_or(0.0)
                         .max(0.0);
-                    let source_end = source_in + dur * speed;
-                    let seg = work.join(format!("s{i}.mp4"));
-                    clips::export_clip_with_speed_audio(
-                        &path,
-                        *source_in,
-                        source_end,
-                        &seg,
-                        Some(clip_vf.as_str()),
-                        speed,
-                        volume,
-                        fade_in,
-                        fade_out,
-                    )?;
-                    if !files.is_empty() {
-                        transition_after.push(pending_transition.take());
+                    let spans = composite::bake_spans(c, *dur);
+                    let span_n = spans.len();
+                    for (bi, span) in spans.iter().enumerate() {
+                        let xf_vf =
+                            composite::clip_transform_vf_at(c, span.t0, export_w, export_h_dim);
+                        let clip_vf = composite::chain_vf(&[
+                            sph_vf.clone(),
+                            Some(fit.clone()),
+                            clip_fx.clone(),
+                            xf_vf,
+                            mask_vf.clone(),
+                        ]);
+                        let src_in = *source_in + span.t0 * speed;
+                        let src_end = src_in + span.dur * speed;
+                        let seg = work.join(format!("s{file_i}.mp4"));
+                        file_i += 1;
+                        let fi = if bi == 0 { fade_in } else { 0.0 };
+                        let fo = if bi + 1 == span_n { fade_out } else { 0.0 };
+                        clips::export_clip_with_speed_audio(
+                            &path,
+                            src_in,
+                            src_end,
+                            &seg,
+                            Some(clip_vf.as_str()),
+                            speed,
+                            volume,
+                            fi,
+                            fo,
+                        )?;
+                        if !files.is_empty() {
+                            if bi == 0 {
+                                transition_after.push(pending_transition.take());
+                            } else {
+                                transition_after.push(None);
+                            }
+                        }
+                        files.push(seg);
+                        concat_map.push(composite::ConcatClip {
+                            source_in: src_in,
+                            duration: span.dur,
+                        });
+                        seg_durs.push(span.dur);
                     }
-                    files.push(seg);
-                    concat_map.push(composite::ConcatClip {
-                        source_in: *source_in,
-                        duration: *dur,
-                    });
-                    seg_durs.push(*dur);
-                    pending_transition = composite::clip_transition(&effects_refs);
+                    pending_transition = {
+                        let (name, dur) = composite::clip_transition_from_clip(c);
+                        name.map(|n| (n, dur))
+                    };
                 }
             }
         }
@@ -975,7 +999,7 @@ impl Engine {
 
         if use_filter_chain {
             let Some((chain_fc, out_dur)) =
-                composite::build_segment_chain_filter(&seg_durs, &transition_after)
+                composite::build_segment_chain_filter_dur(&seg_durs, &transition_after)
             else {
                 return Err(EngineError::Msg("concat chain vacío".into()));
             };
@@ -1093,7 +1117,7 @@ impl Engine {
         }
 
         let video_ids = video_track_ids(&v);
-        let mut overlay_extras: Vec<(PathBuf, f64, f64, f64, f64)> = Vec::new();
+        let mut overlay_extras: Vec<clips::OverlaySpec> = Vec::new();
         for c in &clips_v {
             let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
             if tr == 0 || !video_ids.contains(&tr) || muted_tracks.contains(&tr) {
@@ -1129,15 +1153,74 @@ impl Engine {
                 .filter(|s| s.is_finite() && *s > 0.01)
                 .unwrap_or(1.0)
                 .clamp(0.25, 4.0);
-            overlay_extras.push((path, timeline_start, source_in, dur, speed));
+            for span in composite::bake_spans(c, dur) {
+                let xf = composite::resolve_transform_at(c, span.t0);
+                overlay_extras.push(clips::OverlaySpec {
+                    path: path.clone(),
+                    start: timeline_start + span.t0,
+                    source_in: source_in + span.t0 * speed,
+                    duration: span.dur,
+                    speed,
+                    x: xf.x,
+                    y: xf.y,
+                    w: (xf.w * xf.scale).clamp(0.02, 2.0),
+                    h: (xf.h * xf.scale).clamp(0.02, 2.0),
+                    rotation: xf.rotation,
+                    opacity: xf.opacity,
+                });
+            }
         }
-        overlay_extras.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        overlay_extras.sort_by(|a, b| {
+            a.start
+                .partial_cmp(&b.start)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         let picture = if overlay_extras.is_empty() {
             concat_out.clone()
         } else {
             let overlaid = work.join("overlaid.mp4");
             clips::overlay_video_clips(&concat_out, &overlay_extras, &overlaid)?;
             overlaid
+        };
+
+        let mut sticker_specs: Vec<clips::OverlaySpec> = Vec::new();
+        for el in &canvas_refs {
+            let kind = el.get("kind").and_then(|k| k.as_str()).unwrap_or("");
+            if kind != "image" {
+                continue;
+            }
+            let p = el.get("path").and_then(|s| s.as_str()).unwrap_or("");
+            if p.is_empty() {
+                continue;
+            }
+            let raw = Path::new(p);
+            if !raw.exists() {
+                continue;
+            }
+            let path = match crate::fs_guard::validate_media_path(&data_root, raw) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            sticker_specs.push(clips::OverlaySpec {
+                path,
+                start: 0.0,
+                source_in: 0.0,
+                duration: 86400.0,
+                speed: 1.0,
+                x: el.get("x").and_then(|v| v.as_f64()).unwrap_or(0.2),
+                y: el.get("y").and_then(|v| v.as_f64()).unwrap_or(0.2),
+                w: el.get("w").and_then(|v| v.as_f64()).unwrap_or(0.2),
+                h: el.get("h").and_then(|v| v.as_f64()).unwrap_or(0.2),
+                rotation: 0.0,
+                opacity: 1.0,
+            });
+        }
+        let picture = if sticker_specs.is_empty() {
+            picture
+        } else {
+            let stickered = work.join("stickers.mp4");
+            clips::overlay_video_clips(&picture, &sticker_specs, &stickered)?;
+            stickered
         };
 
         let mut audio_extras: Vec<clips::ExtraAudioMix> = Vec::new();

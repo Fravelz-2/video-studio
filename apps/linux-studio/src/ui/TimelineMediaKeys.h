@@ -41,6 +41,15 @@ inline QString clipDecodePath(const QString &path, const QString &masterPath) {
   return path;
 }
 
+/// Waveform needs an audio stream. Capture proxies are often video-only; the master is not.
+inline QString clipWaveformPath(const QString &path, const QString &masterPath) {
+  if (!masterPath.isEmpty() && QFileInfo::exists(masterPath))
+    return masterPath;
+  if (!path.isEmpty() && QFileInfo::exists(path))
+    return path;
+  return path;
+}
+
 inline QVector<QImage> sliceFilmstripSprite(const QString &spritePath, int tileCount) {
   const QImage sprite(spritePath);
   if (sprite.isNull() || sprite.height() <= 0)

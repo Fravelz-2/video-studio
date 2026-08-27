@@ -114,11 +114,21 @@ public:
   void ensurePlayheadVisible();
   void setClipThumb(const QString &path, const QPixmap &px);
   static QString clipDecodePath(const TimelineClip &c);
+  static QString clipWaveformPath(const TimelineClip &c);
+  TimelineMediaCache *mediaCache() const { return m_media; }
   void invalidateMediaForClip(const TimelineClip &c);
   void refreshVisibleMediaPreviews();
   void trimClipEdges(const QString &id, double newStart, double newDuration);
   void toggleClipEffect(const QString &effect, bool on);
   void setSelectedClipTransition(const QString &effect);
+  void setSelectedClipTransitionDuration(double seconds);
+  void setSelectedClipFilters(const QVector<ClipFilter> &filters);
+  void setSelectedClipTransform(const ClipTransform &xf, bool recordUndo = true);
+  void upsertSelectedKeyframe(const QString &property, double tLocal, double value);
+  ClipTransform selectedClipTransform() const;
+  QVector<ClipFilter> selectedClipFilters() const;
+  ClipTransition selectedClipTransition() const;
+  TimelineClip selectedClip() const;
   void setSelectedClipSpeed(double speed);
   void setSelectedClipAudio(double volume, double fadeIn, double fadeOut);
   void setSelectedClipMask(const ClipMask &mask, bool recordUndo = true);
@@ -199,6 +209,7 @@ private:
   void showGapContextMenu(const QPoint &globalPos);
   void showMarkerContextMenu(const QPoint &globalPos, int index);
   void scheduleVisibleMedia();
+  void queueVisibleMedia();
   double dropPreviewDuration(const QMimeData *mime) const;
   void startAsyncDurationProbe(const QString &assetId) const;
   void invalidateSequenceTrackCache() { m_sequenceTrackDirty = true; }
@@ -254,6 +265,7 @@ private:
   QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;
   TimelineMediaCache *m_media = nullptr;
+  bool m_mediaScheduleQueued = false;
   QHash<QString, QPixmap> m_thumbs;
   mutable QHash<QString, double> m_dropDurationByAsset;
 };

@@ -27,6 +27,10 @@
 #include "ui/ProjectSession.h"
 #include "ui/SequencePlayback.h"
 #include "ui/PreviewEffects.h"
+#include "ui/EffectCatalog.h"
+#include "ui/CompositionResolve.h"
+#include "ui/KeyframeMath.h"
+#include "preview/SequenceCompositor.h"
 #include "ui/StudioAsync.h"
 
 #include <cmath>
@@ -149,6 +153,14 @@ void MainWindow::applyLookPreview() {
   if (!maskVf.isEmpty())
     parts << maskVf;
 
+  if (under) {
+    TimelineClip fxClip = *under;
+    vs::migrateLegacyEffects(fxClip);
+    const QString clipVf = vs::filtersVf(fxClip.filters);
+    if (!clipVf.isEmpty())
+      parts << clipVf;
+  }
+
   QString transitionHint;
   if (under && m_timeline) {
     const double speed = under->speed > 0.01 ? under->speed : 1.0;
@@ -163,9 +175,10 @@ void MainWindow::applyLookPreview() {
       }
     }
     if (prev) {
-      const QString inTid = vs::outgoingTransitionId(prev->effects);
-      if (!inTid.isEmpty()) {
-        const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
+      const QString inTid = vs::outgoingTransitionId(*prev);
+      if (!inTid.isEmpty() && !m_previewSequenceMode) {
+        const double fadeSecs = vs::outgoingTransitionDuration(*prev);
+        const double d = vs::sourceSpanForTimeline(fadeSecs, speed);
         const double st = under->sourceIn;
         if (inTid == QLatin1String("fadeblack")) {
           parts << QStringLiteral("fade=t=in:st=%1:d=%2:c=black")
@@ -176,24 +189,60 @@ void MainWindow::applyLookPreview() {
         }
       }
     }
-    // Outgoing transition cue (export xfade ≈ 0.5s).
-    const QString tid = vs::outgoingTransitionId(under->effects);
-    if (!tid.isEmpty()) {
-      const double st = vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed);
-      const double d = vs::sourceSpanForTimeline(vs::kXfadeSecs, speed);
+    // Outgoing transition cue in modo Medio (secuencia usa el compositor).
+    const QString tid = vs::outgoingTransitionId(*under);
+    if (!tid.isEmpty() && !m_previewSequenceMode) {
+      const double fadeSecs = vs::outgoingTransitionDuration(*under);
+      const double st =
+          vs::transitionFadeSourceStart(under->sourceIn, under->duration, speed, fadeSecs);
+      const double d = vs::sourceSpanForTimeline(fadeSecs, speed);
       if (tid == QLatin1String("fadeblack")) {
         parts
             << QStringLiteral("fade=t=out:st=%1:d=%2:c=black").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
       } else {
         parts << QStringLiteral("fade=t=out:st=%1:d=%2").arg(st, 0, 'f', 3).arg(d, 0, 'f', 3);
       }
-      if (tid == QLatin1String("slide") || tid == QLatin1String("wipe"))
+      if (tid.startsWith(QLatin1String("slide")) || tid.startsWith(QLatin1String("wipe")))
         transitionHint = tid;
     }
   }
   if (m_canvas)
     m_canvas->setTransitionHint(transitionHint);
   m_preview->setVideoFilter(parts.join(QLatin1Char(',')));
+  updateSequenceCompositor();
+}
+
+void MainWindow::updateSequenceCompositor() {
+  if (!m_previewHost || !m_previewHost->compositor() || !m_timeline)
+    return;
+  SequenceCompositor *comp = m_previewHost->compositor();
+  const bool on = m_previewSequenceMode && !m_timeline->clips().isEmpty();
+  comp->setEnabledCompositor(on);
+  if (!on) {
+    if (m_canvas)
+      m_canvas->setPipRects({});
+    return;
+  }
+  QVector<CanvasElement> canvas;
+  if (m_canvas)
+    canvas = m_canvas->elements();
+  const vs::ResolvedFrame fr =
+      vs::resolveAt(m_timeline->playhead(), m_timeline->clips(), m_timeline->tracks(), canvas);
+  comp->setResolved(fr, m_timeline->clips());
+  QPixmap bgImg;
+  if (m_background.type == QLatin1String("image") && !m_background.path.isEmpty())
+    bgImg.load(m_background.path);
+  comp->setBackground(m_background, bgImg);
+  QVector<QRectF> pips;
+  for (const vs::ResolvedLayer &layer : fr.video) {
+    if (vs::clipTransformIdentity(layer.transform))
+      continue;
+    pips.push_back(QRectF(layer.transform.x, layer.transform.y,
+                          layer.transform.w * layer.transform.scale,
+                          layer.transform.h * layer.transform.scale));
+  }
+  if (m_canvas)
+    m_canvas->setPipRects(pips);
 }
 
 void MainWindow::syncTitleAnimPreview() {
@@ -220,6 +269,8 @@ void MainWindow::syncInspectorFromClip(const QString &id) {
   bool linked = false;
   ClipMask mask;
   ClipSpherical sph;
+  ClipTransform xf;
+  QVector<KeyframeTrack> kfs;
   for (const TimelineClip &c : m_timeline->clips()) {
     if (c.id == id) {
       linked = !c.linkedId.isEmpty();
@@ -232,11 +283,13 @@ void MainWindow::syncInspectorFromClip(const QString &id) {
       fadeOut = c.fadeOut;
       mask = c.mask;
       sph = c.spherical;
+      xf = c.transform;
+      kfs = c.keyframes;
       break;
     }
   }
   m_inspector->setTimelineClip(id, linked, start, src, dur, speed, volume, fadeIn, fadeOut, mask,
-                               sph);
+                               sph, xf, kfs);
 }
 
 void MainWindow::syncClipOverlay() {
@@ -582,6 +635,7 @@ void MainWindow::followTimelinePreview() {
   applyPreviewVolume();
   syncTitleAnimPreview();
   updateEmptySequenceTransport();
+  updateSequenceCompositor();
 }
 
 void MainWindow::skipTimeline(double seconds) {

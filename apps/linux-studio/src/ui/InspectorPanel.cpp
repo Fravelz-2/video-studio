@@ -7,6 +7,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -88,7 +89,47 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   xf->addRow(QStringLiteral("Posición Y"), m_y);
   xf->addRow(QStringLiteral("Ancho"), m_w);
   xf->addRow(QStringLiteral("Alto"), m_h);
-  auto *unitHint = new QLabel(QStringLiteral("Unidades: fracción del fotograma"), xfInner);
+  m_rot = new QDoubleSpinBox(xfInner);
+  m_rot->setRange(-180, 180);
+  m_rot->setDecimals(1);
+  m_rot->setSuffix(QStringLiteral("°"));
+  m_opacity = new QDoubleSpinBox(xfInner);
+  m_opacity->setRange(0.0, 1.0);
+  m_opacity->setSingleStep(0.05);
+  m_opacity->setDecimals(2);
+  m_opacity->setValue(1.0);
+  xf->addRow(QStringLiteral("Rotación"), m_rot);
+  m_scale = new QDoubleSpinBox(xfInner);
+  m_scale->setRange(0.05, 3.0);
+  m_scale->setSingleStep(0.05);
+  m_scale->setDecimals(2);
+  m_scale->setValue(1.0);
+  xf->addRow(QStringLiteral("Escala"), m_scale);
+  xf->addRow(QStringLiteral("Opacidad"), m_opacity);
+  auto makeKf = [&](QPushButton *&btn, const QString &prop) {
+    btn = new QPushButton(QStringLiteral("◆"), xfInner);
+    btn->setCheckable(true);
+    btn->setFixedWidth(28);
+    btn->setToolTip(QStringLiteral("Pista de keyframes: %1").arg(prop));
+    btn->setProperty("kfProp", prop);
+  };
+  makeKf(m_kfX, QStringLiteral("x"));
+  makeKf(m_kfY, QStringLiteral("y"));
+  makeKf(m_kfScale, QStringLiteral("scale"));
+  makeKf(m_kfRot, QStringLiteral("rotation"));
+  makeKf(m_kfOpacity, QStringLiteral("opacity"));
+  auto *kfRow = new QHBoxLayout();
+  kfRow->addWidget(new QLabel(QStringLiteral("Keyframes"), xfInner));
+  kfRow->addWidget(m_kfX);
+  kfRow->addWidget(m_kfY);
+  kfRow->addWidget(m_kfScale);
+  kfRow->addWidget(m_kfRot);
+  kfRow->addWidget(m_kfOpacity);
+  xf->addRow(kfRow);
+  auto *unitHint = new QLabel(
+      QStringLiteral("Unidades: fracción del fotograma. Rotación y opacidad aplican al clip "
+                     "en export y en el compositor de secuencia."),
+      xfInner);
   unitHint->setObjectName(QStringLiteral("MutedLabel"));
   unitHint->setWordWrap(true);
   xf->addRow(unitHint);
@@ -261,12 +302,41 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto emitXf = [this] {
     if (m_id.isEmpty() || m_blockXf)
       return;
-    emit transformChanged(m_id, m_x->value(), m_y->value(), m_w->value(), m_h->value());
+    if (!m_xfIsClip)
+      emit transformChanged(m_id, m_x->value(), m_y->value(), m_w->value(), m_h->value());
+    if (m_xfIsClip) {
+      ClipTransform xf;
+      xf.x = m_x->value();
+      xf.y = m_y->value();
+      xf.w = m_w->value();
+      xf.h = m_h->value();
+      xf.rotation = m_rot ? m_rot->value() : 0;
+      xf.opacity = m_opacity ? m_opacity->value() : 1;
+      xf.scale = m_scale ? m_scale->value() : 1.0;
+      emit clipTransformChanged(xf);
+    }
   };
   connect(m_x, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_y, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_w, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
   connect(m_h, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
+  if (m_rot)
+    connect(m_rot, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
+  if (m_scale)
+    connect(m_scale, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
+  if (m_opacity)
+    connect(m_opacity, qOverload<double>(&QDoubleSpinBox::valueChanged), this, emitXf);
+  auto bindKf = [this](QPushButton *btn) {
+    if (!btn)
+      return;
+    connect(btn, &QPushButton::clicked, this,
+            [this, btn] { emit keyframeToggleRequested(btn->property("kfProp").toString()); });
+  };
+  bindKf(m_kfX);
+  bindKf(m_kfY);
+  bindKf(m_kfScale);
+  bindKf(m_kfRot);
+  bindKf(m_kfOpacity);
   connect(m_text, &QLineEdit::textChanged, this, [this](const QString &t) {
     if (!m_id.isEmpty() && !m_blockXf)
       emit textChanged(m_id, t);
@@ -408,7 +478,10 @@ void InspectorPanel::setContextTitle(const QString &title, const QString &subtit
 void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double start,
                                      double sourceIn, double duration, double speed, double volume,
                                      double fadeIn, double fadeOut, const ClipMask &mask,
-                                     const ClipSpherical &sph) {
+                                     const ClipSpherical &sph, const ClipTransform &xf,
+                                     const QVector<KeyframeTrack> &keyframes) {
+  m_xfIsClip = !id.isEmpty();
+  m_id = id;
   if (m_clipMeta) {
     if (id.isEmpty())
       m_clipMeta->setText(QStringLiteral("Ningún clip seleccionado"));
@@ -486,6 +559,40 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
   }
   m_blockSph = false;
 
+  m_blockXf = true;
+  if (m_x)
+    m_x->setValue(xf.x);
+  if (m_y)
+    m_y->setValue(xf.y);
+  if (m_w)
+    m_w->setValue(xf.w);
+  if (m_h)
+    m_h->setValue(xf.h);
+  if (m_rot)
+    m_rot->setValue(xf.rotation);
+  if (m_scale)
+    m_scale->setValue(xf.scale);
+  if (m_opacity)
+    m_opacity->setValue(xf.opacity);
+  auto hasKf = [&](const QString &prop) {
+    for (const KeyframeTrack &tr : keyframes) {
+      if (tr.property == prop && !tr.keys.isEmpty())
+        return true;
+    }
+    return false;
+  };
+  if (m_kfX)
+    m_kfX->setChecked(hasKf(QStringLiteral("x")));
+  if (m_kfY)
+    m_kfY->setChecked(hasKf(QStringLiteral("y")));
+  if (m_kfScale)
+    m_kfScale->setChecked(hasKf(QStringLiteral("scale")));
+  if (m_kfRot)
+    m_kfRot->setChecked(hasKf(QStringLiteral("rotation")));
+  if (m_kfOpacity)
+    m_kfOpacity->setChecked(hasKf(QStringLiteral("opacity")));
+  m_blockXf = false;
+
   if (m_unlinkBtn)
     m_unlinkBtn->setEnabled(!id.isEmpty() && linkedAv);
   if (m_linkBtn)
@@ -497,6 +604,7 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
 void InspectorPanel::setTarget(const QString &id, const QString &kind, const QString &text,
                                const QRectF &rect, const QString &fill) {
   Q_UNUSED(kind);
+  m_xfIsClip = false;
   m_blockXf = true;
   m_id = id;
   if (m_text)

@@ -1,4 +1,6 @@
 #include "ui/TimelineWidget.h"
+#include "ui/EffectCatalog.h"
+#include "ui/KeyframeMath.h"
 #include "ui/TimelineMediaCache.h"
 #include "ui/Theme.h"
 #include "ui/IconHelper.h"
@@ -135,6 +137,7 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
            trackCountOfType(QStringLiteral("video")) < kMaxTracksPerType);
   paintAdd(addAudioTrackRect(), QStringLiteral("+A"),
            trackCountOfType(QStringLiteral("audio")) < kMaxTracksPerType);
+  p.setBrush(Qt::NoBrush);
 
   if (m_clips.isEmpty()) {
     p.setPen(vs::theme::muted());
@@ -173,13 +176,15 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const bool selected = isClipSelected(c.id);
     const QString ty = trackType(c.track);
     const QString decodePath = clipDecodePath(c);
+    const QString wavePath = clipWaveformPath(c);
     // Paint is RAM-only: scheduleVisibleMedia enqueues filmstrip/waveform work.
     p.fillRect(x, y, w, h, clipColor(ty));
     const int x0 = qMax(clipLeft, labelW);
     const int x1 = qMin(clipRight, width());
     if (ty != QLatin1String("video") && x1 - x0 > 8) {
-      const QVector<qint8> pk = m_media->waveformPeaks(decodePath);
-      if (pk.size() >= 4) {
+      const WaveformStatus waveSt = m_media->waveformStatus(wavePath);
+      const QVector<qint8> pk = m_media->waveformPeaks(wavePath);
+      if (waveSt == WaveformStatus::Ready && pk.size() >= 4) {
         const int pairs = pk.size() / 2;
         const double mediaDur = c.mediaDuration > 0.05 ? c.mediaDuration : c.duration;
         const int i0 = qBound(0, int(c.sourceIn / mediaDur * pairs), pairs - 1);
@@ -195,35 +200,47 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
           const int idx = qMin(i0 + int(u * (i1 - i0)), pairs - 1);
           const int lo = pk[idx * 2];
           const int hi = pk[idx * 2 + 1];
-          const int y0 = mid - hi * amp / 127;
-          const int y1 = mid - lo * amp / 127;
-          wave.moveTo(xpx, y0);
-          wave.lineTo(xpx, y1);
+          const int y0w = mid - hi * amp / 127;
+          const int y1w = mid - lo * amp / 127;
+          wave.moveTo(xpx, y0w);
+          wave.lineTo(xpx, y1w);
         }
         p.drawPath(wave);
+      } else if (waveSt == WaveformStatus::Failed) {
+        QFont wf = font();
+        wf.setPixelSize(10);
+        p.setFont(wf);
+        p.setPen(vs::theme::muted());
+        p.drawText(QRect(x0 + 8, y, qMax(0, x1 - x0 - 16), h - 19),
+                   Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Sin audio"));
       }
     }
     if (ty == QLatin1String("video") && w > 24) {
       const QVector<QPixmap> tiles = m_media->filmstrip(decodePath, c.sourceIn, c.duration);
-      if (!tiles.isEmpty()) {
-        const int n = tiles.size();
-        const int clipW = qMax(1, clipRight - clipLeft);
-        for (int i = 0; i < n; ++i) {
-          const int tx = clipLeft + (i * clipW) / n;
-          const int txNext = clipLeft + ((i + 1) * clipW) / n;
-          const int drawLeft = qMax(tx, x + 1);
-          const int drawRight = qMin(txNext, x + w - 1);
-          if (drawLeft >= drawRight)
-            continue;
-          const int tileW = qMax(1, txNext - tx);
-          const int srcW = qMax(1, tiles[i].width());
-          const int srcH = qMax(1, tiles[i].height());
-          const int srcLeft = (drawLeft - tx) * srcW / tileW;
-          const int srcVis = qMax(1, (drawRight - drawLeft) * srcW / tileW);
-          p.drawPixmap(QRect(drawLeft, y + 1, drawRight - drawLeft, h - 2), tiles[i],
-                       QRect(srcLeft, 0, qMin(srcVis, srcW - srcLeft), srcH));
+      bool drewTile = false;
+      const int n = tiles.size();
+      const int clipW = qMax(1, clipRight - clipLeft);
+      for (int i = 0; i < n; ++i) {
+        if (tiles[i].isNull())
+          continue;
+        const int tx = clipLeft + (i * clipW) / n;
+        const int txNext = clipLeft + ((i + 1) * clipW) / n;
+        const int drawLeft = qMax(tx, x + 1);
+        const int drawRight = qMin(txNext, x + w - 1);
+        if (drawLeft >= drawRight)
+          continue;
+        p.drawPixmap(QRect(drawLeft, y + 1, drawRight - drawLeft, h - 2), tiles[i]);
+        drewTile = true;
+      }
+      if (drewTile) {
+        p.setPen(QPen(vs::theme::videoClipBorder(), 1));
+        for (int i = 1; i < n; ++i) {
+          const int seamX = clipLeft + (i * clipW) / n;
+          if (seamX > x && seamX < x + w)
+            p.drawLine(seamX, y + 1, seamX, y + h - 20);
         }
-      } else {
+      }
+      if (!drewTile) {
         QPixmap thumb = m_thumbs.value(decodePath);
         if (thumb.isNull())
           thumb = m_thumbs.value(c.path);
@@ -233,6 +250,8 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
           p.drawPixmap(QRect(x + 1, y + 1, qMin(w - 2, thumb.width()), h - 2), thumb);
       }
     }
+    // paintAdd / A/V badge leave a fill brush; without NoBrush this covers filmstrip+wave.
+    p.setBrush(Qt::NoBrush);
     p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(ty), selected ? 2 : 1));
     p.drawRoundedRect(x, y, w, h, 4, 4);
     if (selected || m_hoverId == c.id) {
@@ -251,19 +270,14 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       p.setFont(bf);
       p.setPen(vs::theme::foreground());
       p.drawText(badge, Qt::AlignCenter, QStringLiteral("A/V"));
+      p.setBrush(Qt::NoBrush);
     }
     // Outgoing transition (export xfade): CapCut-like cue on right edge.
-    QString transTag;
-    if (c.effects.contains(QStringLiteral("fade")))
-      transTag = QStringLiteral("F");
-    else if (c.effects.contains(QStringLiteral("slide")))
-      transTag = QString(QChar(0x2192));
-    else if (c.effects.contains(QStringLiteral("fadeblack")))
-      transTag = QStringLiteral("B");
-    else if (c.effects.contains(QStringLiteral("wipe")))
-      transTag = QStringLiteral("W");
+    const QString tid = vs::outgoingTransitionId(c);
+    const QString transTag = vs::transitionBadge(tid);
     if (!transTag.isEmpty() && ty == QLatin1String("video") && w >= 36) {
-      const int tw = qMin(16, w / 3);
+      const double dur = vs::outgoingTransitionDuration(c);
+      const int tw = qBound(12, int(dur * m_pps), w / 2);
       QLinearGradient wedge(x + w - tw, y, x + w, y);
       QColor fade = vs::theme::accent();
       fade.setAlpha(0);
@@ -282,6 +296,22 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
       p.setFont(tf);
       p.setPen(vs::theme::foreground());
       p.drawText(tBadge, Qt::AlignCenter, transTag);
+    }
+    if (selected && !c.keyframes.isEmpty() && w >= 48) {
+      const int ky = y + h - 6;
+      p.setBrush(vs::theme::accent());
+      p.setPen(Qt::NoPen);
+      for (const KeyframeTrack &tr : c.keyframes) {
+        for (const Keyframe &k : tr.keys) {
+          const int kx = timeToX(c.start + k.t);
+          if (kx < x || kx > x + w)
+            continue;
+          QPolygon dia;
+          dia << QPoint(kx, ky - 4) << QPoint(kx + 4, ky) << QPoint(kx, ky + 4)
+              << QPoint(kx - 4, ky);
+          p.drawPolygon(dia);
+        }
+      }
     }
     const QRect labelRect(x + 1, y + h - 19, qMax(0, w - 2), 18);
     p.fillRect(labelRect, vs::theme::scrim());

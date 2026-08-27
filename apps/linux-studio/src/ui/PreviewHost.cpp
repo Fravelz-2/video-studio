@@ -1,5 +1,6 @@
 #include "ui/PreviewHost.h"
 #include "preview/MpvWidget.h"
+#include "preview/SequenceCompositor.h"
 #include "ui/AspectGuideOverlay.h"
 #include "ui/CanvasOverlay.h"
 #include "ui/ProjectSession.h"
@@ -76,6 +77,7 @@ PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   m_preview = new MpvWidget(this);
   m_preview->setObjectName(QStringLiteral("PreviewWell"));
   m_preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+  m_compositor = new SequenceCompositor(this);
   m_aspectGuide = new AspectGuideOverlay(this);
   m_canvas = new CanvasOverlay(this);
   m_emptyWrap = new QWidget(this);
@@ -95,6 +97,7 @@ PreviewHost::PreviewHost(QWidget *parent) : QWidget(parent) {
   m_gapWrap->hide();
   m_emptyWrap->raise();
   m_gapWrap->raise();
+  m_compositor->raise();
   m_aspectGuide->raise();
   m_canvas->raise();
 }
@@ -169,10 +172,17 @@ void PreviewHost::showEvent(QShowEvent *event) {
   syncOverlayGeometry();
 }
 
+void PreviewHost::setCompositorCache(TimelineMediaCache *cache) {
+  if (m_compositor)
+    m_compositor->setCache(cache);
+}
+
 void PreviewHost::syncOverlayGeometry() {
   const QRect r = rect();
   if (m_preview)
     m_preview->setGeometry(r);
+  if (m_compositor)
+    m_compositor->setGeometry(r);
   if (m_aspectGuide)
     m_aspectGuide->setGeometry(r);
   if (m_canvas)

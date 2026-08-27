@@ -550,11 +550,25 @@ fn overlay_clip_vf(idx: usize, start: f64, speed: f64) -> String {
     format!("[{idx}:v]setpts=(PTS-STARTPTS)/{speed:.6}+{start:.3}/TB,format=yuv420p")
 }
 
+#[derive(Clone, Debug)]
+pub struct OverlaySpec {
+    pub path: PathBuf,
+    pub start: f64,
+    pub source_in: f64,
+    pub duration: f64,
+    pub speed: f64,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rotation: f64,
+    pub opacity: f64,
+}
+
 /// Stack extra video tracks over the concat. Later clips paint on top.
-/// Extra tuple: path, timeline_start, source_in, duration, speed.
 pub fn overlay_video_clips(
     base: &Path,
-    extras: &[(PathBuf, f64, f64, f64, f64)],
+    extras: &[OverlaySpec],
     output: &Path,
 ) -> Result<(), EngineError> {
     if extras.is_empty() {
@@ -564,18 +578,52 @@ pub fn overlay_video_clips(
 
     let mut filter = String::new();
     let mut prev = String::from("[0:v]");
-    for (i, (_, start, _, dur, speed)) in extras.iter().enumerate() {
+    for (i, spec) in extras.iter().enumerate() {
         let idx = i + 1;
-        let end = *start + *dur;
-        let scaled = format!("sc{i}");
+        let end = spec.start + spec.duration;
         let delayed = format!("dl{i}");
+        let scaled = format!("sc{i}");
         let out = format!("ov{i}");
-        let vf = overlay_clip_vf(idx, *start, *speed);
-        filter.push_str(&format!(
-            "{vf}[{delayed}];\
-             [{delayed}]{prev}scale2ref[{scaled}][rf{i}];\
-             [rf{i}][{scaled}]overlay=0:0:eof_action=pass:enable='between(t,{start:.3},{end:.3})'[{out}];"
-        ));
+        let vf = overlay_clip_vf(idx, spec.start, spec.speed);
+        let w = spec.w.clamp(0.02, 2.0);
+        let h = spec.h.clamp(0.02, 2.0);
+        let x = spec.x.clamp(-1.0, 1.0);
+        let y = spec.y.clamp(-1.0, 1.0);
+        let identity = x.abs() < 1e-4
+            && y.abs() < 1e-4
+            && (w - 1.0).abs() < 1e-4
+            && (h - 1.0).abs() < 1e-4
+            && spec.rotation.abs() < 1e-3
+            && (spec.opacity - 1.0).abs() < 1e-3;
+        if identity {
+            filter.push_str(&format!(
+                "{vf}[{delayed}];\
+                 [{delayed}]{prev}scale2ref[{scaled}][rf{i}];\
+                 [rf{i}][{scaled}]overlay=0:0:eof_action=pass:enable='between(t,{start:.3},{end:.3})'[{out}];",
+                start = spec.start,
+            ));
+        } else {
+            let rot = if spec.rotation.abs() >= 0.05 {
+                let rad = spec.rotation.clamp(-180.0, 180.0) * std::f64::consts::PI / 180.0;
+                format!("rotate={rad:.4}:ow=rotw:oh=roth:c=none,")
+            } else {
+                String::new()
+            };
+            let alpha = if (spec.opacity - 1.0).abs() >= 0.01 {
+                format!(
+                    "format=yuva420p,colorchannelmixer=aa={:.3},",
+                    spec.opacity.clamp(0.0, 1.0)
+                )
+            } else {
+                String::new()
+            };
+            filter.push_str(&format!(
+                "{vf}[{delayed}];\
+                 [{delayed}]{rot}{alpha}scale=iw*{w:.4}:ih*{h:.4}[{scaled}];\
+                 {prev}[{scaled}]overlay=x='W*{x:.4}':y='H*{y:.4}':eof_action=pass:enable='between(t,{start:.3},{end:.3})'[{out}];",
+                start = spec.start,
+            ));
+        }
         prev = format!("[{out}]");
     }
     if filter.ends_with(';') {
@@ -592,20 +640,20 @@ pub fn overlay_video_clips(
         let _ = std::fs::remove_file(&out);
         let mut cmd = crate::proc::command(ffmpeg());
         cmd.arg("-y").arg("-i").arg(&base_owned);
-        for (path, _, source_in, dur, speed) in &extras_owned {
-            let speed = if speed.is_finite() && *speed > 0.01 {
-                speed.clamp(0.25, 4.0)
+        for spec in &extras_owned {
+            let speed = if spec.speed.is_finite() && spec.speed > 0.01 {
+                spec.speed.clamp(0.25, 4.0)
             } else {
                 1.0
             };
-            let src_dur = (*dur * speed).max(0.05);
+            let src_dur = (spec.duration * speed).max(0.05);
             cmd.args([
                 "-ss",
-                &format!("{source_in:.3}"),
+                &format!("{:.3}", spec.source_in),
                 "-t",
                 &format!("{src_dur:.3}"),
                 "-i",
-                path.to_str().unwrap_or(""),
+                spec.path.to_str().unwrap_or(""),
             ]);
         }
         cmd.args([

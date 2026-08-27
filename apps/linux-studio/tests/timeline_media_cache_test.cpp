@@ -75,6 +75,13 @@ static void testDecodePath(const QTemporaryDir &tmp) {
          "falls back to master if proxy gone");
   expect(vs::timeline::clipDecodePath(missing, QString()) == missing,
          "returns preview path when nothing exists");
+
+  expect(vs::timeline::clipWaveformPath(proxy, master) == master,
+         "waveform prefers master (capture proxies are often video-only)");
+  expect(vs::timeline::clipWaveformPath(proxy, QString()) == proxy,
+         "waveform uses preview path when there is no master");
+  expect(vs::timeline::clipWaveformPath(missing, master) == master,
+         "waveform uses master if preview path is gone");
 }
 
 static bool haveBin(const QString &name) { return !QStandardPaths::findExecutable(name).isEmpty(); }

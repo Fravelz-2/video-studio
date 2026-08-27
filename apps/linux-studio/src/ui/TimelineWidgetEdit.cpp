@@ -1,4 +1,6 @@
 #include "ui/TimelineWidget.h"
+#include "ui/EffectCatalog.h"
+#include "ui/KeyframeMath.h"
 #include "ui/TimelineMediaCache.h"
 
 #include <QHash>
@@ -372,9 +374,11 @@ void TimelineWidget::applyRazor(double seconds, int track) {
     b.id = isHit ? newRightA : newRightB;
     b.linkedId = linkedId.isEmpty() ? QString() : (isHit ? newRightB : newRightA);
     a.duration = splitOffset;
+    vs::remapClipKeyframesOnTrim(a, 0.0, a.duration);
     b.start = seconds;
     b.sourceIn = c.sourceIn + splitOffset;
     b.duration = c.start + c.duration - seconds;
+    vs::remapClipKeyframesOnTrim(b, splitOffset, b.duration);
     if (a.duration > 0.01)
       next.push_back(a);
     if (b.duration > 0.01)
@@ -443,8 +447,10 @@ void TimelineWidget::redo() {
 void TimelineWidget::trimClipEdges(const QString &id, double newStart, double newDuration) {
   for (TimelineClip &c : m_clips) {
     if (c.id == id) {
+      const double deltaStart = qMax(0.0, newStart) - c.start;
       c.start = qMax(0.0, newStart);
       c.duration = qMax(0.05, newDuration);
+      vs::remapClipKeyframesOnTrim(c, deltaStart, c.duration);
       emit clipTrimmed(c.id, c.start, c.duration);
       emit clipsChanged();
       update();
@@ -590,6 +596,28 @@ QStringList TimelineWidget::selectedClipEffects() const {
   return {};
 }
 
+TimelineClip TimelineWidget::selectedClip() const {
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == m_selectedId)
+      return c;
+  }
+  return {};
+}
+
+ClipTransform TimelineWidget::selectedClipTransform() const { return selectedClip().transform; }
+
+QVector<ClipFilter> TimelineWidget::selectedClipFilters() const {
+  TimelineClip c = selectedClip();
+  vs::migrateLegacyEffects(c);
+  return c.filters;
+}
+
+ClipTransition TimelineWidget::selectedClipTransition() const {
+  TimelineClip c = selectedClip();
+  vs::migrateLegacyEffects(c);
+  return c.transition;
+}
+
 void TimelineWidget::toggleClipEffect(const QString &effect, bool on) {
   if (m_selectedId.isEmpty())
     return;
@@ -603,6 +631,7 @@ void TimelineWidget::toggleClipEffect(const QString &effect, bool on) {
     } else {
       c.effects.removeAll(effect);
     }
+    vs::migrateLegacyEffects(c);
     break;
   }
   emit clipsChanged();
@@ -616,12 +645,79 @@ void TimelineWidget::setSelectedClipTransition(const QString &effect) {
   for (TimelineClip &c : m_clips) {
     if (c.id != m_selectedId)
       continue;
-    c.effects.removeAll(QStringLiteral("fade"));
-    c.effects.removeAll(QStringLiteral("slide"));
-    c.effects.removeAll(QStringLiteral("fadeblack"));
-    c.effects.removeAll(QStringLiteral("wipe"));
-    if (!effect.isEmpty())
-      c.effects.append(effect);
+    vs::migrateLegacyEffects(c);
+    c.transition.id = effect;
+    if (c.transition.duration <= 0)
+      c.transition.duration = vs::kDefaultTransitionDur;
+    vs::syncEffectsFromTransition(c);
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::setSelectedClipTransitionDuration(double seconds) {
+  if (m_selectedId.isEmpty())
+    return;
+  pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    vs::migrateLegacyEffects(c);
+    c.transition.duration = vs::clampTransitionDuration(seconds);
+    vs::syncEffectsFromTransition(c);
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::setSelectedClipFilters(const QVector<ClipFilter> &filters) {
+  if (m_selectedId.isEmpty())
+    return;
+  pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    vs::migrateLegacyEffects(c);
+    c.filters = filters;
+    vs::syncEffectsFromTransition(c);
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::setSelectedClipTransform(const ClipTransform &xf, bool recordUndo) {
+  if (m_selectedId.isEmpty())
+    return;
+  if (recordUndo)
+    pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    c.transform = xf;
+    break;
+  }
+  emit clipsChanged();
+  update();
+}
+
+void TimelineWidget::upsertSelectedKeyframe(const QString &property, double tLocal, double value) {
+  if (m_selectedId.isEmpty() || property.isEmpty())
+    return;
+  pushUndo();
+  for (TimelineClip &c : m_clips) {
+    if (c.id != m_selectedId)
+      continue;
+    KeyframeTrack *tr = vs::findTrackMut(c.keyframes, property);
+    if (!tr) {
+      KeyframeTrack neu;
+      neu.property = property;
+      c.keyframes.push_back(neu);
+      tr = &c.keyframes.last();
+    }
+    vs::upsertKeyframe(*tr, tLocal, value);
     break;
   }
   emit clipsChanged();

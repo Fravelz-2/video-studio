@@ -13,9 +13,9 @@ MainWindow (+ Shell / Preview / Project TUs)
   ├─ BackgroundPanel   ──► composition.background (huecos preview/export)
   ├─ AutomatePanel     ──► EngineBridge.enqueue / jobs
   ├─ TimelineWidget (+ Edit / Paint TUs) ──► JSON ──► EngineBridge.save/load_project
-  ├─ PreviewHost + MpvWidget + TransportBar + CanvasOverlay  (libmpv, no engine)
+  ├─ PreviewHost + MpvWidget + SequenceCompositor + TransportBar + CanvasOverlay
   ├─ InspectorPanel + StudioSidePanels
-  ├─ MotionPanel       ──► TimelineClip.effects → xfade en export; cue fade en preview
+  ├─ MotionPanel + FilterStackWidget ──► TimelineClip.transition/filters → xfade + vf
   ├─ CapturePanel + CapturePreviewFrame ──► ffmpeg/PipeWire ──► preview pantalla+cámara; importa al terminar
   ├─ StillStudioWindow (Ver → Editor de fotos / tecla 7) ──► StillPanel + StillWorkspace ──► extract_frame + bake PNG
   └─ ExportDialog + ExportWorker ──► EngineBridge.export_timeline
@@ -54,7 +54,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, mute/lock, marcadores, ripple/lift, rango export) |
 | Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h` |
-| Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `LruOrder.h` |
+| Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `TimelineMediaKeys.h`, `LruOrder.h` |
 | Parseo del JSON del engine | `EngineJson.h` (assets, id de import, proxies pendientes) |
 | Estado del sistema (ffmpeg, whisper…) | `DoctorCache.h` — nunca `EngineBridge::doctorJson()` directo |
 | Trabajo fuera del hilo de UI | `StudioAsync.h` (`runIo`) |
@@ -71,9 +71,10 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
 | Elección de backend de captura | `CaptureBackend.*` (`assembleCaptureCaps` es puro y tiene test) |
 | Portal de pantalla en Wayland | `PortalScreencast.*` (sesión D-Bus asíncrona, sin bucle anidado) |
-| Efectos de preview | `PreviewEffects.h` |
+| Efectos de preview | `PreviewEffects.h`, `EffectCatalog.h`, `CompositionResolve.h`, `KeyframeMath.h`, `TransitionBlend.h` |
 | Still Studio (Foto) | `StillStudioWindow.*` (ventana satélite, tecla 7); `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
-| Efectos / transiciones | `MotionPanel.*` (guarda `effects`; export xfade; preview fade cue + hint) |
+| Efectos / transiciones | `MotionPanel.*`, `FilterStackWidget.*` (transition + filters; export xfade/LUT/chromakey) |
+| Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (filmstrip layers; mpv = Medio) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |

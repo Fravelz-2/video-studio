@@ -13,6 +13,8 @@
 
 struct TimelineProcessControl;
 
+enum class WaveformStatus { Missing, Pending, Ready, Failed };
+
 class TimelineMediaCache : public QObject {
   Q_OBJECT
 
@@ -26,6 +28,11 @@ public:
   QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;
   /// RAM-only; never does disk I/O (safe from paintEvent).
   QVector<qint8> waveformPeaks(const QString &path) const;
+  WaveformStatus waveformStatus(const QString &path) const;
+  /// Inject tiles/peaks for tests (and optional catalog seed). Skips ffmpeg.
+  void seedFilmstrip(const QString &path, double sourceIn, double duration, QVector<QPixmap> tiles);
+  void seedWaveform(const QString &path, QVector<qint8> peaks);
+  void markWaveformFailed(const QString &path);
   void invalidatePath(const QString &path);
   void invalidateFilmstrip(const QString &path, double sourceIn, double duration);
 

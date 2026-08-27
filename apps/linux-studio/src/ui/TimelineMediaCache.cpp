@@ -3,6 +3,7 @@
 #include "TimelineMediaKeys.h"
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDateTime>
@@ -13,6 +14,7 @@
 #include <QHash>
 #include <QImage>
 #include <QMetaObject>
+#include <QPixmap>
 #include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
@@ -113,10 +115,26 @@ QVector<QImage> loadFilmstripSprite(const QString &sprite, int tileCount) {
   return tiles;
 }
 
-QVector<QImage>
-generateSingleFrameFallback(const QString &path, double sourceIn, const QString &program,
-                            const QString &sprite,
-                            const std::shared_ptr<TimelineProcessControl> &control) {
+/// JPEG → QPixmap only on the GUI thread (QImage decode is fine anywhere; QPixmap is not).
+QVector<QPixmap> pixmapsFromSprite(const QString &sprite, int tileCount) {
+  QVector<QPixmap> pixmaps;
+  if (sprite.isEmpty())
+    return pixmaps;
+  const QVector<QImage> tiles = loadFilmstripSprite(sprite, tileCount);
+  pixmaps.reserve(tiles.size());
+  for (const QImage &image : tiles) {
+    if (image.isNull())
+      continue;
+    QPixmap px = QPixmap::fromImage(image);
+    if (!px.isNull())
+      pixmaps.push_back(std::move(px));
+  }
+  return pixmaps;
+}
+
+QString generateSingleFrameFallback(const QString &path, double sourceIn, const QString &program,
+                                    const QString &sprite,
+                                    const std::shared_ptr<TimelineProcessControl> &control) {
   QFile::remove(sprite);
   const QStringList arguments{
       QStringLiteral("-hide_banner"),
@@ -138,21 +156,17 @@ generateSingleFrameFallback(const QString &path, double sourceIn, const QString 
       sprite,
   };
   QByteArray err;
-  if (!runProcess(control, program, arguments, 15000, {}, &err)) {
+  if (!runProcess(control, program, arguments, 15000, {}, &err) || QFileInfo(sprite).size() < 32) {
     QFile::remove(sprite);
     logFfmpegFailure("filmstrip-fallback", path, err);
     return {};
   }
-  QVector<QImage> tiles = vs::timeline::sliceFilmstripSprite(sprite, 1);
-  if (tiles.isEmpty())
-    QFile::remove(sprite);
-  return tiles;
+  return sprite;
 }
 
-QVector<QImage> generateFilmstrip(const QString &path, double sourceIn, double duration,
-                                  const QString &program, const QString &root,
-                                  const QString &pathHash,
-                                  const std::shared_ptr<TimelineProcessControl> &control) {
+QString generateFilmstrip(const QString &path, double sourceIn, double duration,
+                          const QString &program, const QString &root, const QString &pathHash,
+                          const std::shared_ptr<TimelineProcessControl> &control) {
   const int tileCount = vs::timeline::filmstripTileCount(duration);
   if (vs::timeline::timeMs(duration) <= 10)
     return {};
@@ -161,12 +175,8 @@ QVector<QImage> generateFilmstrip(const QString &path, double sourceIn, double d
   if (!QDir().mkpath(QFileInfo(sprite).absolutePath()))
     return {};
 
-  if (QFile::exists(sprite)) {
-    QVector<QImage> cached = loadFilmstripSprite(sprite, tileCount);
-    if (!cached.isEmpty())
-      return cached;
-    QFile::remove(sprite);
-  }
+  if (QFileInfo(sprite).size() >= 32)
+    return sprite;
 
   const double fps = tileCount / qMax(0.05, duration);
   const double window = duration + 0.5 / fps;
@@ -196,16 +206,12 @@ QVector<QImage> generateFilmstrip(const QString &path, double sourceIn, double d
   };
   const qint64 timeout = qMax<qint64>(15000LL, static_cast<qint64>(tileCount) * 2000LL);
   QByteArray err;
-  if (!runProcess(control, program, arguments, timeout, {}, &err)) {
+  if (!runProcess(control, program, arguments, timeout, {}, &err) ||
+      QFileInfo(sprite).size() < 32) {
     logFfmpegFailure("filmstrip", path, err);
     return generateSingleFrameFallback(path, sourceIn, program, sprite, control);
   }
-
-  QVector<QImage> tiles = loadFilmstripSprite(sprite, tileCount);
-  if (!tiles.isEmpty())
-    return tiles;
-  QFile::remove(sprite);
-  return generateSingleFrameFallback(path, sourceIn, program, sprite, control);
+  return sprite;
 }
 
 QVector<qint8> loadPeaks(const QString &path) {
@@ -443,6 +449,36 @@ QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
   return m_waveMem.value(pathKey(path));
 }
 
+WaveformStatus TimelineMediaCache::waveformStatus(const QString &path) const {
+  const QString key = pathKey(path);
+  if (m_waveMem.contains(key) && !m_waveMem.value(key).isEmpty())
+    return WaveformStatus::Ready;
+  if (m_failedWaves.contains(key))
+    return WaveformStatus::Failed;
+  if (m_pendingWaves.contains(key))
+    return WaveformStatus::Pending;
+  return WaveformStatus::Missing;
+}
+
+void TimelineMediaCache::seedFilmstrip(const QString &path, double sourceIn, double duration,
+                                       QVector<QPixmap> tiles) {
+  insertFilmstripCache(filmKey(path, sourceIn, duration), std::move(tiles));
+}
+
+void TimelineMediaCache::seedWaveform(const QString &path, QVector<qint8> peaks) {
+  const QString key = pathKey(path);
+  m_failedWaves.remove(key);
+  m_failedWaveAtMs.remove(key);
+  insertWaveformCache(key, std::move(peaks));
+}
+
+void TimelineMediaCache::markWaveformFailed(const QString &path) {
+  const QString key = pathKey(path);
+  m_waveMem.remove(key);
+  m_failedWaves.insert(key);
+  m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+}
+
 void TimelineMediaCache::invalidatePath(const QString &path) {
   if (path.isEmpty())
     return;
@@ -529,9 +565,15 @@ QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double
 }
 
 void TimelineMediaCache::insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps) {
-  if (pixmaps.isEmpty())
+  QVector<QPixmap> kept;
+  kept.reserve(pixmaps.size());
+  for (QPixmap &px : pixmaps) {
+    if (!px.isNull())
+      kept.push_back(std::move(px));
+  }
+  if (kept.isEmpty())
     return;
-  m_filmMem.insert(key, std::move(pixmaps));
+  m_filmMem.insert(key, std::move(kept));
   vs::lruRecordKey(m_filmInsertionOrder, key);
   while (m_filmMem.size() > kMaxFilmCacheKeys && !m_filmInsertionOrder.isEmpty()) {
     const QString oldest = m_filmInsertionOrder.dequeue();
@@ -583,13 +625,13 @@ void TimelineMediaCache::pump() {
   m_busy = true;
   m_lastPumpedFilm = !takeWave;
   const std::shared_ptr<TimelineProcessControl> control = m_processControl;
-  const QPointer<TimelineMediaCache> self(this);
+  const QPointer<TimelineMediaCache> ui(this);
 
   if (takeWave) {
     const WaveJob job = m_waves.dequeue();
     QMetaObject::invokeMethod(
         m_worker,
-        [self, job, control] {
+        [ui, job, control] {
           const QString key = pathKey(job.path);
           const QString program = ffmpegBin();
           const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("waveforms"));
@@ -608,24 +650,24 @@ void TimelineMediaCache::pump() {
               peaks = generateWaveform(job.path, program, outputPath, timeoutMs, control);
             }
           }
-          if (!self)
-            return;
+          // Do not inspect QPointer on the worker: it is not thread-safe and a false
+          // null skips this callback, leaving m_busy set and starving the queue.
           QMetaObject::invokeMethod(
-              self,
-              [self, key, peaks = std::move(peaks)]() mutable {
-                if (!self)
+              qApp,
+              [ui, key, peaks = std::move(peaks)]() mutable {
+                if (!ui)
                   return;
                 if (!peaks.isEmpty())
-                  self->insertWaveformCache(key, std::move(peaks));
+                  ui->insertWaveformCache(key, std::move(peaks));
                 else {
-                  self->m_failedWaves.insert(key);
-                  self->m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+                  ui->m_failedWaves.insert(key);
+                  ui->m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
                 }
-                self->m_pendingWaves.remove(key);
-                self->m_busy = false;
-                if (!self->m_failedWaves.contains(key))
-                  emit self->mediaReady();
-                self->pump();
+                ui->m_pendingWaves.remove(key);
+                ui->m_busy = false;
+                if (!ui->m_failedWaves.contains(key))
+                  emit ui->mediaReady();
+                ui->pump();
               },
               Qt::QueuedConnection);
         },
@@ -636,35 +678,33 @@ void TimelineMediaCache::pump() {
   const FilmJob job = m_films.dequeue();
   QMetaObject::invokeMethod(
       m_worker,
-      [self, job, control] {
+      [ui, job, control] {
         const QString key = filmKey(job.path, job.sourceIn, job.duration);
-        const QString program = ffmpegBin();
-        const QString root = cacheRoot();
-        const QString pathHash = pathKey(job.path);
-        QVector<QImage> images = generateFilmstrip(job.path, job.sourceIn, job.duration, program,
-                                                   root, pathHash, control);
-        if (!self)
-          return;
+        const int tileCount = vs::timeline::filmstripTileCount(job.duration);
+        const QString sprite = generateFilmstrip(job.path, job.sourceIn, job.duration, ffmpegBin(),
+                                                 cacheRoot(), pathKey(job.path), control);
         QMetaObject::invokeMethod(
-            self,
-            [self, key, images = std::move(images)]() mutable {
-              if (!self)
+            qApp,
+            [ui, key, sprite, tileCount]() {
+              if (!ui)
                 return;
               QVector<QPixmap> pixmaps;
-              pixmaps.reserve(images.size());
-              for (const QImage &image : images)
-                pixmaps.push_back(QPixmap::fromImage(image));
-              if (!pixmaps.isEmpty()) {
-                self->insertFilmstripCache(key, std::move(pixmaps));
-              } else {
-                self->m_failedFilms.insert(key);
-                self->m_failedFilmAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+              if (!sprite.isEmpty()) {
+                pixmaps = pixmapsFromSprite(sprite, tileCount);
+                if (pixmaps.isEmpty())
+                  QFile::remove(sprite);
               }
-              self->m_pendingFilms.remove(key);
-              self->m_busy = false;
-              if (!self->m_failedFilms.contains(key))
-                emit self->mediaReady();
-              self->pump();
+              if (!pixmaps.isEmpty())
+                ui->insertFilmstripCache(key, std::move(pixmaps));
+              else {
+                ui->m_failedFilms.insert(key);
+                ui->m_failedFilmAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
+              }
+              ui->m_pendingFilms.remove(key);
+              ui->m_busy = false;
+              if (!ui->m_failedFilms.contains(key))
+                emit ui->mediaReady();
+              ui->pump();
             },
             Qt::QueuedConnection);
       },

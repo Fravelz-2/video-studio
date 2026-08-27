@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/EffectCatalog.h"
 #include "ui/TimelineMath.h"
 #include "ui/TimelineTypes.h"
 
@@ -11,13 +12,12 @@
 namespace vs {
 
 /// Matches studio-engine `composite::XFADE_SECS`.
-inline constexpr double kXfadeSecs = 0.5;
+inline constexpr double kXfadeSecs = kDefaultTransitionDur;
 
 /// First matching transition id on the outgoing clip, or empty for hard cut.
 inline QString outgoingTransitionId(const QStringList &effects) {
   for (const QString &e : effects) {
-    if (e == QLatin1String("fade") || e == QLatin1String("slide") ||
-        e == QLatin1String("fadeblack") || e == QLatin1String("wipe"))
+    if (isTransitionId(e))
       return e;
   }
   return {};

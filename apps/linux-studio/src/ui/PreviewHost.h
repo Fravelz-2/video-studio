@@ -8,6 +8,8 @@
 class MpvWidget;
 class CanvasOverlay;
 class AspectGuideOverlay;
+class SequenceCompositor;
+class TimelineMediaCache;
 class QLabel;
 class QDragEnterEvent;
 class QDropEvent;
@@ -38,6 +40,8 @@ public:
   explicit PreviewHost(QWidget *parent = nullptr);
   MpvWidget *player() const { return m_preview; }
   CanvasOverlay *overlay() const { return m_canvas; }
+  SequenceCompositor *compositor() const { return m_compositor; }
+  void setCompositorCache(TimelineMediaCache *cache);
   void setEmptyVisible(bool on);
   void setEmptyText(const QString &title, const QString &hint);
   void setGapVisible(bool on);
@@ -66,6 +70,7 @@ private:
   MpvWidget *m_preview = nullptr;
   AspectGuideOverlay *m_aspectGuide = nullptr;
   CanvasOverlay *m_canvas = nullptr;
+  SequenceCompositor *m_compositor = nullptr;
   QWidget *m_emptyWrap = nullptr;
   QLabel *m_emptyTitle = nullptr;
   QLabel *m_emptyHint = nullptr;

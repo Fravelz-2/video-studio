@@ -1,4 +1,6 @@
 #include "ui/ProjectSession.h"
+#include "ui/EffectCatalog.h"
+#include "ui/KeyframeMath.h"
 
 #include <QDir>
 #include <QFile>
@@ -83,11 +85,73 @@ QString encode(const ProjectDocument &doc) {
       o.insert(QStringLiteral("mediaDuration"), c.mediaDuration);
     if (!c.linkedId.isEmpty())
       o.insert(QStringLiteral("linkedId"), c.linkedId);
-    if (!c.effects.isEmpty()) {
+    TimelineClip encoded = c;
+    vs::migrateLegacyEffects(encoded);
+    vs::syncEffectsFromTransition(encoded);
+    if (!encoded.effects.isEmpty()) {
       QJsonArray fx;
-      for (const QString &e : c.effects)
+      for (const QString &e : encoded.effects)
         fx.append(e);
       o.insert(QStringLiteral("effects"), fx);
+    }
+    if (!encoded.transition.id.isEmpty()) {
+      QJsonObject tr;
+      tr.insert(QStringLiteral("id"), encoded.transition.id);
+      tr.insert(QStringLiteral("duration"),
+                vs::clampTransitionDuration(encoded.transition.duration));
+      o.insert(QStringLiteral("transition"), tr);
+    }
+    if (!encoded.filters.isEmpty()) {
+      QJsonArray fa;
+      for (const ClipFilter &f : encoded.filters) {
+        QJsonObject fo;
+        fo.insert(QStringLiteral("id"), f.id);
+        fo.insert(QStringLiteral("enabled"), f.enabled);
+        fo.insert(QStringLiteral("amount"), f.amount);
+        if (!f.path.isEmpty())
+          fo.insert(QStringLiteral("path"), f.path);
+        if (!f.color.isEmpty())
+          fo.insert(QStringLiteral("color"), f.color);
+        if (f.id == QLatin1String("chromakey")) {
+          fo.insert(QStringLiteral("similarity"), f.similarity);
+          fo.insert(QStringLiteral("blend"), f.blend);
+        }
+        fa.append(fo);
+      }
+      o.insert(QStringLiteral("filters"), fa);
+    }
+    if (!vs::clipTransformIdentity(encoded.transform)) {
+      QJsonObject xf;
+      xf.insert(QStringLiteral("x"), encoded.transform.x);
+      xf.insert(QStringLiteral("y"), encoded.transform.y);
+      xf.insert(QStringLiteral("w"), encoded.transform.w);
+      xf.insert(QStringLiteral("h"), encoded.transform.h);
+      xf.insert(QStringLiteral("rotation"), encoded.transform.rotation);
+      xf.insert(QStringLiteral("opacity"), encoded.transform.opacity);
+      xf.insert(QStringLiteral("scale"), encoded.transform.scale);
+      o.insert(QStringLiteral("transform"), xf);
+    }
+    if (!encoded.keyframes.isEmpty()) {
+      QJsonArray ka;
+      for (const KeyframeTrack &tr : encoded.keyframes) {
+        if (tr.keys.isEmpty())
+          continue;
+        QJsonObject to;
+        to.insert(QStringLiteral("property"), tr.property);
+        QJsonArray keys;
+        for (const Keyframe &k : tr.keys) {
+          QJsonObject ko;
+          ko.insert(QStringLiteral("t"), k.t);
+          ko.insert(QStringLiteral("value"), k.value);
+          if (k.easing != QLatin1String("linear"))
+            ko.insert(QStringLiteral("easing"), k.easing);
+          keys.append(ko);
+        }
+        to.insert(QStringLiteral("keys"), keys);
+        ka.append(to);
+      }
+      if (!ka.isEmpty())
+        o.insert(QStringLiteral("keyframes"), ka);
     }
     if (c.speed > 0.01 && qAbs(c.speed - 1.0) > 1e-3)
       o.insert(QStringLiteral("speed"), c.speed);
@@ -142,6 +206,8 @@ QString encode(const ProjectDocument &doc) {
     if (!el.fill.isEmpty() && el.fill != QLatin1String("white") &&
         el.fill != QLatin1String("#ffffff") && el.fill != QLatin1String("#FFFFFF"))
       o.insert(QStringLiteral("fill"), el.fill);
+    if (el.kind == QLatin1String("image") && !el.path.isEmpty())
+      o.insert(QStringLiteral("path"), el.path);
     els.append(o);
   }
   QJsonArray markerArr;
@@ -262,6 +328,51 @@ ProjectDocument decode(const QString &json) {
     c.linkedId = o.value(QStringLiteral("linkedId")).toString();
     for (const QJsonValue &ev : o.value(QStringLiteral("effects")).toArray())
       c.effects.append(ev.toString());
+    const QJsonObject trans = o.value(QStringLiteral("transition")).toObject();
+    if (!trans.isEmpty()) {
+      c.transition.id = trans.value(QStringLiteral("id")).toString();
+      c.transition.duration =
+          vs::clampTransitionDuration(trans.value(QStringLiteral("duration")).toDouble(0.5));
+    }
+    for (const QJsonValue &fv : o.value(QStringLiteral("filters")).toArray()) {
+      const QJsonObject fo = fv.toObject();
+      ClipFilter f;
+      f.id = fo.value(QStringLiteral("id")).toString();
+      f.enabled = fo.value(QStringLiteral("enabled")).toBool(true);
+      f.amount = fo.value(QStringLiteral("amount")).toDouble(0.4);
+      f.path = fo.value(QStringLiteral("path")).toString();
+      f.color = fo.value(QStringLiteral("color")).toString();
+      f.similarity = fo.value(QStringLiteral("similarity")).toDouble(0.3);
+      f.blend = fo.value(QStringLiteral("blend")).toDouble(0.1);
+      if (!f.id.isEmpty())
+        c.filters.push_back(f);
+    }
+    const QJsonObject xf = o.value(QStringLiteral("transform")).toObject();
+    if (!xf.isEmpty()) {
+      c.transform.x = xf.value(QStringLiteral("x")).toDouble(0.0);
+      c.transform.y = xf.value(QStringLiteral("y")).toDouble(0.0);
+      c.transform.w = xf.value(QStringLiteral("w")).toDouble(1.0);
+      c.transform.h = xf.value(QStringLiteral("h")).toDouble(1.0);
+      c.transform.rotation = xf.value(QStringLiteral("rotation")).toDouble(0.0);
+      c.transform.opacity = xf.value(QStringLiteral("opacity")).toDouble(1.0);
+      c.transform.scale = xf.value(QStringLiteral("scale")).toDouble(1.0);
+    }
+    for (const QJsonValue &kv : o.value(QStringLiteral("keyframes")).toArray()) {
+      const QJsonObject to = kv.toObject();
+      KeyframeTrack tr;
+      tr.property = to.value(QStringLiteral("property")).toString();
+      for (const QJsonValue &kk : to.value(QStringLiteral("keys")).toArray()) {
+        const QJsonObject ko = kk.toObject();
+        Keyframe k;
+        k.t = ko.value(QStringLiteral("t")).toDouble();
+        k.value = ko.value(QStringLiteral("value")).toDouble();
+        k.easing = vs::easingId(ko.value(QStringLiteral("easing")).toString());
+        tr.keys.push_back(k);
+      }
+      if (!tr.property.isEmpty() && !tr.keys.isEmpty())
+        c.keyframes.push_back(tr);
+    }
+    vs::migrateLegacyEffects(c);
     c.speed = o.value(QStringLiteral("speed")).toDouble(1.0);
     if (c.speed < 0.25)
       c.speed = 1.0;
@@ -333,9 +444,11 @@ ProjectDocument decode(const QString &json) {
     CanvasElement el;
     el.id = o.value(QStringLiteral("id")).toString();
     el.kind = o.value(QStringLiteral("kind")).toString();
-    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title"))
+    if (el.kind != QLatin1String("text") && el.kind != QLatin1String("title") &&
+        el.kind != QLatin1String("image"))
       continue;
     el.text = o.value(QStringLiteral("text")).toString();
+    el.path = o.value(QStringLiteral("path")).toString();
     el.style = o.value(QStringLiteral("style")).toString(QStringLiteral("plain"));
     el.fill = o.value(QStringLiteral("fill")).toString();
     el.rect =

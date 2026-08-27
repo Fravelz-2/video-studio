@@ -441,7 +441,7 @@ void MainWindow::syncMotionPanel() {
   if (!m_motion)
     return;
   const bool has = m_timeline && !m_timeline->selectedClipId().isEmpty();
-  m_motion->setClipContext(has, has ? m_timeline->selectedClipEffects() : QStringList());
+  m_motion->setClipContext(has, has ? m_timeline->selectedClip() : TimelineClip{});
   m_motion->setTitleAnim(m_titleAnimIn, m_titleAnimOut);
 }
 

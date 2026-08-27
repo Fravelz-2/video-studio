@@ -24,13 +24,16 @@ public:
   void setTimelineClip(const QString &id, bool linkedAv, double start = 0, double sourceIn = 0,
                        double duration = 0, double speed = 1.0, double volume = 1.0,
                        double fadeIn = 0.0, double fadeOut = 0.0, const ClipMask &mask = {},
-                       const ClipSpherical &sph = {});
+                       const ClipSpherical &sph = {}, const ClipTransform &xf = {},
+                       const QVector<KeyframeTrack> &keyframes = {});
   void setLook(double brightness, double contrast, double saturation, double temperature = 0.0,
                double tint = 0.0, const QString &preset = {});
   void setContextTitle(const QString &title, const QString &subtitle);
 
 signals:
   void transformChanged(const QString &id, double x, double y, double w, double h);
+  void clipTransformChanged(const ClipTransform &xf);
+  void keyframeToggleRequested(const QString &property);
   void textChanged(const QString &id, const QString &text);
   void fillChanged(const QString &id, const QString &fill);
   void lookChanged(double brightness, double contrast, double saturation, double temperature,
@@ -62,6 +65,15 @@ private:
   QDoubleSpinBox *m_y = nullptr;
   QDoubleSpinBox *m_w = nullptr;
   QDoubleSpinBox *m_h = nullptr;
+  QDoubleSpinBox *m_rot = nullptr;
+  QDoubleSpinBox *m_opacity = nullptr;
+  QDoubleSpinBox *m_scale = nullptr;
+  QPushButton *m_kfOpacity = nullptr;
+  QPushButton *m_kfX = nullptr;
+  QPushButton *m_kfY = nullptr;
+  QPushButton *m_kfScale = nullptr;
+  QPushButton *m_kfRot = nullptr;
+  bool m_xfIsClip = false;
   QLabel *m_clipMeta = nullptr;
   QLabel *m_clipLink = nullptr;
   QComboBox *m_clipSpeed = nullptr;

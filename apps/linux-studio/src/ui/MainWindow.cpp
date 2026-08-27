@@ -3,6 +3,7 @@
 #include "ui/AutomatePanel.h"
 #include "ui/EngineJson.h"
 #include "ui/TimelineWidget.h"
+#include "ui/TimelineMediaCache.h"
 #include "ui/TimelineRangeStrip.h"
 #include "ui/CanvasOverlay.h"
 #include "ui/InspectorPanel.h"
@@ -16,6 +17,8 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
 #include "ui/MotionPanel.h"
+#include "ui/EffectCatalog.h"
+#include "ui/KeyframeMath.h"
 #include "ui/BackgroundPanel.h"
 #include "ui/RailButton.h"
 #include "ui/IconButton.h"
@@ -44,6 +47,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -359,6 +363,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   rangeRow->setContentsMargins(0, 0, 0, 0);
   rangeRow->setSpacing(0);
   m_timeline = new TimelineWidget(tlWrap);
+  if (m_previewHost)
+    m_previewHost->setCompositorCache(m_timeline->mediaCache());
+  if (m_timeline->mediaCache()) {
+    connect(m_timeline->mediaCache(), &TimelineMediaCache::mediaReady, this,
+            [this] { updateSequenceCompositor(); });
+  }
   m_timeline->setEmptyHint(QStringLiteral("Importa un vídeo en Medios o abre un resultado de "
                                           "Auto.\nSuelta un recurso de la biblioteca."));
   m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
@@ -442,6 +452,47 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_timeline)
       m_timeline->setSelectedClipTransition(effect);
     markDirty();
+    applyLookPreview();
+    updateSequenceCompositor();
+  });
+  connect(m_motion, &MotionPanel::transitionDurationChanged, this, [this](double seconds) {
+    if (m_timeline)
+      m_timeline->setSelectedClipTransitionDuration(seconds);
+    markDirty();
+    applyLookPreview();
+    updateSequenceCompositor();
+  });
+  connect(m_motion, &MotionPanel::filtersChanged, this, [this](const QVector<ClipFilter> &fx) {
+    QVector<ClipFilter> sandboxed = fx;
+    for (ClipFilter &f : sandboxed) {
+      if (f.id != QLatin1String("lut3d") || f.path.isEmpty() || !vs::lutPathSafe(f.path))
+        continue;
+      const QString root = EngineBridge::dataRoot();
+      if (root.isEmpty())
+        continue;
+      const QFileInfo fi(f.path);
+      const QString canonical = fi.canonicalFilePath();
+      if (!canonical.isEmpty() && canonical.startsWith(root)) {
+        f.path = canonical;
+        continue;
+      }
+      const QString destDir = root + QStringLiteral("/luts");
+      QDir().mkpath(destDir);
+      QString dest = destDir + QLatin1Char('/') + fi.fileName();
+      if (QFile::exists(dest) && QFileInfo(dest).canonicalFilePath() != canonical)
+        dest = destDir + QLatin1Char('/') + fi.completeBaseName() + QLatin1Char('-') +
+               QString::number(qHash(canonical.isEmpty() ? f.path : canonical), 16) +
+               QStringLiteral(".cube");
+      if (!QFile::exists(dest))
+        QFile::copy(f.path, dest);
+      if (QFile::exists(dest))
+        f.path = dest;
+    }
+    if (m_timeline)
+      m_timeline->setSelectedClipFilters(sandboxed);
+    markDirty();
+    applyLookPreview();
+    updateSequenceCompositor();
   });
   connect(m_motion, &MotionPanel::titleAnimToggled, this, [this](bool animIn, bool animOut) {
     m_titleAnimIn = animIn;
@@ -726,6 +777,36 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             markDirty();
           });
   connect(m_inspector, &InspectorPanel::transformChanged, this, &MainWindow::onTransform);
+  connect(m_inspector, &InspectorPanel::clipTransformChanged, this,
+          [this](const ClipTransform &xf) {
+            if (m_timeline)
+              m_timeline->setSelectedClipTransform(xf, true);
+            markDirty();
+            applyLookPreview();
+            updateSequenceCompositor();
+          });
+  connect(m_inspector, &InspectorPanel::keyframeToggleRequested, this, [this](const QString &prop) {
+    if (!m_timeline)
+      return;
+    const TimelineClip c = m_timeline->selectedClip();
+    if (c.id.isEmpty())
+      return;
+    const double local = qMax(0.0, m_timeline->playhead() - c.start);
+    ClipTransform xf = vs::resolveTransform(c, m_timeline->playhead());
+    double value = xf.opacity;
+    if (prop == QLatin1String("x"))
+      value = xf.x;
+    else if (prop == QLatin1String("y"))
+      value = xf.y;
+    else if (prop == QLatin1String("scale"))
+      value = xf.scale;
+    else if (prop == QLatin1String("rotation"))
+      value = xf.rotation;
+    m_timeline->upsertSelectedKeyframe(prop, local, value);
+    syncInspectorFromClip(c.id);
+    markDirty();
+    updateSequenceCompositor();
+  });
   connect(m_inspector, &InspectorPanel::textChanged, this, &MainWindow::onTextChanged);
   connect(m_inspector, &InspectorPanel::clipSpeedChanged, this, [this](double speed) {
     if (m_timeline)
@@ -742,17 +823,24 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             syncChrome();
           });
   connect(m_side, &StudioSidePanels::elementAddRequested, this, [this](const QString &kind) {
-    Q_UNUSED(kind);
     m_canvas->beginEdit();
     auto els = m_canvas->elements();
     CanvasElement el;
     el.id = QStringLiteral("el_%1").arg(els.size());
-    el.kind = QStringLiteral("text");
-    el.text = QStringLiteral("Título");
-    el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
+    if (kind == QLatin1String("image")) {
+      el.kind = QStringLiteral("image");
+      const QString id = m_mediaLibrary ? m_mediaLibrary->currentAssetId() : QString();
+      el.path = m_mediaLibrary && !id.isEmpty() ? m_mediaLibrary->assetMasterPath(id) : QString();
+      el.rect = QRectF(0.65, 0.65, 0.25, 0.25);
+    } else {
+      el.kind = QStringLiteral("text");
+      el.text = QStringLiteral("Título");
+      el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
+    }
     els.push_back(el);
     m_canvas->setElements(els);
     markDirty();
+    updateSequenceCompositor();
   });
   if (m_previewHost) {
     connect(m_previewHost, &PreviewHost::assetDropped, this, [this](const QString &id) {

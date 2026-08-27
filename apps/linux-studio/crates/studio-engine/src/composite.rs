@@ -1,6 +1,7 @@
 //! Timeline Studio export compositing (scale, text overlays).
 
 use serde_json::Value;
+use std::path::Path;
 
 pub fn aspect_dimensions(aspect: &str, height: i32) -> (i32, i32) {
     let h = if height > 0 { height } else { 1080 };
@@ -208,18 +209,27 @@ pub fn spherical_v360_vf(sph: &Value, out_w: i32, out_h: i32) -> Option<String> 
     ))
 }
 
-/// Subset of clip effects (Inspector FX toggles). Transitions (fade/slide) are not clip filters.
+/// Subset of clip effects (Inspector FX toggles + structured filters).
+/// Transitions (fade/slide) are not clip filters.
 pub fn clip_effects_vf(effects: &[Value]) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for e in effects {
+        if let Some(obj) = e.as_object() {
+            if let Some(seg) = filter_object_vf(obj, None) {
+                parts.push(seg);
+            }
+            continue;
+        }
         let name = e.as_str().unwrap_or("");
         match name {
-            "Desenfoque" => parts.push("boxblur=4:1".into()),
-            "Viñeta" => parts.push("vignette=PI/4".into()),
-            "Nitidez" => parts.push("unsharp=3:3:0.8".into()),
-            "Contraste" => parts.push("eq=contrast=1.25".into()),
-            "Brillo" => parts.push("eq=brightness=0.06".into()),
-            n if n.eq_ignore_ascii_case("B/N") || n.contains("B/N") => parts.push("hue=s=0".into()),
+            "Desenfoque" | "blur" => parts.push("boxblur=4:1".into()),
+            "Viñeta" | "vignette" => parts.push("vignette=PI/4".into()),
+            "Nitidez" | "sharpen" => parts.push("unsharp=3:3:0.8".into()),
+            "Contraste" | "contrast" => parts.push("eq=contrast=1.25".into()),
+            "Brillo" | "brightness" => parts.push("eq=brightness=0.06".into()),
+            n if n.eq_ignore_ascii_case("B/N") || n.contains("B/N") || n == "bw" => {
+                parts.push("hue=s=0".into())
+            }
             _ => {}
         }
     }
@@ -230,21 +240,428 @@ pub fn clip_effects_vf(effects: &[Value]) -> Option<String> {
     }
 }
 
+fn lut_path_safe(path: &str) -> bool {
+    let p = path.trim();
+    if !p.to_ascii_lowercase().ends_with(".cube") {
+        return false;
+    }
+    !p.contains(':')
+        && !p.contains(',')
+        && !p.contains('\'')
+        && !p.contains(';')
+        && !p.contains('[')
+}
+
+fn sanitize_hex_color(fill: &str) -> String {
+    let t = fill.trim().trim_start_matches('#');
+    if t.len() == 6 && t.chars().all(|c| c.is_ascii_hexdigit()) {
+        t.to_ascii_lowercase()
+    } else {
+        "00ff00".into()
+    }
+}
+
+fn despill_type(hex: &str) -> &'static str {
+    if hex.len() < 6 {
+        return "green";
+    }
+    let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(0);
+    let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0);
+    if b > g {
+        "blue"
+    } else {
+        "green"
+    }
+}
+
+fn filter_object_vf(
+    obj: &serde_json::Map<String, Value>,
+    data_root: Option<&Path>,
+) -> Option<String> {
+    let id = obj.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    let enabled = obj.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+    if !enabled || id.is_empty() {
+        return None;
+    }
+    let amount = obj
+        .get("amount")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.4)
+        .clamp(0.0, 1.0);
+    match id {
+        "blur" => {
+            let r = ((amount * 8.0).round() as i32).max(1);
+            Some(format!("boxblur={r}:1"))
+        }
+        "sharpen" => Some(format!("unsharp=3:3:{:.2}", 0.3 + amount * 1.2)),
+        "vignette" => Some(format!("vignette=PI/4*{:.2}", 0.35 + amount * 0.9)),
+        "grain" => Some(format!(
+            "noise=alls={}:allf=t",
+            (4.0 + amount * 28.0) as i32
+        )),
+        "bw" => Some("hue=s=0".into()),
+        "contrast" => Some(format!("eq=contrast={:.2}", 0.8 + amount * 0.8)),
+        "brightness" => Some(format!("eq=brightness={:.3}", (amount - 0.5) * 0.24)),
+        "lut3d" => {
+            let path = obj.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if !lut_path_safe(path) {
+                return None;
+            }
+            let resolved = if let Some(root) = data_root {
+                match crate::fs_guard::validate_media_path(root, Path::new(path)) {
+                    Ok(p) => p.to_string_lossy().replace('\\', "\\\\"),
+                    Err(_) => return None,
+                }
+            } else {
+                path.replace('\\', "\\\\")
+            };
+            Some(format!("lut3d=file={resolved}"))
+        }
+        "chromakey" => {
+            let hex = sanitize_hex_color(obj.get("color").and_then(|v| v.as_str()).unwrap_or(""));
+            let sim = obj
+                .get("similarity")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.3)
+                .clamp(0.02, 0.8);
+            let blend = obj
+                .get("blend")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.1)
+                .clamp(0.0, 0.5);
+            let key = despill_type(&hex);
+            Some(format!(
+                "chromakey=0x{hex}:{sim:.3}:{blend:.3},despill=type={key}:mix=0.5"
+            ))
+        }
+        _ => None,
+    }
+}
+
+#[allow(dead_code)]
+pub fn clip_filters_from_clip(clip: &Value) -> Option<String> {
+    clip_filters_from_clip_ex(clip, None)
+}
+
+pub fn clip_filters_from_clip_ex(clip: &Value, data_root: Option<&Path>) -> Option<String> {
+    if let Some(arr) = clip.get("filters").and_then(|v| v.as_array()) {
+        let mut parts: Vec<String> = Vec::new();
+        for e in arr {
+            if let Some(obj) = e.as_object() {
+                if let Some(seg) = filter_object_vf(obj, data_root) {
+                    parts.push(seg);
+                }
+            }
+        }
+        if !parts.is_empty() {
+            return Some(parts.join(","));
+        }
+    }
+    clip.get("effects")
+        .and_then(|e| e.as_array())
+        .and_then(|a| clip_effects_vf(a))
+}
+
+/// Sampled clip transform (static JSON + keyframe tracks).
+#[derive(Clone, Copy, Debug)]
+pub struct SampledTransform {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rotation: f64,
+    pub opacity: f64,
+    pub scale: f64,
+}
+
+impl Default for SampledTransform {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            rotation: 0.0,
+            opacity: 1.0,
+            scale: 1.0,
+        }
+    }
+}
+
+fn apply_easing(u: f64, easing: &str) -> f64 {
+    let t = u.clamp(0.0, 1.0);
+    match easing {
+        "hold" => 0.0,
+        "easeIn" => t * t,
+        "easeOut" => 1.0 - (1.0 - t) * (1.0 - t),
+        "easeInOut" => {
+            if t < 0.5 {
+                2.0 * t * t
+            } else {
+                let u2 = t - 1.0;
+                1.0 - 2.0 * u2 * u2
+            }
+        }
+        _ => t,
+    }
+}
+
+fn sample_key_track(keys: &[(f64, f64, String)], t: f64) -> Option<f64> {
+    if keys.is_empty() {
+        return None;
+    }
+    let mut keys = keys.to_vec();
+    keys.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if t <= keys[0].0 {
+        return Some(keys[0].1);
+    }
+    if t >= keys.last().unwrap().0 {
+        return Some(keys.last().unwrap().1);
+    }
+    for w in keys.windows(2) {
+        if t >= w[0].0 && t <= w[1].0 {
+            let span = w[1].0 - w[0].0;
+            let u = if span > 1e-9 {
+                (t - w[0].0) / span
+            } else {
+                1.0
+            };
+            let e = apply_easing(u, &w[0].2);
+            return Some(w[0].1 + (w[1].1 - w[0].1) * e);
+        }
+    }
+    Some(keys.last().unwrap().1)
+}
+
+fn parse_key_track(clip: &Value, property: &str) -> Vec<(f64, f64, String)> {
+    let Some(arr) = clip.get("keyframes").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    for tr in arr {
+        if tr.get("property").and_then(|v| v.as_str()) != Some(property) {
+            continue;
+        }
+        let Some(keys) = tr.get("keys").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        return keys
+            .iter()
+            .filter_map(|k| {
+                let t = k.get("t").and_then(|v| v.as_f64())?;
+                let value = k.get("value").and_then(|v| v.as_f64())?;
+                let easing = k
+                    .get("easing")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("linear")
+                    .to_string();
+                Some((t, value, easing))
+            })
+            .collect();
+    }
+    Vec::new()
+}
+
+fn base_transform(clip: &Value) -> SampledTransform {
+    let xf = clip.get("transform");
+    SampledTransform {
+        x: xf
+            .and_then(|t| t.get("x"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+        y: xf
+            .and_then(|t| t.get("y"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+        w: xf
+            .and_then(|t| t.get("w"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0),
+        h: xf
+            .and_then(|t| t.get("h"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0),
+        rotation: xf
+            .and_then(|t| t.get("rotation"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0),
+        opacity: xf
+            .and_then(|t| t.get("opacity"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0),
+        scale: xf
+            .and_then(|t| t.get("scale"))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(1.0),
+    }
+}
+
+pub fn clip_has_keyframes(clip: &Value) -> bool {
+    clip.get("keyframes")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter().any(|tr| {
+                tr.get("keys")
+                    .and_then(|k| k.as_array())
+                    .map(|k| !k.is_empty())
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub fn resolve_transform_at(clip: &Value, t_local: f64) -> SampledTransform {
+    let mut xf = base_transform(clip);
+    let pick = |prop: &str, base: f64| {
+        sample_key_track(&parse_key_track(clip, prop), t_local).unwrap_or(base)
+    };
+    xf.x = pick("x", xf.x);
+    xf.y = pick("y", xf.y);
+    xf.w = pick("w", xf.w);
+    xf.h = pick("h", xf.h);
+    xf.scale = pick("scale", xf.scale);
+    xf.rotation = pick("rotation", xf.rotation);
+    xf.opacity = pick("opacity", xf.opacity);
+    xf
+}
+
+/// Keyframe bake step (seconds). Longer clips coarsen so concat stays bounded.
+pub const KEYFRAME_BAKE_SECS: f64 = 0.2;
+
+#[derive(Clone, Copy, Debug)]
+pub struct BakeSpan {
+    pub t0: f64,
+    pub dur: f64,
+}
+
+pub fn bake_spans(clip: &Value, duration: f64) -> Vec<BakeSpan> {
+    let dur = duration.max(0.05);
+    if !clip_has_keyframes(clip) {
+        return vec![BakeSpan { t0: 0.0, dur }];
+    }
+    let mut step = KEYFRAME_BAKE_SECS;
+    const MAX_PIECES: usize = 80;
+    let n = (dur / step).ceil() as usize;
+    if n > MAX_PIECES {
+        step = dur / MAX_PIECES as f64;
+    }
+    let mut out = Vec::new();
+    let mut t = 0.0;
+    while t < dur - 1e-6 {
+        let chunk = (dur - t).min(step);
+        out.push(BakeSpan { t0: t, dur: chunk });
+        t += chunk;
+    }
+    if out.is_empty() {
+        out.push(BakeSpan { t0: 0.0, dur });
+    }
+    out
+}
+
+pub fn sampled_transform_vf(xf: SampledTransform, out_w: i32, out_h: i32) -> Option<String> {
+    let identity = xf.x.abs() < 1e-4
+        && xf.y.abs() < 1e-4
+        && (xf.w - 1.0).abs() < 1e-4
+        && (xf.h - 1.0).abs() < 1e-4
+        && xf.rotation.abs() < 1e-3
+        && (xf.opacity - 1.0).abs() < 1e-3
+        && (xf.scale - 1.0).abs() < 1e-3;
+    if identity {
+        return None;
+    }
+    let ow = if out_w > 0 { out_w } else { 1920 };
+    let oh = if out_h > 0 { out_h } else { 1080 };
+    let tw = ((xf.w * xf.scale).clamp(0.02, 2.0) * ow as f64).round() as i32;
+    let th = ((xf.h * xf.scale).clamp(0.02, 2.0) * oh as f64).round() as i32;
+    let px = (xf.x.clamp(-1.0, 1.0) * ow as f64).round() as i32;
+    let py = (xf.y.clamp(-1.0, 1.0) * oh as f64).round() as i32;
+    let mut parts = vec![format!(
+        "scale={tw}:{th}:force_original_aspect_ratio=decrease"
+    )];
+    if xf.rotation.abs() >= 0.05 {
+        let rad = xf.rotation.clamp(-180.0, 180.0) * std::f64::consts::PI / 180.0;
+        parts.push(format!("rotate={rad:.4}:ow=rotw:oh=roth:c=black@0"));
+    }
+    parts.push(format!("pad={ow}:{oh}:{px}:{py}:black"));
+    if (xf.opacity - 1.0).abs() >= 0.01 {
+        parts.push(format!(
+            "format=yuva420p,colorchannelmixer=aa={:.3}",
+            xf.opacity.clamp(0.0, 1.0)
+        ));
+    }
+    Some(parts.join(","))
+}
+
+#[allow(dead_code)]
+pub fn clip_transform_vf(clip: &Value, out_w: i32, out_h: i32) -> Option<String> {
+    clip_transform_vf_at(clip, 0.0, out_w, out_h)
+}
+
+pub fn clip_transform_vf_at(clip: &Value, t_local: f64, out_w: i32, out_h: i32) -> Option<String> {
+    sampled_transform_vf(resolve_transform_at(clip, t_local), out_w, out_h)
+}
+
 /// Crossfade duration between concat segments (seconds).
 pub const XFADE_SECS: f64 = 0.5;
+
+pub fn clamp_transition_duration(d: f64) -> f64 {
+    if !d.is_finite() || d <= 0.0 {
+        XFADE_SECS
+    } else {
+        d.clamp(0.15, 2.0)
+    }
+}
+
+pub fn xfade_name(id: &str) -> Option<&'static str> {
+    match id {
+        "fade" => Some("fade"),
+        "fadeblack" => Some("fadeblack"),
+        "fadewhite" => Some("fadewhite"),
+        "dissolve" => Some("dissolve"),
+        "slide" | "slideleft" => Some("slideleft"),
+        "slideright" => Some("slideright"),
+        "slideup" => Some("slideup"),
+        "slidedown" => Some("slidedown"),
+        "wipe" | "wipeleft" => Some("wipeleft"),
+        "wiperight" => Some("wiperight"),
+        "wipeup" => Some("wipeup"),
+        "wipedown" => Some("wipedown"),
+        "circleopen" => Some("circleopen"),
+        "circleclose" => Some("circleclose"),
+        "pixelize" => Some("pixelize"),
+        "zoomin" => Some("zoomin"),
+        _ => None,
+    }
+}
 
 /// Transition stored on the outgoing clip → FFmpeg `xfade` name.
 pub fn clip_transition(effects: &[Value]) -> Option<&'static str> {
     for e in effects {
-        match e.as_str().unwrap_or("") {
-            "fade" => return Some("fade"),
-            "slide" => return Some("slideleft"),
-            "fadeblack" => return Some("fadeblack"),
-            "wipe" => return Some("wipeleft"),
-            _ => {}
+        if let Some(name) = e.as_str().and_then(xfade_name) {
+            return Some(name);
         }
     }
     None
+}
+
+pub fn clip_transition_from_clip(clip: &Value) -> (Option<&'static str>, f64) {
+    if let Some(tr) = clip.get("transition").and_then(|v| v.as_object()) {
+        let id = tr.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let dur = clamp_transition_duration(
+            tr.get("duration")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(XFADE_SECS),
+        );
+        if let Some(name) = xfade_name(id) {
+            return (Some(name), dur);
+        }
+        return (None, dur);
+    }
+    let effects = clip
+        .get("effects")
+        .and_then(|e| e.as_array())
+        .cloned()
+        .unwrap_or_default();
+    (clip_transition(&effects), XFADE_SECS)
 }
 
 pub fn effects_have(effects: &[Value], name: &str) -> bool {
@@ -254,9 +671,21 @@ pub fn effects_have(effects: &[Value], name: &str) -> bool {
 /// Build `-filter_complex` chaining N inputs with xfade/acrossfade or concat cuts.
 /// `transition_after[i]` applies between segment i and i+1 (outgoing clip's effect).
 /// Returns (filter_complex, output duration seconds).
+#[allow(dead_code)]
 pub fn build_segment_chain_filter(
     durations: &[f64],
     transition_after: &[Option<&str>],
+) -> Option<(String, f64)> {
+    let mapped: Vec<Option<(&str, f64)>> = transition_after
+        .iter()
+        .map(|t| t.map(|name| (name, XFADE_SECS)))
+        .collect();
+    build_segment_chain_filter_dur(durations, &mapped)
+}
+
+pub fn build_segment_chain_filter_dur(
+    durations: &[f64],
+    transition_after: &[Option<(&str, f64)>],
 ) -> Option<(String, f64)> {
     if durations.is_empty() {
         return None;
@@ -278,8 +707,8 @@ pub fn build_segment_chain_filter(
         let next_v = format!("{i}:v");
         let next_a = format!("{i}:a");
         match trans {
-            Some(name) => {
-                let d = XFADE_SECS
+            Some((name, want_d)) => {
+                let d = clamp_transition_duration(want_d)
                     .min(durations[i - 1] * 0.45)
                     .min(durations[i] * 0.45)
                     .max(0.05);
@@ -611,6 +1040,61 @@ mod tests {
             clip_transition(&[serde_json::json!("wipe")]),
             Some("wipeleft")
         );
+        assert_eq!(xfade_name("circleopen"), Some("circleopen"));
+        assert_eq!(xfade_name("zoomin"), Some("zoomin"));
+        let clip = serde_json::json!({
+            "transition": { "id": "wipeleft", "duration": 1.0 }
+        });
+        let (name, d) = clip_transition_from_clip(&clip);
+        assert_eq!(name, Some("wipeleft"));
+        assert!((d - 1.0).abs() < 1e-9);
+        let (fc, dur) =
+            build_segment_chain_filter_dur(&[5.0, 5.0], &[Some(("fade", 1.0))]).expect("dur chain");
+        assert!(fc.contains("duration=1.000") || fc.contains("duration=1.00"));
+        assert!((dur - 9.0).abs() < 0.05);
+        let vf = clip_filters_from_clip(&serde_json::json!({
+            "filters": [{ "id": "blur", "enabled": true, "amount": 0.5 }]
+        }))
+        .unwrap();
+        assert!(vf.contains("boxblur"));
+        let key = clip_filters_from_clip(&serde_json::json!({
+            "filters": [{ "id": "chromakey", "color": "#00ff00", "similarity": 0.3, "blend": 0.1 }]
+        }))
+        .unwrap();
+        assert!(key.contains("chromakey"));
+        assert!(key.contains("despill"));
+        let bad_lut = clip_filters_from_clip(&serde_json::json!({
+            "filters": [{ "id": "lut3d", "path": "/tmp/x.cube:evil" }]
+        }));
+        assert!(bad_lut.is_none());
+        let xf = clip_transform_vf(
+            &serde_json::json!({
+                "transform": { "x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3, "rotation": 15.0, "opacity": 0.8, "scale": 1.0 }
+            }),
+            1920,
+            1080,
+        )
+        .unwrap();
+        assert!(xf.contains("rotate="));
+        assert!(xf.contains("pad="));
+        let kf = serde_json::json!({
+            "keyframes": [{
+                "property": "opacity",
+                "keys": [
+                    { "t": 0.0, "value": 0.0 },
+                    { "t": 1.0, "value": 1.0 }
+                ]
+            }]
+        });
+        assert!(clip_has_keyframes(&kf));
+        assert!((resolve_transform_at(&kf, 0.0).opacity - 0.0).abs() < 1e-9);
+        assert!((resolve_transform_at(&kf, 0.5).opacity - 0.5).abs() < 1e-9);
+        assert!((resolve_transform_at(&kf, 1.0).opacity - 1.0).abs() < 1e-9);
+        let spans = bake_spans(&kf, 1.0);
+        assert!(spans.len() >= 4);
+        assert!((spans.iter().map(|s| s.dur).sum::<f64>() - 1.0).abs() < 1e-6);
+        let mid = clip_transform_vf_at(&kf, 0.0, 1920, 1080).unwrap();
+        assert!(mid.contains("colorchannelmixer=aa=0.000"));
     }
 
     #[test]

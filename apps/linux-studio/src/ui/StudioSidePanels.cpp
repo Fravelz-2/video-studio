@@ -61,11 +61,17 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   elLay->addWidget(m_titleStyle);
   auto *addBtn = new QPushButton(QStringLiteral("Añadir título"), el);
   elLay->addWidget(addBtn);
+  auto *stickerBtn = new QPushButton(QStringLiteral("Pegatina (medio seleccionado)"), el);
+  stickerBtn->setToolTip(
+      QStringLiteral("Añade el medio de la biblioteca como imagen en el canvas (export overlay)."));
+  elLay->addWidget(stickerBtn);
   elLay->addWidget(new TextPresetDragLabel(el));
   elLay->addStretch();
   addTab(el, QStringLiteral("Títulos"));
   connect(addBtn, &QPushButton::clicked, this,
           [this] { emit elementAddRequested(QStringLiteral("texto")); });
+  connect(stickerBtn, &QPushButton::clicked, this,
+          [this] { emit elementAddRequested(QStringLiteral("image")); });
 
   auto *cap = new QWidget(this);
   auto *cl = new QVBoxLayout(cap);

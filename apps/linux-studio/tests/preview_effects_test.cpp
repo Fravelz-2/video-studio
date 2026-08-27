@@ -19,11 +19,13 @@ static void expectNear(double a, double b, double eps, const char *msg) {
 int main() {
   expectNear(vs::kXfadeSecs, 0.5, 1e-12, "xfade secs");
 
-  expect(vs::outgoingTransitionId({QStringLiteral("anim-in"), QStringLiteral("fade")}) ==
+  expect(vs::outgoingTransitionId(QStringList{QStringLiteral("anim-in"), QStringLiteral("fade")}) ==
              QLatin1String("fade"),
          "prefers fade id");
-  expect(vs::outgoingTransitionId({QStringLiteral("wipe")}) == QLatin1String("wipe"), "wipe");
-  expect(vs::outgoingTransitionId({QStringLiteral("anim-out")}).isEmpty(), "no transition");
+  expect(vs::outgoingTransitionId(QStringList{QStringLiteral("wipe")}) == QLatin1String("wipe"),
+         "wipe");
+  expect(vs::outgoingTransitionId(QStringList{QStringLiteral("anim-out")}).isEmpty(),
+         "no transition");
 
   expectNear(vs::transitionOutAlpha(1.0), 1.0, 1e-12, "before window");
   expectNear(vs::transitionOutAlpha(0.25), 0.5, 1e-12, "mid fade");

@@ -40,6 +40,7 @@
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStyleOption>
+#include <QTimer>
 #include <QToolTip>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -83,17 +84,24 @@ QString TimelineWidget::clipDecodePath(const TimelineClip &c) {
   return vs::timeline::clipDecodePath(c.path, c.masterPath);
 }
 
+QString TimelineWidget::clipWaveformPath(const TimelineClip &c) {
+  return vs::timeline::clipWaveformPath(c.path, c.masterPath);
+}
+
 void TimelineWidget::invalidateMediaForClip(const TimelineClip &c) {
   if (!m_media)
     return;
   const QString decode = clipDecodePath(c);
+  const QString wave = clipWaveformPath(c);
   m_media->invalidateFilmstrip(decode, c.sourceIn, c.duration);
   m_media->invalidatePath(decode);
+  if (wave != decode)
+    m_media->invalidatePath(wave);
   if (decode != c.path) {
     m_media->invalidateFilmstrip(c.path, c.sourceIn, c.duration);
     m_media->invalidatePath(c.path);
   }
-  if (!c.masterPath.isEmpty() && c.masterPath != decode)
+  if (!c.masterPath.isEmpty() && c.masterPath != decode && c.masterPath != wave)
     m_media->invalidatePath(c.masterPath);
 }
 
@@ -296,9 +304,20 @@ void TimelineWidget::setClips(const QVector<TimelineClip> &clips) {
   if (!m_selectedIds.contains(m_selectedId))
     m_selectedId = m_selectedIds.isEmpty() ? QString() : *m_selectedIds.constBegin();
   updateScrollRange();
-  scheduleVisibleMedia();
+  queueVisibleMedia();
   update();
   emit clipsChanged();
+}
+
+void TimelineWidget::queueVisibleMedia() {
+  scheduleVisibleMedia();
+  if (m_mediaScheduleQueued)
+    return;
+  m_mediaScheduleQueued = true;
+  QTimer::singleShot(0, this, [this] {
+    m_mediaScheduleQueued = false;
+    scheduleVisibleMedia();
+  });
 }
 
 void TimelineWidget::scheduleVisibleMedia() {
@@ -330,11 +349,10 @@ void TimelineWidget::scheduleVisibleMedia() {
             });
 
   for (const TimelineClip *c : visible) {
-    const QString decode = clipDecodePath(*c);
     if (isVideoTrack(c->track))
-      m_media->requestFilmstrip(decode, c->sourceIn, c->duration);
+      m_media->requestFilmstrip(clipDecodePath(*c), c->sourceIn, c->duration);
     else
-      m_media->requestWaveform(decode);
+      m_media->requestWaveform(clipWaveformPath(*c));
   }
 }
 
@@ -1259,6 +1277,7 @@ void TimelineWidget::resizeEvent(QResizeEvent *event) {
   const int h = m_hScroll->sizeHint().height();
   m_hScroll->setGeometry(vs::theme::trackLabelW, height() - h, width() - vs::theme::trackLabelW, h);
   updateScrollRange();
+  queueVisibleMedia();
 }
 
 void TimelineWidget::contextMenuEvent(QContextMenuEvent *event) {

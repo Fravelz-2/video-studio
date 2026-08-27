@@ -116,6 +116,12 @@ add_executable(video-studio
   src/ui/StudioSidePanels.h
   src/ui/MotionPanel.cpp
   src/ui/MotionPanel.h
+  src/ui/FilterStackWidget.cpp
+  src/ui/FilterStackWidget.h
+  src/preview/DecoderSlot.cpp
+  src/preview/DecoderSlot.h
+  src/preview/SequenceCompositor.cpp
+  src/preview/SequenceCompositor.h
   src/ui/BackgroundPanel.cpp
   src/ui/BackgroundPanel.h
   src/ui/StillPanel.cpp
@@ -286,6 +292,42 @@ target_include_directories(preview_effects_test PRIVATE
 )
 target_link_libraries(preview_effects_test PRIVATE Qt6::Core)
 add_test(NAME preview_effects_test COMMAND preview_effects_test)
+
+add_executable(effect_catalog_test
+  tests/effect_catalog_test.cpp
+)
+target_include_directories(effect_catalog_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(effect_catalog_test PRIVATE Qt6::Core)
+add_test(NAME effect_catalog_test COMMAND effect_catalog_test)
+
+add_executable(keyframe_math_test
+  tests/keyframe_math_test.cpp
+)
+target_include_directories(keyframe_math_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(keyframe_math_test PRIVATE Qt6::Core)
+add_test(NAME keyframe_math_test COMMAND keyframe_math_test)
+
+add_executable(composition_resolve_test
+  tests/composition_resolve_test.cpp
+)
+target_include_directories(composition_resolve_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(composition_resolve_test PRIVATE Qt6::Core)
+add_test(NAME composition_resolve_test COMMAND composition_resolve_test)
+
+add_executable(transition_blend_test
+  tests/transition_blend_test.cpp
+)
+target_include_directories(transition_blend_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(transition_blend_test PRIVATE Qt6::Gui)
+add_test(NAME transition_blend_test COMMAND transition_blend_test)
 
 add_executable(still_bake_test
   tests/still_bake_test.cpp

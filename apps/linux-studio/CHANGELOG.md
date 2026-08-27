@@ -6,9 +6,12 @@
 - Timeline: el cabezal se pinta siempre, también en secuencia vacía (reloj de 10 s)
 - Inspector: pestañas con scroll vertical; el contenido Clip no se comprime y deja aire entre controles
 - Timeline: filmstrip y waveform usan el proxy (no el master `.ts`/GB), claves en ms y cola justa; el poster del catálogo cubre el hueco
+- Timeline: el `drawRoundedRect` del clip ya no tapa filmstrip/onda (pincel de +V/+A); costuras entre teselas; «Sin audio» si no hay pista
 
 ### Added
-- Medios: Supr elimina el medio del proyecto **y** el archivo original en disco; «Borrar medio» del menú solo lo quita del proyecto
+- NLE CapCut-class: grafo `transition`/`filters`/`transform`/`keyframes`, pila de filtros, xfade con duración, compositor de secuencia, LUT/chromakey, pegatinas, PiP +V
+- Tests: `effect_catalog`, `keyframe_math`, `composition_resolve`, `transition_blend`
+- Medios: Supr quita el medio del proyecto; «Eliminar de disco» solo en el menú, sin atajo
 - Timeline lift: quitar clip dejando hueco (Mayús+Supr + menú)
 - Preview: envelope de fade in/out por clip; mezcla del primer extra +A que solapa
 - Canvas: rehacer (Ctrl+Y / Ctrl+Mayús+Z) alineado con la línea de tiempo

@@ -122,16 +122,11 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   connect(m_assets, &QWidget::customContextMenuRequested, this,
           &MediaLibraryPanel::onAssetContextMenuRequested);
   auto *deleteAction = new QAction(QStringLiteral("Borrar medio"), this);
+  deleteAction->setShortcut(QKeySequence::Delete);
   deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
   connect(deleteAction, &QAction::triggered, this,
           &MediaLibraryPanel::onDeleteCurrentAssetRequested);
   m_assets->addAction(deleteAction);
-  auto *deleteLocalAction = new QAction(QStringLiteral("Eliminar de disco"), this);
-  deleteLocalAction->setShortcut(QKeySequence::Delete);
-  deleteLocalAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-  connect(deleteLocalAction, &QAction::triggered, this,
-          &MediaLibraryPanel::onDeleteLocalAssetRequested);
-  m_assets->addAction(deleteLocalAction);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
     switchToProjectTab();
@@ -353,10 +348,10 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
   QMenu menu(this);
   QAction *del = menu.addAction(n > 1 ? QStringLiteral("Borrar %1 medios").arg(n)
                                       : QStringLiteral("Borrar medio"));
+  del->setShortcut(QKeySequence::Delete);
   del->setToolTip(QStringLiteral("Eliminar del proyecto"));
   QAction *purge = menu.addAction(n > 1 ? QStringLiteral("Eliminar %1 de disco").arg(n)
                                         : QStringLiteral("Eliminar de disco"));
-  purge->setShortcut(QKeySequence::Delete);
   purge->setToolTip(QStringLiteral("Eliminar del proyecto y del archivo en disco"));
   const QAction *picked = menu.exec(m_assets->viewport()->mapToGlobal(pos));
   if (picked == del)

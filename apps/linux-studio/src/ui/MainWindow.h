@@ -245,6 +245,7 @@ private:
   void syncClipOverlay();
   void syncInspectorFromClip(const QString &id);
   void applyGapBackgroundPreview();
+  void updateSequenceCompositor();
   void setProjectBackground(const ProjectBackground &bg, bool dirty = true);
   bool nleLayoutSane() const;
   double m_lastShownPos = -1.0;

@@ -151,9 +151,50 @@ int main() {
   expectString(back.aspect, QStringLiteral("9:16"), "aspect");
   expectNear(back.minSpanSeconds, 12.0, "minSpanSeconds");
 
-  // Animacion de titulos: ahora vive en composicion, no en el clip.
-  expectTrue(back.titleAnimIn, "titleAnimIn round-trip");
-  expectTrue(!back.titleAnimOut, "titleAnimOut round-trip");
+  ProjectDocument fadeDoc = sampleDoc();
+  fadeDoc.clips[0].effects = QStringList{QStringLiteral("fade")};
+  const ProjectDocument fadeBack = ProjectSession::decode(ProjectSession::encode(fadeDoc));
+  expectString(fadeBack.clips[0].transition.id, QStringLiteral("fade"),
+               "legacy fade effects migra a transition.id");
+  expectTrue(fadeBack.clips[0].filters.isEmpty(), "fade no crea filtros");
+
+  ProjectDocument filtDoc = sampleDoc();
+  ClipFilter blur;
+  blur.id = QStringLiteral("blur");
+  blur.amount = 0.6;
+  filtDoc.clips[0].filters.push_back(blur);
+  filtDoc.clips[0].transition.id = QStringLiteral("wipeleft");
+  filtDoc.clips[0].transition.duration = 0.8;
+  filtDoc.clips[0].transform.x = 0.2;
+  filtDoc.clips[0].transform.w = 0.4;
+  KeyframeTrack kt;
+  kt.property = QStringLiteral("opacity");
+  Keyframe k0;
+  k0.t = 0;
+  k0.value = 0;
+  Keyframe k1;
+  k1.t = 2;
+  k1.value = 1;
+  kt.keys << k0 << k1;
+  filtDoc.clips[0].keyframes.push_back(kt);
+  const ProjectDocument structured = ProjectSession::decode(ProjectSession::encode(filtDoc));
+  expectString(structured.clips[0].transition.id, QStringLiteral("wipeleft"), "transition id");
+  expectNear(structured.clips[0].transition.duration, 0.8, "transition duration");
+  expectTrue(structured.clips[0].filters.size() == 1, "filters round-trip");
+  expectNear(structured.clips[0].transform.x, 0.2, "transform x");
+  expectTrue(structured.clips[0].keyframes.size() == 1, "keyframes round-trip");
+
+  CanvasElement sticker;
+  sticker.id = QStringLiteral("st_0");
+  sticker.kind = QStringLiteral("image");
+  sticker.path = QStringLiteral("/tmp/sticker.png");
+  sticker.rect = QRectF(0.1, 0.1, 0.2, 0.2);
+  ProjectDocument stickDoc = sampleDoc();
+  stickDoc.canvas.push_back(sticker);
+  const ProjectDocument stickBack = ProjectSession::decode(ProjectSession::encode(stickDoc));
+  expectTrue(stickBack.canvas.size() == 2, "text + sticker");
+  expectString(stickBack.canvas[1].kind, QStringLiteral("image"), "sticker kind");
+  expectString(stickBack.canvas[1].path, QStringLiteral("/tmp/sticker.png"), "sticker path");
 
   // Proyectos anteriores la guardaban en clip.effects: debe migrarse sola.
   {

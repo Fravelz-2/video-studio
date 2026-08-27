@@ -9,17 +9,6 @@
 #include <QString>
 #include <QEvent>
 
-struct CanvasElement {
-  QString id;
-  QString kind;
-  QRectF rect{0.2, 0.2, 0.3, 0.2};
-  QString text;
-  /// plain | bold | shadow | box
-  QString style = QStringLiteral("plain");
-  /// #RRGGBB or named; empty = white
-  QString fill;
-};
-
 class CanvasOverlay : public QWidget {
   Q_OBJECT
 public:
@@ -45,8 +34,10 @@ public:
   void setSphericalEdit(bool on);
   bool sphericalEdit() const { return m_sphericalEdit; }
 
-  /// Directional cue for slide/wipe (empty = none). Real blend only in export.
+  /// Directional cue for slide/wipe in modo Medio (empty = none).
   void setTransitionHint(const QString &id);
+  /// PiP recuadros de clips extra (preview honesty hasta el compositor).
+  void setPipRects(const QVector<QRectF> &rects);
 
 signals:
   void selectionChanged(const QString &id);
@@ -96,6 +87,7 @@ private:
   bool m_sphericalEdit = false;
   double m_titleOpacity = 1.0;
   QString m_transitionHint;
+  QVector<QRectF> m_pipRects;
   static constexpr double kMinSize = 0.04;
   static constexpr int kHandle = 8;
 };
