@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/PreviewEffects.h"
+
 #include <QOpenGLWidget>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
@@ -25,7 +27,8 @@ public:
   void setLoop(bool on);
   void setVolume(double percent); // 0–150
   void setSpeed(double rate);
-  /// Mix one extra audio file. `atrim` is applied on path change or seek, not every tick.
+  /// Mix up to 3 extra audio files over the video's audio.
+  void syncExtraAudio(const QVector<vs::ExtraAudioCue> &extras, double primaryGain);
   void syncExtraAudio(const QString &path, double sourceTime, double extraGain, double primaryGain);
   void setSubtitleFile(const QString &path);
   void setVideoEq(double brightness, double contrast, double saturation);
@@ -54,6 +57,7 @@ private:
   static void onMpvEvents(void *ctx);
   static void onMpvUpdate(void *ctx);
   static void *getProcAddress(void *ctx, const char *name);
+  void restorePlaybackCache();
 
   mpv_handle *m_mpv = nullptr;
   mpv_render_context *m_mpvGl = nullptr;
@@ -63,12 +67,13 @@ private:
   bool m_pauseOnLoad = true;
   bool m_liveFollow = false;
   bool m_liveReloadQueued = false;
+  bool m_downscaleMaster = false;
   class QTimer *m_liveTimer = nullptr;
   QString m_livePath;
   QString m_error;
   QString m_lastVf;
   bool m_lastVfValid = false;
   QString m_extraSig;
-  QString m_extraAudioPath;
+  QStringList m_extraAudioPaths;
   double m_lastExtraSourceTime = -1.0;
 };

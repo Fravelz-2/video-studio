@@ -2,7 +2,34 @@
 
 ## Unreleased
 
+### Added
+- Jobs: al arrancar, las tareas `running` huérfanas pasan a fallidas («La tarea se interrumpió») y se pueden reintentar; cancelar mata solo el grupo de ese job y borra su `tmp/`
+- Captura: checkbox «Grabar micrófono» (wf-recorder `-a`, ffmpeg pulse); aviso si el modo no graba sonido; cámara = vista previa salvo overlay v4l2 con ffmpeg
+- Secuencia: look, filtros baratos y máscara rect/elipse en el compositor (tope 6 capas); LUT/chromakey/360 siguen en Medio y export
+- Preview: mezcla de hasta 3 pistas +A que solapan (`amix`); slider «Volumen de música» (`mix.music`) en Textos/Audio
+- Export: PiP +V con filtros/máscara/360/fades; `rangeIn`/`rangeOut` recorta overlays y +A; concat `-c copy` si el corte es plano
+- Undo de composición (look, fondo, mix, animación de títulos) si no hay undo de timeline/canvas
+- Inspector: `AccessibleName` en Color, Clip, máscara; descripción de mute/lock en la línea de tiempo
+- Masters grandes (~10 GB): el clip pasa al proxy 540p al terminar; mpv restaura demuxer 64 MiB tras captura y escala el master a 540 mientras no hay proxy; Secuencia deja ver mpv en la capa base (compositor = xfade/PiP)
+
 ### Fixed
+- Export: clip con path vacío o archivo ausente aborta con lista, no se salta en silencio
+- Automate: timeout de silence-detect proporcional a la duración (suelo 120 s, tope 30 min); Whisper con tope 30 min
+- Concat con filter graph usa la misma lista de encoders HW que un segmento
+- Retry de job: los pasos `done` se conservan; solo se reencolan el fallido y los posteriores
+- Proxy: tras 3 fallos no se reencola en caliente (pausa 45 s)
+- Import: confirmación si un archivo a copiar pesa ≥ 200 MiB
+- Timeline: la onda usa el proxy de studio (`/proxies/`) en vez de decodificar el master de varios GB
+
+### Changed
+- Keyframes de transform: paso de bake 0,1 s (tope 200 piezas)
+- Silence-cut: segmentos en paralelo (2 con encoder HW, 4 con libx264); un job a la vez
+- Daemon: `create_project` en `spawn_blocking`; `PRAGMA wal_checkpoint(TRUNCATE)` al idle y al cierre
+- Migración SQLite v4: `ALTER source_path` se omite si la columna ya existe
+- Copy: errores de engine en español; biblioteca «Superposiciones»; Still «Rectángulo»; atajos Ctrl+Z / Ctrl+Y en `?`
+- Proxy: si el master ya es H.264 ≤960p en MP4/MOV, se reutiliza (hardlink) en vez de reencodificar; decode HW (`-hwaccel`) al generar
+
+### Fixed (previos)
 - Timeline: el cabezal se pinta siempre, también en secuencia vacía (reloj de 10 s)
 - Inspector: pestañas con scroll vertical; el contenido Clip no se comprime y deja aire entre controles
 - Timeline: filmstrip y waveform usan el proxy (no el master `.ts`/GB), claves en ms y cola justa; el poster del catálogo cubre el hueco

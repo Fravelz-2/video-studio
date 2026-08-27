@@ -342,6 +342,8 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("Proyecto nuevo / abrir"),
       QStringLiteral("Ctrl+S / Ctrl+E"),
       QStringLiteral("Guardar / exportar"),
+      QStringLiteral("Ctrl+Z / Ctrl+Y"),
+      QStringLiteral("Deshacer / rehacer"),
       QStringLiteral("F11"),
       QStringLiteral("Pantalla completa"),
       QStringLiteral("Ctrl+rueda"),

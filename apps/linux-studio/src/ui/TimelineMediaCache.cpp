@@ -436,7 +436,11 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
     return;
 
   m_pendingWaves.insert(key);
-  m_waves.enqueue(WaveJob{path, 0});
+  WaveJob job{path, 0};
+  const qint64 bytes = QFileInfo(path).size();
+  if (bytes >= vs::timeline::kLargeWaveBytes)
+    job.timeoutMs = vs::timeline::kLargeWaveTimeoutMs;
+  m_waves.enqueue(std::move(job));
   pump();
 }
 
@@ -621,9 +625,8 @@ void TimelineMediaCache::pump() {
   if (!haveFilm && !haveWave)
     return;
 
-  const bool takeWave = haveWave && (!haveFilm || m_lastPumpedFilm);
+  const bool takeWave = haveWave && !haveFilm;
   m_busy = true;
-  m_lastPumpedFilm = !takeWave;
   const std::shared_ptr<TimelineProcessControl> control = m_processControl;
   const QPointer<TimelineMediaCache> ui(this);
 
@@ -646,7 +649,8 @@ void TimelineMediaCache::pump() {
             if (peaks.isEmpty()) {
               qint64 timeoutMs = job.timeoutMs;
               if (timeoutMs <= 0)
-                timeoutMs = probeDurationMs(job.path);
+                timeoutMs = vs::timeline::waveformTimeoutMs(QFileInfo(job.path).size(),
+                                                            probeDurationMs(job.path));
               peaks = generateWaveform(job.path, program, outputPath, timeoutMs, control);
             }
           }

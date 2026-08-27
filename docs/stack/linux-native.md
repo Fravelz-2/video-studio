@@ -44,6 +44,7 @@ Ayuda → Doctor (entorno) inside the app shows the same checks.
 |--------|--------|
 | Scrub UI (proxy 540p) | ≥30 fps compositing |
 | Main thread jank | ≤16 ms (no heavy work on UI thread) |
+| Large masters (~10 GB) | Edit/play on 540p proxy; clip.path rebinds when proxy lands; sequence base layer is libmpv |
 | Export | VAAPI/NVENC if available; else libx264 |
 | Import | hardlink → symlink → copy; proxies async |
 
@@ -57,9 +58,9 @@ Ayuda → Doctor (entorno) inside the app shows the same checks.
 
 ### Backlog P1/P2 (not in P0)
 
-- Optional WAL checkpoint.
-- Multi-worker job queue; parallel silence-cut segments.
-- Concat stream-copy when the timeline has no look/text/xfade.
+- Multi-worker job queue (sigue un líder FFmpeg: `worker.lock`).
+
+Done (2026-08-27 auditoría): reclaim de jobs `running` huérfanos; cancel por `job_id`; timeouts Automate proporcionales; export falla si falta un clip; concat filter-graph con encoders HW; captura con mic + honesty de cámara; look/máscara en compositor de Secuencia; mix de hasta 3 +A en preview; PiP export con filtros/rango; slider `mix.music` + undo de composición; concat `-c copy` si el corte es plano; silence-cut en paralelo (2–4); WAL `TRUNCATE` al idle/cierre; migrate v4 idempotente; proxy cooldown 45 s; `create_project` en `spawn_blocking`.
 
 Done (2026-08-25): GET daemon handlers in `spawn_blocking`; multipart import streamed to disk (tmp cleaned up); LRU for `m_waveMem` (32 keys, same as filmstrips); title-anim preview skips span work when anim-in/out is off; background export sandboxed; extra +A fades/speed in export.
 
@@ -80,7 +81,7 @@ Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only
 
 ## Preview backend
 
-**Chosen: libmpv.** Embed via `MpvWidget` inside `PreviewHost`; transport in `TransportBar`. Audio PipeWire. Scrub uses proxy ~540p when ready. Preview is one source file under the playhead, not the concatenated sequence — see [ux-honesty.md](ux-honesty.md).
+**Chosen: libmpv.** Embed via `MpvWidget` inside `PreviewHost`; transport in `TransportBar`. Audio PipeWire. Scrub uses proxy ~540p when ready. In Sequence the base picture is that same file in libmpv; the compositor only covers it for xfade/PiP. See [ux-honesty.md](ux-honesty.md).
 
 ## Instalación usuario
 

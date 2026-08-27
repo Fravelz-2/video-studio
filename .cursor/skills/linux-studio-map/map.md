@@ -3,12 +3,12 @@
 Raíz: `apps/linux-studio/`. Preview = libmpv. Jobs = Rust + FFmpeg + sidecars Python.
 
 ~19,6k LOC C++ en 114 archivos (`src/`, `include/`) y ~8,8k LOC Rust en
-`crates/`. 92 tests de Cargo y 22 binarios de CTest.
+`crates/`. 93 tests de Cargo en studio-engine y 24 binarios de CTest.
 
 ## Grafo
 
 ```
-MainWindow (+ Shell / Preview / Project TUs)
+MainWindow (+ Shell / Preview / Project / Import TUs)
   ├─ MediaLibraryPanel ──► EngineBridge.import / list_assets
   ├─ BackgroundPanel   ──► composition.background (huecos preview/export)
   ├─ AutomatePanel     ──► EngineBridge.enqueue / jobs
@@ -54,7 +54,7 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
 | Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, mute/lock, marcadores, ripple/lift, rango export) |
-| Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h` |
+| Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h`, `ClipProxyBind.h` (path→proxy) |
 | Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `TimelineMediaKeys.h`, `LruOrder.h` |
 | Parseo del JSON del engine | `EngineJson.h` (assets, id de import, proxies pendientes) |
 | Estado del sistema (ffmpeg, whisper…) | `DoctorCache.h` — nunca `EngineBridge::doctorJson()` directo |
@@ -72,10 +72,10 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
 | Elección de backend de captura | `CaptureBackend.*` (`assembleCaptureCaps` es puro y tiene test) |
 | Portal de pantalla en Wayland | `PortalScreencast.*` (sesión D-Bus asíncrona, sin bucle anidado) |
-| Efectos de preview | `PreviewEffects.h`, `EffectCatalog.h`, `CompositionResolve.h`, `KeyframeMath.h`, `TransitionBlend.h` |
+| Efectos de preview | `PreviewEffects.h`, `SequenceLayerFx.h`, `EffectCatalog.h`, `CompositionResolve.h`, `KeyframeMath.h`, `TransitionBlend.h` |
 | Still Studio (Foto) | `StillStudioWindow.*` (ventana satélite, tecla 7); `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
 | Efectos / transiciones | `MotionPanel.*`, `FilterStackWidget.*` (transition + filters; export xfade/LUT/chromakey) |
-| Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (filmstrip layers; mpv = Medio) |
+| Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (xfade/PiP en teselas; capa base = mpv) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
@@ -97,16 +97,16 @@ MainWindow (+ Shell / Preview / Project TUs)
 | Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` (LTO thin, PCH de Qt) |
 | Formato / lint | `.clang-format`, `.clang-tidy`, `rustfmt.toml`, `.editorconfig` |
 
-`MainWindow` está partido en cuatro unidades de traducción que comparten
+`MainWindow` está partido en cinco unidades de traducción que comparten
 `MainWindow.h`: `MainWindow.cpp` (shell, rail, menús), `MainWindowShell.cpp`
 (construcción de paneles y diálogos), `MainWindowPreview.cpp` (playback,
-proxies, thumbs) y `MainWindowProject.cpp` (import, guardado, export). Leer por
+proxies, thumbs), `MainWindowProject.cpp` (guardado, export, undo) y
+`MainWindowImport.cpp` (import y drop a timeline). Leer por
 símbolo, no de arriba abajo. Persistencia JSON está en `ProjectSession`;
 playback/proxies en `PreviewController`.
 
-Los cinco archivos más grandes: `TimelineWidget.cpp` (1423),
-`MainWindowProject.cpp` (996), `MainWindow.cpp` (830),
-`MainWindowPreview.cpp` (821), `CapturePanel.cpp` (816).
+Los cinco archivos más grandes: `TimelineWidget.cpp`, `MainWindow.cpp`,
+`MainWindowPreview.cpp`, `MainWindowProject.cpp`, `CapturePanel.cpp`.
 
 ## Presets (`studio-domain::PresetId`)
 

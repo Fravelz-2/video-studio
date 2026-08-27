@@ -69,6 +69,7 @@ static ProjectDocument sampleDoc() {
 
   doc.captions = QStringLiteral("1\n00:00:00,000 --> 00:00:02,000\nhola\n");
   doc.voiceMix = 73.0;
+  doc.musicMix = 40.0;
   doc.workIn = 1.5;
   doc.workOut = 9.5;
   doc.minSpanSeconds = 12.0;
@@ -128,6 +129,7 @@ int main() {
   expectString(back.captions, QStringLiteral("1\n00:00:00,000 --> 00:00:02,000\nhola\n"),
                "captions SRT");
   expectNear(back.voiceMix, 73.0, "voiceMix (volumen de voz)");
+  expectNear(back.musicMix, 40.0, "musicMix (volumen de musica)");
 
   // Modo de preview: antes se perdia al reabrir el proyecto.
   expectTrue(back.ui.contains(QStringLiteral("previewSequence")), "ui conserva previewSequence");

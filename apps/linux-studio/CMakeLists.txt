@@ -47,6 +47,7 @@ add_executable(video-studio
   src/ui/MainWindowShell.cpp
   src/ui/MainWindowPreview.cpp
   src/ui/MainWindowProject.cpp
+  src/ui/MainWindowImport.cpp
   src/ui/MainWindow.h
   src/ui/ProjectSession.cpp
   src/ui/ProjectSession.h
@@ -233,6 +234,15 @@ target_include_directories(engine_json_test PRIVATE
 target_link_libraries(engine_json_test PRIVATE Qt6::Core)
 add_test(NAME engine_json_test COMMAND engine_json_test)
 
+add_executable(clip_proxy_bind_test
+  tests/clip_proxy_bind_test.cpp
+)
+target_include_directories(clip_proxy_bind_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(clip_proxy_bind_test PRIVATE Qt6::Core)
+add_test(NAME clip_proxy_bind_test COMMAND clip_proxy_bind_test)
+
 add_executable(timeline_snap_test
   tests/timeline_snap_test.cpp
 )
@@ -345,6 +355,15 @@ target_include_directories(still_bake_test PRIVATE
 )
 target_link_libraries(still_bake_test PRIVATE Qt6::Gui)
 add_test(NAME still_bake_test COMMAND still_bake_test)
+
+add_executable(sequence_layer_fx_test
+  tests/sequence_layer_fx_test.cpp
+)
+target_include_directories(sequence_layer_fx_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(sequence_layer_fx_test PRIVATE Qt6::Gui Qt6::Widgets)
+add_test(NAME sequence_layer_fx_test COMMAND sequence_layer_fx_test)
 
 add_executable(studio_splitter_test
   src/ui/StudioSplitter.cpp

@@ -52,4 +52,28 @@ inline QString stepLabelEs(const QString &step) {
   return step;
 }
 
+/// Map leftover English engine errors; already-Spanish strings pass through.
+inline QString jobErrorEs(const QString &error) {
+  if (error.contains(QLatin1String("bed-music mix failed")))
+    return QStringLiteral("No se pudo mezclar la cama de música");
+  if (error.contains(QLatin1String("thumbnail failed")))
+    return QStringLiteral("No se pudo generar la miniatura");
+  if (error.contains(QLatin1String("clip export failed")))
+    return QStringLiteral("Falló el recorte del clip");
+  if (error.contains(QLatin1String("whisper spawn")))
+    return QStringLiteral("No se pudo arrancar Whisper");
+  if (error.contains(QLatin1String("transcribe failed")))
+    return QStringLiteral("La transcripción falló");
+  if (error.contains(QLatin1String("concat failed")))
+    return QStringLiteral("Falló el concat de la exportación");
+  if (error.contains(QLatin1String("segment trim failed")))
+    return QStringLiteral("Falló el recorte del segmento");
+  if (error.contains(QLatin1String("export failed")) ||
+      error.contains(QLatin1String("export studio")))
+    return QStringLiteral("La exportación falló");
+  if (error.contains(QLatin1String("background gap")))
+    return QStringLiteral("No se pudo rellenar el hueco de fondo");
+  return error;
+}
+
 } // namespace vs

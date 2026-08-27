@@ -152,8 +152,16 @@ impl StudioDb {
             .query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if ver < 4 {
             // Ruta del archivo importado (fuera de data_root) para «Eliminar de disco».
-            self.conn
-                .execute_batch("ALTER TABLE assets ADD COLUMN source_path TEXT;")?;
+            let has_source = {
+                let mut stmt = self.conn.prepare("PRAGMA table_info(assets)")?;
+                let cols = stmt.query_map([], |r| r.get::<_, String>(1))?;
+                let names: Vec<String> = cols.filter_map(|r| r.ok()).collect();
+                names.iter().any(|n| n == "source_path")
+            };
+            if !has_source {
+                self.conn
+                    .execute("ALTER TABLE assets ADD COLUMN source_path TEXT", [])?;
+            }
             self.conn
                 .pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
@@ -164,6 +172,12 @@ impl StudioDb {
         Ok(self
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    pub fn wal_checkpoint(&self) -> Result<(), DbError> {
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(())
     }
 
     pub fn insert_project(
@@ -436,12 +450,58 @@ impl StudioDb {
             params![now, id],
         )?;
         if n > 0 {
-            self.conn.execute(
-                "UPDATE job_steps SET status = 'queued', progress = 0, error = NULL WHERE job_id = ?1",
-                params![id],
-            )?;
+            self.reset_job_steps_for_retry(id)?;
         }
         Ok(n > 0)
+    }
+
+    /// Re-queue only the failed step and everything after it; keep `done` steps.
+    fn reset_job_steps_for_retry(&self, job_id: &str) -> Result<(), DbError> {
+        let keys: Vec<(String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT key, status FROM job_steps WHERE job_id = ?1 ORDER BY rowid")?;
+            let rows = stmt.query_map(params![job_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let mut reset = false;
+        for (key, status) in keys {
+            if !reset && (status == "failed" || status == "cancelled" || status == "running") {
+                reset = true;
+            }
+            if reset {
+                self.conn.execute(
+                    "UPDATE job_steps SET status = 'queued', progress = 0, error = NULL
+                     WHERE job_id = ?1 AND key = ?2",
+                    params![job_id, key],
+                )?;
+            }
+        }
+        if !reset {
+            self.conn.execute(
+                "UPDATE job_steps SET status = 'queued', progress = 0, error = NULL WHERE job_id = ?1",
+                params![job_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Crash/kill left jobs in `running`. Mark them failed so the UI can retry.
+    pub fn reclaim_orphaned_jobs(&self) -> Result<u64, DbError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let result = serde_json::json!({"error": "La tarea se interrumpió"}).to_string();
+        let n = self.conn.execute(
+            "UPDATE jobs SET status = 'failed', result_json = ?1, updated_at = ?2
+             WHERE status = 'running'",
+            params![result, now],
+        )?;
+        self.conn.execute(
+            "UPDATE job_steps SET status = 'failed', error = ?1 WHERE status = 'running'",
+            params!["La tarea se interrumpió"],
+        )?;
+        Ok(n as u64)
     }
 
     pub fn claim_next_job(&self) -> Result<Option<(String, String, String, String)>, DbError> {
@@ -512,6 +572,10 @@ impl StudioDb {
         self.conn.execute(
             "UPDATE jobs SET status = 'cancelled', updated_at = ?1 WHERE id = ?2 AND status IN ('queued','running','awaiting_review')",
             params![now, id],
+        )?;
+        self.conn.execute(
+            "UPDATE job_steps SET status = 'cancelled' WHERE job_id = ?1 AND status IN ('queued','running')",
+            params![id],
         )?;
         Ok(())
     }
@@ -660,6 +724,30 @@ mod tests {
         assert_eq!(row.5.as_deref(), Some("/home/u/Videos/clip.mp4"));
         let listed = db.list_assets("p1").unwrap();
         assert_eq!(listed[0].5.as_deref(), Some("/home/u/Videos/clip.mp4"));
+        db.wal_checkpoint().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn migrate_v4_source_path_idempotent() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-v4-{stamp}"));
+        {
+            let db = StudioDb::open(&dir).expect("open");
+            assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+            db.connection()
+                .pragma_update(None, "user_version", 3)
+                .unwrap();
+        }
+        let db = StudioDb::open(&dir).expect("reopen");
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        db.insert_asset("a1", "p1", "clip.mp4", "/m/clip.mp4", None, 12)
+            .unwrap();
+        db.set_asset_source_path("a1", "/tmp/in.mp4").unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -749,6 +837,71 @@ mod tests {
         let other = db.list_jobs_json("p-missing").unwrap();
         assert_eq!(other, "[]");
 
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reclaim_orphaned_running_then_retry() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-reclaim-{stamp}"));
+        let db = StudioDb::open(&dir).expect("open");
+        db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        db.insert_job("j1", "p1", "silence-only", "{}").unwrap();
+        db.insert_job_steps("j1", &["probe", "export"]).unwrap();
+        db.update_job("j1", "running", 0.2, None).unwrap();
+        db.update_job_step("j1", "probe", "done", None).unwrap();
+        db.update_job_step("j1", "export", "running", None).unwrap();
+
+        assert_eq!(db.reclaim_orphaned_jobs().unwrap(), 1);
+        let (_, _, _, status, _, _, result) = db.get_job("j1").unwrap().unwrap();
+        assert_eq!(status, "failed");
+        assert!(
+            result
+                .as_deref()
+                .unwrap_or("")
+                .contains("La tarea se interrumpió"),
+            "{result:?}"
+        );
+        let steps: serde_json::Value =
+            serde_json::from_str(&db.job_steps_json("j1").unwrap()).unwrap();
+        assert_eq!(steps[0]["status"], "done");
+        assert_eq!(steps[1]["status"], "failed");
+
+        assert!(db.retry_job("j1").unwrap());
+        let (_, _, _, status, progress, _, _) = db.get_job("j1").unwrap().unwrap();
+        assert_eq!(status, "queued");
+        assert_eq!(progress, 0.0);
+        let steps: serde_json::Value =
+            serde_json::from_str(&db.job_steps_json("j1").unwrap()).unwrap();
+        assert_eq!(steps[0]["status"], "done", "completed steps stay done");
+        assert_eq!(steps[1]["status"], "queued");
+
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cancel_job_marks_running_steps_cancelled() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-db-cancel-{stamp}"));
+        let db = StudioDb::open(&dir).expect("open");
+        db.insert_project("p1", "Test", 1920, 1080, 30.0).unwrap();
+        db.insert_job("j1", "p1", "silence-only", "{}").unwrap();
+        db.insert_job_steps("j1", &["probe", "export"]).unwrap();
+        db.update_job("j1", "running", 0.1, None).unwrap();
+        db.update_job_step("j1", "probe", "running", None).unwrap();
+        db.cancel_job("j1").unwrap();
+        let (_, _, _, status, _, _, _) = db.get_job("j1").unwrap().unwrap();
+        assert_eq!(status, "cancelled");
+        let steps: serde_json::Value =
+            serde_json::from_str(&db.job_steps_json("j1").unwrap()).unwrap();
+        assert_eq!(steps[0]["status"], "cancelled");
+        assert_eq!(steps[1]["status"], "cancelled");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

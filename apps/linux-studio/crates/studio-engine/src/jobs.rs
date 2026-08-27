@@ -9,6 +9,29 @@ use studio_db::StudioDb;
 use studio_domain::{AssetRef, PresetId};
 use uuid::Uuid;
 
+fn encode_silence_segment(input: &Path, start: f64, dur: f64, seg: &Path, encoder: &str) -> bool {
+    let _ = std::fs::remove_file(seg);
+    let status = crate::proc::run_status({
+        let mut cmd =
+            crate::proc::command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()));
+        cmd.args([
+            "-y",
+            "-ss",
+            &format!("{start:.3}"),
+            "-i",
+            input.to_str().unwrap_or(""),
+            "-t",
+            &format!("{dur:.3}"),
+        ]);
+        for arg in encode::video_encode_args(encoder, None) {
+            cmd.arg(arg);
+        }
+        cmd.args(["-c:a", "aac", seg.to_str().unwrap_or("")]);
+        cmd
+    });
+    matches!(status, Ok(s) if s.success())
+}
+
 impl Engine {
     pub fn run_preset_mvp(
         &self,
@@ -77,6 +100,7 @@ impl Engine {
         else {
             return Ok(None);
         };
+        let _scope = crate::proc::ScopeGuard::push(crate::proc::ProcScope::Job(job_id.clone()));
         let data_root = self.data_root.clone();
         let t0 = std::time::Instant::now();
         let payload: serde_json::Value =
@@ -182,7 +206,10 @@ impl Engine {
                 let _ = std::fs::remove_dir_all(data_root.join("tmp").join(&job_id));
                 Ok(Some(job_id))
             }
-            Err(e) if e.to_string() == "cancelled" => Ok(Some(job_id)),
+            Err(e) if e.to_string() == "cancelled" => {
+                let _ = std::fs::remove_dir_all(data_root.join("tmp").join(&job_id));
+                Ok(Some(job_id))
+            }
             Err(e) => {
                 if self.job_status(&job_id)?.as_ref().map(|(s, _)| s.as_str()) == Some("cancelled")
                 {
@@ -222,38 +249,61 @@ impl Engine {
         let list = output.with_extension("txt");
         let seg_dir = output.with_extension("segs");
         std::fs::create_dir_all(&seg_dir)?;
-        let mut lines = String::new();
         let t0 = std::time::Instant::now();
-        let mut encoder_used = String::from("libx264");
-        for (i, r) in keep.iter().enumerate() {
-            let seg = seg_dir.join(format!("s{i}.mp4"));
-            let dur = (r.end - r.start).max(0.05);
-            let Some(enc) = encode::first_working_encoder(|encoder| {
-                let _ = std::fs::remove_file(&seg);
-                let status = crate::proc::run_status({
-                    let mut cmd = crate::proc::command(
-                        std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()),
-                    );
-                    cmd.args([
-                        "-y",
-                        "-ss",
-                        &format!("{:.3}", r.start),
-                        "-i",
-                        input.to_str().unwrap_or(""),
-                        "-t",
-                        &format!("{dur:.3}"),
-                    ]);
-                    for arg in encode::video_encode_args(encoder, None) {
-                        cmd.arg(arg);
+        if keep.is_empty() {
+            return Err(EngineError::Msg("no hay segmentos que conservar".into()));
+        }
+
+        let first = &keep[0];
+        let first_seg = seg_dir.join("s0.mp4");
+        let first_dur = (first.end - first.start).max(0.05);
+        let Some(encoder_used) = encode::first_working_encoder(|encoder| {
+            encode_silence_segment(input, first.start, first_dur, &first_seg, encoder)
+        }) else {
+            return Err(EngineError::Msg("falló el recorte del segmento".into()));
+        };
+
+        let hw = encoder_used.contains("vaapi")
+            || encoder_used.contains("nvenc")
+            || encoder_used.contains("qsv");
+        let parallel = if hw { 2usize } else { 4usize };
+        let rest: Vec<(usize, steps::KeepRange)> =
+            keep.iter().cloned().enumerate().skip(1).collect();
+        for chunk in rest.chunks(parallel) {
+            if crate::proc::is_cancelled() {
+                return Err(crate::proc::cancelled_error());
+            }
+            let failed = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                for (i, r) in chunk {
+                    if failed.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
                     }
-                    cmd.args(["-c:a", "aac", seg.to_str().unwrap_or("")]);
-                    cmd
-                });
-                matches!(status, Ok(s) if s.success())
-            }) else {
-                return Err(EngineError::Msg("segment trim failed".into()));
-            };
-            encoder_used = enc;
+                    let start = r.start;
+                    let dur = (r.end - r.start).max(0.05);
+                    let seg = seg_dir.join(format!("s{i}.mp4"));
+                    let enc = encoder_used.clone();
+                    let failed = &failed;
+                    scope.spawn(move || {
+                        let ok = encode_silence_segment(input, start, dur, &seg, &enc)
+                            || encode::first_working_encoder(|encoder| {
+                                encode_silence_segment(input, start, dur, &seg, encoder)
+                            })
+                            .is_some();
+                        if !ok {
+                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    });
+                }
+            });
+            if failed.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(EngineError::Msg("falló el recorte del segmento".into()));
+            }
+        }
+
+        let mut lines = String::new();
+        for i in 0..keep.len() {
+            let seg = seg_dir.join(format!("s{i}.mp4"));
             lines.push_str(&paths::concat_file_line(&seg));
         }
         std::fs::write(&list, lines)?;
@@ -276,7 +326,7 @@ impl Engine {
             cmd
         })?;
         if !status.success() {
-            return Err(EngineError::Msg("concat failed".into()));
+            return Err(EngineError::Msg("el concat de silencios falló".into()));
         }
         eprintln!(
             "silence_cut_video encoder={encoder_used} segments={} wall_ms={}",
@@ -287,11 +337,12 @@ impl Engine {
     }
 
     pub fn cancel_job(&self, id: &str) -> Result<(), EngineError> {
-        crate::proc::kill_tracked();
+        crate::proc::kill_job(id);
         self.with_db(|db| {
             db.cancel_job(id)?;
             Ok(())
         })?;
+        let _ = std::fs::remove_dir_all(self.data_root.join("tmp").join(id));
         Ok(())
     }
 
@@ -479,6 +530,19 @@ impl Engine {
     pub fn start_job_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
         thread::spawn(move || {
             let engine = Engine::from_db(db, data_root);
+            if let Err(e) = engine.with_db(|db| {
+                let n = db.reclaim_orphaned_jobs()?;
+                Ok(n)
+            }) {
+                append_job_log(serde_json::json!({
+                    "event": "job_reclaim_error",
+                    "error": e.to_string(),
+                }));
+            } else {
+                append_job_log(serde_json::json!({
+                    "event": "job_worker_start",
+                }));
+            }
             loop {
                 match engine.process_one_job() {
                     Ok(Some(_)) => {}
@@ -527,6 +591,29 @@ fn append_job_log(event: serde_json::Value) {
 }
 
 static PROXY_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static PROXY_COOLDOWN: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+
+fn proxy_in_cooldown(id: &str) -> bool {
+    const WINDOW: std::time::Duration = std::time::Duration::from_secs(45);
+    PROXY_COOLDOWN
+        .lock()
+        .ok()
+        .map(|m| m.iter().any(|(k, t)| k == id && t.elapsed() < WINDOW))
+        .unwrap_or(false)
+}
+
+fn mark_proxy_cooldown(id: &str) {
+    if let Ok(mut m) = PROXY_COOLDOWN.lock() {
+        m.retain(|(k, t)| k != id && t.elapsed() < std::time::Duration::from_secs(600));
+        m.push((id.to_string(), std::time::Instant::now()));
+    }
+}
+
+fn clear_proxy_cooldown(id: &str) {
+    if let Ok(mut m) = PROXY_COOLDOWN.lock() {
+        m.retain(|(k, _)| k != id);
+    }
+}
 
 pub(crate) fn proxy_pending_count() -> i32 {
     PROXY_QUEUE.lock().map(|q| q.len() as i32).unwrap_or(0)
@@ -562,13 +649,16 @@ pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBu
     thread::spawn(move || {
         let engine = Engine::from_db(db, data_root);
         loop {
-            let queued = PROXY_QUEUE.lock().ok().and_then(|q| q.first().cloned());
+            let queued = PROXY_QUEUE
+                .lock()
+                .ok()
+                .and_then(|q| q.iter().find(|id| !proxy_in_cooldown(id)).cloned());
             let id = match queued {
                 Some(id) => Some(id),
                 None => engine
                     .ids_needing_proxy()
                     .ok()
-                    .and_then(|v| v.into_iter().next()),
+                    .and_then(|v| v.into_iter().find(|id| !proxy_in_cooldown(id))),
             };
             let Some(id) = id else {
                 thread::sleep(std::time::Duration::from_millis(400));
@@ -588,11 +678,15 @@ pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBu
                 }
             }
             if let Some(err) = last_err {
+                mark_proxy_cooldown(&id);
                 append_job_log(serde_json::json!({
                     "event": "proxy_failed",
                     "asset_id": id,
                     "error": err,
+                    "cooldown_s": 45,
                 }));
+            } else {
+                clear_proxy_cooldown(&id);
             }
             if let Ok(mut q) = PROXY_QUEUE.lock() {
                 q.retain(|x| x != &id);

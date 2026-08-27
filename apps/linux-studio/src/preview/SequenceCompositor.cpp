@@ -1,6 +1,6 @@
 #include "preview/SequenceCompositor.h"
 #include "preview/DecoderSlot.h"
-#include "ui/EffectCatalog.h"
+#include "ui/SequenceLayerFx.h"
 #include "ui/Theme.h"
 #include "ui/TransitionBlend.h"
 
@@ -12,6 +12,8 @@
 
 SequenceCompositor::SequenceCompositor(QWidget *parent) : QWidget(parent) {
   setAttribute(Qt::WA_TransparentForMouseEvents, true);
+  setAttribute(Qt::WA_TranslucentBackground, true);
+  setAutoFillBackground(false);
   setObjectName(QStringLiteral("PreviewWell"));
   m_slot = new DecoderSlot(this);
   hide();
@@ -29,6 +31,13 @@ void SequenceCompositor::setEnabledCompositor(bool on) {
     update();
 }
 
+void SequenceCompositor::setLiveBaseFromPlayer(bool on) {
+  if (m_liveBase == on)
+    return;
+  m_liveBase = on;
+  update();
+}
+
 void SequenceCompositor::setBackground(const ProjectBackground &bg, const QPixmap &image) {
   m_bg = bg;
   m_bgImage = image;
@@ -39,6 +48,11 @@ void SequenceCompositor::setResolved(const vs::ResolvedFrame &frame,
                                      const QVector<TimelineClip> &clips) {
   m_frame = frame;
   m_clips = clips;
+  update();
+}
+
+void SequenceCompositor::setLook(const ProjectLook &look) {
+  m_look = look;
   update();
 }
 
@@ -55,12 +69,14 @@ QImage SequenceCompositor::layerImage(const vs::ResolvedLayer &layer,
   double sourceIn = 0;
   double duration = 1;
   QString path = layer.path;
+  ClipMask mask;
   for (const TimelineClip &c : clips) {
     if (c.id != layer.clipId)
       continue;
     sourceIn = c.sourceIn;
     duration = c.duration;
     path = c.path.isEmpty() ? c.masterPath : c.path;
+    mask = c.mask;
     break;
   }
   if (!m_slot)
@@ -68,20 +84,7 @@ QImage SequenceCompositor::layerImage(const vs::ResolvedLayer &layer,
   QImage img = m_slot->frame(path, sourceIn, duration, layer.sourceTime);
   if (img.isNull())
     return {};
-  for (const ClipFilter &f : layer.filters) {
-    if (!f.enabled)
-      continue;
-    if (f.id == QLatin1String("bw")) {
-      QImage g = img.convertToFormat(QImage::Format_Grayscale8);
-      img = g.convertToFormat(QImage::Format_ARGB32);
-    } else if (f.id == QLatin1String("blur")) {
-      const int r = qMax(1, int(f.amount * 8.0 + 0.5));
-      const QSize small(qMax(1, img.width() / (r + 1)), qMax(1, img.height() / (r + 1)));
-      img = img.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                .scaled(img.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    }
-  }
-  return img;
+  return vs::applySequenceLayerFx(img, m_look, layer.filters, mask);
 }
 
 void SequenceCompositor::paintEvent(QPaintEvent *event) {
@@ -89,28 +92,31 @@ void SequenceCompositor::paintEvent(QPaintEvent *event) {
   if (!m_on)
     return;
   QPainter p(this);
-  p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+  p.setRenderHint(QPainter::SmoothPixmapTransform, false);
   const QRect r = rect();
-  if (m_bg.type == QLatin1String("gradient")) {
-    const double rad = qDegreesToRadians(m_bg.angle);
-    const QPointF c = r.center();
-    const double len = qMax(r.width(), r.height());
-    const QPointF a = c - QPointF(qCos(rad), qSin(rad)) * len * 0.5;
-    const QPointF b = c + QPointF(qCos(rad), qSin(rad)) * len * 0.5;
-    QLinearGradient g(a, b);
-    g.setColorAt(0.0, QColor(m_bg.color));
-    g.setColorAt(1.0, QColor(m_bg.color2));
-    p.fillRect(r, g);
-  } else if (m_bg.type == QLatin1String("image") && !m_bgImage.isNull()) {
-    p.fillRect(r, QColor(m_bg.color));
-    QSize target = m_bgImage.size();
-    target.scale(r.size(), m_bg.fit == QLatin1String("contain") ? Qt::KeepAspectRatio
-                                                                : Qt::KeepAspectRatioByExpanding);
-    const QRect dest(QPoint((r.width() - target.width()) / 2, (r.height() - target.height()) / 2),
-                     target);
-    p.drawPixmap(dest, m_bgImage);
-  } else {
-    p.fillRect(r, QColor(m_bg.color.isEmpty() ? vs::theme::previewVoid() : QColor(m_bg.color)));
+  const bool live = m_liveBase && vs::sequenceLiveBaseFromPlayer(m_frame);
+  if (!live) {
+    if (m_bg.type == QLatin1String("gradient")) {
+      const double rad = qDegreesToRadians(m_bg.angle);
+      const QPointF c = r.center();
+      const double len = qMax(r.width(), r.height());
+      const QPointF a = c - QPointF(qCos(rad), qSin(rad)) * len * 0.5;
+      const QPointF b = c + QPointF(qCos(rad), qSin(rad)) * len * 0.5;
+      QLinearGradient g(a, b);
+      g.setColorAt(0.0, QColor(m_bg.color));
+      g.setColorAt(1.0, QColor(m_bg.color2));
+      p.fillRect(r, g);
+    } else if (m_bg.type == QLatin1String("image") && !m_bgImage.isNull()) {
+      p.fillRect(r, QColor(m_bg.color));
+      QSize target = m_bgImage.size();
+      target.scale(r.size(), m_bg.fit == QLatin1String("contain") ? Qt::KeepAspectRatio
+                                                                  : Qt::KeepAspectRatioByExpanding);
+      const QRect dest(QPoint((r.width() - target.width()) / 2, (r.height() - target.height()) / 2),
+                       target);
+      p.drawPixmap(dest, m_bgImage);
+    } else {
+      p.fillRect(r, QColor(m_bg.color.isEmpty() ? vs::theme::previewVoid() : QColor(m_bg.color)));
+    }
   }
 
   auto drawLayer = [&](const vs::ResolvedLayer &layer, const QImage &img) {
@@ -131,17 +137,16 @@ void SequenceCompositor::paintEvent(QPaintEvent *event) {
   if (m_frame.video.size() >= 2 && !m_frame.transitionId.isEmpty()) {
     QImage a = layerImage(m_frame.video[0], m_clips);
     QImage b = layerImage(m_frame.video[1], m_clips);
-    if (!a.isNull() && a.size() != r.size())
-      a = a.scaled(r.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    if (!b.isNull() && b.size() != r.size())
-      b = b.scaled(r.size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    if (!a.isNull() && !b.isNull() && a.size() != b.size())
+      b = b.scaled(a.size(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
     const QImage blended = vs::blendTransition(a, b, m_frame.transitionId, m_frame.transitionMix);
     p.drawImage(r, blended);
     for (int i = 2; i < m_frame.video.size(); ++i)
       drawLayer(m_frame.video[i], layerImage(m_frame.video[i], m_clips));
   } else {
-    for (const vs::ResolvedLayer &layer : m_frame.video)
-      drawLayer(layer, layerImage(layer, m_clips));
+    const int start = vs::compositorPaintStartIndex(live, m_frame);
+    for (int i = start; i < m_frame.video.size(); ++i)
+      drawLayer(m_frame.video[i], layerImage(m_frame.video[i], m_clips));
   }
 
   // Text and stickers stay on CanvasOverlay (handles + hit-test).

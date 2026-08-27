@@ -63,9 +63,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto *textInner = new QWidget;
   auto *tf = new QFormLayout(textInner);
   m_text = new QLineEdit(textInner);
+  m_text->setAccessibleName(QStringLiteral("Texto del título"));
   m_fill = new QLineEdit(textInner);
   m_fill->setPlaceholderText(QStringLiteral("#ffffff"));
   m_fill->setToolTip(QStringLiteral("Color del texto (#RRGGBB), también en export"));
+  m_fill->setAccessibleName(QStringLiteral("Color del texto"));
   tf->addRow(QStringLiteral("Texto"), m_text);
   tf->addRow(QStringLiteral("Color"), m_fill);
   m_textPage = inspectorScrollPage(textInner, m_tabs);
@@ -144,6 +146,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_lookPreset->addItem(QStringLiteral("Intenso"), QStringLiteral("vivid"));
   m_lookPreset->addItem(QStringLiteral("Cálido"), QStringLiteral("warm"));
   m_lookPreset->addItem(QStringLiteral("Frío"), QStringLiteral("cool"));
+  m_lookPreset->setAccessibleName(QStringLiteral("Preajuste de color"));
   cf->addRow(QStringLiteral("Preajuste"), m_lookPreset);
   auto colorSpin = [&](QDoubleSpinBox *&s, double a, double b, double v) {
     s = new QDoubleSpinBox(colorInner);
@@ -157,6 +160,11 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   colorSpin(m_saturation, 0.0, 2.0, 1.0);
   colorSpin(m_temperature, -1.0, 1.0, 0.0);
   colorSpin(m_tint, -1.0, 1.0, 0.0);
+  m_brightness->setAccessibleName(QStringLiteral("Brillo"));
+  m_contrast->setAccessibleName(QStringLiteral("Contraste"));
+  m_saturation->setAccessibleName(QStringLiteral("Saturación"));
+  m_temperature->setAccessibleName(QStringLiteral("Temperatura"));
+  m_tint->setAccessibleName(QStringLiteral("Tinte"));
   cf->addRow(QStringLiteral("Brillo"), m_brightness);
   cf->addRow(QStringLiteral("Contraste"), m_contrast);
   cf->addRow(QStringLiteral("Saturación"), m_saturation);
@@ -200,18 +208,21 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipVolume->setValue(1.0);
   m_clipVolume->setEnabled(false);
   m_clipVolume->setToolTip(QStringLiteral("Ganancia lineal (1.0 = original)"));
+  m_clipVolume->setAccessibleName(QStringLiteral("Volumen del clip"));
   m_clipFadeIn = new QDoubleSpinBox(clipInner);
   m_clipFadeIn->setRange(0.0, 30.0);
   m_clipFadeIn->setDecimals(2);
   m_clipFadeIn->setSingleStep(0.1);
   m_clipFadeIn->setSuffix(QStringLiteral(" s"));
   m_clipFadeIn->setEnabled(false);
+  m_clipFadeIn->setAccessibleName(QStringLiteral("Fade de entrada"));
   m_clipFadeOut = new QDoubleSpinBox(clipInner);
   m_clipFadeOut->setRange(0.0, 30.0);
   m_clipFadeOut->setDecimals(2);
   m_clipFadeOut->setSingleStep(0.1);
   m_clipFadeOut->setSuffix(QStringLiteral(" s"));
   m_clipFadeOut->setEnabled(false);
+  m_clipFadeOut->setAccessibleName(QStringLiteral("Fade de salida"));
   auto *volLabel = new QLabel(QStringLiteral("Volumen (preview + export)"), clipInner);
   volLabel->setObjectName(QStringLiteral("MutedLabel"));
   cl->addWidget(volLabel);
@@ -227,14 +238,18 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cl->addWidget(fadeHint);
 
   m_maskOn = new QCheckBox(QStringLiteral("Máscara"), clipInner);
+  m_maskOn->setAccessibleName(QStringLiteral("Máscara del clip"));
   m_maskKind = new QComboBox(clipInner);
   m_maskKind->addItem(QStringLiteral("Elipse"), QStringLiteral("ellipse"));
   m_maskKind->addItem(QStringLiteral("Rectángulo"), QStringLiteral("rect"));
+  m_maskKind->setAccessibleName(QStringLiteral("Forma de la máscara"));
   m_maskFeather = new QDoubleSpinBox(clipInner);
   m_maskFeather->setRange(0.0, 0.25);
   m_maskFeather->setSingleStep(0.01);
   m_maskFeather->setDecimals(2);
+  m_maskFeather->setAccessibleName(QStringLiteral("Pluma de la máscara"));
   m_maskInvert = new QCheckBox(QStringLiteral("Invertir"), clipInner);
+  m_maskInvert->setAccessibleName(QStringLiteral("Invertir máscara"));
   cl->addWidget(m_maskOn);
   cl->addWidget(m_maskKind);
   cl->addWidget(new QLabel(QStringLiteral("Suavizado"), clipInner));

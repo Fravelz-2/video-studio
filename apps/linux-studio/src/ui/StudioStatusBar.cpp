@@ -90,7 +90,7 @@ void StudioStatusBar::setProxyCount(int n, const QString &tooltip) {
   m_proxies->setText(n == 1 ? QStringLiteral("1 vista previa")
                             : QStringLiteral("%1 vistas previas").arg(n));
   if (tooltip.isEmpty())
-    m_proxies->setToolTip(QStringLiteral("Generando proxies…"));
+    m_proxies->setToolTip(QStringLiteral("Generando vista previa…"));
   else
     m_proxies->setToolTip(tooltip);
 }

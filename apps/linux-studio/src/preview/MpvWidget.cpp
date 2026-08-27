@@ -8,6 +8,10 @@
 #include <QtMath>
 #include <cstring>
 
+namespace {
+constexpr char kDemuxerMaxBytes[] = "67108864";
+} // namespace
+
 static void wakeup(void *ctx) {
   QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "handleMpvEvents", Qt::QueuedConnection);
 }
@@ -41,7 +45,7 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_set_option_string(m_mpv, "video-sync", "audio");
   mpv_set_option_string(m_mpv, "interpolation", "no");
   mpv_set_option_string(m_mpv, "hr-seek", "yes");
-  mpv_set_option_string(m_mpv, "demuxer-max-bytes", "67108864");
+  mpv_set_option_string(m_mpv, "demuxer-max-bytes", kDemuxerMaxBytes);
   mpv_set_option_string(m_mpv, "pause", "yes");
   if (mpv_initialize(m_mpv) < 0) {
     mpv_terminate_destroy(m_mpv);
@@ -138,15 +142,36 @@ void MpvWidget::handleMpvEvents() {
   }
 }
 
+void MpvWidget::restorePlaybackCache() {
+  if (!m_mpv)
+    return;
+  mpv_set_property_string(m_mpv, "cache", "auto");
+  mpv_set_property_string(m_mpv, "demuxer-max-bytes", kDemuxerMaxBytes);
+  mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "1");
+  mpv_set_property_string(m_mpv, "demuxer-lavf-analyzeduration", "5.0");
+  mpv_set_property_string(m_mpv, "video-sync", "audio");
+  mpv_set_property_string(m_mpv, "untimed", "no");
+  mpv_set_property_string(m_mpv, "mute", "no");
+  mpv_set_property_string(m_mpv, "framedrop", "vo");
+}
+
 void MpvWidget::loadFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
   stopLiveFollow();
   m_extraSig.clear();
-  m_extraAudioPath.clear();
+  m_extraAudioPaths.clear();
   mpv_set_property_string(m_mpv, "lavfi-complex", "");
   const bool proxy = path.contains(QLatin1String("/proxies/"));
+  m_downscaleMaster = !proxy;
+  m_lastVfValid = false;
   mpv_set_property_string(m_mpv, "hr-seek", proxy ? "yes" : "no");
+  if (proxy) {
+    mpv_set_property_string(m_mpv, "demuxer-lavf-analyzeduration", "5.0");
+  } else {
+    mpv_set_property_string(m_mpv, "demuxer-lavf-analyzeduration", "0.5");
+    mpv_set_property_string(m_mpv, "framedrop", "vo");
+  }
   const QByteArray utf8 = path.toUtf8();
   const char *cmd[] = {"loadfile", utf8.constData(), nullptr};
   mpv_command_async(m_mpv, 0, cmd);
@@ -192,13 +217,7 @@ void MpvWidget::stopLiveFollow() {
   m_livePath.clear();
   if (m_liveTimer)
     m_liveTimer->stop();
-  if (!m_mpv)
-    return;
-  mpv_set_property_string(m_mpv, "cache", "auto");
-  mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "1");
-  mpv_set_property_string(m_mpv, "video-sync", "audio");
-  mpv_set_property_string(m_mpv, "untimed", "no");
-  mpv_set_property_string(m_mpv, "mute", "no");
+  restorePlaybackCache();
 }
 
 void MpvWidget::tickLiveFollow() {
@@ -309,57 +328,78 @@ void MpvWidget::setVideoEq(double brightness, double contrast, double saturation
 void MpvWidget::setVideoFilter(const QString &vf) {
   if (!m_mpv)
     return;
-  if (m_lastVfValid && vf == m_lastVf)
+  QString chain = vf;
+  if (m_downscaleMaster && !chain.contains(QLatin1String("v360="))) {
+    chain = chain.isEmpty() ? QStringLiteral("scale=-2:540")
+                            : (QStringLiteral("scale=-2:540,") + chain);
+  }
+  if (m_lastVfValid && chain == m_lastVf)
     return;
-  m_lastVf = vf;
+  m_lastVf = chain;
   m_lastVfValid = true;
-  if (vf.isEmpty()) {
+  if (chain.isEmpty()) {
     mpv_set_property_string(m_mpv, "vf", "");
     return;
   }
-  const QByteArray utf8 = vf.toUtf8();
+  const QByteArray utf8 = chain.toUtf8();
   mpv_set_property_string(m_mpv, "vf", utf8.constData());
 }
 
 void MpvWidget::syncExtraAudio(const QString &path, double sourceTime, double extraGain,
                                double primaryGain) {
+  QVector<vs::ExtraAudioCue> extras;
+  if (!path.isEmpty()) {
+    vs::ExtraAudioCue c;
+    c.path = path;
+    c.sourceTime = sourceTime;
+    c.gain = extraGain;
+    extras.push_back(c);
+  }
+  syncExtraAudio(extras, primaryGain);
+}
+
+void MpvWidget::syncExtraAudio(const QVector<vs::ExtraAudioCue> &extrasIn, double primaryGain) {
   if (!m_mpv)
     return;
   const double p = qBound(0.0, primaryGain, 1.5);
-  const double e = qBound(0.0, extraGain, 1.5);
-  const double st = qMax(0.0, sourceTime);
-  if (path.isEmpty()) {
+  const QVector<vs::ExtraAudioCue> extras = vs::takeExtraAudioPreview(extrasIn);
+  if (extras.isEmpty()) {
     if (!m_extraSig.isEmpty()) {
       mpv_set_property_string(m_mpv, "lavfi-complex", "");
-      const char *rm[] = {"audio-remove", nullptr};
-      mpv_command(m_mpv, rm);
-      m_extraAudioPath.clear();
+      for (int i = 0; i < m_extraAudioPaths.size(); ++i) {
+        const char *rm[] = {"audio-remove", nullptr};
+        mpv_command(m_mpv, rm);
+      }
+      m_extraAudioPaths.clear();
       m_extraSig.clear();
     }
     m_lastExtraSourceTime = -1.0;
     setVolume(p * 100.0);
     return;
   }
+  const double st = extras.isEmpty() ? 0.0 : qMax(0.0, extras[0].sourceTime);
   const bool jumped = vs::extraAudioSourceJumped(m_lastExtraSourceTime, st);
   m_lastExtraSourceTime = st;
-  const QString sig = vs::extraAudioMixSig(path, e, p);
+  const QString sig = vs::extraAudioMixSig(extras, p);
   if (sig == m_extraSig && !jumped)
     return;
-  if (path != m_extraAudioPath) {
-    const char *rm[] = {"audio-remove", nullptr};
-    mpv_command(m_mpv, rm);
-    const QByteArray utf8 = path.toUtf8();
-    const char *cmd[] = {"audio-add", utf8.constData(), "auto", nullptr};
-    mpv_command(m_mpv, cmd);
-    m_extraAudioPath = path;
+  QStringList want;
+  for (const vs::ExtraAudioCue &c : extras)
+    want.append(c.path);
+  if (want != m_extraAudioPaths) {
+    for (int i = 0; i < m_extraAudioPaths.size(); ++i) {
+      const char *rm[] = {"audio-remove", nullptr};
+      mpv_command(m_mpv, rm);
+    }
+    m_extraAudioPaths.clear();
+    for (const QString &path : want) {
+      const QByteArray utf8 = path.toUtf8();
+      const char *cmd[] = {"audio-add", utf8.constData(), "auto", nullptr};
+      mpv_command(m_mpv, cmd);
+      m_extraAudioPaths.append(path);
+    }
   }
-  const QByteArray graph =
-      QStringLiteral("[aid1]volume=%1[a1];[aid2]atrim=start=%2:end=9999,asetpts=PTS-STARTPTS,"
-                     "volume=%3[a2];[a1][a2]amix=inputs=2:duration=first:dropout_transition=0[ao]")
-          .arg(p, 0, 'f', 3)
-          .arg(st, 0, 'f', 3)
-          .arg(e, 0, 'f', 3)
-          .toUtf8();
+  const QByteArray graph = vs::extraAudioLavfiGraph(extras, p).toUtf8();
   mpv_set_property_string(m_mpv, "lavfi-complex", graph.constData());
   m_extraSig = sig;
   setVolume(100.0);

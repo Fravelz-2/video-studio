@@ -477,4 +477,32 @@ mod tests {
         let _ = std::fs::remove_file(&outside);
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    #[test]
+    fn export_missing_clip_errors() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-missing-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let missing = dir.join("uploads").join("gone.mp4");
+        std::fs::create_dir_all(missing.parent().unwrap()).unwrap();
+        let tl = serde_json::json!({
+            "clips": [{
+                "id": "c1",
+                "masterPath": missing.to_string_lossy(),
+                "timelineStart": 0.0,
+                "sourceIn": 0.0,
+                "duration": 1.0,
+                "track": 0
+            }]
+        });
+        let err = eng
+            .export_timeline(&tl.to_string(), 720, "")
+            .expect_err("missing clip");
+        let msg = err.to_string();
+        assert!(msg.contains("falta") || msg.contains("archivo"), "{msg}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

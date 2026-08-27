@@ -83,7 +83,9 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   m_stack = new FilterStackWidget(inner);
   filtLay->addWidget(m_stack);
   auto *filtHint = new QLabel(
-      QStringLiteral("Se aplican en preview (vf de mpv / compositor) y en el export."), inner);
+      QStringLiteral("Look, máscara, blur y B/N se ven en Secuencia. LUT, chromakey y 360: "
+                     "modo Medio y el export."),
+      inner);
   filtHint->setObjectName(QStringLiteral("MutedLabel"));
   filtHint->setWordWrap(true);
   filtLay->addWidget(filtHint);

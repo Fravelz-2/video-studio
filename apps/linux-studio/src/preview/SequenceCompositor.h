@@ -17,8 +17,11 @@ public:
   explicit SequenceCompositor(QWidget *parent = nullptr);
   void setCache(TimelineMediaCache *cache);
   void setResolved(const vs::ResolvedFrame &frame, const QVector<TimelineClip> &clips);
+  void setLook(const ProjectLook &look);
   void setBackground(const ProjectBackground &bg, const QPixmap &image);
   void setEnabledCompositor(bool on);
+  /// When true, skip the opaque well and the base video layer so libmpv shows through.
+  void setLiveBaseFromPlayer(bool on);
 
 protected:
   void paintEvent(QPaintEvent *event) override;
@@ -31,6 +34,8 @@ private:
   QVector<TimelineClip> m_clips;
   DecoderSlot *m_slot = nullptr;
   ProjectBackground m_bg;
+  ProjectLook m_look;
   QPixmap m_bgImage;
   bool m_on = false;
+  bool m_liveBase = false;
 };

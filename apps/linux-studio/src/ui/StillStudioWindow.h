@@ -6,6 +6,7 @@
 class StillPanel;
 class StillWorkspace;
 class QSplitter;
+class QCloseEvent;
 
 /// Satellite photo editor: same process/project as the NLE, own window.
 class StillStudioWindow : public QMainWindow {
@@ -16,6 +17,9 @@ public:
 
 signals:
   void mediaAdded();
+
+protected:
+  void closeEvent(QCloseEvent *event) override;
 
 private:
   /// Probes `assetId` off the UI thread; ffprobe can stall for seconds.

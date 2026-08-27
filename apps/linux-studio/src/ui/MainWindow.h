@@ -2,6 +2,7 @@
 
 #include "ui/PreviewController.h"
 #include "ui/ProjectSession.h"
+#include "ui/EditHistory.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
@@ -77,7 +78,7 @@ private slots:
   void onJobActivity(const QString &text);
   void onAddResultPath(const QString &path);
   void onAutoCaptions(const QString &payload);
-  void onMixChanged(double voice);
+  void onMixChanged();
   void onCanvasSelection(const QString &id);
   void onTransform(const QString &id, double x, double y, double w, double h);
   void onTextChanged(const QString &id, const QString &text);
@@ -105,6 +106,8 @@ private slots:
 
 private:
   void refreshAssets();
+  /// Rewrite clip.path to the catalog proxy when one becomes ready.
+  void bindTimelineClipsToProxies();
   void updateStatus();
   void buildMenus();
   void setupHotkeys();
@@ -247,6 +250,21 @@ private:
   void applyGapBackgroundPreview();
   void updateSequenceCompositor();
   void setProjectBackground(const ProjectBackground &bg, bool dirty = true);
+  struct CompositionSnapshot {
+    ProjectLook look;
+    ProjectBackground background;
+    int voiceMix = 100;
+    int musicMix = 100;
+    bool titleAnimIn = false;
+    bool titleAnimOut = false;
+  };
+  CompositionSnapshot captureComposition() const;
+  void applyCompositionSnapshot(const CompositionSnapshot &snap);
+  void noteCompositionEdit();
+  vs::EditHistory<CompositionSnapshot> m_compHistory;
+  bool m_compUndoOpen = false;
+  bool m_applyingCompUndo = false;
+  QTimer *m_compUndoHoldTimer = nullptr;
   bool nleLayoutSane() const;
   double m_lastShownPos = -1.0;
   double m_lastShownDur = -1.0;

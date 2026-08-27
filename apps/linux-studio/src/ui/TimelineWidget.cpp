@@ -52,6 +52,9 @@ TimelineWidget::TimelineWidget(QWidget *parent) : QWidget(parent) {
   setFocusPolicy(Qt::StrongFocus);
   setAcceptDrops(true);
   setAccessibleName(QStringLiteral("Línea de tiempo"));
+  setAccessibleDescription(
+      QStringLiteral("Cabecera de pista: silencio (Mayús+M) y bloqueo (Ctrl+M). Más atajos en "
+                     "Ayuda (?)."));
   m_tracks = {
       {0, QStringLiteral("video"), false, false},
       {2, QStringLiteral("audio"), false, false},

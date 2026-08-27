@@ -219,8 +219,7 @@ QString encode(const ProjectDocument &doc) {
   }
   QJsonObject mix;
   mix.insert(QStringLiteral("voice"), doc.voiceMix);
-  // music = volumen de pistas de audio extra en export (sin control UI dedicado).
-  mix.insert(QStringLiteral("music"), 100);
+  mix.insert(QStringLiteral("music"), doc.musicMix);
   QJsonObject look;
   look.insert(QStringLiteral("brightness"), doc.look.brightness);
   look.insert(QStringLiteral("contrast"), doc.look.contrast);
@@ -457,8 +456,11 @@ ProjectDocument decode(const QString &json) {
     doc.canvas.push_back(el);
   }
   doc.captions = root.value(QStringLiteral("captions")).toString();
-  doc.voiceMix =
-      root.value(QStringLiteral("mix")).toObject().value(QStringLiteral("voice")).toDouble(100.0);
+  const QJsonObject mixObj = root.value(QStringLiteral("mix")).toObject();
+  doc.voiceMix = mixObj.value(QStringLiteral("voice")).toDouble(100.0);
+  doc.musicMix = mixObj.contains(QStringLiteral("music"))
+                     ? mixObj.value(QStringLiteral("music")).toDouble(100.0)
+                     : 100.0;
   const QJsonObject wa = root.value(QStringLiteral("workArea")).toObject();
   if (!wa.isEmpty()) {
     doc.workIn = wa.value(QStringLiteral("in")).toDouble();

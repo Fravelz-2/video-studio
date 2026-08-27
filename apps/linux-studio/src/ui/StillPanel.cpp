@@ -93,7 +93,7 @@ StillPanel::StillPanel(QWidget *parent) : QWidget(parent) {
   ovLay->setSpacing(6);
   auto *btns = new QHBoxLayout();
   m_addText = new QPushButton(QStringLiteral("Texto"), this);
-  m_addRect = new QPushButton(QStringLiteral("Rect"), this);
+  m_addRect = new QPushButton(QStringLiteral("Rectángulo"), this);
   m_addEllipse = new QPushButton(QStringLiteral("Elipse"), this);
   m_addMask = new QPushButton(QStringLiteral("Máscara"), this);
   for (auto *b : {m_addText, m_addRect, m_addEllipse, m_addMask}) {

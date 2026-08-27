@@ -61,6 +61,11 @@ static void testImportedId() {
   expect(vs::engine::parseImportedId(QStringLiteral("no-json")).isEmpty(), "json roto da id vacio");
   expect(vs::engine::parseImportedId(QStringLiteral(R"({"error":"x"})")).isEmpty(),
          "respuesta de error da id vacio");
+  expect(vs::engine::parseImportedMode(QStringLiteral(R"({"id":"n","mode":"copy"})")) ==
+             QLatin1String("copy"),
+         "mode copy");
+  expect(vs::engine::importNeedsCopyConfirm(199LL * 1024 * 1024) == false, "just under 200 MiB");
+  expect(vs::engine::importNeedsCopyConfirm(200LL * 1024 * 1024) == true, "200 MiB confirma");
 }
 
 static void testProxyPending() {

@@ -49,6 +49,7 @@ async fn run() -> Result<(), String> {
         .with_graceful_shutdown(shutdown_signal(idle_rx))
         .await
         .map_err(|e| e.to_string())?;
+    let _ = state.engine.checkpoint_wal();
     drop(leader);
     Ok(())
 }
@@ -110,6 +111,8 @@ fn spawn_idle_watcher(state: http::AppState, idle_secs: u64, idle_tx: watch::Sen
                 .unwrap_or(0);
             if now.saturating_sub(last) >= idle.as_secs() {
                 eprintln!("idle {idle_secs}s: saliendo (socket quedará escuchando)");
+                let engine = state.engine.clone();
+                let _ = tokio::task::spawn_blocking(move || engine.checkpoint_wal()).await;
                 let _ = idle_tx.send(true);
                 break;
             }

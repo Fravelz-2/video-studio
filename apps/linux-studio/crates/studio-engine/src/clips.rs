@@ -232,7 +232,9 @@ pub fn export_background_segment(
     ]);
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        return Err(EngineError::Msg("background gap export failed".into()));
+        return Err(EngineError::Msg(
+            "no se pudo rellenar el hueco de fondo".into(),
+        ));
     }
     Ok(())
 }
@@ -387,7 +389,7 @@ pub fn export_clip_with_speed_audio(
             cmd.args(["-c:a", "aac", out.to_str().unwrap_or("")]);
             cmd
         },
-        "clip export failed",
+        "el recorte del clip falló",
     )
 }
 
@@ -541,13 +543,20 @@ pub fn mix_timeline_audio(
     Ok(())
 }
 
-fn overlay_clip_vf(idx: usize, start: f64, speed: f64) -> String {
+fn overlay_clip_vf(idx: usize, start: f64, speed: f64, vf_prefix: &str) -> String {
     let speed = if speed.is_finite() && speed > 0.01 {
         speed.clamp(0.25, 4.0)
     } else {
         1.0
     };
-    format!("[{idx}:v]setpts=(PTS-STARTPTS)/{speed:.6}+{start:.3}/TB,format=yuv420p")
+    let prefix = if vf_prefix.is_empty() {
+        String::new()
+    } else if vf_prefix.ends_with(',') {
+        vf_prefix.to_string()
+    } else {
+        format!("{vf_prefix},")
+    };
+    format!("[{idx}:v]{prefix}setpts=(PTS-STARTPTS)/{speed:.6}+{start:.3}/TB,format=yuv420p")
 }
 
 #[derive(Clone, Debug)]
@@ -563,6 +572,8 @@ pub struct OverlaySpec {
     pub h: f64,
     pub rotation: f64,
     pub opacity: f64,
+    /// Optional vf before setpts (filters/mask/360). Empty = none.
+    pub vf_prefix: String,
 }
 
 /// Stack extra video tracks over the concat. Later clips paint on top.
@@ -584,7 +595,7 @@ pub fn overlay_video_clips(
         let delayed = format!("dl{i}");
         let scaled = format!("sc{i}");
         let out = format!("ov{i}");
-        let vf = overlay_clip_vf(idx, spec.start, spec.speed);
+        let vf = overlay_clip_vf(idx, spec.start, spec.speed, &spec.vf_prefix);
         let w = spec.w.clamp(0.02, 2.0);
         let h = spec.h.clamp(0.02, 2.0);
         let x = spec.x.clamp(-1.0, 1.0);
@@ -695,7 +706,7 @@ pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(),
     ]);
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        return Err(EngineError::Msg("thumbnail failed".into()));
+        return Err(EngineError::Msg("no se pudo generar la miniatura".into()));
     }
     Ok(())
 }
@@ -733,7 +744,9 @@ pub fn mix_bed_music(
     cmd.arg(output.to_str().unwrap_or(""));
     let status = crate::proc::run_status(cmd)?;
     if !status.success() {
-        return Err(EngineError::Msg("bed-music mix failed".into()));
+        return Err(EngineError::Msg(
+            "no se pudo mezclar la cama de música".into(),
+        ));
     }
     Ok(())
 }
@@ -1134,12 +1147,21 @@ mod tests {
 
     #[test]
     fn overlay_setpts_uses_speed() {
-        let f = overlay_clip_vf(1, 1.0, 2.0);
+        let f = overlay_clip_vf(1, 1.0, 2.0, "");
         assert!(f.contains("setpts=(PTS-STARTPTS)/2.000000+1.000/TB"), "{f}");
-        let unity = overlay_clip_vf(1, 0.5, 1.0);
+        let unity = overlay_clip_vf(1, 0.5, 1.0, "");
         assert!(
             unity.contains("setpts=(PTS-STARTPTS)/1.000000+0.500/TB"),
             "{unity}"
+        );
+    }
+
+    #[test]
+    fn overlay_vf_prefix_before_setpts() {
+        let f = overlay_clip_vf(1, 0.0, 1.0, "eq=brightness=0.1,fade=t=in:st=0:d=0.200");
+        assert!(
+            f.contains("[1:v]eq=brightness=0.1,fade=t=in:st=0:d=0.200,setpts="),
+            "{f}"
         );
     }
 

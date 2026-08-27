@@ -3,6 +3,7 @@
 #include "ui/CaptureBackend.h"
 #include "ui/CapturePreviewFrame.h"
 #include "ui/PortalScreencast.h"
+#include "ui/Theme.h"
 #include "ui/ToggleSwitch.h"
 
 #include <QAbstractButton>
@@ -83,7 +84,9 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   lay->setSpacing(10);
 
   auto *intro = new QLabel(
-      QStringLiteral("Graba la pantalla. Al terminar se importa y se abre Auto."), inner);
+      QStringLiteral("Graba la pantalla (con micrófono si el grabador lo admite). Al terminar se "
+                     "importa y se abre Auto."),
+      inner);
   intro->setObjectName(QStringLiteral("MutedLabel"));
   intro->setWordWrap(true);
   lay->addWidget(intro);
@@ -104,7 +107,9 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   camText->addWidget(camTitle);
   camText->addWidget(m_camStatus);
   m_camToggle = new ToggleSwitch(camCard);
-  m_camToggle->setToolTip(QStringLiteral("Mostrar webcam al grabar"));
+  m_camToggle->setToolTip(
+      QStringLiteral("Vista previa de la webcam. Entra en el archivo solo con ffmpeg "
+                     "(no con wf-recorder) y sin VAAPI."));
   m_camToggle->setAccessibleName(QStringLiteral("Cámara"));
   camHead->addLayout(camText, 1);
   camHead->addWidget(m_camToggle, 0, Qt::AlignRight | Qt::AlignVCenter);
@@ -137,6 +142,30 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   m_screenPreview = new CapturePreviewFrame(CapturePreviewRole::Screen, screenCard);
   screenLay->addWidget(m_screenPreview, 1);
   lay->addWidget(screenCard, 2);
+
+  auto *micCard = makeCard(inner);
+  auto *micLay = new QVBoxLayout(micCard);
+  micLay->setContentsMargins(10, 10, 10, 10);
+  micLay->setSpacing(6);
+  auto *micHead = new QHBoxLayout();
+  auto *micText = new QVBoxLayout();
+  micText->setContentsMargins(0, 0, 0, 0);
+  micText->setSpacing(2);
+  auto *micTitle = new QLabel(QStringLiteral("Micrófono"), micCard);
+  micTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
+  m_audioHint = new QLabel(QStringLiteral("Se graba el micrófono por defecto"), micCard);
+  m_audioHint->setObjectName(QStringLiteral("MutedLabel"));
+  m_audioHint->setWordWrap(true);
+  micText->addWidget(micTitle);
+  micText->addWidget(m_audioHint);
+  m_micToggle = new ToggleSwitch(micCard);
+  m_micToggle->setToolTip(QStringLiteral("Grabar el micrófono en el archivo"));
+  m_micToggle->setAccessibleName(QStringLiteral("Micrófono"));
+  m_micToggle->setChecked(true);
+  micHead->addLayout(micText, 1);
+  micHead->addWidget(m_micToggle, 0, Qt::AlignRight | Qt::AlignVCenter);
+  micLay->addLayout(micHead);
+  lay->addWidget(micCard);
 
   auto *countTitle = new QLabel(QStringLiteral("Cuenta atrás"), inner);
   countTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
@@ -199,6 +228,10 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     m_wantCamera = on;
     setCameraEnabled(on && isVisible());
     syncCameraUi();
+  });
+  connect(m_micToggle, &QAbstractButton::toggled, this, [this](bool on) {
+    m_wantMic = on;
+    syncAudioUi();
   });
   connect(m_camPreview, &CapturePreviewFrame::cameraAvailabilityChanged, this, [this](bool ok) {
     if (m_camToggle)
@@ -350,6 +383,8 @@ void CapturePanel::applyIdleStatus() {
                         : QStringLiteral("Listo · %1 · %2").arg(captureKindLabel(m_idleKind), enc));
     }
   }
+  syncAudioUi();
+  syncCameraUi();
   syncAction();
 }
 
@@ -527,10 +562,40 @@ void CapturePanel::syncCameraUi() {
     m_camStatus->setText(QStringLiteral("Sin webcam"));
     return;
   }
-  m_camStatus->setText(m_wantCamera ? QStringLiteral("En vivo") : QStringLiteral("Desactivada"));
+  const CaptureKind kind = m_idleKind;
+  const bool overlay = m_wantCamera && captureCameraOverlaySupported(kind) &&
+                       !captureCameraDevice().isEmpty() && !detectCaptureEncodeCaps().vaapi;
+  if (m_wantCamera && overlay)
+    m_camStatus->setText(QStringLiteral("En vivo · entra en el archivo"));
+  else if (m_wantCamera)
+    m_camStatus->setText(QStringLiteral("En vivo · solo vista previa"));
+  else
+    m_camStatus->setText(QStringLiteral("Desactivada"));
   if (m_camToggle && m_camToggle->isChecked() != m_wantCamera) {
     QSignalBlocker block(m_camToggle);
     m_camToggle->setChecked(m_wantCamera);
+  }
+}
+
+void CapturePanel::syncAudioUi() {
+  if (!m_audioHint)
+    return;
+  const CaptureKind kind = m_idleKind;
+  if (!captureKindRecordsAudio(kind) && kind != CaptureKind::None) {
+    m_audioHint->setText(QStringLiteral("Este modo no graba sonido"));
+    vs::theme::setTone(m_audioHint, "danger");
+    if (m_micToggle)
+      m_micToggle->setEnabled(false);
+    return;
+  }
+  if (m_micToggle)
+    m_micToggle->setEnabled(kind != CaptureKind::None);
+  if (m_wantMic && captureKindRecordsAudio(kind)) {
+    m_audioHint->setText(QStringLiteral("El micrófono entra en el archivo"));
+    vs::theme::setTone(m_audioHint, "ok");
+  } else {
+    m_audioHint->setText(QStringLiteral("Sin sonido en el archivo"));
+    vs::theme::setTone(m_audioHint, nullptr);
   }
 }
 
@@ -570,21 +635,33 @@ void CapturePanel::setCameraEnabled(bool on) {
 bool CapturePanel::buildCaptureCommand(const CaptureEncodeCaps &enc) {
   m_pendingArgs.clear();
   m_pendingInheritFd = -1;
+  const bool mic = m_wantMic && captureKindRecordsAudio(m_kind);
+  const QString cam = (m_wantCamera && captureCameraOverlaySupported(m_kind) && !enc.vaapi)
+                          ? captureCameraDevice()
+                          : QString();
+  const bool overlay = !cam.isEmpty();
   switch (m_kind) {
   case CaptureKind::WfRecorder:
   case CaptureKind::WlScreenrec:
     appendCaptureOutputArgs(m_kind, &m_pendingArgs, m_outputName);
     appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    appendCaptureAudioArgs(m_kind, mic, &m_pendingArgs);
     m_pendingArgs << QStringLiteral("-f") << m_path;
     return true;
   case CaptureKind::GpuScreenRecorder:
     appendCaptureOutputArgs(m_kind, &m_pendingArgs, m_outputName);
+    appendCaptureAudioArgs(m_kind, mic, &m_pendingArgs);
     m_pendingArgs << QStringLiteral("-o") << m_path;
     return true;
   case CaptureKind::PipeWireFfmpeg:
     m_pendingArgs = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("pipewire"),
                      QStringLiteral("-i"), QStringLiteral("0")};
+    if (overlay)
+      appendCaptureCameraInput(cam, &m_pendingArgs);
+    appendCaptureAudioArgs(m_kind, mic, &m_pendingArgs);
+    appendCaptureCameraMaps(m_kind, overlay, mic, enc, &m_pendingArgs);
     appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    appendCaptureAudioEncodeArgs(m_kind, mic, &m_pendingArgs);
     m_pendingArgs << QStringLiteral("-f") << captureFfmpegMuxer(m_kind) << m_path;
     return true;
   case CaptureKind::X11Ffmpeg: {
@@ -593,7 +670,12 @@ bool CapturePanel::buildCaptureCommand(const CaptureEncodeCaps &enc) {
       display = QStringLiteral(":0");
     m_pendingArgs = {QStringLiteral("-y"), QStringLiteral("-f"), QStringLiteral("x11grab"),
                      QStringLiteral("-i"), display};
+    if (overlay)
+      appendCaptureCameraInput(cam, &m_pendingArgs);
+    appendCaptureAudioArgs(m_kind, mic, &m_pendingArgs);
+    appendCaptureCameraMaps(m_kind, overlay, mic, enc, &m_pendingArgs);
     appendCaptureEncodeArgs(m_kind, enc, &m_pendingArgs);
+    appendCaptureAudioEncodeArgs(m_kind, mic, &m_pendingArgs);
     m_pendingArgs << QStringLiteral("-f") << captureFfmpegMuxer(m_kind) << m_path;
     return true;
   }

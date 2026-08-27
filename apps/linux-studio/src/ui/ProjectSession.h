@@ -40,6 +40,7 @@ struct ProjectDocument {
   QVector<CanvasElement> canvas;
   QString captions;
   double voiceMix = 100.0;
+  double musicMix = 100.0;
   double workIn = 0;
   double workOut = -1;
   double minSpanSeconds = 10.0;

@@ -650,7 +650,7 @@ void AutomatePanel::refreshJobs() {
     item->setData(Qt::UserRole + 2, status);
     item->setData(Qt::UserRole + 3, preset);
     if (!error.isEmpty())
-      item->setToolTip(error);
+      item->setToolTip(vs::jobErrorEs(error));
     if (id == cur)
       m_jobs->setCurrentItem(item);
     const bool cardWorthy =
@@ -669,8 +669,9 @@ void AutomatePanel::refreshJobs() {
       if (!stepEs.isEmpty())
         stepText = QStringLiteral("Paso: %1").arg(stepEs);
       if (status == QLatin1String("failed") && !error.isEmpty()) {
-        stepText = QStringLiteral("Error en %1: %2").arg(stepEs.isEmpty() ? step : stepEs, error);
-        activeError = error;
+        const QString errorEs = vs::jobErrorEs(error);
+        stepText = QStringLiteral("Error en %1: %2").arg(stepEs.isEmpty() ? step : stepEs, errorEs);
+        activeError = errorEs;
       }
       if (status == QLatin1String("done") && !result.isEmpty()) {
         const QJsonObject ro = QJsonDocument::fromJson(result.toUtf8()).object();

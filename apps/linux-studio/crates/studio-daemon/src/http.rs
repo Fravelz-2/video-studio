@@ -180,13 +180,14 @@ async fn create_project(
     Json(body): Json<CreateProjectBody>,
 ) -> Response {
     let name = body.name.unwrap_or_default();
-    match st.engine.create_project(&name) {
+    let engine = st.engine.clone();
+    match join_engine(tokio::task::spawn_blocking(move || engine.create_project(&name)).await) {
         Ok(p) => (
             StatusCode::CREATED,
             Json(json!({ "id": p.id, "name": p.name, "width": p.width, "height": p.height, "fps": p.fps })),
         )
             .into_response(),
-        Err(e) => map_engine(e),
+        Err(resp) => resp,
     }
 }
 

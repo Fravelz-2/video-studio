@@ -30,6 +30,7 @@
 #include "ui/EffectCatalog.h"
 #include "ui/CompositionResolve.h"
 #include "ui/KeyframeMath.h"
+#include "ui/ClipProxyBind.h"
 #include "preview/SequenceCompositor.h"
 #include "ui/StudioAsync.h"
 
@@ -217,8 +218,9 @@ void MainWindow::updateSequenceCompositor() {
     return;
   SequenceCompositor *comp = m_previewHost->compositor();
   const bool on = m_previewSequenceMode && !m_timeline->clips().isEmpty();
-  comp->setEnabledCompositor(on);
   if (!on) {
+    comp->setLiveBaseFromPlayer(false);
+    comp->setEnabledCompositor(false);
     if (m_canvas)
       m_canvas->setPipRects({});
     return;
@@ -228,7 +230,16 @@ void MainWindow::updateSequenceCompositor() {
     canvas = m_canvas->elements();
   const vs::ResolvedFrame fr =
       vs::resolveAt(m_timeline->playhead(), m_timeline->clips(), m_timeline->tracks(), canvas);
+  comp->setLiveBaseFromPlayer(vs::sequenceLiveBaseFromPlayer(fr));
   comp->setResolved(fr, m_timeline->clips());
+  ProjectLook look;
+  look.brightness = m_lookBrightness;
+  look.contrast = m_lookContrast;
+  look.saturation = m_lookSaturation;
+  look.temperature = m_lookTemperature;
+  look.tint = m_lookTint;
+  look.preset = m_lookPreset;
+  comp->setLook(look);
   QPixmap bgImg;
   if (m_background.type == QLatin1String("image") && !m_background.path.isEmpty())
     bgImg.load(m_background.path);
@@ -243,6 +254,7 @@ void MainWindow::updateSequenceCompositor() {
   }
   if (m_canvas)
     m_canvas->setPipRects(pips);
+  comp->setEnabledCompositor(true);
 }
 
 void MainWindow::syncTitleAnimPreview() {
@@ -301,12 +313,15 @@ void MainWindow::syncClipOverlay() {
   m_canvas->setSphericalEdit(sph.enabled);
 }
 
-void MainWindow::onMixChanged(double /*voice*/) {
+void MainWindow::onMixChanged() {
+  noteCompositionEdit();
   applyPreviewVolume();
   markDirty();
 }
 
 void MainWindow::setProjectBackground(const ProjectBackground &bg, bool dirty) {
+  if (dirty)
+    noteCompositionEdit();
   m_background = bg;
   if (m_background.type.isEmpty())
     m_background.type = QStringLiteral("color");
@@ -466,6 +481,19 @@ void MainWindow::updatePlayIcon(bool playing) {
                                      : QStringLiteral(":/icons/play.svg"));
 }
 
+void MainWindow::bindTimelineClipsToProxies() {
+  if (!m_timeline || m_timeline->clips().isEmpty())
+    return;
+  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(EngineBridge::listAssetsJson());
+  QVector<TimelineClip> clips = m_timeline->clips();
+  if (vs::timeline::bindClipsToProxies(clips, assets) <= 0)
+    return;
+  for (const TimelineClip &c : clips)
+    m_timeline->invalidateMediaForClip(c);
+  m_timeline->setClips(clips);
+  m_timeline->refreshVisibleMediaPreviews();
+}
+
 void MainWindow::pollProxies() {
   const int proxyN = EngineBridge::proxyPendingCount();
   // Skip full library rebuild when proxy pressure unchanged (JSON short-circuit still helps).
@@ -503,7 +531,7 @@ void MainWindow::pollProxies() {
 
   if (m_timeline && !m_timeline->clips().isEmpty()) {
     if (m_lastProxyPendingCount >= 0 && proxyN < m_lastProxyPendingCount)
-      m_timeline->refreshVisibleMediaPreviews();
+      bindTimelineClipsToProxies();
     m_lastProxyPendingCount = proxyN;
   } else {
     m_lastProxyPendingCount = proxyN;
@@ -855,9 +883,6 @@ void MainWindow::applyPreviewVolume() {
   if (!m_preview)
     return;
   double primary = (m_side ? m_side->voiceMix() : 100.0) / 100.0;
-  QString extraPath;
-  double extraSrc = 0;
-  double extraGain = 1.0;
   if (m_timeline) {
     const double t = m_timeline->playhead();
     const TimelineClip *c = m_timeline->clipUnderPlayhead();
@@ -873,11 +898,15 @@ void MainWindow::applyPreviewVolume() {
     const double videoSrc = c ? m_timeline->mappedSourceTime(t, c->track) : 0.0;
     const auto cues =
         vs::extraAudioCuesAt(t, videoSrc, m_timeline->clips(), m_timeline->tracks(), videoPath);
-    if (!cues.isEmpty() && c) {
-      extraPath = cues[0].path;
-      extraSrc = cues[0].sourceTime;
-      extraGain = cues[0].gain;
-    }
+    QVector<vs::ExtraAudioCue> preview = vs::takeExtraAudioPreview(cues);
+    const double music = (m_side ? m_side->musicMix() : 100.0) / 100.0;
+    for (vs::ExtraAudioCue &cue : preview)
+      cue.gain *= music;
+    if (!preview.isEmpty() && c)
+      m_preview->syncExtraAudio(preview, primary);
+    else
+      m_preview->syncExtraAudio({}, primary);
+    return;
   }
-  m_preview->syncExtraAudio(extraPath, extraSrc, extraGain, primary);
+  m_preview->syncExtraAudio({}, primary);
 }

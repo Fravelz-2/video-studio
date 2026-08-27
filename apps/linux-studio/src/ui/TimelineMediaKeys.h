@@ -32,6 +32,11 @@ inline QString filmBaseKey(const QString &path, double sourceIn, double duration
   return QStringLiteral("%1|%2|%3").arg(path).arg(timeMs(sourceIn)).arg(timeMs(duration));
 }
 
+/// Studio edit proxies live under data_root/proxies and include AAC audio.
+inline bool isStudioProxyPath(const QString &path) {
+  return path.contains(QLatin1String("/proxies/"));
+}
+
 /// Prefer the preview/proxy path (same as mpv scrub) when the file is on disk.
 inline QString clipDecodePath(const QString &path, const QString &masterPath) {
   if (!path.isEmpty() && QFileInfo::exists(path))
@@ -41,13 +46,26 @@ inline QString clipDecodePath(const QString &path, const QString &masterPath) {
   return path;
 }
 
-/// Waveform needs an audio stream. Capture proxies are often video-only; the master is not.
+/// Waveform: studio proxies have audio; capture/other preview files often do not.
 inline QString clipWaveformPath(const QString &path, const QString &masterPath) {
+  if (isStudioProxyPath(path) && QFileInfo::exists(path))
+    return path;
   if (!masterPath.isEmpty() && QFileInfo::exists(masterPath))
     return masterPath;
   if (!path.isEmpty() && QFileInfo::exists(path))
     return path;
   return path;
+}
+
+/// Masters ≥ 500 MiB must not occupy the media worker for up to 120 s.
+inline constexpr qint64 kLargeWaveBytes = 500LL * 1024 * 1024;
+inline constexpr qint64 kLargeWaveTimeoutMs = 8000;
+
+inline qint64 waveformTimeoutMs(qint64 fileBytes, qint64 probedMs) {
+  const qint64 fallback = probedMs > 0 ? probedMs : 15000;
+  if (fileBytes >= kLargeWaveBytes)
+    return qMin(fallback, kLargeWaveTimeoutMs);
+  return fallback;
 }
 
 inline QVector<QImage> sliceFilmstripSprite(const QString &spritePath, int tileCount) {

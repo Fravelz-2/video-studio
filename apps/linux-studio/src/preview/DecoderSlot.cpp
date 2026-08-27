@@ -1,5 +1,6 @@
 #include "preview/DecoderSlot.h"
 #include "ui/TimelineMediaCache.h"
+#include "ui/TimelineMediaKeys.h"
 
 #include <QPixmap>
 #include <QtGlobal>
@@ -25,5 +26,15 @@ QImage DecoderSlot::frame(const QString &path, double sourceIn, double duration,
   const int n = tiles.size();
   int idx = int((local / qMax(0.05, duration)) * n);
   idx = qBound(0, idx, n - 1);
-  return tiles[idx].toImage();
+  const qint64 inMs = vs::timeline::timeMs(sourceIn);
+  const qint64 durMs = vs::timeline::timeMs(duration);
+  if (m_cachedPath == path && m_cachedInMs == inMs && m_cachedDurMs == durMs &&
+      m_cachedIdx == idx && !m_cached.isNull())
+    return m_cached;
+  m_cached = tiles[idx].toImage();
+  m_cachedPath = path;
+  m_cachedInMs = inMs;
+  m_cachedDurMs = durMs;
+  m_cachedIdx = idx;
+  return m_cached;
 }

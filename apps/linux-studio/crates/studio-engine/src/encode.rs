@@ -121,6 +121,59 @@ pub fn proxy_vf() -> &'static str {
     "fps=30,scale=-2:540"
 }
 
+/// Decode accel in front of `-i` when the encoder is HW. Empty for libx264.
+pub fn proxy_hwaccel_decode_args(encoder: &str) -> Vec<String> {
+    match encoder {
+        "h264_nvenc" => vec!["-hwaccel".into(), "cuda".into()],
+        "h264_vaapi" => vec![
+            "-hwaccel".into(),
+            "vaapi".into(),
+            "-hwaccel_device".into(),
+            vaapi_device(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn probe_format_is_seekable_mp4(format_name: &str) -> bool {
+    format_name.split(',').any(|n| {
+        matches!(
+            n.trim(),
+            "mp4" | "mov" | "ismv" | "m4v" | "3gp" | "3g2" | "mj2"
+        )
+    })
+}
+
+/// Already H.264 ≤960p in a seekable MP4/MOV family — skip a 10 GB re-encode.
+pub fn master_usable_as_proxy(probe: &serde_json::Value) -> bool {
+    let format_name = probe
+        .get("format")
+        .and_then(|f| f.get("format_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if !probe_format_is_seekable_mp4(format_name) {
+        return false;
+    }
+    let Some(streams) = probe.get("streams").and_then(|s| s.as_array()) else {
+        return false;
+    };
+    let Some(video) = streams
+        .iter()
+        .find(|st| st.get("codec_type").and_then(|v| v.as_str()) == Some("video"))
+    else {
+        return false;
+    };
+    let codec = video
+        .get("codec_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if codec != "h264" {
+        return false;
+    }
+    let height = video.get("height").and_then(|v| v.as_i64()).unwrap_or(0);
+    height > 0 && height <= 960
+}
+
 pub fn proxy_duration_ok(proxy_secs: f64, master_secs: f64) -> bool {
     if !proxy_secs.is_finite() || proxy_secs <= 0.0 {
         return false;
@@ -178,5 +231,62 @@ mod tests {
         assert_eq!(used.as_deref(), Some("libx264"));
         assert!(!seen.is_empty());
         assert_eq!(seen.last().map(String::as_str), Some("libx264"));
+    }
+
+    #[test]
+    fn hwaccel_decode_args_match_encoder() {
+        let cuda = proxy_hwaccel_decode_args("h264_nvenc");
+        assert_eq!(cuda, vec!["-hwaccel".to_string(), "cuda".to_string()]);
+        let vaapi = proxy_hwaccel_decode_args("h264_vaapi");
+        assert!(vaapi
+            .windows(2)
+            .any(|w| w[0] == "-hwaccel" && w[1] == "vaapi"));
+        assert!(proxy_hwaccel_decode_args("libx264").is_empty());
+    }
+
+    #[test]
+    fn master_usable_as_proxy_h264_540p_mp4() {
+        let probe = serde_json::json!({
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "height": 540, "width": 960}
+            ]
+        });
+        assert!(master_usable_as_proxy(&probe));
+    }
+
+    #[test]
+    fn master_usable_as_proxy_rejects_4k_hevc_and_mkv() {
+        let tall = serde_json::json!({
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "height": 2160}
+            ]
+        });
+        assert!(!master_usable_as_proxy(&tall));
+        let hevc = serde_json::json!({
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "hevc", "height": 540}
+            ]
+        });
+        assert!(!master_usable_as_proxy(&hevc));
+        let mkv = serde_json::json!({
+            "format": {"format_name": "matroska,webm"},
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "height": 540}
+            ]
+        });
+        assert!(!master_usable_as_proxy(&mkv));
+        let empty = serde_json::json!({});
+        assert!(!master_usable_as_proxy(&empty));
+        let ok_960 = serde_json::json!({
+            "format": {"format_name": "mp4"},
+            "streams": [
+                {"codec_type": "audio", "codec_name": "aac"},
+                {"codec_type": "video", "codec_name": "h264", "height": 960}
+            ]
+        });
+        assert!(master_usable_as_proxy(&ok_960));
     }
 }

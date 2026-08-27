@@ -138,10 +138,9 @@ LibraryScanResult LibraryScanner::scan() {
 
   const QDir rootDir(result.root);
   if (!rootDir.exists()) {
-    result.tip =
-        QStringLiteral("Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, Overlays, "
-                       "Pantalla verde")
-            .arg(result.root);
+    result.tip = QStringLiteral("Coloca archivos en %1\n\nCategorías: Efectos de Sonidos, Fondos, "
+                                "Superposiciones, Pantalla verde")
+                     .arg(result.root);
     return result;
   }
 

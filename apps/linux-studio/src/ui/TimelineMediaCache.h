@@ -78,5 +78,4 @@ private:
   QHash<QString, QVector<qint8>> m_waveMem;
   QQueue<QString> m_waveInsertionOrder;
   bool m_busy = false;
-  bool m_lastPumpedFilm = false;
 };

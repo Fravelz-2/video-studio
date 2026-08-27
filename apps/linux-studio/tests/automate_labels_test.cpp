@@ -43,6 +43,11 @@ int main() {
   expectEq(vs::stepLabelEs(QStringLiteral("custom-step")), QStringLiteral("custom-step"),
            "paso desconocido pasa");
 
+  expectEq(vs::jobErrorEs(QStringLiteral("bed-music mix failed")),
+           QStringLiteral("No se pudo mezclar la cama de música"), "cama");
+  expectEq(vs::jobErrorEs(QStringLiteral("La tarea se interrumpió")),
+           QStringLiteral("La tarea se interrumpió"), "español pasa");
+
   if (g_fails) {
     std::fprintf(stderr, "%d fail(s)\n", g_fails);
     return 1;

@@ -20,7 +20,7 @@ struct ResolvedLayer {
 };
 
 struct ResolvedFrame {
-  QVector<ResolvedLayer> video; // bottom → top, at most 3 video layers
+  QVector<ResolvedLayer> video; // bottom → top, at most 6 video layers
   QString transitionId;
   double transitionMix = 0; // 0 = only outgoing, 1 = only incoming
   QVector<CanvasElement> canvas;
@@ -35,8 +35,6 @@ inline bool trackIsVideo(const QVector<TimelineTrack> &tracks, int trackId) {
 }
 
 /// Layers at timeline time `t`. Track 0 is the base; extra video tracks overlay.
-/// During the last `transition.duration` of an outgoing clip, the next clip on
-/// the same track is peeked as incoming even if it has not started yet.
 inline ResolvedFrame resolveAt(double t, const QVector<TimelineClip> &clips,
                                const QVector<TimelineTrack> &tracks,
                                const QVector<CanvasElement> &canvas) {
@@ -104,7 +102,7 @@ inline ResolvedFrame resolveAt(double t, const QVector<TimelineClip> &clips,
   }
 
   auto pushClip = [&](const TimelineClip *c, double opacity) {
-    if (!c || out.video.size() >= 3)
+    if (!c || out.video.size() >= 6)
       return;
     ResolvedLayer layer;
     layer.clipId = c->id;
@@ -140,6 +138,19 @@ inline ResolvedFrame resolveAt(double t, const QVector<TimelineClip> &clips,
     pushClip(c, 1.0);
 
   return out;
+}
+
+/// Sequence preview: mpv already plays the clip under the playhead. When there is
+/// no xfade, the compositor must not cover that picture (PiP extras still paint).
+inline bool sequenceLiveBaseFromPlayer(const ResolvedFrame &frame) {
+  return frame.transitionId.isEmpty() && !frame.video.isEmpty();
+}
+
+/// First video layer index the compositor should paint. 1 skips the live mpv base.
+inline int compositorPaintStartIndex(bool liveBase, const ResolvedFrame &frame) {
+  if (liveBase && sequenceLiveBaseFromPlayer(frame))
+    return 1;
+  return 0;
 }
 
 } // namespace vs

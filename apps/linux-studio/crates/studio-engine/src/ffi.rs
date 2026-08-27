@@ -655,9 +655,13 @@ pub extern "C" fn studio_engine_list_projects_json() -> *mut c_char {
 #[cfg(test)]
 mod error_tests {
     use super::*;
+    use std::sync::Mutex;
+
+    static ERROR_TEST_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn set_last_error_rejects_empty() {
+        let _guard = ERROR_TEST_LOCK.lock().unwrap();
         set_last_error("   ");
         let g = LAST_ERROR.lock().unwrap();
         assert_eq!(g.as_deref(), Some("unknown engine error"));
@@ -665,6 +669,7 @@ mod error_tests {
 
     #[test]
     fn with_engine_sets_error_when_uninitialized() {
+        let _guard = ERROR_TEST_LOCK.lock().unwrap();
         // Ensure global state cleared for this process slice.
         if let Ok(mut g) = STATE.lock() {
             *g = None;
@@ -677,6 +682,7 @@ mod error_tests {
 
     #[test]
     fn ffi_catch_swallows_panic_and_sets_error() {
+        let _guard = ERROR_TEST_LOCK.lock().unwrap();
         let v: Option<i32> = ffi_catch(|| panic!("boom"));
         assert!(v.is_none());
         let g = LAST_ERROR.lock().unwrap();

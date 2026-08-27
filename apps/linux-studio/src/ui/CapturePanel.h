@@ -61,6 +61,7 @@ private:
   void stopScreenPreview();
   void setCameraEnabled(bool on);
   void syncCameraUi();
+  void syncAudioUi();
   void syncLivePreview();
   void syncAction();
   void onPrimaryClicked();
@@ -79,6 +80,8 @@ private:
   CapturePreviewFrame *m_camPreview = nullptr;
   ToggleSwitch *m_camToggle = nullptr;
   QLabel *m_camStatus = nullptr;
+  ToggleSwitch *m_micToggle = nullptr;
+  QLabel *m_audioHint = nullptr;
   QLabel *m_screenStatus = nullptr;
   QPushButton *m_pickScreen = nullptr;
   QButtonGroup *m_countGroup = nullptr;
@@ -110,6 +113,7 @@ private:
   int m_countdownSecs = 3;
   int m_countdownLeft = 0;
   bool m_wantCamera = false;
+  bool m_wantMic = true;
   bool m_customCountdown = false;
   bool m_capsProbeRunning = false;
 };

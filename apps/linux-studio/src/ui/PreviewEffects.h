@@ -186,9 +186,48 @@ inline QVector<ExtraAudioCue> extraAudioCuesAt(double timelineT, double videoSou
   return out;
 }
 
-/// lavfi-complex identity: path + rounded gains. Source time is applied on seek, not every tick.
+inline constexpr int kMaxExtraAudioPreview = 3;
+
+inline QVector<ExtraAudioCue> takeExtraAudioPreview(const QVector<ExtraAudioCue> &cues) {
+  QVector<ExtraAudioCue> out;
+  for (int i = 0; i < cues.size() && out.size() < kMaxExtraAudioPreview; ++i)
+    out.push_back(cues[i]);
+  return out;
+}
+
+/// lavfi-complex identity: paths + rounded gains. Source time is applied on seek, not every tick.
+inline QString extraAudioMixSig(const QVector<ExtraAudioCue> &extras, double primaryGain) {
+  QString s = QStringLiteral("p%1").arg(primaryGain, 0, 'f', 2);
+  for (const ExtraAudioCue &e : extras)
+    s += QStringLiteral("|%1@%2").arg(e.path).arg(e.gain, 0, 'f', 2);
+  return s;
+}
+
 inline QString extraAudioMixSig(const QString &path, double extraGain, double primaryGain) {
-  return QStringLiteral("%1|%2|%3").arg(path).arg(extraGain, 0, 'f', 2).arg(primaryGain, 0, 'f', 2);
+  ExtraAudioCue c;
+  c.path = path;
+  c.gain = extraGain;
+  return extraAudioMixSig(QVector<ExtraAudioCue>{c}, primaryGain);
+}
+
+inline QString extraAudioLavfiGraph(const QVector<ExtraAudioCue> &extras, double primaryGain) {
+  QString g = QStringLiteral("[aid1]volume=%1[a1];").arg(primaryGain, 0, 'f', 3);
+  QString mixIns = QStringLiteral("[a1]");
+  int n = 1;
+  for (int i = 0; i < extras.size(); ++i) {
+    const int aid = i + 2;
+    const int tag = i + 2;
+    g += QStringLiteral("[aid%1]atrim=start=%2:end=9999,asetpts=PTS-STARTPTS,volume=%3[a%4];")
+             .arg(aid)
+             .arg(qMax(0.0, extras[i].sourceTime), 0, 'f', 3)
+             .arg(qBound(0.0, extras[i].gain, 1.5), 0, 'f', 3)
+             .arg(tag);
+    mixIns += QStringLiteral("[a%1]").arg(tag);
+    ++n;
+  }
+  g +=
+      QStringLiteral("%1amix=inputs=%2:duration=first:dropout_transition=0[ao]").arg(mixIns).arg(n);
+  return g;
 }
 
 /// True on first sample, scrub, or seek — not a normal play/poll delta.

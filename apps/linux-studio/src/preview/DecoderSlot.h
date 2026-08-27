@@ -17,4 +17,9 @@ public:
 
 private:
   TimelineMediaCache *m_cache = nullptr;
+  QString m_cachedPath;
+  qint64 m_cachedInMs = -1;
+  qint64 m_cachedDurMs = -1;
+  int m_cachedIdx = -1;
+  QImage m_cached;
 };

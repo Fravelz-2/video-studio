@@ -6,8 +6,19 @@ use std::path::Path;
 use std::time::Duration;
 
 const FFPROBE_TIMEOUT: Duration = Duration::from_secs(15);
-const SILENCE_DETECT_TIMEOUT: Duration = Duration::from_secs(30);
 const SILENCE_CUT_TIMEOUT: Duration = Duration::from_secs(120);
+const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// Wall clock for silencedetect: decode the whole file. Floor 120s, 3× duration, cap 30 min.
+pub fn silence_detect_timeout(duration_sec: f64) -> Duration {
+    let dur = if duration_sec.is_finite() && duration_sec > 0.0 {
+        duration_sec
+    } else {
+        0.0
+    };
+    let secs = (dur * 3.0).clamp(120.0, 30.0 * 60.0);
+    Duration::from_secs(secs.ceil() as u64)
+}
 
 #[derive(Debug, Clone)]
 pub struct KeepRange {
@@ -67,6 +78,8 @@ pub fn detect_keep_ranges(
     min_silence_ms: u64,
     pad_ms: u64,
 ) -> Result<Vec<KeepRange>, EngineError> {
+    let duration = duration_sec(input)?;
+    let timeout = silence_detect_timeout(duration);
     let min_silence_sec = min_silence_ms as f64 / 1000.0;
     let pad_sec = pad_ms as f64 / 1000.0;
     let out = crate::proc::run_timed(
@@ -84,10 +97,9 @@ pub fn detect_keep_ranges(
             ]);
             cmd
         },
-        Some(SILENCE_DETECT_TIMEOUT),
+        Some(timeout),
     )?;
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let duration = duration_sec(input)?;
 
     let mut starts = Vec::new();
     let mut ends = Vec::new();
@@ -238,7 +250,8 @@ pub fn transcribe_sidecar(
     if !language.is_empty() && language != "auto" {
         cmd.args(["--language", language]);
     }
-    let out = crate::proc::run(cmd).map_err(|e| EngineError::Msg(format!("whisper spawn: {e}")))?;
+    let out = crate::proc::run_timed(cmd, Some(TRANSCRIBE_TIMEOUT))
+        .map_err(|e| EngineError::Msg(format!("No se pudo arrancar Whisper: {e}")))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
@@ -249,7 +262,7 @@ pub fn transcribe_sidecar(
             ));
         }
         return Err(EngineError::Msg(format!(
-            "transcribe failed: {}",
+            "La transcripción falló: {}",
             err.chars().take(200).collect::<String>()
         )));
     }
@@ -345,6 +358,18 @@ mod tests {
         let args = export_encode_args("h264_vaapi");
         assert!(args.iter().any(|a| a.contains("hwupload")), "{args:?}");
         assert!(args.contains(&"h264_vaapi".to_string()));
+    }
+
+    #[test]
+    fn silence_detect_timeout_floor_and_cap() {
+        assert_eq!(silence_detect_timeout(10.0).as_secs(), 120);
+        assert_eq!(silence_detect_timeout(0.0).as_secs(), 120);
+        assert_eq!(silence_detect_timeout(-1.0).as_secs(), 120);
+        assert_eq!(silence_detect_timeout(f64::NAN).as_secs(), 120);
+        assert_eq!(silence_detect_timeout(60.0).as_secs(), 180);
+        assert_eq!(silence_detect_timeout(5.0 * 60.0).as_secs(), 15 * 60);
+        assert_eq!(silence_detect_timeout(20.0 * 60.0).as_secs(), 30 * 60);
+        assert_eq!(silence_detect_timeout(40.0 * 60.0).as_secs(), 30 * 60);
     }
 
     #[test]

@@ -105,22 +105,37 @@ StudioSidePanels::StudioSidePanels(QWidget *parent) : QTabWidget(parent) {
   auto *au = new QWidget(this);
   auto *auLay = new QVBoxLayout(au);
   auLay->setContentsMargins(8, 8, 8, 8);
-  auLay->addWidget(new PanelHeader(QStringLiteral("Audio"),
-                                   QStringLiteral("Volumen de voz en preview y export")));
+  auLay->addWidget(
+      new PanelHeader(QStringLiteral("Audio"), QStringLiteral("Volumen de voz y de pistas +A")));
   m_voice = new QSlider(Qt::Horizontal, au);
   m_voice->setRange(0, 150);
   m_voice->setValue(100);
+  m_voice->setAccessibleName(QStringLiteral("Volumen de voz"));
   m_voiceValue = new QLabel(QStringLiteral("100 %"), au);
   m_voiceValue->setObjectName(QStringLiteral("MonoLabel"));
   auLay->addWidget(new QLabel(QStringLiteral("Volumen de voz (vista previa y export)"), au));
   auLay->addWidget(m_voice);
   auLay->addWidget(m_voiceValue);
+  m_music = new QSlider(Qt::Horizontal, au);
+  m_music->setRange(0, 150);
+  m_music->setValue(100);
+  m_music->setAccessibleName(QStringLiteral("Volumen de música"));
+  m_musicValue = new QLabel(QStringLiteral("100 %"), au);
+  m_musicValue->setObjectName(QStringLiteral("MonoLabel"));
+  auLay->addWidget(new QLabel(QStringLiteral("Volumen de música (pistas +A)"), au));
+  auLay->addWidget(m_music);
+  auLay->addWidget(m_musicValue);
   auLay->addStretch();
   addTab(au, QStringLiteral("Audio"));
   connect(m_voice, &QSlider::valueChanged, this, [this](int v) {
     if (m_voiceValue)
       m_voiceValue->setText(QStringLiteral("%1 %").arg(v));
-    emit mixChanged(v);
+    emit mixChanged();
+  });
+  connect(m_music, &QSlider::valueChanged, this, [this](int v) {
+    if (m_musicValue)
+      m_musicValue->setText(QStringLiteral("%1 %").arg(v));
+    emit mixChanged();
   });
 }
 
@@ -163,4 +178,16 @@ void StudioSidePanels::setVoiceMix(int pct) {
   m_voice->setValue(v);
   if (m_voiceValue)
     m_voiceValue->setText(QStringLiteral("%1 %").arg(v));
+}
+
+int StudioSidePanels::musicMix() const { return m_music ? m_music->value() : 100; }
+
+void StudioSidePanels::setMusicMix(int pct) {
+  if (!m_music)
+    return;
+  const int v = qBound(0, pct, 150);
+  QSignalBlocker block(m_music);
+  m_music->setValue(v);
+  if (m_musicValue)
+    m_musicValue->setText(QStringLiteral("%1 %").arg(v));
 }

@@ -263,6 +263,39 @@ int main(int argc, char **argv) {
     expectKind(assembled, CaptureKind::PortalGst, "assembled gst caps choose portal");
   }
 
+  expect(captureKindRecordsAudio(CaptureKind::WfRecorder), "wf-recorder can record mic");
+  expect(captureKindRecordsAudio(CaptureKind::X11Ffmpeg), "ffmpeg x11 can record mic");
+  expect(!captureKindRecordsAudio(CaptureKind::PortalGst), "portal gst cannot record mic");
+  {
+    QStringList args;
+    appendCaptureAudioArgs(CaptureKind::WfRecorder, true, &args);
+    expect(args == QStringList({QStringLiteral("-a")}), "wf-recorder -a");
+    args.clear();
+    appendCaptureAudioArgs(CaptureKind::WfRecorder, false, &args);
+    expect(args.isEmpty(), "mic off adds nothing");
+    args.clear();
+    appendCaptureAudioArgs(CaptureKind::X11Ffmpeg, true, &args);
+    expect(args == QStringList({QStringLiteral("-f"), QStringLiteral("pulse"), QStringLiteral("-i"),
+                                QStringLiteral("default")}),
+           "ffmpeg pulse default");
+    args.clear();
+    appendCaptureAudioEncodeArgs(CaptureKind::X11Ffmpeg, true, &args);
+    expect(args.contains(QStringLiteral("aac")), "ffmpeg aac when mic on");
+    args.clear();
+    CaptureEncodeCaps sw;
+    expect(appendCaptureCameraMaps(CaptureKind::X11Ffmpeg, true, true, sw, &args),
+           "software ffmpeg overlays camera");
+    expect(args.contains(QStringLiteral("[0:v][1:v]overlay=W-w-24:H-h-24[v]")), "overlay filter");
+    expect(args.contains(QStringLiteral("2:a")), "maps pulse as input 2");
+    args.clear();
+    CaptureEncodeCaps va;
+    va.vaapi = true;
+    expect(!appendCaptureCameraMaps(CaptureKind::X11Ffmpeg, true, true, va, &args),
+           "VAAPI skips camera overlay");
+    expect(!captureCameraOverlaySupported(CaptureKind::WfRecorder),
+           "wf-recorder does not overlay camera");
+  }
+
   {
     const QString prog = screenPreviewProgram();
     const bool wayland =

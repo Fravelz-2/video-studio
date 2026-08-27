@@ -498,6 +498,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     updateSequenceCompositor();
   });
   connect(m_motion, &MotionPanel::titleAnimToggled, this, [this](bool animIn, bool animOut) {
+    noteCompositionEdit();
     m_titleAnimIn = animIn;
     m_titleAnimOut = animOut;
     syncTitleAnimPreview();
@@ -558,6 +559,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(m_inspector, &InspectorPanel::lookChanged, this,
           [this](double b, double c, double s, double temp, double tint, const QString &preset) {
+            noteCompositionEdit();
             m_lookBrightness = b;
             m_lookContrast = c;
             m_lookSaturation = s;
@@ -898,6 +900,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   // invalidaciones. El avance se calcula con el reloj real, no con el intervalo.
   m_emptySeqTimer->setInterval(60);
   connect(m_emptySeqTimer, &QTimer::timeout, this, &MainWindow::tickEmptySequence);
+
+  m_compUndoHoldTimer = new QTimer(this);
+  m_compUndoHoldTimer->setSingleShot(true);
+  connect(m_compUndoHoldTimer, &QTimer::timeout, this, [this] { m_compUndoOpen = false; });
 
   QTimer::singleShot(0, this, [this] {
     const QString json = EngineBridge::loadProject();

@@ -35,8 +35,10 @@ ExportDialog::ExportDialog(const QString &encoder, QWidget *parent) : QDialog(pa
       QStringLiteral("Concatena la pista de vídeo 0 en un solo MP4. Los espacios vacíos se "
                      "rellenan con el fondo de composición. Look, títulos de "
                      "texto y SRT opcional (tiempos remapeados al corte). Pistas +V se "
-                     "superponen en el archivo final (no en la vista previa); +A se mezclan. "
-                     "Si la superposición o el mix fallan, el export aborta."),
+                     "superponen en el archivo final (también en la vista previa en modo "
+                     "Secuencia); +A se mezclan. "
+                     "Las pegatinas del lienzo cubren todo el corte (no tienen ventana "
+                     "temporal). Si la superposición o el mix fallan, el export aborta."),
       this);
   warn->setObjectName(QStringLiteral("MutedLabel"));
   warn->setWordWrap(true);

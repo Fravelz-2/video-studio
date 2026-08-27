@@ -61,12 +61,17 @@ int main() {
     expect(f.video[1].clipId == QLatin1String("pip"), "pip on top");
     expectNear(f.video[1].transform.x, 0.1, 1e-12, "pip x");
     expect(f.transitionId.isEmpty(), "no transition mid clip");
+    expect(vs::sequenceLiveBaseFromPlayer(f), "live base when no xfade");
+    expect(vs::compositorPaintStartIndex(true, f) == 1, "skip base layer when live");
+    expect(vs::compositorPaintStartIndex(false, f) == 0, "paint base when not live");
   }
   {
     const vs::ResolvedFrame f = vs::resolveAt(3.75, {a, b}, tracks, {});
     expect(f.transitionId == QLatin1String("wipeleft"), "in outgoing window");
     expect(f.video.size() == 2, "outgoing + incoming");
     expectNear(f.transitionMix, 0.5, 0.05, "mix mid window");
+    expect(!vs::sequenceLiveBaseFromPlayer(f), "xfade is not live-base");
+    expect(vs::compositorPaintStartIndex(true, f) == 0, "xfade paints both tiles");
   }
   {
     CanvasElement el;
@@ -74,6 +79,8 @@ int main() {
     el.path = QStringLiteral("/tmp/sticker.png");
     const vs::ResolvedFrame f = vs::resolveAt(0.0, {a}, tracks, {el});
     expect(f.canvas.size() == 1, "canvas passthrough");
+    expect(vs::sequenceLiveBaseFromPlayer(f), "single clip is live-base");
+    expect(vs::compositorPaintStartIndex(true, f) == 1, "single clip skips tile");
   }
 
   if (g_fails) {

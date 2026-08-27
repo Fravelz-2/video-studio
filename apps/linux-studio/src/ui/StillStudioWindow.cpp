@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -18,6 +19,7 @@
 #include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPair>
 #include <QPointer>
 #include <QStatusBar>
@@ -63,6 +65,7 @@ StillStudioWindow::StillStudioWindow(QWidget *parent) : QMainWindow(parent) {
   notice->setObjectName(QStringLiteral("MutedLabel"));
   m_notice = notice;
   statusBar()->addPermanentWidget(notice, 1);
+  setNotice(QStringLiteral("Sesión efímera: al cerrar se pierde el trabajo no exportado."));
 
   connect(m_panel, &StillPanel::assetChosen, this,
           [this](const QString &id) { loadAssetDuration(id); });
@@ -310,4 +313,16 @@ void StillStudioWindow::download() {
     return;
   }
   setNotice(QStringLiteral("Guardado: %1").arg(QFileInfo(path).fileName()));
+}
+
+void StillStudioWindow::closeEvent(QCloseEvent *event) {
+  const auto ans = QMessageBox::question(
+      this, QStringLiteral("Foto"),
+      QStringLiteral("Esta sesión no se guarda en el proyecto. ¿Cerrar el editor de fotos?"),
+      QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  if (ans != QMessageBox::Yes) {
+    event->ignore();
+    return;
+  }
+  QMainWindow::closeEvent(event);
 }

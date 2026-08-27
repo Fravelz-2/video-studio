@@ -77,11 +77,29 @@ static void testDecodePath(const QTemporaryDir &tmp) {
          "returns preview path when nothing exists");
 
   expect(vs::timeline::clipWaveformPath(proxy, master) == master,
-         "waveform prefers master (capture proxies are often video-only)");
+         "waveform prefers master when preview is not a studio proxy");
   expect(vs::timeline::clipWaveformPath(proxy, QString()) == proxy,
          "waveform uses preview path when there is no master");
   expect(vs::timeline::clipWaveformPath(missing, master) == master,
          "waveform uses master if preview path is gone");
+
+  QDir().mkpath(tmp.filePath(QStringLiteral("proxies")));
+  const QString studioProxy = tmp.filePath(QStringLiteral("proxies/a1.mp4"));
+  QFile sp(studioProxy);
+  expect(sp.open(QIODevice::WriteOnly) && sp.write("s") > 0, "create studio proxy file");
+  sp.close();
+  expect(vs::timeline::isStudioProxyPath(studioProxy), "detects /proxies/ in path");
+  expect(vs::timeline::clipWaveformPath(studioProxy, master) == studioProxy,
+         "waveform prefers studio proxy over master");
+
+  expectInt(static_cast<int>(vs::timeline::waveformTimeoutMs(1000, 40000)), 40000,
+            "small file keeps probed timeout");
+  expectInt(
+      static_cast<int>(vs::timeline::waveformTimeoutMs(vs::timeline::kLargeWaveBytes, 120000)),
+      static_cast<int>(vs::timeline::kLargeWaveTimeoutMs), "large file caps waveform timeout");
+  expectInt(static_cast<int>(vs::timeline::waveformTimeoutMs(vs::timeline::kLargeWaveBytes, 0)),
+            static_cast<int>(vs::timeline::kLargeWaveTimeoutMs),
+            "large file without probe still caps");
 }
 
 static bool haveBin(const QString &name) { return !QStandardPaths::findExecutable(name).isEmpty(); }

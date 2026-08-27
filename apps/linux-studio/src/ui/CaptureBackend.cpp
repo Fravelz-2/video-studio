@@ -265,6 +265,91 @@ QString captureEncodeLabel(CaptureKind kind, const CaptureEncodeCaps &caps) {
   return {};
 }
 
+bool captureKindRecordsAudio(CaptureKind kind) {
+  switch (kind) {
+  case CaptureKind::WfRecorder:
+  case CaptureKind::WlScreenrec:
+  case CaptureKind::GpuScreenRecorder:
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+    return true;
+  case CaptureKind::PortalGst:
+  case CaptureKind::None:
+    break;
+  }
+  return false;
+}
+
+void appendCaptureAudioArgs(CaptureKind kind, bool recordMic, QStringList *args) {
+  if (!args || !recordMic)
+    return;
+  switch (kind) {
+  case CaptureKind::WfRecorder:
+    args->append(QStringLiteral("-a"));
+    return;
+  case CaptureKind::WlScreenrec:
+    args->append(QStringLiteral("--audio"));
+    return;
+  case CaptureKind::GpuScreenRecorder:
+    args->append(QStringLiteral("-a"));
+    args->append(QStringLiteral("default_input"));
+    return;
+  case CaptureKind::PipeWireFfmpeg:
+  case CaptureKind::X11Ffmpeg:
+    args->append(QStringLiteral("-f"));
+    args->append(QStringLiteral("pulse"));
+    args->append(QStringLiteral("-i"));
+    args->append(QStringLiteral("default"));
+    return;
+  case CaptureKind::PortalGst:
+  case CaptureKind::None:
+    return;
+  }
+}
+
+void appendCaptureAudioEncodeArgs(CaptureKind kind, bool recordMic, QStringList *args) {
+  if (!args || !recordMic)
+    return;
+  if (kind != CaptureKind::PipeWireFfmpeg && kind != CaptureKind::X11Ffmpeg)
+    return;
+  args->append(QStringLiteral("-c:a"));
+  args->append(QStringLiteral("aac"));
+  args->append(QStringLiteral("-b:a"));
+  args->append(QStringLiteral("128k"));
+}
+
+QString captureCameraDevice() {
+  return QFile::exists(QStringLiteral("/dev/video0")) ? QStringLiteral("/dev/video0") : QString();
+}
+
+bool captureCameraOverlaySupported(CaptureKind kind) {
+  return kind == CaptureKind::PipeWireFfmpeg || kind == CaptureKind::X11Ffmpeg;
+}
+
+void appendCaptureCameraInput(const QString &device, QStringList *args) {
+  if (!args || device.isEmpty())
+    return;
+  args->append(QStringLiteral("-f"));
+  args->append(QStringLiteral("v4l2"));
+  args->append(QStringLiteral("-i"));
+  args->append(device);
+}
+
+bool appendCaptureCameraMaps(CaptureKind kind, bool overlay, bool recordMic,
+                             const CaptureEncodeCaps &caps, QStringList *args) {
+  if (!args || !overlay || !captureCameraOverlaySupported(kind) || caps.vaapi)
+    return false;
+  args->append(QStringLiteral("-filter_complex"));
+  args->append(QStringLiteral("[0:v][1:v]overlay=W-w-24:H-h-24[v]"));
+  args->append(QStringLiteral("-map"));
+  args->append(QStringLiteral("[v]"));
+  if (recordMic) {
+    args->append(QStringLiteral("-map"));
+    args->append(QStringLiteral("2:a"));
+  }
+  return true;
+}
+
 void appendCaptureEncodeArgs(CaptureKind kind, const CaptureEncodeCaps &caps, QStringList *args) {
   if (!args)
     return;

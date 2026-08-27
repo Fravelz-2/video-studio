@@ -525,7 +525,7 @@ pub fn resolve_transform_at(clip: &Value, t_local: f64) -> SampledTransform {
 }
 
 /// Keyframe bake step (seconds). Longer clips coarsen so concat stays bounded.
-pub const KEYFRAME_BAKE_SECS: f64 = 0.2;
+pub const KEYFRAME_BAKE_SECS: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug)]
 pub struct BakeSpan {
@@ -539,7 +539,7 @@ pub fn bake_spans(clip: &Value, duration: f64) -> Vec<BakeSpan> {
         return vec![BakeSpan { t0: 0.0, dur }];
     }
     let mut step = KEYFRAME_BAKE_SECS;
-    const MAX_PIECES: usize = 80;
+    const MAX_PIECES: usize = 200;
     let n = (dur / step).ceil() as usize;
     if n > MAX_PIECES {
         step = dur / MAX_PIECES as f64;
@@ -1091,8 +1091,18 @@ mod tests {
         assert!((resolve_transform_at(&kf, 0.5).opacity - 0.5).abs() < 1e-9);
         assert!((resolve_transform_at(&kf, 1.0).opacity - 1.0).abs() < 1e-9);
         let spans = bake_spans(&kf, 1.0);
-        assert!(spans.len() >= 4);
+        assert!(
+            spans.len() >= 8,
+            "fine bake step on 1s clip, got {}",
+            spans.len()
+        );
         assert!((spans.iter().map(|s| s.dur).sum::<f64>() - 1.0).abs() < 1e-6);
+        let short = bake_spans(&kf, 0.5);
+        assert!(
+            short.len() >= 5,
+            "short clip keeps ~0.1s pieces, got {}",
+            short.len()
+        );
         let mid = clip_transform_vf_at(&kf, 0.0, 1920, 1080).unwrap();
         assert!(mid.contains("colorchannelmixer=aa=0.000"));
     }

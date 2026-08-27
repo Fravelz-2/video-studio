@@ -1,6 +1,7 @@
 //! Tracked FFmpeg/ffprobe children so cancel can kill the process group.
 
 use crate::EngineError;
+use std::cell::RefCell;
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -9,7 +10,49 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-static LIVE_PIDS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// Which work owns a spawned child: job ffmpeg vs export ffmpeg.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProcScope {
+    Untagged,
+    Job(String),
+    Export,
+}
+
+struct LivePid {
+    pid: u32,
+    scope: ProcScope,
+}
+
+thread_local! {
+    static CURRENT_SCOPE: RefCell<ProcScope> = const { RefCell::new(ProcScope::Untagged) };
+}
+
+/// Restores the previous process-scope when dropped.
+pub struct ScopeGuard {
+    prev: ProcScope,
+}
+
+impl ScopeGuard {
+    pub fn push(scope: ProcScope) -> Self {
+        let prev = CURRENT_SCOPE.with(|c| c.replace(scope));
+        Self { prev }
+    }
+}
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.clone();
+        CURRENT_SCOPE.with(|c| {
+            *c.borrow_mut() = prev;
+        });
+    }
+}
+
+fn current_scope() -> ProcScope {
+    CURRENT_SCOPE.with(|c| c.borrow().clone())
+}
+
+static LIVE_PIDS: Mutex<Vec<LivePid>> = Mutex::new(Vec::new());
 static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
 static PGID_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -173,8 +216,9 @@ pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, Engi
         .spawn()
         .map_err(|e| EngineError::Msg(format!("spawn: {e}")))?;
     let pid = child.id();
+    let scope = current_scope();
     if let Ok(mut g) = LIVE_PIDS.lock() {
-        g.push(pid);
+        g.push(LivePid { pid, scope });
     }
     persist_live_pid(pid);
 
@@ -194,10 +238,7 @@ pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, Engi
                     let _ = child.wait();
                     let _ = stdout_handle.join();
                     let _ = stderr_handle.join();
-                    if let Ok(mut g) = LIVE_PIDS.lock() {
-                        g.retain(|p| *p != pid);
-                    }
-                    clear_live_pid(pid);
+                    forget_live_pid(pid);
                     return Err(EngineError::Msg(format!(
                         "subprocess timed out after {}s (pid {pid})",
                         timeout.unwrap().as_secs()
@@ -212,10 +253,7 @@ pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, Engi
                 let _ = child.wait();
                 let _ = stdout_handle.join();
                 let _ = stderr_handle.join();
-                if let Ok(mut g) = LIVE_PIDS.lock() {
-                    g.retain(|p| *p != pid);
-                }
-                clear_live_pid(pid);
+                forget_live_pid(pid);
                 return Err(EngineError::Msg(format!("wait: {e}")));
             }
         }
@@ -223,10 +261,7 @@ pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, Engi
 
     let stdout = stdout_handle.join().unwrap_or_default();
     let stderr = stderr_handle.join().unwrap_or_default();
-    if let Ok(mut g) = LIVE_PIDS.lock() {
-        g.retain(|p| *p != pid);
-    }
-    clear_live_pid(pid);
+    forget_live_pid(pid);
     Ok(Output {
         status,
         stdout,
@@ -254,20 +289,48 @@ pub fn run_status(cmd: Command) -> Result<ExitStatus, EngineError> {
     Ok(run(cmd)?.status)
 }
 
-/// SIGTERM the process group of every live child (this process + pgid file).
-pub fn kill_tracked() {
-    let pids: Vec<u32> = LIVE_PIDS.lock().map(|g| g.clone()).unwrap_or_default();
+fn forget_live_pid(pid: u32) {
+    if let Ok(mut g) = LIVE_PIDS.lock() {
+        g.retain(|p| p.pid != pid);
+    }
+    clear_live_pid(pid);
+}
+
+fn kill_pids(pids: &[u32]) {
     for pid in pids {
         let _ = Command::new("kill")
             .args(["-TERM", &format!("-{pid}")])
             .status();
+        clear_live_pid(*pid);
     }
+}
+
+fn kill_matching(pred: impl Fn(&ProcScope) -> bool) {
+    let pids: Vec<u32> = LIVE_PIDS
+        .lock()
+        .map(|g| g.iter().filter(|p| pred(&p.scope)).map(|p| p.pid).collect())
+        .unwrap_or_default();
+    kill_pids(&pids);
+}
+
+/// SIGTERM every live child (this process + pgid file). Tests / emergency.
+pub fn kill_tracked() {
+    let pids: Vec<u32> = LIVE_PIDS
+        .lock()
+        .map(|g| g.iter().map(|p| p.pid).collect())
+        .unwrap_or_default();
+    kill_pids(&pids);
     kill_pgid_file();
+}
+
+/// Kill only children spawned while processing `job_id`.
+pub fn kill_job(job_id: &str) {
+    kill_matching(|s| matches!(s, ProcScope::Job(id) if id == job_id));
 }
 
 pub fn request_cancel() {
     EXPORT_CANCEL.store(true, Ordering::SeqCst);
-    kill_tracked();
+    kill_matching(|s| matches!(s, ProcScope::Export));
 }
 
 pub fn clear_cancel() {
@@ -325,5 +388,30 @@ mod tests {
         assert!(!path.is_file());
         let _ = std::fs::remove_dir_all(dir);
         let _ = PGID_FILE.lock().map(|mut g| *g = None);
+    }
+
+    #[test]
+    fn kill_job_does_not_set_export_cancel() {
+        clear_cancel();
+        kill_job("missing-job");
+        assert!(!is_cancelled());
+        request_cancel();
+        assert!(is_cancelled());
+        clear_cancel();
+    }
+
+    #[test]
+    fn scope_guard_restores_previous() {
+        assert_eq!(current_scope(), ProcScope::Untagged);
+        {
+            let _g = ScopeGuard::push(ProcScope::Export);
+            assert_eq!(current_scope(), ProcScope::Export);
+            {
+                let _j = ScopeGuard::push(ProcScope::Job("abc".into()));
+                assert_eq!(current_scope(), ProcScope::Job("abc".into()));
+            }
+            assert_eq!(current_scope(), ProcScope::Export);
+        }
+        assert_eq!(current_scope(), ProcScope::Untagged);
     }
 }

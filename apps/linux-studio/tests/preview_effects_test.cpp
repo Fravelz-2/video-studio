@@ -115,7 +115,22 @@ int main() {
   expect(!vs::extraAudioSourceJumped(1.00, 1.40), "slow poll still play");
   expect(vs::extraAudioSourceJumped(1.00, 2.00), "forward seek jumps");
   expect(vs::extraAudioSourceJumped(5.00, 1.00), "backward seek jumps");
-  expect(vs::extraAudioSourceJumped(-1.0, 0.0), "first sample is a jump");
+  expect(vs::extraAudioLavfiGraph({}, 1.0).contains(QLatin1String("amix=inputs=1")),
+         "no extras: mix 1");
+  {
+    vs::ExtraAudioCue a;
+    a.path = QStringLiteral("/a.wav");
+    a.sourceTime = 1.5;
+    a.gain = 0.5;
+    vs::ExtraAudioCue b;
+    b.path = QStringLiteral("/b.wav");
+    b.sourceTime = 0.0;
+    b.gain = 1.0;
+    const QString g = vs::extraAudioLavfiGraph({a, b}, 0.8);
+    expect(g.contains(QLatin1String("aid2")), "second extra");
+    expect(g.contains(QLatin1String("aid3")), "third aid is extra 2");
+    expect(g.contains(QLatin1String("amix=inputs=3")), "primary + 2 extras");
+  }
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

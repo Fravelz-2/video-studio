@@ -440,6 +440,13 @@ void MainWindow::onUndo() {
     m_timeline->undo();
   else if (m_canvas && m_canvas->canUndo())
     m_canvas->undo();
+  else {
+    CompositionSnapshot cur = captureComposition();
+    if (m_compHistory.undo(cur)) {
+      m_compUndoOpen = false;
+      applyCompositionSnapshot(cur);
+    }
+  }
   updateUndoRedoActions();
 }
 
@@ -448,16 +455,80 @@ void MainWindow::onRedo() {
     m_timeline->redo();
   else if (m_canvas && m_canvas->canRedo())
     m_canvas->redo();
+  else {
+    CompositionSnapshot cur = captureComposition();
+    if (m_compHistory.redo(cur)) {
+      m_compUndoOpen = false;
+      applyCompositionSnapshot(cur);
+    }
+  }
   updateUndoRedoActions();
 }
 
 void MainWindow::updateUndoRedoActions() {
-  const bool canUndo = (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo());
-  const bool canRedo = (m_timeline && m_timeline->canRedo()) || (m_canvas && m_canvas->canRedo());
+  const bool canUndo = (m_timeline && m_timeline->canUndo()) || (m_canvas && m_canvas->canUndo()) ||
+                       m_compHistory.canUndo();
+  const bool canRedo = (m_timeline && m_timeline->canRedo()) || (m_canvas && m_canvas->canRedo()) ||
+                       m_compHistory.canRedo();
   if (m_actUndo)
     m_actUndo->setEnabled(canUndo);
   if (m_actRedo)
     m_actRedo->setEnabled(canRedo);
+}
+
+MainWindow::CompositionSnapshot MainWindow::captureComposition() const {
+  CompositionSnapshot snap;
+  snap.look.brightness = m_lookBrightness;
+  snap.look.contrast = m_lookContrast;
+  snap.look.saturation = m_lookSaturation;
+  snap.look.temperature = m_lookTemperature;
+  snap.look.tint = m_lookTint;
+  snap.look.preset = m_lookPreset;
+  snap.background = m_background;
+  snap.voiceMix = m_side ? m_side->voiceMix() : 100;
+  snap.musicMix = m_side ? m_side->musicMix() : 100;
+  snap.titleAnimIn = m_titleAnimIn;
+  snap.titleAnimOut = m_titleAnimOut;
+  return snap;
+}
+
+void MainWindow::applyCompositionSnapshot(const CompositionSnapshot &snap) {
+  m_applyingCompUndo = true;
+  m_lookBrightness = snap.look.brightness;
+  m_lookContrast = snap.look.contrast;
+  m_lookSaturation = snap.look.saturation;
+  m_lookTemperature = snap.look.temperature;
+  m_lookTint = snap.look.tint;
+  m_lookPreset = snap.look.preset;
+  if (m_inspector)
+    m_inspector->setLook(m_lookBrightness, m_lookContrast, m_lookSaturation, m_lookTemperature,
+                         m_lookTint, m_lookPreset);
+  setProjectBackground(snap.background, false);
+  if (m_side) {
+    m_side->setVoiceMix(snap.voiceMix);
+    m_side->setMusicMix(snap.musicMix);
+  }
+  m_titleAnimIn = snap.titleAnimIn;
+  m_titleAnimOut = snap.titleAnimOut;
+  if (m_motion)
+    m_motion->setTitleAnim(m_titleAnimIn, m_titleAnimOut);
+  applyLookPreview();
+  applyPreviewVolume();
+  syncTitleAnimPreview();
+  m_applyingCompUndo = false;
+  markDirty();
+}
+
+void MainWindow::noteCompositionEdit() {
+  if (m_restoringProject || m_applyingCompUndo)
+    return;
+  if (!m_compUndoOpen) {
+    m_compHistory.push(captureComposition());
+    m_compUndoOpen = true;
+  }
+  if (m_compUndoHoldTimer)
+    m_compUndoHoldTimer->start(450);
+  updateUndoRedoActions();
 }
 
 void MainWindow::onCanvasSelection(const QString &id) {
@@ -509,227 +580,6 @@ void MainWindow::onTextChanged(const QString &id, const QString &text) {
   syncChrome();
 }
 
-void MainWindow::onImport() {
-  const QStringList files = QFileDialog::getOpenFileNames(
-      this, QStringLiteral("Importar medios"), QString(),
-      QStringLiteral("Vídeo o audio (*.mp4 *.mkv *.mov *.webm *.mp3 *.wav *.m4a);;Todos (*)"));
-  if (files.isEmpty())
-    return;
-  importPaths(files);
-}
-
-void MainWindow::importPaths(const QStringList &files) {
-  if (files.isEmpty())
-    return;
-
-  qint64 need = 0;
-  for (const QString &f : files)
-    need += QFileInfo(f).size() / 20;
-  const qint64 free = EngineBridge::freeSpaceBytes();
-  if (free > 0 && need > free) {
-    QMessageBox::warning(this, QStringLiteral("Espacio"),
-                         QStringLiteral("Puede no haber espacio suficiente para proxies "
-                                        "(estimado %1 MB, libre %2 MB).")
-                             .arg(need / (1024 * 1024))
-                             .arg(free / (1024 * 1024)));
-  }
-
-  if (m_importPending) {
-    QMessageBox::information(this, QStringLiteral("Importar"),
-                             QStringLiteral("Ya hay una importación en curso. Espera a que "
-                                            "termine antes de añadir más medios."));
-    return;
-  }
-
-  // `importFile` copia el archivo entero: con varios GB esto congelaba la ventana
-  // sin ningún progreso. Va al pool y la UI se entera archivo a archivo.
-  m_importPending = true;
-  const int total = files.size();
-  showImportProgress(0, total);
-  showModule(mainwindow_detail::RailMedios);
-
-  QPointer<MainWindow> self(this);
-  runIo([self, files, total] {
-    QString lastId;
-    QStringList errors;
-    int done = 0;
-    for (const QString &f : files) {
-      const QString imported = EngineBridge::importFile(f, false);
-      if (imported.isEmpty()) {
-        // El error es global en el engine: leerlo aquí, antes de otra llamada.
-        errors << QStringLiteral("%1: %2").arg(QFileInfo(f).fileName(), EngineBridge::lastError());
-      } else {
-        const QString id = vs::engine::parseImportedId(imported);
-        if (!id.isEmpty())
-          lastId = id;
-      }
-      ++done;
-      QMetaObject::invokeMethod(
-          qApp,
-          [self, done, total] {
-            if (self)
-              self->showImportProgress(done, total);
-          },
-          Qt::QueuedConnection);
-    }
-    QMetaObject::invokeMethod(
-        qApp,
-        [self, lastId, errors] {
-          if (self)
-            self->finishImport(lastId, errors);
-        },
-        Qt::QueuedConnection);
-  });
-}
-
-void MainWindow::showImportProgress(int done, int total) {
-  if (!m_studioStatus)
-    return;
-  if (done >= total)
-    m_studioStatus->setNotice({});
-  else
-    m_studioStatus->setNotice(QStringLiteral("Importando %1 de %2…").arg(done + 1).arg(total));
-}
-
-void MainWindow::finishImport(const QString &lastId, const QStringList &errors) {
-  m_importPending = false;
-  if (m_studioStatus)
-    m_studioStatus->setNotice({});
-  refreshAssets();
-  updateStatus();
-  markDirty();
-  if (!errors.isEmpty())
-    QMessageBox::warning(this, QStringLiteral("Importar"), errors.join(QLatin1Char('\n')));
-  if (lastId.isEmpty())
-    return;
-  if (m_mediaLibrary)
-    m_mediaLibrary->selectAsset(lastId);
-  QString name = lastId;
-  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(EngineBridge::listAssetsJson());
-  if (const vs::engine::Asset *a = vs::engine::findById(assets, lastId))
-    name = a->displayName();
-  if (m_automate)
-    m_automate->setSelectedAssetId(lastId, name);
-}
-
-void MainWindow::refreshAssets() {
-  if (m_mediaLibrary)
-    m_mediaLibrary->setProxyPendingCount(EngineBridge::proxyPendingCount());
-  if (m_mediaLibrary)
-    m_mediaLibrary->refreshAssets();
-  if (m_stillStudio)
-    m_stillStudio->refreshAssets();
-}
-
-void MainWindow::onAssetActivated(const QString &id) {
-  if (id.isEmpty() || !m_preview)
-    return;
-  stopEmptySequencePlayback();
-  lockPreview(false);
-  m_followingTimeline = false;
-  m_previewSequenceMode = false;
-  if (m_transport)
-    m_transport->setPreviewModeSequence(false);
-  if (m_previewHost)
-    m_previewHost->setGapVisible(false);
-  if (m_previewHost)
-    m_previewHost->setPlayerVisible(true);
-  const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
-  if (m_automate)
-    m_automate->setSelectedAssetId(id, name);
-  loadPreview(EngineBridge::scrubPath(id));
-}
-
-void MainWindow::onAssetDoubleClicked(const QString &id) {
-  if (id.isEmpty())
-    return;
-  const QString previewPath = EngineBridge::scrubPath(id);
-  if (previewPath.isEmpty())
-    return;
-  QString label = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
-  QString masterPath = m_mediaLibrary ? m_mediaLibrary->assetMasterPath(id) : previewPath;
-  if (masterPath.isEmpty())
-    masterPath = previewPath;
-  addPathToTimeline(previewPath, label, masterPath);
-}
-
-void MainWindow::addPathToTimeline(const QString &previewPath, const QString &label,
-                                   const QString &masterPath, double startTime, int trackId) {
-  if (previewPath.isEmpty() || !m_preview || !m_timeline)
-    return;
-  loadPreview(previewPath);
-  const QString vidId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-  const QString audId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-  const QString master = masterPath.isEmpty() ? previewPath : masterPath;
-  const bool isAudioFile = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
-                           previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
-                           previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
-  int dest = trackId;
-  if (dest < 0)
-    dest = isAudioFile ? 2 : 0;
-  // Si es video pero se soltó en una pista de audio, redirigir a la pista de video
-  if (!isAudioFile && dest >= 0 && !m_timeline->isVideoTrack(dest))
-    dest = 0;
-  if (m_timeline->trackLocked(dest)) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Pista bloqueada"));
-    return;
-  }
-  const bool destVideo = m_timeline->isVideoTrack(dest);
-  TimelineClip c;
-  c.id = vidId;
-  c.label = label.isEmpty() ? QFileInfo(previewPath).fileName() : label;
-  c.path = previewPath;
-  c.masterPath = master;
-  c.sourceIn = 0;
-  c.track = dest;
-  c.start = startTime >= 0.0 ? startTime : m_timeline->playhead();
-  const bool placeholderDur = !(m_preview->duration() > 0);
-  c.duration = placeholderDur ? 10.0 : m_preview->duration();
-  c.mediaDuration = placeholderDur ? 0 : m_preview->duration();
-  auto clips = m_timeline->clips();
-  const bool linkAv = !isAudioFile && destVideo && dest == 0 && !m_timeline->trackLocked(2);
-  if (isAudioFile || !destVideo) {
-    c.id = audId;
-    c.track = destVideo ? 2 : dest;
-    if (m_timeline->isVideoTrack(c.track))
-      c.track = 2;
-    dest = c.track;
-    clips.push_back(c);
-  } else if (linkAv) {
-    TimelineClip audio;
-    audio.id = audId;
-    audio.label = c.label + QStringLiteral(" (audio)");
-    audio.path = previewPath;
-    audio.masterPath = master;
-    audio.sourceIn = 0;
-    audio.track = 2;
-    audio.start = c.start;
-    audio.duration = c.duration;
-    audio.mediaDuration = c.mediaDuration;
-    audio.linkedId = c.id;
-    c.linkedId = audio.id;
-    clips.push_back(c);
-    clips.push_back(audio);
-  } else {
-    clips.push_back(c);
-  }
-  m_timeline->setClips(clips);
-  m_timeline->applyLaneResolve(c.id, dest, c.start);
-  if (linkAv)
-    m_timeline->applyLaneResolve(audId, 2, c.start);
-  applyClipThumb(previewPath);
-  m_pendingDurationIds.clear();
-  if (placeholderDur) {
-    m_pendingDurationIds.append(c.id);
-    if (linkAv)
-      m_pendingDurationIds.append(audId);
-  }
-  setPreviewEmptyVisible(false);
-  markDirty();
-  followTimelinePreview();
-}
-
 void MainWindow::updateStatus() {
   if (m_studioStatus) {
     m_studioStatus->setProjectName(m_projectName);
@@ -750,7 +600,7 @@ void MainWindow::updateStatus() {
     if (proxyN > 0) {
       const QStringList lines = vs::engine::parseProxyPending(EngineBridge::proxyPendingJson());
       proxyTip = lines.isEmpty()
-                     ? QStringLiteral("Generando proxies…")
+                     ? QStringLiteral("Generando vista previa…")
                      : QStringLiteral("Pendientes:\n%1").arg(lines.join(QStringLiteral("\n")));
     }
     m_studioStatus->setProxyCount(proxyN, proxyTip);
@@ -769,6 +619,7 @@ QString MainWindow::timelineJson() const {
   if (m_side) {
     doc.captions = m_side->captionsText();
     doc.voiceMix = m_side->voiceMix();
+    doc.musicMix = m_side->musicMix();
   }
   if (m_timeline && m_timeline->hasWorkArea()) {
     doc.workIn = m_timeline->workAreaIn();
@@ -817,8 +668,10 @@ void MainWindow::restoreTimeline(const QString &json) {
   if (m_timeline) {
     if (!doc.tracks.isEmpty())
       m_timeline->setTracks(doc.tracks);
-    if (!doc.clips.isEmpty())
+    if (!doc.clips.isEmpty()) {
       m_timeline->setClips(doc.clips);
+      bindTimelineClipsToProxies();
+    }
     m_timeline->setMarkers(doc.markers);
     if (doc.workOut > doc.workIn)
       m_timeline->setWorkArea(doc.workIn, doc.workOut);
@@ -842,6 +695,12 @@ void MainWindow::restoreTimeline(const QString &json) {
     else if (doc.voiceMix > 0.0 && doc.voiceMix <= 1.5)
       pct = qRound(doc.voiceMix * 100.0);
     m_side->setVoiceMix(qBound(0, pct, 150));
+    int musicPct = qRound(doc.musicMix);
+    if (qAbs(doc.musicMix - 1.0) < 0.001)
+      musicPct = 100;
+    else if (doc.musicMix > 0.0 && doc.musicMix <= 1.5)
+      musicPct = qRound(doc.musicMix * 100.0);
+    m_side->setMusicMix(qBound(0, musicPct, 150));
     applyPreviewVolume();
   }
   if (m_timeline) {
@@ -856,6 +715,8 @@ void MainWindow::restoreTimeline(const QString &json) {
   syncClipOverlay();
   m_restoringProject = false;
   m_dirty = false;
+  m_compHistory.clear();
+  m_compUndoOpen = false;
   syncChrome();
 }
 
@@ -890,7 +751,15 @@ void MainWindow::resetEditState() {
   if (m_side) {
     m_side->setCaptionsText(QString());
     m_side->setCaptionsError({});
+    m_side->setVoiceMix(100);
+    m_side->setMusicMix(100);
   }
+  m_titleAnimIn = false;
+  m_titleAnimOut = false;
+  if (m_motion)
+    m_motion->setTitleAnim(false, false);
+  m_compHistory.clear();
+  m_compUndoOpen = false;
   if (m_inspector) {
     m_inspector->setLook(0.0, 1.0, 1.0);
     m_inspector->setTimelineClip(QString(), false);

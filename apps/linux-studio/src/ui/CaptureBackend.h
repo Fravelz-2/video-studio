@@ -90,6 +90,21 @@ CaptureEncodeCaps detectCaptureEncodeCaps();
 void preferSoftwareCaptureEncode();
 QString captureEncodeLabel(CaptureKind kind, const CaptureEncodeCaps &caps);
 
+/// wf-recorder / ffmpeg / gpu-screen-recorder can mux a mic. PortalGst cannot.
+bool captureKindRecordsAudio(CaptureKind kind);
+/// Flags after the video input. No-op if `recordMic` is false.
+void appendCaptureAudioArgs(CaptureKind kind, bool recordMic, QStringList *args);
+/// `-c:a aac` for ffmpeg backends. Recorders that take `-a` already mux.
+void appendCaptureAudioEncodeArgs(CaptureKind kind, bool recordMic, QStringList *args);
+/// `/dev/video0` if present. Empty otherwise. Cheap `QFile::exists`.
+QString captureCameraDevice();
+bool captureCameraOverlaySupported(CaptureKind kind);
+/// v4l2 extra input. Pair with `appendCaptureCameraMaps` after mic `-i`.
+void appendCaptureCameraInput(const QString &device, QStringList *args);
+/// overlay filter + maps. Call after all `-i`. Skip when VAAPI.
+bool appendCaptureCameraMaps(CaptureKind kind, bool overlay, bool recordMic,
+                             const CaptureEncodeCaps &caps, QStringList *args);
+
 /// Miniatura grim/Qt solo mientras se graba; no al abrir el panel ni en cuenta atrás.
 bool captureScreenLivePreviewActive(CaptureUiPhase phase);
 /// Miniatura en vivo (Wayland): `grim` si está en PATH; vacío en X11 (usar QScreen::grabWindow).

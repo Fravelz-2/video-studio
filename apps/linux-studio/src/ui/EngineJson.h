@@ -95,6 +95,15 @@ inline QString parseImportedId(const QString &json) {
   return QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("id")).toString();
 }
 
+inline QString parseImportedMode(const QString &json) {
+  return QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("mode")).toString();
+}
+
+/// Masters ≥ 200 MiB may fall through to a full copy (hardlink/symlink failed).
+inline constexpr qint64 kLargeImportBytes = 200LL * 1024 * 1024;
+
+inline bool importNeedsCopyConfirm(qint64 bytes) { return bytes >= kLargeImportBytes; }
+
 /// Nombres de los proxies en cola, de `EngineBridge::proxyPendingJson()`.
 inline QStringList parseProxyPending(const QString &json) {
   QStringList out;
