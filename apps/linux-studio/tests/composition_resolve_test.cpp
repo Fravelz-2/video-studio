@@ -63,6 +63,11 @@ int main() {
     expect(f.transitionId.isEmpty(), "no transition mid clip");
     expect(vs::sequenceLiveBaseFromPlayer(f), "live base when no xfade");
     expect(vs::compositorPaintStartIndex(true, f) == 1, "skip base layer when live");
+    TimelineClip aScaled = a;
+    aScaled.transform.scale = 0.5;
+    const vs::ResolvedFrame scaled = vs::resolveAt(1.0, {aScaled, pip}, tracks, {});
+    expect(vs::sequenceLiveBaseFromPlayer(scaled), "scaled base still live mpv");
+    expect(vs::compositorPaintStartIndex(true, scaled) == 1, "scaled base skips filmstrip tile");
     expect(vs::compositorPaintStartIndex(false, f) == 0, "paint base when not live");
   }
   {

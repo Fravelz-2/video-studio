@@ -3,6 +3,7 @@
 #include <QFrame>
 
 class QLabel;
+class QVBoxLayout;
 
 class DropZoneWidget : public QFrame {
   Q_OBJECT
@@ -31,6 +32,7 @@ private:
   void applyMode();
   void setHover(bool on);
 
+  QVBoxLayout *m_layout = nullptr;
   QLabel *m_icon = nullptr;
   QLabel *m_hint = nullptr;
   QLabel *m_subtitle = nullptr;

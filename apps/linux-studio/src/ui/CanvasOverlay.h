@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/ClipTransformGeom.h"
 #include "ui/TimelineTypes.h"
 #include "ui/EditHistory.h"
 
@@ -38,12 +39,17 @@ public:
   void setTransitionHint(const QString &id);
   /// PiP recuadros de clips extra (preview honesty hasta el compositor).
   void setPipRects(const QVector<QRectF> &rects);
+  /// Asas de escala/posición del clip de vídeo seleccionado (fracción de fotograma).
+  void setClipTransformEdit(bool on, const ClipTransform &xf);
+  ClipTransform clipTransformEdit() const { return m_clipXf; }
 
 signals:
   void selectionChanged(const QString &id);
   void elementMoved(const QString &id, QRectF rect);
   void maskChanged(const ClipMask &mask);
   void sphericalDelta(double dYaw, double dPitch, double dFov);
+  void clipTransformEditBegan();
+  void clipTransformEdited(const ClipTransform &xf);
 
 protected:
   void paintEvent(QPaintEvent *e) override;
@@ -66,6 +72,11 @@ private:
     MaskNE,
     MaskSW,
     MaskSE,
+    ClipBody,
+    ClipNW,
+    ClipNE,
+    ClipSW,
+    ClipSE,
     Spherical
   };
 
@@ -88,6 +99,9 @@ private:
   double m_titleOpacity = 1.0;
   QString m_transitionHint;
   QVector<QRectF> m_pipRects;
+  bool m_clipEdit = false;
+  ClipTransform m_clipXf;
+  bool m_clipUndoPending = false;
   static constexpr double kMinSize = 0.04;
   static constexpr int kHandle = 8;
 };

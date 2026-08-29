@@ -325,13 +325,13 @@ QFrame#DropZone {
   border-radius: 8px;
   background: transparent;
 }
-QFrame#DropZone[empty="true"] { min-height: 140px; }
+QFrame#DropZone[empty="true"] { min-height: {{dropZoneEmptyMinH}}px; }
 QFrame#DropZone[empty="true"][hover="true"] {
   border-color: {{accent}};
   background: {{accentSoft}};
   color: {{accent}};
 }
-QFrame#DropZone[compact="true"] { min-height: 40px; max-height: 48px; }
+QFrame#DropZone[compact="true"] { min-height: {{dropZoneCompactMinH}}px; }
 QFrame#DropZone[compact="true"][hover="true"] { border-color: {{accent}}; color: {{accent}}; }
 QFrame#MediaAssetRow {
   background: transparent;
@@ -345,6 +345,28 @@ QFrame#MediaAssetRow[hovered="true"] {
 QFrame#MediaAssetRow[selected="true"] {
   background: {{accentSoft}};
   border-color: {{accent}};
+}
+QFrame#MediaFolderBin {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+QFrame#MediaFolderBin[dropActive="true"] {
+  border-color: {{accent}};
+  background: {{accentSoft}};
+}
+QFrame#MediaFolderHeader {
+  background: {{elevated}};
+  border: 1px solid {{border}};
+  border-radius: 6px;
+}
+QFrame#MediaFolderHeader:hover {
+  background: {{hover}};
+  border-color: {{borderStrong}};
+}
+QListWidget#AssetGrid[dropActive="true"] {
+  background: {{accentSoft}};
+  border-radius: 8px;
 }
 QLabel#MediaAssetThumb {
   background: rgba(0, 0, 0, 0.4);
@@ -360,41 +382,6 @@ QWidget#TransportBar {
   background: {{elevated}};
   border-top: 1px solid {{border}};
 }
-QWidget#PreviewModeSwitch {
-  background: {{previewVoid}};
-  border: 1px solid {{border}};
-  border-radius: 8px;
-  padding: 0;
-}
-QToolButton#PreviewModeButton {
-  background: transparent;
-  border: none;
-  color: {{muted}};
-  padding: 6px 14px;
-  min-height: 18px;
-  font-weight: 500;
-}
-QToolButton#PreviewModeButton[segment="left"] {
-  border-top-left-radius: 7px;
-  border-bottom-left-radius: 7px;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-QToolButton#PreviewModeButton[segment="right"] {
-  border-top-right-radius: 7px;
-  border-bottom-right-radius: 7px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-QToolButton#PreviewModeButton:hover {
-  background: {{wellBg}};
-  color: {{fg}};
-}
-QToolButton#PreviewModeButton:checked {
-  background: {{accent}};
-  color: {{fg}};
-  font-weight: 600;
-}
 QWidget#PreviewWell {
   background: {{bg}};
 }
@@ -406,7 +393,7 @@ QWidget#CapturePreviewFrame {
 QFrame#CaptureCard {
   background: {{elevated}};
   border: 1px solid {{border}};
-  border-radius: 12px;
+  border-radius: {{regionRadius}}px;
 }
 QLabel#CaptureCardTitle {
   color: {{fg}};

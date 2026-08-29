@@ -1,4 +1,5 @@
 #include "ui/PreviewController.h"
+#include "ui/TransportClock.h"
 #include "ui/PreviewEffects.h"
 #include "ui/PreviewHost.h"
 #include "ui/SequencePlayback.h"
@@ -8,15 +9,6 @@
 
 #include <QSlider>
 #include <QtGlobal>
-
-namespace {
-QString fmtClock(double t) {
-  t = qMax(0.0, t);
-  const int m = int(t) / 60;
-  const int sec = int(t) % 60;
-  return QStringLiteral("%1:%2").arg(m).arg(sec, 2, 10, QChar('0'));
-}
-} // namespace
 
 void PreviewController::follow() {
   if (!timeline || !preview || !previewPath || !following)
@@ -213,22 +205,15 @@ void PreviewController::onPosition(double s) {
 void PreviewController::updateClocks() {
   if (!transport)
     return;
-  const bool inGap =
-      timeline && following && *following && timeline->playheadInGap(timeline->playhead());
-  if (inGap) {
-    transport->setSourceClock(QStringLiteral("Fondo"));
+  const bool sequence = timeline && following && *following;
+  if (sequence) {
+    transport->setClock(vs::formatPrimaryClock(vs::PreviewClockMode::Sequence,
+                                               timeline->concatTimeAt(timeline->playhead()),
+                                               timeline->concatDuration()));
   } else {
     const double srcPos = preview ? preview->position() : 0.0;
     const double srcDur = preview ? preview->duration() : 0.0;
-    transport->setSourceClock(
-        QStringLiteral("Fuente %1 / %2").arg(fmtClock(srcPos), fmtClock(srcDur)));
-  }
-  if (timeline && following && *following) {
-    transport->setCutClock(QStringLiteral("Corte %1 / %2")
-                               .arg(fmtClock(timeline->concatTimeAt(timeline->playhead())),
-                                    fmtClock(timeline->concatDuration())));
-  } else {
-    transport->setCutClock(QString());
+    transport->setClock(vs::formatPrimaryClock(vs::PreviewClockMode::Media, srcPos, srcDur));
   }
   if (onClocks)
     onClocks();

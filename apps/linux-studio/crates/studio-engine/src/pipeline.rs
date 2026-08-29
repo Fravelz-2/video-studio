@@ -1,7 +1,7 @@
 //! Preset step ids and dispatcher (`Engine::run_preset_step`).
 
 use crate::engine::Engine;
-use crate::{clips, sidecars, steps, EngineError};
+use crate::{clips, encode, sidecars, steps, EngineError};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use uuid::Uuid;
@@ -77,14 +77,7 @@ impl Engine {
                 let keep = steps::detect_keep_ranges(current, -35.0, 400, 120)?;
                 let out = run.work.join("silence_cut.m4a");
                 let probed = steps::probe(current)?;
-                let has_video = probed
-                    .get("streams")
-                    .and_then(|s| s.as_array())
-                    .map(|a| {
-                        a.iter()
-                            .any(|st| st.get("codec_type") == Some(&serde_json::json!("video")))
-                    })
-                    .unwrap_or(false);
+                let has_video = encode::probe_has_real_video(&probed);
                 if has_video {
                     self.silence_cut_video(current, &keep, &run.work.join("silence_cut.mp4"))?;
                     *current = run.work.join("silence_cut.mp4");

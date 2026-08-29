@@ -34,7 +34,6 @@ struct TimelineProcessControl {
 };
 
 namespace {
-constexpr int kWaveSampleRate = 200;
 constexpr int kMaxBuckets = 60000;
 constexpr int kMaxFilmCacheKeys = 32;
 constexpr int kMaxWaveCacheKeys = 32;
@@ -164,6 +163,51 @@ QString generateSingleFrameFallback(const QString &path, double sourceIn, const 
   return sprite;
 }
 
+QString generateFilmstripBySeeks(const QString &path, double sourceIn, double duration,
+                                 int tileCount, const QString &program, const QString &sprite,
+                                 const std::shared_ptr<TimelineProcessControl> &control) {
+  const QVector<double> times = vs::timeline::filmstripSeekTimes(sourceIn, duration, tileCount);
+  if (times.isEmpty())
+    return {};
+  QFile::remove(sprite);
+  QStringList arguments{QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
+                        QStringLiteral("error")};
+  for (double t : times) {
+    arguments << QStringLiteral("-ss") << QString::number(qMax(0.0, t), 'f', 3)
+              << QStringLiteral("-t") << QStringLiteral("0.5") << QStringLiteral("-i") << path;
+  }
+  QString filter;
+  if (times.size() == 1) {
+    filter = QStringLiteral("[0:v:0]scale=%1:%2:force_original_aspect_ratio=increase,"
+                            "crop=%1:%2,setsar=1[out]")
+                 .arg(vs::timeline::kFilmstripTileW)
+                 .arg(vs::timeline::kFilmstripTileH);
+  } else {
+    for (int i = 0; i < times.size(); ++i) {
+      filter += QStringLiteral("[%1:v:0]scale=%2:%3:force_original_aspect_ratio=increase,"
+                               "crop=%2:%3,setsar=1[v%1];")
+                    .arg(i)
+                    .arg(vs::timeline::kFilmstripTileW)
+                    .arg(vs::timeline::kFilmstripTileH);
+    }
+    for (int i = 0; i < times.size(); ++i)
+      filter += QStringLiteral("[v%1]").arg(i);
+    filter += QStringLiteral("hstack=inputs=%1[out]").arg(times.size());
+  }
+  arguments << QStringLiteral("-filter_complex") << filter << QStringLiteral("-map")
+            << QStringLiteral("[out]") << QStringLiteral("-frames:v") << QStringLiteral("1")
+            << QStringLiteral("-an") << QStringLiteral("-q:v") << QStringLiteral("5")
+            << QStringLiteral("-y") << sprite;
+  const qint64 timeout = qMax<qint64>(15000LL, static_cast<qint64>(times.size()) * 1500LL);
+  QByteArray err;
+  if (!runProcess(control, program, arguments, timeout, {}, &err) ||
+      QFileInfo(sprite).size() < 32) {
+    logFfmpegFailure("filmstrip-seeks", path, err);
+    return {};
+  }
+  return sprite;
+}
+
 QString generateFilmstrip(const QString &path, double sourceIn, double duration,
                           const QString &program, const QString &root, const QString &pathHash,
                           const std::shared_ptr<TimelineProcessControl> &control) {
@@ -177,6 +221,14 @@ QString generateFilmstrip(const QString &path, double sourceIn, double duration,
 
   if (QFileInfo(sprite).size() >= 32)
     return sprite;
+
+  if (vs::timeline::filmstripShouldSeek(duration, tileCount)) {
+    const QString sought =
+        generateFilmstripBySeeks(path, sourceIn, duration, tileCount, program, sprite, control);
+    if (!sought.isEmpty())
+      return sought;
+    return generateSingleFrameFallback(path, sourceIn, program, sprite, control);
+  }
 
   const double fps = tileCount / qMax(0.05, duration);
   const double window = duration + 0.5 / fps;
@@ -233,6 +285,7 @@ QVector<qint8> loadPeaks(const QString &path) {
   peaks.reserve(bytes.size());
   for (char byte : bytes)
     peaks.push_back(static_cast<qint8>(byte));
+  vs::timeline::normalizeWavePeaks(&peaks);
   return peaks;
 }
 
@@ -293,6 +346,7 @@ public:
       peaks.push_back(
           static_cast<qint8>(qBound(-127, static_cast<int>(bucket.maximum * 127.0F), 127)));
     }
+    vs::timeline::normalizeWavePeaks(&peaks);
     return peaks;
   }
 
@@ -331,14 +385,15 @@ private:
 
   QByteArray m_remainder;
   QVector<PeakBucket> m_buckets;
-  int m_samplesPerBucket = kWaveSampleRate / 100;
+  int m_samplesPerBucket = vs::timeline::waveSamplesPerBucket();
   int m_currentSamples = 0;
   float m_currentMinimum = 0;
   float m_currentMaximum = 0;
 };
 
 QVector<qint8> generateWaveform(const QString &path, const QString &program,
-                                const QString &outputPath, qint64 timeoutMs,
+                                const QString &outputPath, qint64 timeoutMs, double sourceIn,
+                                double duration,
                                 const std::shared_ptr<TimelineProcessControl> &control) {
   if (QFile::exists(outputPath)) {
     QVector<qint8> cached = loadPeaks(outputPath);
@@ -347,21 +402,16 @@ QVector<qint8> generateWaveform(const QString &path, const QString &program,
     QFile::remove(outputPath);
   }
 
-  const QStringList arguments{
-      QStringLiteral("-hide_banner"),
-      QStringLiteral("-loglevel"),
-      QStringLiteral("error"),
-      QStringLiteral("-i"),
-      path,
-      QStringLiteral("-vn"),
-      QStringLiteral("-ac"),
-      QStringLiteral("1"),
-      QStringLiteral("-filter:a"),
-      QStringLiteral("aresample=200"),
-      QStringLiteral("-f"),
-      QStringLiteral("f32le"),
-      QStringLiteral("pipe:1"),
-  };
+  QStringList arguments{QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"),
+                        QStringLiteral("error")};
+  if (duration > 0.05) {
+    arguments << QStringLiteral("-ss") << QString::number(qMax(0.0, sourceIn), 'f', 3)
+              << QStringLiteral("-t") << QString::number(duration, 'f', 3);
+  }
+  arguments << QStringLiteral("-i") << path << QStringLiteral("-vn") << QStringLiteral("-ac")
+            << QStringLiteral("1") << QStringLiteral("-filter:a")
+            << QStringLiteral("aresample=%1").arg(vs::timeline::kWaveSampleRate)
+            << QStringLiteral("-f") << QStringLiteral("f32le") << QStringLiteral("pipe:1");
   IncrementalPeaks accumulator;
   QByteArray err;
   if (!runProcess(
@@ -419,11 +469,11 @@ void TimelineMediaCache::requestFilmstrip(const QString &path, double sourceIn, 
   pump();
 }
 
-void TimelineMediaCache::requestWaveform(const QString &path) {
+void TimelineMediaCache::requestWaveform(const QString &path, double sourceIn, double duration) {
   if (path.isEmpty())
     return;
 
-  const QString key = pathKey(path);
+  const QString key = waveMemKey(path, sourceIn, duration);
   const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
   if (m_failedWaves.contains(key)) {
     const qint64 failedAt = m_failedWaveAtMs.value(key, 0);
@@ -436,11 +486,7 @@ void TimelineMediaCache::requestWaveform(const QString &path) {
     return;
 
   m_pendingWaves.insert(key);
-  WaveJob job{path, 0};
-  const qint64 bytes = QFileInfo(path).size();
-  if (bytes >= vs::timeline::kLargeWaveBytes)
-    job.timeoutMs = vs::timeline::kLargeWaveTimeoutMs;
-  m_waves.enqueue(std::move(job));
+  m_waves.enqueue(WaveJob{path, sourceIn, duration, 0});
   pump();
 }
 
@@ -449,12 +495,14 @@ QVector<QPixmap> TimelineMediaCache::filmstrip(const QString &path, double sourc
   return m_filmMem.value(filmKey(path, sourceIn, duration));
 }
 
-QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path) const {
-  return m_waveMem.value(pathKey(path));
+QVector<qint8> TimelineMediaCache::waveformPeaks(const QString &path, double sourceIn,
+                                                 double duration) const {
+  return m_waveMem.value(waveMemKey(path, sourceIn, duration));
 }
 
-WaveformStatus TimelineMediaCache::waveformStatus(const QString &path) const {
-  const QString key = pathKey(path);
+WaveformStatus TimelineMediaCache::waveformStatus(const QString &path, double sourceIn,
+                                                  double duration) const {
+  const QString key = waveMemKey(path, sourceIn, duration);
   if (m_waveMem.contains(key) && !m_waveMem.value(key).isEmpty())
     return WaveformStatus::Ready;
   if (m_failedWaves.contains(key))
@@ -470,14 +518,14 @@ void TimelineMediaCache::seedFilmstrip(const QString &path, double sourceIn, dou
 }
 
 void TimelineMediaCache::seedWaveform(const QString &path, QVector<qint8> peaks) {
-  const QString key = pathKey(path);
+  const QString key = waveMemKey(path, 0, 0);
   m_failedWaves.remove(key);
   m_failedWaveAtMs.remove(key);
   insertWaveformCache(key, std::move(peaks));
 }
 
 void TimelineMediaCache::markWaveformFailed(const QString &path) {
-  const QString key = pathKey(path);
+  const QString key = waveMemKey(path, 0, 0);
   m_waveMem.remove(key);
   m_failedWaves.insert(key);
   m_failedWaveAtMs.insert(key, QDateTime::currentMSecsSinceEpoch());
@@ -488,7 +536,7 @@ void TimelineMediaCache::invalidatePath(const QString &path) {
     return;
 
   const QString pathPrefix = path + QLatin1Char('|');
-  const QString waveKey = pathKey(path);
+  const QString wavePrefix = pathKey(path);
 
   QStringList filmKeys;
   for (auto it = m_filmMem.constBegin(); it != m_filmMem.constEnd(); ++it) {
@@ -502,11 +550,31 @@ void TimelineMediaCache::invalidatePath(const QString &path) {
     m_pendingFilms.remove(key);
   }
 
-  m_waveMem.remove(waveKey);
-  m_waveInsertionOrder.removeAll(waveKey);
-  m_failedWaves.remove(waveKey);
-  m_failedWaveAtMs.remove(waveKey);
-  m_pendingWaves.remove(waveKey);
+  QStringList waveKeys;
+  for (auto it = m_waveMem.constBegin(); it != m_waveMem.constEnd(); ++it) {
+    if (it.key() == wavePrefix || it.key().startsWith(wavePrefix + QLatin1Char('|')))
+      waveKeys.append(it.key());
+  }
+  for (const QString &key : waveKeys) {
+    m_waveMem.remove(key);
+    m_waveInsertionOrder.removeAll(key);
+  }
+  QStringList failedWaveKeys;
+  for (const QString &key : m_failedWaves) {
+    if (key == wavePrefix || key.startsWith(wavePrefix + QLatin1Char('|')))
+      failedWaveKeys.append(key);
+  }
+  for (const QString &key : failedWaveKeys) {
+    m_failedWaves.remove(key);
+    m_failedWaveAtMs.remove(key);
+  }
+  QStringList pendingWaveKeys;
+  for (const QString &key : m_pendingWaves) {
+    if (key == wavePrefix || key.startsWith(wavePrefix + QLatin1Char('|')))
+      pendingWaveKeys.append(key);
+  }
+  for (const QString &key : pendingWaveKeys)
+    m_pendingWaves.remove(key);
 
   QQueue<FilmJob> keptFilms;
   while (!m_films.isEmpty()) {
@@ -566,6 +634,16 @@ QString TimelineMediaCache::pathKey(const QString &path) {
 
 QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double duration) {
   return vs::timeline::filmBaseKey(path, sourceIn, duration);
+}
+
+QString TimelineMediaCache::waveMemKey(const QString &path, double sourceIn, double duration) {
+  const QString base = pathKey(path);
+  if (duration <= 0.05)
+    return base;
+  return QStringLiteral("%1|%2|%3")
+      .arg(base)
+      .arg(vs::timeline::timeMs(sourceIn))
+      .arg(vs::timeline::timeMs(duration));
 }
 
 void TimelineMediaCache::insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps) {
@@ -635,12 +713,15 @@ void TimelineMediaCache::pump() {
     QMetaObject::invokeMethod(
         m_worker,
         [ui, job, control] {
-          const QString key = pathKey(job.path);
+          const QString key = waveMemKey(job.path, job.sourceIn, job.duration);
           const QString program = ffmpegBin();
           const QString directory = QDir(cacheRoot()).filePath(QStringLiteral("waveforms"));
           QVector<qint8> peaks;
           if (QDir().mkpath(directory)) {
-            const QString outputPath = QDir(directory).filePath(key + QStringLiteral(".peaks"));
+            QString fileName =
+                key + QStringLiteral(".p%1.peaks").arg(vs::timeline::kWavePeaksVersion);
+            fileName.replace(QLatin1Char('|'), QLatin1Char('_'));
+            const QString outputPath = QDir(directory).filePath(fileName);
             if (QFile::exists(outputPath)) {
               peaks = loadPeaks(outputPath);
               if (peaks.isEmpty())
@@ -648,10 +729,13 @@ void TimelineMediaCache::pump() {
             }
             if (peaks.isEmpty()) {
               qint64 timeoutMs = job.timeoutMs;
-              if (timeoutMs <= 0)
-                timeoutMs = vs::timeline::waveformTimeoutMs(QFileInfo(job.path).size(),
-                                                            probeDurationMs(job.path));
-              peaks = generateWaveform(job.path, program, outputPath, timeoutMs, control);
+              if (timeoutMs <= 0) {
+                const qint64 probed = job.duration > 0.05 ? 0 : probeDurationMs(job.path);
+                timeoutMs = vs::timeline::waveformTimeoutMs(QFileInfo(job.path).size(), probed,
+                                                            job.duration);
+              }
+              peaks = generateWaveform(job.path, program, outputPath, timeoutMs, job.sourceIn,
+                                       job.duration, control);
             }
           }
           // Do not inspect QPointer on the worker: it is not thread-safe and a false

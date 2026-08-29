@@ -13,6 +13,8 @@ class QTabWidget;
 class QPushButton;
 class QLabel;
 class QCheckBox;
+class QGroupBox;
+class QStackedWidget;
 class PanelHeader;
 
 class InspectorPanel : public QWidget {
@@ -51,9 +53,12 @@ private:
   void emitMask();
   void emitSpherical();
   void applyPreset(const QString &id);
+  void updateBodyVisibility();
 
   QString m_id;
   PanelHeader *m_header = nullptr;
+  QStackedWidget *m_body = nullptr;
+  QWidget *m_emptyPage = nullptr;
   QTabWidget *m_tabs = nullptr;
   QWidget *m_textPage = nullptr;
   QWidget *m_xfPage = nullptr;
@@ -92,6 +97,8 @@ private:
   QComboBox *m_maskKind = nullptr;
   QDoubleSpinBox *m_maskFeather = nullptr;
   QCheckBox *m_maskInvert = nullptr;
+  QGroupBox *m_moreBox = nullptr;
+  QWidget *m_moreInner = nullptr;
   QCheckBox *m_sphOn = nullptr;
   QDoubleSpinBox *m_sphYaw = nullptr;
   QDoubleSpinBox *m_sphPitch = nullptr;

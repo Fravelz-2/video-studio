@@ -70,6 +70,8 @@ add_executable(video-studio
   src/ui/DropZoneWidget.h
   src/ui/MediaLibraryPanel.cpp
   src/ui/MediaLibraryPanel.h
+  src/ui/MediaFolderBin.cpp
+  src/ui/MediaFolderBin.h
   src/ui/AssetListWidget.cpp
   src/ui/AssetListWidget.h
   src/ui/MediaAssetRowWidget.cpp
@@ -111,6 +113,7 @@ add_executable(video-studio
   src/ui/TimelineRangeStrip.h
   src/ui/CanvasOverlay.cpp
   src/ui/CanvasOverlay.h
+  src/ui/ClipTransformGeom.h
   src/ui/InspectorPanel.cpp
   src/ui/InspectorPanel.h
   src/ui/StudioSidePanels.cpp
@@ -146,6 +149,8 @@ add_executable(video-studio
   src/ui/ProjectsDialog.h
   src/ui/ExportDialog.cpp
   src/ui/ExportDialog.h
+  src/ui/SettingsDialog.cpp
+  src/ui/SettingsDialog.h
   src/ui/ExportWorker.cpp
   src/ui/ExportWorker.h
   resources/resources.qrc
@@ -252,6 +257,15 @@ target_include_directories(timeline_snap_test PRIVATE
 target_link_libraries(timeline_snap_test PRIVATE Qt6::Core)
 add_test(NAME timeline_snap_test COMMAND timeline_snap_test)
 
+add_executable(timeline_hit_test
+  tests/timeline_hit_test.cpp
+)
+target_include_directories(timeline_hit_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(timeline_hit_test PRIVATE Qt6::Core)
+add_test(NAME timeline_hit_test COMMAND timeline_hit_test)
+
 add_executable(timeline_range_test
   tests/timeline_range_test.cpp
 )
@@ -292,6 +306,42 @@ target_include_directories(timeline_math_test PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME timeline_math_test COMMAND timeline_math_test)
+
+add_executable(format_bytes_test
+  tests/format_bytes_test.cpp
+)
+target_include_directories(format_bytes_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(format_bytes_test PRIVATE Qt6::Core)
+add_test(NAME format_bytes_test COMMAND format_bytes_test)
+
+add_executable(media_bins_test
+  tests/media_bins_test.cpp
+)
+target_include_directories(media_bins_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(media_bins_test PRIVATE Qt6::Core)
+add_test(NAME media_bins_test COMMAND media_bins_test)
+
+add_executable(format_time_test
+  tests/format_time_test.cpp
+)
+target_include_directories(format_time_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(format_time_test PRIVATE Qt6::Core)
+add_test(NAME format_time_test COMMAND format_time_test)
+
+add_executable(transport_clock_test
+  tests/transport_clock_test.cpp
+)
+target_include_directories(transport_clock_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(transport_clock_test PRIVATE Qt6::Core)
+add_test(NAME transport_clock_test COMMAND transport_clock_test)
 
 add_executable(aspect_ratio_test
   tests/aspect_ratio_test.cpp
@@ -337,6 +387,15 @@ target_include_directories(composition_resolve_test PRIVATE
 )
 target_link_libraries(composition_resolve_test PRIVATE Qt6::Core)
 add_test(NAME composition_resolve_test COMMAND composition_resolve_test)
+
+add_executable(clip_transform_geom_test
+  tests/clip_transform_geom_test.cpp
+)
+target_include_directories(clip_transform_geom_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(clip_transform_geom_test PRIVATE Qt6::Core)
+add_test(NAME clip_transform_geom_test COMMAND clip_transform_geom_test)
 
 add_executable(transition_blend_test
   tests/transition_blend_test.cpp

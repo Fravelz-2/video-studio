@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- Medios: carpetas virtuales en Proyecto (crear, anidar, renombrar, borrar; arrastrar o «Mover a…»)
+- Preview: arrastrar las asas del clip seleccionado en el reproductor escala y mueve el medio (misma transform que el inspector)
+- Ayuda → Ajustes: ilustrar cada tramo o repetir la captura inicial del filmstrip
 - Jobs: al arrancar, las tareas `running` huérfanas pasan a fallidas («La tarea se interrumpió») y se pueden reintentar; cancelar mata solo el grupo de ese job y borra su `tmp/`
 - Captura: checkbox «Grabar micrófono» (wf-recorder `-a`, ffmpeg pulse); aviso si el modo no graba sonido; cámara = vista previa salvo overlay v4l2 con ffmpeg
 - Secuencia: look, filtros baratos y máscara rect/elipse en el compositor (tope 6 capas); LUT/chromakey/360 siguen en Medio y export
@@ -13,6 +16,18 @@
 - Masters grandes (~10 GB): el clip pasa al proxy 540p al terminar; mpv restaura demuxer 64 MiB tras captura y escala el master a 540 mientras no hay proxy; Secuencia deja ver mpv en la capa base (compositor = xfade/PiP)
 
 ### Fixed
+- Timeline: un mp3 (o vídeo sin audio) ya no crea el par A/V fantasma; el proxy `.mp4` no manda sobre el master
+- Timeline: la onda se decodifica a 8 kHz y se pinta como envolvente, no puntitos de un resample a 200 Hz
+- Preview: al escalar el clip en Secuencia se mantiene libmpv (misma calidad que Medio); el compositor ya no estira teselas de filmstrip
+- Medios: la zona compacta «Importar» ya no recorta el texto (altura mínima 72 px y padding inferior)
+- Timeline: la regla muestra minutos:segundos (`2:00`), no segundos crudos (`120s`)
+- Timeline: teselas del filmstrip a ratio nativo (no se estiran al hacer zoom ni en clips largos/cortos)
+- Medios: tamaños ≥ 1024 MB se muestran en GB/TB para que la tarjeta no recorte «1341.9…»
+- Timeline: scroll vertical de pistas cuando no caben; rueda sigue siendo tiempo (Mayús o cabecera = pistas)
+- Timeline: filmstrip y onda del tramo visible (un vídeo largo ya no estira un fotograma); seeks si cada tesela cubre > 2 s
+- Miniatura de catálogo: timeout 20 s y reintento en t=0 si el seek a 0,5 s falla
+- Timeline: pistas de vídeo numeradas hacia arriba (V1 = programa abajo; +V encima)
+- Timeline: soltar un vídeo (también en +V) crea el par de audio y lo deja a la vista
 - Export: clip con path vacío o archivo ausente aborta con lista, no se salta en silencio
 - Automate: timeout de silence-detect proporcional a la duración (suelo 120 s, tope 30 min); Whisper con tope 30 min
 - Concat con filter graph usa la misma lista de encoders HW que un segmento
@@ -22,6 +37,12 @@
 - Timeline: la onda usa el proxy de studio (`/proxies/`) en vez de decodificar el master de varios GB
 
 ### Changed
+- Preview: un reloj `m:ss / m:ss`; Medio/Secuencia sale de la barra (Ver → Vista previa del medio / de la secuencia; clic en biblioteca o en la línea de tiempo)
+- Inspector: vacío sin pestañas; máscara y 360 en «Más»; copy sin jerga de engine
+- Timeline: barra compacta (partir / imán / zoom); duración mínima en Ayuda → Ajustes
+- Timeline: mover y soltar pintan un ghost del destino (`resolveLane`); B y las tijeras parten en el cabezal; títulos se sueltan también en la línea de tiempo
+- Grabar: cámara, micrófono y cuenta atrás en «Opciones»
+- Chrome: `regionGap` 8 y `regionRadius` 8
 - Keyframes de transform: paso de bake 0,1 s (tope 200 piezas)
 - Silence-cut: segmentos en paralelo (2 con encoder HW, 4 con libx264); un job a la vez
 - Daemon: `create_project` en `spawn_blocking`; `PRAGMA wal_checkpoint(TRUNCATE)` al idle y al cierre

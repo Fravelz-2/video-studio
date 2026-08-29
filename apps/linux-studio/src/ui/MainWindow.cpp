@@ -10,6 +10,7 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/ProjectsDialog.h"
 #include "ui/ExportDialog.h"
+#include "ui/SettingsDialog.h"
 #include "ui/ExportWorker.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
@@ -203,6 +204,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_mediaLibrary, &MediaLibraryPanel::assetSelected, this, &MainWindow::onAssetActivated);
   connect(m_mediaLibrary, &MediaLibraryPanel::assetDoubleClicked, this,
           &MainWindow::onAssetDoubleClicked);
+  connect(m_mediaLibrary, &MediaLibraryPanel::libraryChanged, this, &MainWindow::markDirty);
 
   m_previewColumn = new QWidget;
   auto *prevLay = new QVBoxLayout(m_previewColumn);
@@ -211,10 +213,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_previewHost = new PreviewHost(m_previewColumn);
   m_preview = m_previewHost->player();
   m_canvas = m_previewHost->overlay();
-  m_previewHost->setEmptyText(
-      QStringLiteral("Sin clip"),
-      QStringLiteral("Importa o graba un vídeo, suéltalo aquí o ábrelo desde Automatizar "
-                     "(tecla 6).\nRevisa en Secuencia y exporta (Ctrl+E)."));
+  m_previewHost->setEmptyText(QStringLiteral("Sin clip"),
+                              QStringLiteral("Suelta un vídeo aquí o impórtalo."));
   m_previewHost->setEmptyVisible(true);
   if (!m_preview->error().isEmpty()) {
     m_previewHost->setEmptyText(m_preview->error(), QStringLiteral("Comprueba DISPLAY o Wayland."));
@@ -276,7 +276,9 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   };
   m_toolSelect =
       makeTool(QStringLiteral(":/icons/mouse-pointer.svg"), QStringLiteral("Seleccionar (V)"));
-  m_toolRazor = makeTool(QStringLiteral(":/icons/scissors.svg"), QStringLiteral("Cuchilla (B)"));
+  m_toolRazor =
+      makeTool(QStringLiteral(":/icons/scissors.svg"), QStringLiteral("Partir en el cabezal (B)"));
+  m_toolRazor->setCheckable(false);
   m_toolSelect->setProperty("active", true);
   m_toolSelect->setChecked(true);
   m_toolSnap = makeTool(QStringLiteral(":/icons/magnet.svg"),
@@ -296,15 +298,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   zoomOut->setToolTip(QStringLiteral("Alejar (Ctrl+rueda)"));
   zoomIn->setAccessibleName(zoomIn->toolTip());
   zoomOut->setAccessibleName(zoomOut->toolTip());
-  auto *addAtHead = new QPushButton(QStringLiteral("Añadir en el cabezal"), tlWrap);
-  addAtHead->setToolTip(QStringLiteral("Añade el recurso seleccionado en el cabezal"));
-  addAtHead->setCursor(Qt::PointingHandCursor);
-  auto *addVideoTrackBtn = new QPushButton(QStringLiteral("+ Vídeo"), tlWrap);
-  addVideoTrackBtn->setToolTip(QStringLiteral("Añade una pista de vídeo (máx. 6)"));
-  addVideoTrackBtn->setCursor(Qt::PointingHandCursor);
-  auto *addAudioTrackBtn = new QPushButton(QStringLiteral("+ Audio"), tlWrap);
-  addAudioTrackBtn->setToolTip(QStringLiteral("Añade una pista de audio (máx. 6)"));
-  addAudioTrackBtn->setCursor(Qt::PointingHandCursor);
+  auto *zoomSlider = new QSlider(Qt::Horizontal, tlWrap);
+  zoomSlider->setObjectName(QStringLiteral("TimelineZoom"));
+  zoomSlider->setRange(5, 400);
+  zoomSlider->setValue(40);
+  zoomSlider->setFixedWidth(110);
+  zoomSlider->setToolTip(QStringLiteral("Zoom de la línea de tiempo"));
+  zoomSlider->setAccessibleName(QStringLiteral("Zoom de la línea de tiempo"));
   m_markerGo = new QToolButton(tlWrap);
   m_markerGo->setObjectName(QStringLiteral("ToolToggle"));
   m_markerGo->setText(QStringLiteral("Ir a…"));
@@ -312,17 +312,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_markerGo->setPopupMode(QToolButton::InstantPopup);
   m_markerGo->setMenu(new QMenu(m_markerGo));
   m_markerGo->setCursor(Qt::PointingHandCursor);
-  auto *minSpanLabel = new QLabel(QStringLiteral("Duración mín.:"), tlWrap);
-  minSpanLabel->setObjectName(QStringLiteral("MutedLabel"));
-  m_minSpanSpin = new QDoubleSpinBox(tlWrap);
-  m_minSpanSpin->setRange(0.5, 300.0);
-  m_minSpanSpin->setDecimals(1);
-  m_minSpanSpin->setSingleStep(0.5);
-  m_minSpanSpin->setSuffix(QStringLiteral(" s"));
-  m_minSpanSpin->setValue(10.0);
-  m_minSpanSpin->setToolTip(
-      QStringLiteral("Duración mínima del timeline cuando no hay clips (editable, default 10 s)"));
-  m_minSpanSpin->setFixedWidth(88);
   m_createRangeBtn = new QPushButton(QStringLiteral("Crear rango"), tlWrap);
   m_createRangeBtn->setCursor(Qt::PointingHandCursor);
   m_createRangeBtn->setToolTip(QStringLiteral(
@@ -345,17 +334,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   tlTools->addWidget(m_toolSnap);
   tlTools->addWidget(m_toolMarker);
   tlTools->addWidget(m_markerGo);
-  tlTools->addWidget(addAtHead);
-  tlTools->addWidget(addVideoTrackBtn);
-  tlTools->addWidget(addAudioTrackBtn);
-  tlTools->addSpacing(12);
-  tlTools->addWidget(minSpanLabel);
-  tlTools->addWidget(m_minSpanSpin);
   tlTools->addStretch();
   tlTools->addWidget(m_createRangeBtn);
   tlTools->addWidget(m_clearRangeBtn);
   tlTools->addWidget(m_exportClipBtn);
   tlTools->addWidget(zoomOut);
+  tlTools->addWidget(zoomSlider);
   tlTools->addWidget(zoomIn);
   // Strip a ancho completo y alineado con el timeline (mismas coords X / pps).
   auto *rangeBar = new QWidget(tlWrap);
@@ -364,15 +348,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   rangeRow->setContentsMargins(0, 0, 0, 0);
   rangeRow->setSpacing(0);
   m_timeline = new TimelineWidget(tlWrap);
+  m_timeline->setFilmstripRepeat(SettingsDialog::filmstripRepeat());
+  m_timeline->setMinSpanSeconds(SettingsDialog::minSpanSeconds());
   if (m_previewHost)
     m_previewHost->setCompositorCache(m_timeline->mediaCache());
   if (m_timeline->mediaCache()) {
     connect(m_timeline->mediaCache(), &TimelineMediaCache::mediaReady, this,
             [this] { updateSequenceCompositor(); });
   }
-  m_timeline->setEmptyHint(
-      QStringLiteral("Importa o graba, o abre un resultado de Automatizar (tecla 6).\n"
-                     "Revisa en Secuencia y exporta (Ctrl+E)."));
+  m_timeline->setEmptyHint(QStringLiteral("Suelta un vídeo aquí o impórtalo."));
   m_rangeStrip = new TimelineRangeStrip(m_timeline, rangeBar);
   rangeRow->addWidget(m_rangeStrip, 1);
   m_rangeBar = rangeBar;
@@ -528,10 +512,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (usesSequenceTimelineScrub())
       updateEmptySequenceTransport();
   });
-  connect(m_minSpanSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double v) {
-    if (m_timeline)
-      m_timeline->setMinSpanSeconds(v);
-  });
   connect(m_timeline, &TimelineWidget::clipsChanged, this, [this] {
     markDirty();
     syncChrome();
@@ -551,11 +531,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     if (m_inspector) {
       if (id.isEmpty())
         m_inspector->setContextTitle(QStringLiteral("Inspector"),
-                                     QStringLiteral("Selecciona un clip en la pista"));
+                                     QStringLiteral("Selecciona un clip"));
       else
-        m_inspector->setContextTitle(QStringLiteral("Clip"), QStringLiteral("Recorte lineal A/V"));
+        m_inspector->setContextTitle(QStringLiteral("Clip"), QStringLiteral("Velocidad y audio"));
     }
     syncMotionPanel();
+    if (!id.isEmpty())
+      enterSequencePreview();
   });
   connect(m_inspector, &InspectorPanel::lookChanged, this,
           [this](double b, double c, double s, double temp, double tint, const QString &preset) {
@@ -622,27 +604,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_transport, &TransportBar::playPauseClicked, this, &MainWindow::onPlayPause);
   connect(m_transport, &TransportBar::skipBackClicked, this, &MainWindow::onSkipBack);
   connect(m_transport, &TransportBar::skipForwardClicked, this, &MainWindow::onSkipForward);
-  connect(m_transport, &TransportBar::previewModeSequenceToggled, this, [this](bool sequenceMode) {
-    if (!sequenceMode) {
-      m_previewSequenceMode = false;
-      stopEmptySequencePlayback();
-      lockPreview(false);
-      m_followingTimeline = false;
-      if (m_previewHost)
-        m_previewHost->setGapVisible(false);
-      if (m_mediaLibrary)
-        onAssetActivated(m_mediaLibrary->currentAssetId());
-      return;
-    }
-    if (!m_timeline || m_timeline->clips().isEmpty()) {
-      m_previewSequenceMode = true;
-      lockPreview(false);
-      followTimelinePreview();
-      return;
-    }
-    m_previewSequenceMode = true;
-    followTimelinePreview();
-  });
   connect(m_transport->speedCombo(), qOverload<int>(&QComboBox::currentIndexChanged), this,
           [this](int idx) {
             if (m_preview)
@@ -668,10 +629,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(m_timeline, &TimelineWidget::playheadChanged, this, &MainWindow::onTimelinePlayhead);
   connect(m_toolSelect, &QToolButton::clicked, this, [this] { applyTimelineTool(0); });
-  connect(m_toolRazor, &QToolButton::clicked, this, [this] { applyTimelineTool(1); });
-  connect(addAtHead, &QPushButton::clicked, this, [this] {
-    if (m_mediaLibrary)
-      onAssetDoubleClicked(m_mediaLibrary->currentAssetId());
+  connect(m_toolRazor, &QToolButton::clicked, this, [this] {
+    applyTimelineTool(0);
+    if (m_timeline)
+      m_timeline->splitAtPlayhead();
   });
   auto growTimelinePane = [this] {
     if (!m_timeline || !m_verticalSplit)
@@ -682,16 +643,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       return;
     m_verticalSplit->setBottomHeight(paneNeed);
   };
-  connect(addVideoTrackBtn, &QPushButton::clicked, this, [this, growTimelinePane] {
-    if (m_timeline)
-      m_timeline->addTrack(QStringLiteral("video"));
-    growTimelinePane();
-  });
-  connect(addAudioTrackBtn, &QPushButton::clicked, this, [this, growTimelinePane] {
-    if (m_timeline)
-      m_timeline->addTrack(QStringLiteral("audio"));
-    growTimelinePane();
-  });
   connect(m_timeline, &TimelineWidget::assetDropped, this,
           [this](const QString &id, double time, int track) {
             if (m_timeline)
@@ -705,7 +656,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
             if (preview.isEmpty() && master.isEmpty())
               return;
-            addPathToTimeline(preview.isEmpty() ? master : preview, name, master, time, track);
+            addPathToTimeline(preview.isEmpty() ? master : preview, name, master, time, track, id);
           });
   connect(m_timeline, &TimelineWidget::addAtPlayheadRequested, this, [this] {
     if (m_mediaLibrary)
@@ -725,6 +676,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     syncChrome();
     growTimelinePane();
   });
+  connect(m_timeline, &TimelineWidget::clipsChanged, this,
+          [growTimelinePane] { growTimelinePane(); });
   connect(m_timeline, &TimelineWidget::markersChanged, this, [this] {
     markDirty();
     refreshMarkerMenu();
@@ -742,6 +695,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
           [this] { m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() * 1.2); });
   connect(zoomOut, &QPushButton::clicked, this,
           [this] { m_timeline->setPixelsPerSecond(m_timeline->pixelsPerSecond() / 1.2); });
+  connect(zoomSlider, &QSlider::valueChanged, this, [this](int v) {
+    if (m_timeline)
+      m_timeline->setPixelsPerSecond(double(v));
+  });
+  connect(m_timeline, &TimelineWidget::viewChanged, this, [this, zoomSlider] {
+    if (!m_timeline || !zoomSlider)
+      return;
+    const QSignalBlocker block(zoomSlider);
+    zoomSlider->setValue(int(m_timeline->pixelsPerSecond()));
+  });
   connect(m_centerSplit, &QSplitter::splitterMoved, this, &MainWindow::persistSplitters);
   connect(m_verticalSplit, &StudioStackSplit::panesResized, this, &MainWindow::persistSplitters);
   connect(m_studioStatus, &StudioStatusBar::projectClicked, this, &MainWindow::onProjects);
@@ -781,6 +744,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             applyLookPreview();
             markDirty();
           });
+  connect(m_canvas, &CanvasOverlay::clipTransformEditBegan, this, [this] {
+    if (m_timeline)
+      m_timeline->setSelectedClipTransform(m_timeline->selectedClipTransform(), true);
+  });
+  connect(m_canvas, &CanvasOverlay::clipTransformEdited, this, [this](const ClipTransform &xf) {
+    if (m_timeline)
+      m_timeline->setSelectedClipTransform(xf, false);
+  });
   connect(m_inspector, &InspectorPanel::transformChanged, this, &MainWindow::onTransform);
   connect(m_inspector, &InspectorPanel::clipTransformChanged, this,
           [this](const ClipTransform &xf) {
@@ -859,7 +830,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       if (preview.isEmpty() && master.isEmpty())
         return;
       const double t = m_timeline ? m_timeline->playhead() : 0.0;
-      addPathToTimeline(preview.isEmpty() ? master : preview, name, master, t, 0);
+      addPathToTimeline(preview.isEmpty() ? master : preview, name, master, t, 0, id);
     });
     connect(m_previewHost, &PreviewHost::textPresetDropped, this, [this](const QPointF &norm) {
       if (!m_canvas)
@@ -873,6 +844,24 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
       el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
       el.rect =
           QRectF(qBound(0.0, norm.x() - 0.15, 0.7), qBound(0.0, norm.y() - 0.05, 0.9), 0.3, 0.1);
+      els.push_back(el);
+      m_canvas->setElements(els);
+      m_canvas->setSelected(el.id);
+      markDirty();
+      onCanvasSelection(el.id);
+    });
+  }
+  if (m_timeline) {
+    connect(m_timeline, &TimelineWidget::textPresetDropped, this, [this] {
+      if (!m_canvas)
+        return;
+      m_canvas->beginEdit();
+      auto els = m_canvas->elements();
+      CanvasElement el;
+      el.id = QStringLiteral("el_%1").arg(els.size());
+      el.kind = QStringLiteral("text");
+      el.text = QStringLiteral("Título");
+      el.style = m_side ? m_side->titleStyle() : QStringLiteral("plain");
       els.push_back(el);
       m_canvas->setElements(els);
       m_canvas->setSelected(el.id);

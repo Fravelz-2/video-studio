@@ -82,6 +82,11 @@ static ProjectDocument sampleDoc() {
   ui.insert(QStringLiteral("pps"), 55.0);
   doc.ui = ui;
 
+  vs::media::createFolder(doc.library, QStringLiteral("Entrevistas"), QString(),
+                          QStringLiteral("f1"));
+  vs::media::placeAsset(doc.library, QStringLiteral("a1"), QStringLiteral("f1"));
+  vs::media::setCollapsed(doc.library, QStringLiteral("f1"), true);
+
   return doc;
 }
 
@@ -132,6 +137,12 @@ int main() {
   expectNear(back.musicMix, 40.0, "musicMix (volumen de musica)");
 
   // Modo de preview: antes se perdia al reabrir el proyecto.
+  expectTrue(back.library.folders.size() == 1, "library folders round-trip");
+  expectString(back.library.folders.isEmpty() ? QString() : back.library.folders[0].name,
+               QStringLiteral("Entrevistas"), "library folder name");
+  expectString(vs::media::folderOf(back.library, QStringLiteral("a1")), QStringLiteral("f1"),
+               "library placement");
+  expectTrue(back.library.collapsed.contains(QStringLiteral("f1")), "library collapsed");
   expectTrue(back.ui.contains(QStringLiteral("previewSequence")), "ui conserva previewSequence");
   expectTrue(back.ui.value(QStringLiteral("previewSequence")).toBool(true) == false,
              "previewSequence false sobrevive al round-trip");

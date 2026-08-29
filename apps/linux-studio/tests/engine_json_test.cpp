@@ -15,7 +15,7 @@ static const char *kAssets = R"([
   {"id":"a1","original_name":"clip.mp4","path":"/m/clip.mp4",
    "master_path":"/m/clip.mp4","proxy_path":"/p/a1.mp4","thumb_path":"/t/a1.jpg",
    "source_path":"/home/u/Videos/clip.mp4",
-   "bytes":5368709120},
+   "bytes":5368709120,"has_video":true,"has_audio":false},
   {"id":"a2","original_name":"foto.png","path":"/m/foto.png",
    "master_path":"/m/foto.png","proxy_path":"","thumb_path":""},
   {"original_name":"sin-id.mp4"}
@@ -32,6 +32,10 @@ static void testAssets() {
   expect(!assets[1].hasProxy(), "proxy vacio no cuenta");
   // 5 GiB no cabe en int: si se leyera como toInt() el tamaño saldría a 0.
   expect(assets[0].bytes == 5368709120LL, "bytes por encima de 2 GiB");
+
+  expect(assets[0].streamsKnown && assets[0].hasVideo && !assets[0].hasAudio,
+         "lee has_video/has_audio del probe");
+  expect(!assets[1].streamsKnown, "sin claves de streams no inventa un probe");
 
   expect(assets[0].matchesPath(QStringLiteral("/p/a1.mp4")), "coincide por proxy");
   expect(assets[0].matchesPath(QStringLiteral("/m/clip.mp4")), "coincide por master");

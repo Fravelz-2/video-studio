@@ -6,9 +6,18 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QCoreApplication>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QImage>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPixmap>
+#include <QScrollBar>
+#include <QSignalSpy>
 #include <QWidget>
+#include <cmath>
 #include <cstdio>
 
 static int g_fails = 0;
@@ -98,6 +107,96 @@ static QPixmap solidTile(const QColor &color) {
   QPixmap px(80, vs::timeline::kFilmstripTileH);
   px.fill(color);
   return px;
+}
+
+static QPixmap patternedTile() {
+  QPixmap px(80, vs::timeline::kFilmstripTileH);
+  px.fill(Qt::black);
+  QPainter p(&px);
+  p.fillRect(0, 0, 20, px.height(), Qt::red);
+  p.end();
+  return px;
+}
+
+static bool rectHasGreen(const QImage &img, int x0, int y0, int x1, int y1) {
+  x0 = qBound(0, x0, img.width() - 1);
+  x1 = qBound(0, x1, img.width() - 1);
+  y0 = qBound(0, y0, img.height() - 1);
+  y1 = qBound(0, y1, img.height() - 1);
+  for (int y = y0; y <= y1; ++y) {
+    for (int x = x0; x <= x1; ++x) {
+      const QColor c = img.pixelColor(x, y);
+      if (c.green() >= 180 && c.red() <= 80 && c.blue() <= 80)
+        return true;
+    }
+  }
+  return false;
+}
+
+static void testFilmstripModes() {
+  TimelineClip c;
+  c.id = QStringLiteral("modes");
+  c.path = QStringLiteral("/tmp/modes.mp4");
+  c.track = 0;
+  c.start = 0;
+  c.duration = 4;
+  c.sourceIn = 0;
+
+  TimelineWidget strip;
+  strip.setClips({c});
+  strip.mediaCache()->seedFilmstrip(c.path, c.sourceIn, c.duration,
+                                    {solidTile(Qt::red), solidTile(Qt::green)});
+  strip.setFilmstripRepeat(false);
+  const QImage stripImg = grabTimeline(&strip);
+  const int y0 = imgY(stripImg, &strip, vs::theme::rulerH + vs::theme::clipPadTop + 4);
+  const int y1 = imgY(stripImg, &strip, vs::theme::rulerH + vs::theme::clipPadTop + 28);
+  const int earlyX = imgX(stripImg, &strip, strip.widgetXForTime(0.5));
+  const int lateX = imgX(stripImg, &strip, strip.widgetXForTime(3.0));
+  expect(rectHasRgb(stripImg, earlyX - 4, y0, earlyX + 4, y1, 200, 40, 40),
+         "filmstrip paints red in the first half");
+  expect(rectHasGreen(stripImg, lateX - 4, y0, lateX + 4, y1),
+         "filmstrip paints green in the second half");
+
+  TimelineWidget repeat;
+  repeat.setClips({c});
+  repeat.mediaCache()->seedFilmstrip(c.path, c.sourceIn, c.duration,
+                                     {solidTile(Qt::red), solidTile(Qt::green)});
+  repeat.setFilmstripRepeat(true);
+  const QImage repeatImg = grabTimeline(&repeat);
+  const int ry0 = imgY(repeatImg, &repeat, vs::theme::rulerH + vs::theme::clipPadTop + 4);
+  const int ry1 = imgY(repeatImg, &repeat, vs::theme::rulerH + vs::theme::clipPadTop + 28);
+  const int rEarly = imgX(repeatImg, &repeat, repeat.widgetXForTime(0.5));
+  const int rLate = imgX(repeatImg, &repeat, repeat.widgetXForTime(3.0));
+  expect(rectHasRgb(repeatImg, rEarly - 4, ry0, rEarly + 4, ry1, 200, 40, 40),
+         "repeat paints red at the start");
+  expect(rectHasRgb(repeatImg, rLate - 4, ry0, rLate + 4, ry1, 200, 40, 40),
+         "repeat paints the first capture at the end");
+  expect(!rectHasGreen(repeatImg, rLate - 4, ry0, rLate + 4, ry1),
+         "repeat ignores later unique tiles");
+}
+
+static void testFilmstripNoStretchOnZoom() {
+  TimelineWidget tl;
+  TimelineClip c;
+  c.id = QStringLiteral("zoom");
+  c.path = QStringLiteral("/tmp/zoom.mp4");
+  c.track = 0;
+  c.start = 0;
+  c.duration = 10;
+  c.sourceIn = 0;
+  tl.setClips({c});
+  tl.setFilmstripRepeat(false);
+  tl.mediaCache()->seedFilmstrip(c.path, c.sourceIn, c.duration, {patternedTile()});
+  const QImage img = grabTimeline(&tl);
+  const int y0 = imgY(img, &tl, vs::theme::rulerH + vs::theme::clipPadTop + 4);
+  const int y1 = imgY(img, &tl, vs::theme::rulerH + vs::theme::clipPadTop + 28);
+  const int clipLeft = tl.widgetXForTime(0.0);
+  const int midFirst = imgX(img, &tl, clipLeft + 50);
+  const int leftSecond = imgX(img, &tl, clipLeft + 85);
+  expect(!rectHasRgb(img, midFirst - 2, y0, midFirst + 2, y1, 180, 60, 60),
+         "native tile is not stretched: mid-first-slot stays black");
+  expect(rectHasRgb(img, leftSecond - 2, y0, leftSecond + 2, y1, 180, 60, 60),
+         "native tile repeats at 80 px: second slot starts red");
 }
 
 static void testSeededFilmstripRed() {
@@ -190,6 +289,136 @@ static void testFailedWaveformCopy() {
          "failed waveform paints Sin audio in muted()");
 }
 
+static QScrollBar *barOf(TimelineWidget *tl, Qt::Orientation orient) {
+  for (QScrollBar *sb : tl->findChildren<QScrollBar *>()) {
+    if (sb->orientation() == orient)
+      return sb;
+  }
+  return nullptr;
+}
+
+static void testVideoTracksStackUp() {
+  TimelineWidget tl;
+  tl.addTrack(QStringLiteral("video"));
+  expect(tl.tracks().size() == 3, "default V+A plus extra video");
+  expect(tl.tracks()[0].type == QLatin1String("video") && tl.tracks()[0].id != 0,
+         "new video track is the top row");
+  expect(tl.tracks()[1].id == 0 && tl.tracks()[1].type == QLatin1String("video"),
+         "program id 0 stays the bottom video row");
+  expect(tl.tracks()[2].type == QLatin1String("audio"), "audio block stays under video");
+}
+
+static void testVerticalTrackScroll() {
+  TimelineWidget tl;
+  for (int i = 0; i < 5; ++i)
+    tl.addTrack(QStringLiteral("video"));
+  for (int i = 0; i < 5; ++i)
+    tl.addTrack(QStringLiteral("audio"));
+  expect(tl.tracks().size() == 12, "12 tracks fill past the default pane");
+
+  int lastVideo = 0;
+  int lastVideoRow = 0;
+  for (int i = 0; i < tl.tracks().size(); ++i) {
+    if (tl.tracks()[i].type == QLatin1String("video")) {
+      lastVideo = tl.tracks()[i].id;
+      lastVideoRow = i;
+    }
+  }
+  TimelineClip c;
+  c.id = QStringLiteral("bottom");
+  c.path = QStringLiteral("/tmp/bottom-scroll.mp4");
+  c.track = lastVideo;
+  c.start = 0;
+  c.duration = 4;
+  c.sourceIn = 0;
+  tl.setClips({c});
+  tl.mediaCache()->seedFilmstrip(c.path, c.sourceIn, c.duration, {solidTile(Qt::red)});
+
+  tl.resize(640, 260);
+  tl.show();
+  QApplication::processEvents();
+
+  QScrollBar *vbar = barOf(&tl, Qt::Vertical);
+  expect(vbar != nullptr, "timeline has a vertical scrollbar");
+  if (!vbar)
+    return;
+  expect(vbar->maximum() > 0, "overflowing tracks enable vertical scroll");
+
+  const QImage top = tl.grab().toImage();
+  const int clipX = imgX(top, &tl, tl.widgetXForTime(1.0));
+  const int y0 = imgY(top, &tl, vs::theme::rulerH + vs::theme::clipPadTop + 4);
+  const int y1 = imgY(top, &tl, vs::theme::rulerH + vs::theme::clipPadTop + 28);
+  expect(!rectHasRgb(top, clipX - 8, y0, clipX + 40, y1, 180, 90, 90),
+         "bottom-track clip is not in the first row before scroll");
+
+  vbar->setValue(lastVideoRow * vs::theme::trackRowH);
+  QApplication::processEvents();
+  const QImage scrolled = tl.grab().toImage();
+  expect(rectHasRgb(scrolled, clipX - 8, y0, clipX + 40, y1, 180, 90, 90),
+         "scrolling vertically brings the bottom video track to the first row");
+}
+
+static void sendPress(QWidget *w, const QPoint &pos) {
+  QMouseEvent ev(QEvent::MouseButtonPress, QPointF(pos), w->mapToGlobal(pos), Qt::LeftButton,
+                 Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(w, &ev);
+}
+
+static void sendMove(QWidget *w, const QPoint &pos) {
+  QMouseEvent ev(QEvent::MouseMove, QPointF(pos), w->mapToGlobal(pos), Qt::NoButton, Qt::LeftButton,
+                 Qt::NoModifier);
+  QCoreApplication::sendEvent(w, &ev);
+}
+
+static void sendRelease(QWidget *w, const QPoint &pos) {
+  QMouseEvent ev(QEvent::MouseButtonRelease, QPointF(pos), w->mapToGlobal(pos), Qt::LeftButton,
+                 Qt::NoButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(w, &ev);
+}
+
+static void testClipMoveGhostDoesNotMutateUntilRelease() {
+  TimelineWidget tl;
+  TimelineClip c;
+  c.id = QStringLiteral("move");
+  c.track = 0;
+  c.start = 0;
+  c.duration = 4;
+  c.sourceIn = 0;
+  tl.setClips({c});
+  tl.setPlayhead(9.0);
+  tl.resize(640, 280);
+  tl.show();
+  QApplication::processEvents();
+
+  const int y = vs::theme::rulerH + vs::theme::clipPadTop + 20;
+  const QPoint from(tl.widgetXForTime(1.0), y);
+  const QPoint to(tl.widgetXForTime(2.5), y);
+  sendPress(&tl, from);
+  sendMove(&tl, to);
+  expect(std::fabs(tl.clips().at(0).start) < 1e-6, "clip stays put while the ghost follows");
+  sendRelease(&tl, to);
+  expect(std::fabs(tl.clips().at(0).start - 1.5) < 0.15, "release commits the planned start");
+}
+
+static void testLockedDropIsSilentNoOp() {
+  TimelineWidget tl;
+  tl.toggleTrackLocked(0);
+  tl.resize(640, 280);
+  tl.show();
+  QApplication::processEvents();
+
+  QMimeData mime;
+  mime.setData(QStringLiteral("application/x-studio-asset"), QByteArray("asset-1"));
+  QSignalSpy spy(&tl, &TimelineWidget::assetDropped);
+  const QPoint pos(tl.widgetXForTime(1.0), vs::theme::rulerH + vs::theme::clipPadTop + 20);
+  QDragEnterEvent enter(pos, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(&tl, &enter);
+  QDropEvent drop(QPointF(pos), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+  QCoreApplication::sendEvent(&tl, &drop);
+  expect(spy.count() == 0, "drop on a locked track does not emit assetDropped");
+  expect(tl.clips().isEmpty(), "locked drop does not add a clip");
+}
+
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   QApplication app(argc, argv);
@@ -214,7 +443,13 @@ int main(int argc, char **argv) {
   testSeededFilmstripRed();
   testSeededWaveformTeal();
   testFilmstripSeams();
+  testFilmstripModes();
+  testFilmstripNoStretchOnZoom();
   testFailedWaveformCopy();
+  testVideoTracksStackUp();
+  testVerticalTrackScroll();
+  testClipMoveGhostDoesNotMutateUntilRelease();
+  testLockedDropIsSilentNoOp();
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

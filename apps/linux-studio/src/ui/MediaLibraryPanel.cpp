@@ -1,15 +1,19 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/AssetListWidget.h"
-#include "ui/EngineJson.h"
 #include "ui/DropZoneWidget.h"
+#include "ui/EngineJson.h"
+#include "ui/FormatBytes.h"
+#include "ui/IconHelper.h"
 #include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
+#include "ui/MediaFolderBin.h"
 #include "ui/PanelHeader.h"
 #include "ui/ResourcesTab.h"
 #include "ui/Theme.h"
 #include "ui/UserMediaTab.h"
 #include "engine/EngineBridge.h"
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
@@ -18,20 +22,29 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
+#include <QInputDialog>
+#include <QHBoxLayout>
 #include <QItemSelectionModel>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QListView>
-#include <QMimeData>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QTabWidget>
+#include <QTimer>
+#include <QUuid>
 #include <QVBoxLayout>
+
+#include <functional>
 
 #ifdef Q_OS_UNIX
 #include <sys/stat.h>
@@ -80,22 +93,27 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   projectLay->setContentsMargins(0, 0, 0, 0);
   projectLay->setSpacing(8);
 
-  m_assets = new AssetListWidget(m_projectPage);
-  m_assets->setObjectName(QStringLiteral("AssetGrid"));
-  m_assets->setViewMode(QListView::IconMode);
-  m_assets->setResizeMode(QListView::Adjust);
-  m_assets->setMovement(QListView::Static);
-  m_assets->setFlow(QListView::LeftToRight);
-  m_assets->setWrapping(true);
-  m_assets->setUniformItemSizes(true);
-  m_assets->setSpacing(8);
-  m_assets->setGridSize(QSize(130, 118));
-  m_assets->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  m_assets->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-  m_assets->setDragEnabled(true);
-  m_assets->setDragDropMode(QAbstractItemView::DragOnly);
-  m_assets->setContextMenuPolicy(Qt::CustomContextMenu);
-  projectLay->addWidget(m_assets, 1);
+  m_newFolderBtn = new QPushButton(QStringLiteral("Nueva carpeta"), m_projectPage);
+  m_newFolderBtn->setIcon(
+      IconHelper::tinted(QStringLiteral(":/icons/folder.svg"), vs::theme::foreground(), 16));
+  m_newFolderBtn->setCursor(Qt::PointingHandCursor);
+  auto *btnRow = new QHBoxLayout;
+  btnRow->setContentsMargins(0, 0, 0, 0);
+  btnRow->addWidget(m_newFolderBtn, 0, Qt::AlignLeft);
+  btnRow->addStretch();
+  projectLay->addLayout(btnRow);
+  connect(m_newFolderBtn, &QPushButton::clicked, this, [this] { createFolderAt(QString()); });
+
+  auto *scroll = new QScrollArea(m_projectPage);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_catalogHost = new QWidget(scroll);
+  m_catalogLay = new QVBoxLayout(m_catalogHost);
+  m_catalogLay->setContentsMargins(0, 0, 0, 0);
+  m_catalogLay->setSpacing(8);
+  scroll->setWidget(m_catalogHost);
+  projectLay->addWidget(scroll, 1);
 
   m_dropZone = new DropZoneWidget(m_projectPage);
   connect(m_dropZone, &DropZoneWidget::importClicked, this, &MediaLibraryPanel::importRequested);
@@ -115,18 +133,12 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   });
 
   connect(m_search, &QLineEdit::textChanged, this, &MediaLibraryPanel::onSearchChanged);
-  connect(m_assets, &QListWidget::itemSelectionChanged, this,
-          &MediaLibraryPanel::onAssetSelectionChanged);
-  connect(m_assets, &QListWidget::itemDoubleClicked, this,
-          &MediaLibraryPanel::onAssetDoubleClicked);
-  connect(m_assets, &QWidget::customContextMenuRequested, this,
-          &MediaLibraryPanel::onAssetContextMenuRequested);
   auto *deleteAction = new QAction(QStringLiteral("Borrar medio"), this);
   deleteAction->setShortcut(QKeySequence::Delete);
   deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
   connect(deleteAction, &QAction::triggered, this,
           &MediaLibraryPanel::onDeleteCurrentAssetRequested);
-  m_assets->addAction(deleteAction);
+  addAction(deleteAction);
   connect(m_resources, &ResourcesTab::importRequested, this, [this](const QString &path) {
     emit importPaths({path});
     switchToProjectTab();
@@ -141,12 +153,26 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   });
   m_search->setVisible(true);
 
+  rebuildCatalog();
   updateDropZoneMode();
 }
 
 QString MediaLibraryPanel::currentAssetId() const {
-  auto *item = m_assets->currentItem();
-  return item ? item->data(Qt::UserRole).toString() : QString();
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    QListWidgetItem *item = list->currentItem();
+    if (item && item->isSelected())
+      return item->data(Qt::UserRole).toString();
+  }
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    const QList<QListWidgetItem *> sel = list->selectedItems();
+    if (!sel.isEmpty())
+      return sel.first()->data(Qt::UserRole).toString();
+  }
+  return {};
 }
 
 QString MediaLibraryPanel::assetName(const QString &id) const { return m_assetNames.value(id, id); }
@@ -155,15 +181,29 @@ QString MediaLibraryPanel::assetMasterPath(const QString &id) const {
   return m_assetMasters.value(id);
 }
 
+MediaStreams MediaLibraryPanel::assetStreams(const QString &id) const {
+  MediaStreams s;
+  if (!m_streamsKnown.value(id, false))
+    return s;
+  s.known = true;
+  s.hasVideo = m_hasVideo.value(id, true);
+  s.hasAudio = m_hasAudio.value(id, true);
+  return s;
+}
+
 void MediaLibraryPanel::switchToProjectTab() { m_tabs->setCurrentWidget(m_projectPage); }
 
 void MediaLibraryPanel::selectAsset(const QString &id) {
   if (id.isEmpty())
     return;
-  for (int i = 0; i < m_assets->count(); ++i) {
-    if (m_assets->item(i)->data(Qt::UserRole).toString() == id) {
-      m_assets->setCurrentItem(m_assets->item(i), QItemSelectionModel::ClearAndSelect);
-      return;
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    for (int i = 0; i < list->count(); ++i) {
+      if (list->item(i)->data(Qt::UserRole).toString() == id) {
+        list->setCurrentItem(list->item(i), QItemSelectionModel::ClearAndSelect);
+        return;
+      }
     }
   }
 }
@@ -173,6 +213,12 @@ void MediaLibraryPanel::setProxyPendingCount(int n) {
     return;
   m_proxyPending = n;
   refreshAssets();
+}
+
+void MediaLibraryPanel::setLibrary(const vs::media::LibraryOrg &org) {
+  m_library = org;
+  if (m_catalogLay)
+    rebuildCatalog();
 }
 
 QString MediaLibraryPanel::kindFromName(const QString &name) {
@@ -186,13 +232,7 @@ QString MediaLibraryPanel::kindFromName(const QString &name) {
   return QStringLiteral("vídeo");
 }
 
-QString MediaLibraryPanel::formatBytes(qint64 bytes) {
-  if (bytes < 1024)
-    return QStringLiteral("%1 B").arg(bytes);
-  if (bytes < 1024 * 1024)
-    return QStringLiteral("%1 KB").arg(bytes / 1024);
-  return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024), 0, 'f', 1);
-}
+QString MediaLibraryPanel::formatBytes(qint64 bytes) { return vs::formatBytes(bytes); }
 
 void MediaLibraryPanel::refreshAssets() {
   const QString json = EngineBridge::listAssetsJson();
@@ -202,36 +242,60 @@ void MediaLibraryPanel::refreshAssets() {
   m_lastFilter = m_filter;
   m_lastProxyPending = m_proxyPending;
 
-  const QVector<vs::engine::Asset> assets = vs::engine::parseAssets(json);
-  const QString cur = currentAssetId();
-  const QStringList selected = selectedAssetIds();
-  const QSet<QString> keptSelected(selected.begin(), selected.end());
-  const QString q = m_filter.trimmed().toLower();
-
+  m_cachedAssets = vs::engine::parseAssets(json);
   m_assetNames.clear();
   m_assetMasters.clear();
   m_assetSources.clear();
-  for (const vs::engine::Asset &a : assets) {
+  m_streamsKnown.clear();
+  m_hasVideo.clear();
+  m_hasAudio.clear();
+  for (const vs::engine::Asset &a : m_cachedAssets) {
     m_assetNames.insert(a.id, a.originalName);
     m_assetMasters.insert(a.id, a.masterPath);
     m_assetSources.insert(a.id, a.sourcePath);
+    if (a.streamsKnown) {
+      m_streamsKnown.insert(a.id, true);
+      m_hasVideo.insert(a.id, a.hasVideo);
+      m_hasAudio.insert(a.id, a.hasAudio);
+    }
   }
 
-  QSignalBlocker blocker(m_assets);
-  m_assets->clear();
+  rebuildCatalog();
+}
 
-  QListWidgetItem *currentRestored = nullptr;
-  QListWidgetItem *firstSelected = nullptr;
-  int visibleCount = 0;
-  for (const vs::engine::Asset &a : assets) {
-    const QString id = a.id;
-    const QString name = a.originalName;
-    if (!q.isEmpty() && !name.toLower().contains(q))
+QStringList MediaLibraryPanel::visibleAssetIdsInFolder(const QString &folderId) const {
+  const QString q = m_filter.trimmed().toLower();
+  QStringList all;
+  all.reserve(m_cachedAssets.size());
+  for (const vs::engine::Asset &a : m_cachedAssets)
+    all << a.id;
+  QStringList ids;
+  for (const QString &id : vs::media::assetIdsInFolder(m_library, folderId, all)) {
+    if (!q.isEmpty() && !m_assetNames.value(id).toLower().contains(q))
       continue;
+    ids << id;
+  }
+  return ids;
+}
 
-    ++visibleCount;
-    const bool hasProxy = a.hasProxy();
-    const qint64 bytes = a.bytes;
+bool MediaLibraryPanel::anyFolderVisible() const {
+  for (const vs::media::Folder &f : vs::media::childFolders(m_library, QString())) {
+    if (vs::media::folderVisible(m_library, f.id, m_filter, m_assetNames))
+      return true;
+  }
+  return false;
+}
+
+void MediaLibraryPanel::populateAssetList(AssetListWidget *list, const QStringList &ids) {
+  if (!list)
+    return;
+  QSignalBlocker blocker(list);
+  list->clear();
+  for (const QString &id : ids) {
+    const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, id);
+    if (!a)
+      continue;
+    const QString name = a->originalName;
     const QString rawKind = kindFromName(name);
     QString kindKey = rawKind;
     if (rawKind == QLatin1String("vídeo"))
@@ -239,40 +303,122 @@ void MediaLibraryPanel::refreshAssets() {
     else if (rawKind == QLatin1String("imagen"))
       kindKey = QStringLiteral("image");
     const QString kind = LibraryScanner::kindLabel(kindKey);
-
-    QString meta = formatBytes(bytes);
-    if (!hasProxy && m_proxyPending > 0)
+    QString meta = formatBytes(a->bytes);
+    if (!a->hasProxy() && m_proxyPending > 0)
       meta = QStringLiteral("Preparando preview…");
 
-    auto *item = new QListWidgetItem(m_assets);
+    auto *item = new QListWidgetItem(list);
     item->setData(Qt::UserRole, id);
     item->setToolTip(name);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
     item->setSizeHint(QSize(122, 110));
-
-    auto *row = new MediaAssetRowWidget(m_assets);
+    auto *row = new MediaAssetRowWidget(list);
     row->setAsset(name, kind, meta);
-    if (!a.thumbPath.isEmpty())
-      row->setThumbPath(a.thumbPath);
-    m_assets->setItemWidget(item, row);
-
-    if (keptSelected.contains(id)) {
-      item->setSelected(true);
-      if (!firstSelected)
-        firstSelected = item;
-    }
-    if (id == cur)
-      currentRestored = item;
+    if (!a->thumbPath.isEmpty())
+      row->setThumbPath(a->thumbPath);
+    list->setItemWidget(item, row);
   }
+}
 
+void MediaLibraryPanel::connectAssetList(AssetListWidget *list) {
+  if (!list)
+    return;
+  m_assetLists.push_back(list);
+  connect(list, &QListWidget::itemSelectionChanged, this,
+          &MediaLibraryPanel::onAssetSelectionChanged);
+  connect(list, &QListWidget::itemDoubleClicked, this, &MediaLibraryPanel::onAssetDoubleClicked);
+  connect(list, &QWidget::customContextMenuRequested, this,
+          &MediaLibraryPanel::onAssetContextMenuRequested);
+  connect(list, &AssetListWidget::studioAssetsDropped, this, &MediaLibraryPanel::onPlaceAssets);
+  connect(list, &AssetListWidget::studioFolderDropped, this, &MediaLibraryPanel::onMoveBin);
+}
+
+void MediaLibraryPanel::addFolderBin(QVBoxLayout *lay, const QString &folderId, int depth) {
+  if (!lay || !vs::media::folderVisible(m_library, folderId, m_filter, m_assetNames))
+    return;
+  const vs::media::Folder *folder = vs::media::folderById(m_library, folderId);
+  if (!folder)
+    return;
+  auto *bin = new MediaFolderBin(folderId, m_catalogHost);
+  connect(bin, &MediaFolderBin::toggleRequested, this, &MediaLibraryPanel::onToggleFolder);
+  connect(bin, &MediaFolderBin::newSubfolderRequested, this, &MediaLibraryPanel::createFolderAt);
+  connect(bin, &MediaFolderBin::renameRequested, this, &MediaLibraryPanel::onRenameFolder);
+  connect(bin, &MediaFolderBin::deleteRequested, this, &MediaLibraryPanel::onDeleteFolder);
+  connect(bin, &MediaFolderBin::studioAssetsDropped, this, &MediaLibraryPanel::onPlaceAssets);
+  connect(bin, &MediaFolderBin::studioFolderDropped, this, &MediaLibraryPanel::onMoveBin);
+
+  const QStringList ids = visibleAssetIdsInFolder(folderId);
+  const bool searching = !m_filter.trimmed().isEmpty();
+  const bool expanded = searching || !m_library.collapsed.contains(folderId);
+  bin->setHeader(folder->name, ids.size(), expanded, depth);
+  populateAssetList(bin->assetList(), ids);
+  connectAssetList(bin->assetList());
+  if (expanded) {
+    for (const vs::media::Folder &child : vs::media::childFolders(m_library, folderId))
+      addFolderBin(bin->childrenLayout(), child.id, depth + 1);
+  }
+  lay->addWidget(bin);
+}
+
+void MediaLibraryPanel::rebuildCatalog() {
+  if (!m_catalogLay)
+    return;
+  const QString cur = currentAssetId();
+  const QStringList selected = selectedAssetIds();
+  const QSet<QString> keptSelected(selected.begin(), selected.end());
+
+  QStringList allIds;
+  allIds.reserve(m_cachedAssets.size());
+  for (const vs::engine::Asset &a : m_cachedAssets)
+    allIds << a.id;
+  vs::media::sanitize(m_library, allIds);
+
+  LibraryScanner::clearLayout(m_catalogLay);
+  m_assetLists.clear();
+  m_assets = nullptr;
+
+  const QStringList ungrouped = visibleAssetIdsInFolder(QString());
+  m_assets = new AssetListWidget(m_catalogHost);
+  AssetListWidget::applyCatalogGrid(m_assets);
+  m_assets->setBinId(QString());
+  populateAssetList(m_assets, ungrouped);
+  connectAssetList(m_assets);
+  m_catalogLay->addWidget(m_assets);
+
+  for (const vs::media::Folder &folder : vs::media::childFolders(m_library, QString()))
+    addFolderBin(m_catalogLay, folder.id, 0);
+  m_catalogLay->addStretch();
+
+  QListWidgetItem *currentRestored = nullptr;
+  QListWidgetItem *firstSelected = nullptr;
+  for (AssetListWidget *list : m_assetLists) {
+    QSignalBlocker blocker(list);
+    for (int i = 0; i < list->count(); ++i) {
+      QListWidgetItem *item = list->item(i);
+      const QString id = item->data(Qt::UserRole).toString();
+      if (keptSelected.contains(id)) {
+        item->setSelected(true);
+        if (!firstSelected)
+          firstSelected = item;
+      }
+      if (id == cur)
+        currentRestored = item;
+    }
+  }
   if (currentRestored)
-    m_assets->setCurrentItem(currentRestored, QItemSelectionModel::NoUpdate);
+    currentRestored->listWidget()->setCurrentItem(currentRestored, QItemSelectionModel::NoUpdate);
   else if (firstSelected)
-    m_assets->setCurrentItem(firstSelected, QItemSelectionModel::NoUpdate);
-  else if (m_assets->count() > 0 && keptSelected.isEmpty())
+    firstSelected->listWidget()->setCurrentItem(firstSelected, QItemSelectionModel::NoUpdate);
+  else if (!m_assetLists.isEmpty() && m_assets && m_assets->count() > 0 && keptSelected.isEmpty())
     m_assets->setCurrentRow(0);
 
-  const int total = assets.size();
+  const int total = m_cachedAssets.size();
+  int visibleCount = 0;
+  const QString q = m_filter.trimmed().toLower();
+  for (const vs::engine::Asset &a : m_cachedAssets) {
+    if (q.isEmpty() || a.originalName.toLower().contains(q))
+      ++visibleCount;
+  }
   if (m_filter.trimmed().isEmpty())
     m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(
         total == 1 ? QStringLiteral("medio") : QStringLiteral("medios")));
@@ -280,7 +426,7 @@ void MediaLibraryPanel::refreshAssets() {
     m_header->setSubtitle(QStringLiteral("%1 de %2 medios").arg(visibleCount).arg(total));
 
   if (m_searchEmpty) {
-    const bool noHits = !q.isEmpty() && visibleCount == 0;
+    const bool noHits = !q.isEmpty() && visibleCount == 0 && !anyFolderVisible();
     m_searchEmpty->setVisible(noHits);
     m_searchEmpty->setText(
         noHits ? QStringLiteral("Ningún medio coincide con «%1».").arg(m_filter.trimmed())
@@ -289,41 +435,206 @@ void MediaLibraryPanel::refreshAssets() {
 
   updateDropZoneMode();
   updateRowSelection();
+  QTimer::singleShot(0, this, &MediaLibraryPanel::fitCatalogGrids);
+}
+
+void MediaLibraryPanel::fitCatalogGrids() {
+  for (AssetListWidget *list : m_assetLists) {
+    if (list)
+      list->fitHeightToContents();
+  }
+}
+
+void MediaLibraryPanel::resizeEvent(QResizeEvent *event) {
+  QWidget::resizeEvent(event);
+  fitCatalogGrids();
+}
+
+void MediaLibraryPanel::noteLibraryChanged() { emit libraryChanged(); }
+
+void MediaLibraryPanel::createFolderAt(const QString &parentId) {
+  const QString suggested = vs::media::suggestedFolderName(m_library, parentId);
+  bool ok = false;
+  const QString name =
+      QInputDialog::getText(this, QStringLiteral("Nueva carpeta"), QStringLiteral("Nombre"),
+                            QLineEdit::Normal, suggested, &ok)
+          .trimmed();
+  if (!ok || name.isEmpty())
+    return;
+  const auto created = vs::media::createFolder(m_library, name, parentId,
+                                               QUuid::createUuid().toString(QUuid::WithoutBraces));
+  if (!created.ok) {
+    QMessageBox::warning(this, QStringLiteral("Nueva carpeta"),
+                         QStringLiteral("No se pudo crear la carpeta."));
+    return;
+  }
+  noteLibraryChanged();
+  rebuildCatalog();
+}
+
+void MediaLibraryPanel::onToggleFolder(const QString &id) {
+  const bool expanded = !m_library.collapsed.contains(id);
+  vs::media::setCollapsed(m_library, id, expanded);
+  noteLibraryChanged();
+  rebuildCatalog();
+}
+
+void MediaLibraryPanel::onRenameFolder(const QString &id) {
+  const vs::media::Folder *folder = vs::media::folderById(m_library, id);
+  if (!folder)
+    return;
+  bool ok = false;
+  const QString name =
+      QInputDialog::getText(this, QStringLiteral("Renombrar carpeta"), QStringLiteral("Nombre"),
+                            QLineEdit::Normal, folder->name, &ok)
+          .trimmed();
+  if (!ok || name.isEmpty())
+    return;
+  if (!vs::media::renameFolder(m_library, id, name))
+    return;
+  noteLibraryChanged();
+  rebuildCatalog();
+}
+
+void MediaLibraryPanel::onDeleteFolder(const QString &id) {
+  const vs::media::Folder *folder = vs::media::folderById(m_library, id);
+  if (!folder)
+    return;
+  QMessageBox box(this);
+  box.setWindowTitle(QStringLiteral("Borrar carpeta"));
+  box.setText(QStringLiteral("¿Borrar la carpeta «%1»?\n"
+                             "Puedes dejar los medios en el proyecto o eliminarlos "
+                             "junto con las subcarpetas.")
+                  .arg(folder->name));
+  auto *keepBtn = box.addButton(QStringLiteral("Soltar medios"), QMessageBox::AcceptRole);
+  auto *purgeBtn =
+      box.addButton(QStringLiteral("Borrar carpeta y medios"), QMessageBox::DestructiveRole);
+  auto *cancelBtn = box.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
+  for (QAbstractButton *btn : {keepBtn, purgeBtn, cancelBtn})
+    btn->setCursor(Qt::PointingHandCursor);
+  box.exec();
+  if (box.clickedButton() == cancelBtn || box.clickedButton() == nullptr)
+    return;
+  const bool purge = box.clickedButton() == purgeBtn;
+  if (purge) {
+    vs::media::LibraryOrg preview = m_library;
+    const vs::media::DeleteFolderResult plan =
+        vs::media::deleteFolder(preview, id, vs::media::DeleteFolderMode::PurgeMedia);
+    for (const QString &assetId : plan.purgedAssetIds) {
+      if (!EngineBridge::deleteAsset(assetId)) {
+        QMessageBox::warning(
+            this, QStringLiteral("Borrar carpeta"),
+            QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
+        refreshAssets();
+        return;
+      }
+    }
+  }
+  vs::media::deleteFolder(m_library, id,
+                          purge ? vs::media::DeleteFolderMode::PurgeMedia
+                                : vs::media::DeleteFolderMode::KeepMedia);
+  noteLibraryChanged();
+  if (purge)
+    refreshAssets();
+  else
+    rebuildCatalog();
+}
+
+void MediaLibraryPanel::onPlaceAssets(const QString &folderId, const QStringList &ids) {
+  bool any = false;
+  for (const QString &id : ids) {
+    if (vs::media::folderOf(m_library, id) == folderId)
+      continue;
+    if (vs::media::placeAsset(m_library, id, folderId))
+      any = true;
+  }
+  if (!any)
+    return;
+  noteLibraryChanged();
+  rebuildCatalog();
+}
+
+void MediaLibraryPanel::onMoveBin(const QString &targetId, const QString &sourceId) {
+  if (sourceId.isEmpty() || sourceId == targetId)
+    return;
+  if (!vs::media::moveFolder(m_library, sourceId, targetId))
+    return;
+  noteLibraryChanged();
+  rebuildCatalog();
+}
+
+void MediaLibraryPanel::addMoveToMenu(QMenu *menu, const QStringList &assetIds) {
+  if (!menu || assetIds.isEmpty() || m_library.folders.isEmpty())
+    return;
+  QMenu *move = menu->addMenu(QStringLiteral("Mover a…"));
+  QAction *ungroup = move->addAction(QStringLiteral("Sin carpeta"));
+  connect(ungroup, &QAction::triggered, this,
+          [this, assetIds] { onPlaceAssets(QString(), assetIds); });
+  std::function<void(QMenu *, const QString &, int)> addChildren;
+  addChildren = [this, assetIds, &addChildren](QMenu *parent, const QString &parentId, int depth) {
+    for (const vs::media::Folder &f : vs::media::childFolders(m_library, parentId)) {
+      const QString label = QString(depth * 2, QLatin1Char(' ')) + f.name;
+      QAction *act = parent->addAction(label);
+      const QString fid = f.id;
+      connect(act, &QAction::triggered, this,
+              [this, fid, assetIds] { onPlaceAssets(fid, assetIds); });
+      addChildren(parent, f.id, depth + 1);
+    }
+  };
+  addChildren(move, QString(), 0);
 }
 
 void MediaLibraryPanel::updateDropZoneMode() {
-  const bool empty = m_assets->count() == 0 && m_filter.trimmed().isEmpty();
+  const bool empty =
+      m_cachedAssets.isEmpty() && m_library.folders.isEmpty() && m_filter.trimmed().isEmpty();
   m_dropZone->setMode(empty ? DropZoneWidget::Mode::EmptyProminent
                             : DropZoneWidget::Mode::CompactFooter);
 }
 
 QStringList MediaLibraryPanel::selectedAssetIds() const {
   QStringList ids;
-  ids.reserve(m_assets->count());
-  for (int i = 0; i < m_assets->count(); ++i) {
-    if (m_assets->item(i)->isSelected())
-      ids << m_assets->item(i)->data(Qt::UserRole).toString();
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    for (int i = 0; i < list->count(); ++i) {
+      if (list->item(i)->isSelected())
+        ids << list->item(i)->data(Qt::UserRole).toString();
+    }
   }
   return ids;
 }
 
 void MediaLibraryPanel::updateRowSelection() {
-  for (int i = 0; i < m_assets->count(); ++i) {
-    auto *item = m_assets->item(i);
-    auto *row = qobject_cast<MediaAssetRowWidget *>(m_assets->itemWidget(item));
-    if (row)
-      row->setSelected(item->isSelected());
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    for (int i = 0; i < list->count(); ++i) {
+      auto *item = list->item(i);
+      auto *row = qobject_cast<MediaAssetRowWidget *>(list->itemWidget(item));
+      if (row)
+        row->setSelected(item->isSelected());
+    }
   }
 }
 
 void MediaLibraryPanel::onSearchChanged(const QString &text) {
   m_filter = text;
+  m_lastFilter.clear();
   refreshAssets();
   if (m_tabs->currentWidget() == m_resources)
     m_resources->setSearchQuery(text);
 }
 
 void MediaLibraryPanel::onAssetSelectionChanged() {
+  auto *src = qobject_cast<AssetListWidget *>(sender());
+  if (src) {
+    for (AssetListWidget *list : m_assetLists) {
+      if (list == src)
+        continue;
+      QSignalBlocker blocker(list);
+      list->clearSelection();
+    }
+  }
   updateRowSelection();
   const QString id = currentAssetId();
   if (!id.isEmpty())
@@ -337,15 +648,24 @@ void MediaLibraryPanel::onAssetDoubleClicked(QListWidgetItem *item) {
 }
 
 void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
-  QListWidgetItem *item = m_assets->itemAt(pos);
+  auto *list = qobject_cast<AssetListWidget *>(sender());
+  if (!list)
+    list = m_assets;
+  if (!list)
+    return;
+  QListWidgetItem *item = list->itemAt(pos);
   if (!item)
     return;
   if (!item->isSelected())
-    m_assets->setCurrentItem(item, QItemSelectionModel::ClearAndSelect);
+    list->setCurrentItem(item, QItemSelectionModel::ClearAndSelect);
   else
-    m_assets->setCurrentItem(item, QItemSelectionModel::NoUpdate);
-  const int n = selectedAssetIds().size();
+    list->setCurrentItem(item, QItemSelectionModel::NoUpdate);
+  const QStringList ids = selectedAssetIds();
+  const int n = ids.size();
   QMenu menu(this);
+  addMoveToMenu(&menu, ids);
+  if (!m_library.folders.isEmpty())
+    menu.addSeparator();
   QAction *del = menu.addAction(n > 1 ? QStringLiteral("Borrar %1 medios").arg(n)
                                       : QStringLiteral("Borrar medio"));
   del->setShortcut(QKeySequence::Delete);
@@ -353,7 +673,7 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
   QAction *purge = menu.addAction(n > 1 ? QStringLiteral("Eliminar %1 de disco").arg(n)
                                         : QStringLiteral("Eliminar de disco"));
   purge->setToolTip(QStringLiteral("Eliminar del proyecto y del archivo en disco"));
-  const QAction *picked = menu.exec(m_assets->viewport()->mapToGlobal(pos));
+  const QAction *picked = menu.exec(list->viewport()->mapToGlobal(pos));
   if (picked == del)
     onDeleteCurrentAssetRequested();
   else if (picked == purge)
@@ -366,9 +686,15 @@ void MediaLibraryPanel::onDeleteLocalAssetRequested() { deleteSelected(true); }
 
 bool MediaLibraryPanel::assetsHaveFocus() const {
   QWidget *w = QApplication::focusWidget();
-  if (!w || !m_assets)
+  if (!w)
     return false;
-  return w == m_assets || w == m_assets->viewport() || m_assets->isAncestorOf(w);
+  for (AssetListWidget *list : m_assetLists) {
+    if (!list)
+      continue;
+    if (w == list || w == list->viewport() || list->isAncestorOf(w))
+      return true;
+  }
+  return m_catalogHost && m_catalogHost->isAncestorOf(w);
 }
 
 bool MediaLibraryPanel::sourceIsAppResource(const QString &path) {

@@ -140,8 +140,9 @@ inline ResolvedFrame resolveAt(double t, const QVector<TimelineClip> &clips,
   return out;
 }
 
-/// Sequence preview: mpv already plays the clip under the playhead. When there is
-/// no xfade, the compositor must not cover that picture (PiP extras still paint).
+/// Sequence preview: mpv already plays the clip under the playhead (identity or
+/// scaled via `clipTransformVf`). When there is no xfade, the compositor must not
+/// cover that picture with filmstrip tiles (PiP extras still paint).
 inline bool sequenceLiveBaseFromPlayer(const ResolvedFrame &frame) {
   return frame.transitionId.isEmpty() && !frame.video.isEmpty();
 }

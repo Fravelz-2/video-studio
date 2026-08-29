@@ -265,6 +265,8 @@ QString encode(const ProjectDocument &doc) {
   root.insert(QStringLiteral("mix"), mix);
   root.insert(QStringLiteral("composition"), composition);
   root.insert(QStringLiteral("ui"), doc.ui);
+  if (!vs::media::isEmpty(doc.library))
+    root.insert(QStringLiteral("library"), vs::media::toJson(doc.library));
   {
     QJsonObject ts;
     ts.insert(QStringLiteral("minSpanSeconds"), doc.minSpanSeconds);
@@ -467,6 +469,7 @@ ProjectDocument decode(const QString &json) {
     doc.workOut = wa.value(QStringLiteral("out")).toDouble(-1.0);
   }
   doc.ui = root.value(QStringLiteral("ui")).toObject();
+  doc.library = vs::media::fromJson(root.value(QStringLiteral("library")).toObject());
   const QJsonObject ts = root.value(QStringLiteral("timelineSettings")).toObject();
   if (!ts.isEmpty())
     doc.minSpanSeconds = ts.value(QStringLiteral("minSpanSeconds")).toDouble(10.0);

@@ -421,7 +421,7 @@ void MainWindow::onOpenInEditor(const QString &path, const QString &srtPath, con
   applyCaptionsPreview(srtBody);
   followTimelinePreview();
   QString notice =
-      QStringLiteral("Resultado en la línea de tiempo. Revisa en Secuencia y exporta (Ctrl+E).");
+      QStringLiteral("Resultado en la línea de tiempo. Revisa el corte y exporta (Ctrl+E).");
   if (!srtBody.trimmed().isEmpty())
     notice += QStringLiteral(" Subtítulos en Textos (tecla 3).");
   if (m_studioStatus)
@@ -638,6 +638,8 @@ QString MainWindow::timelineJson() const {
   doc.titleAnimOut = m_titleAnimOut;
   doc.aspect = m_projectAspect;
   doc.ui = uiLayoutJson();
+  if (m_mediaLibrary)
+    doc.library = m_mediaLibrary->library();
   return ProjectSession::encode(doc);
 }
 
@@ -676,14 +678,12 @@ void MainWindow::restoreTimeline(const QString &json) {
     if (doc.workOut > doc.workIn)
       m_timeline->setWorkArea(doc.workIn, doc.workOut);
     m_timeline->setMinSpanSeconds(doc.minSpanSeconds);
-    if (m_minSpanSpin) {
-      QSignalBlocker block(m_minSpanSpin);
-      m_minSpanSpin->setValue(doc.minSpanSeconds);
-    }
     m_timeline->clearEditHistory();
     refreshMarkerMenu();
   }
   restoreUiLayout(doc.ui);
+  if (m_mediaLibrary)
+    m_mediaLibrary->setLibrary(doc.library);
   if (m_canvas && !doc.canvas.isEmpty())
     m_canvas->setElements(doc.canvas);
   if (m_side) {
@@ -764,6 +764,8 @@ void MainWindow::resetEditState() {
     m_inspector->setLook(0.0, 1.0, 1.0);
     m_inspector->setTimelineClip(QString(), false);
   }
+  if (m_mediaLibrary)
+    m_mediaLibrary->setLibrary({});
   if (m_preview) {
     m_preview->stopPlayback();
     m_preview->setSubtitleFile(QString());

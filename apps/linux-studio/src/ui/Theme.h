@@ -59,8 +59,8 @@ inline QColor previewVoid() { return QColor("#16161b"); }
 inline QColor wellBg() { return QColor("#25252b"); }
 
 constexpr int regionPad = 0;
-constexpr int regionGap = 12;
-constexpr int regionRadius = 12;
+constexpr int regionGap = 8;
+constexpr int regionRadius = 8;
 constexpr int chromePadX = 16;
 constexpr int chromePadY = 10;
 constexpr int railWidth = 72;
@@ -86,7 +86,11 @@ constexpr int trackHeaderBtn = 18;
 constexpr int rulerH = 24;
 constexpr int toolbarH = 36;
 constexpr int statusBarH = 32;
+/// Zona de import en Medios: vacía vs pie compacto (icono + «Importar»).
+constexpr int dropZoneEmptyMinH = 140;
+constexpr int dropZoneCompactMinH = 72;
 constexpr int trimHandlePx = 6;
+constexpr int playheadHitPx = 6;
 constexpr int snapPx = 8;
 
 inline QString applyTokens(QString qss) {
@@ -115,6 +119,8 @@ inline QString applyTokens(QString qss) {
       {QStringLiteral("{{onDanger}}"), onDanger().name()},
       {QStringLiteral("{{regionGap}}"), QString::number(regionGap)},
       {QStringLiteral("{{regionRadius}}"), QString::number(regionRadius)},
+      {QStringLiteral("{{dropZoneEmptyMinH}}"), QString::number(dropZoneEmptyMinH)},
+      {QStringLiteral("{{dropZoneCompactMinH}}"), QString::number(dropZoneCompactMinH)},
   };
   for (auto it = tokens.cbegin(); it != tokens.cend(); ++it)
     qss.replace(it.key(), it.value());

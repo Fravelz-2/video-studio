@@ -20,7 +20,7 @@ namespace {
 class TextPresetDragLabel : public QLabel {
 public:
   explicit TextPresetDragLabel(QWidget *parent = nullptr) : QLabel(parent) {
-    setText(QStringLiteral("Arrastrar título al preview"));
+    setText(QStringLiteral("Arrastrar título al preview o a la línea de tiempo"));
     setObjectName(QStringLiteral("MutedLabel"));
     setCursor(Qt::OpenHandCursor);
     setAlignment(Qt::AlignCenter);

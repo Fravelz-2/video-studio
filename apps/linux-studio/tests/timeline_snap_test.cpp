@@ -87,9 +87,30 @@ static void testCoordinate() {
   expectNear(vs::xToTime(broken, 10), 10.0, 1e-9, "pps 0 no divide por cero");
 }
 
+static void testTrackScroll() {
+  expect(vs::trackRowY(24, 72, 0, 0) == 24, "fila 0 arranca en la regla");
+  expect(vs::trackRowY(24, 72, 0, 1) == 96, "fila 1 = regla + una pista");
+  expect(vs::trackRowY(24, 72, 72, 1) == 24, "1 pista de scroll alinea la fila 1 con la regla");
+  expect(vs::trackRowAtY(24, 72, 0, 4, 23) == -1, "clic en la regla no es una pista");
+  expect(vs::trackRowAtY(24, 72, 0, 4, 24) == 0, "borde superior de la fila 0");
+  expect(vs::trackRowAtY(24, 72, 72, 4, 24) == 1, "con scroll la primera fila visible es la 1");
+  expect(vs::trackRowAtY(24, 72, 0, 2, 24 + 2 * 72) == -1, "por debajo de la última pista");
+  expect(vs::tracksContentHeight(12, 72) == 864, "12 pistas de 72 px");
+  expect(vs::maxVerticalScroll(864, 200) == 664, "overflow = contenido − viewport");
+  expect(vs::maxVerticalScroll(100, 200) == 0, "sin overflow no hay scroll vertical");
+  expect(vs::maxVerticalScroll(10, 0) == 10, "viewport 0 no divide ni da negativo");
+  expect(vs::scrollToShowRows(1, 2, 72, 144, 0) == 72,
+         "2-row view scrolls to show V2+A when they sit on rows 1–2");
+  expect(vs::scrollToShowRows(0, 1, 72, 144, 0) == 0, "already visible rows keep scroll");
+  expect(vs::scrollToShowRows(0, 2, 72, 144, 0) == 0,
+         "if the pair does not fit, pin to the first row");
+  expect(vs::scrollToShowRows(0, 0, 72, 144, 80) == 0, "row 0 above the view scrolls back to 0");
+}
+
 int main() {
   testSnap();
   testCoordinate();
+  testTrackScroll();
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

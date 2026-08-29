@@ -25,9 +25,8 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(8);
 
-  m_header =
-      new PanelHeader(QStringLiteral("Efectos"),
-                      QStringLiteral("Transición, filtros del clip y animación de títulos"), inner);
+  m_header = new PanelHeader(QStringLiteral("Efectos"),
+                             QStringLiteral("Transición, filtros y animación de títulos"), inner);
   lay->addWidget(m_header);
 
   auto *trans = new SectionFrame(QStringLiteral("Transiciones"), inner);
@@ -64,16 +63,14 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   m_duration->setDecimals(2);
   m_duration->setSuffix(QStringLiteral(" s"));
   m_duration->setValue(vs::kDefaultTransitionDur);
-  m_duration->setToolTip(QStringLiteral("Duración del cruce (export y compositor)"));
+  m_duration->setToolTip(QStringLiteral("Duración del cruce"));
   btns->addWidget(new QLabel(QStringLiteral("Duración"), inner));
   btns->addWidget(m_duration);
   trans->setContentLayout(btns);
   lay->addWidget(trans);
 
-  m_hint = new QLabel(QStringLiteral("La transición se marca en el borde derecho del clip. "
-                                     "En secuencia el compositor mezcla los dos clips; "
-                                     "modo Medio sigue siendo un archivo (fundido de pista)."),
-                      inner);
+  m_hint =
+      new QLabel(QStringLiteral("La transición se marca en el borde derecho del clip."), inner);
   m_hint->setObjectName(QStringLiteral("MutedLabel"));
   m_hint->setWordWrap(true);
   lay->addWidget(m_hint);
@@ -82,10 +79,7 @@ MotionPanel::MotionPanel(QWidget *parent) : QWidget(parent) {
   auto *filtLay = new QVBoxLayout();
   m_stack = new FilterStackWidget(inner);
   filtLay->addWidget(m_stack);
-  auto *filtHint = new QLabel(
-      QStringLiteral("Look, máscara, blur y B/N se ven en Secuencia. LUT, chromakey y 360: "
-                     "modo Medio y el export."),
-      inner);
+  auto *filtHint = new QLabel(QStringLiteral("Se aplican al clip seleccionado."), inner);
   filtHint->setObjectName(QStringLiteral("MutedLabel"));
   filtHint->setWordWrap(true);
   filtLay->addWidget(filtHint);

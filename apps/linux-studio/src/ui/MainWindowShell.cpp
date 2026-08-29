@@ -9,6 +9,7 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/ProjectsDialog.h"
 #include "ui/ExportDialog.h"
+#include "ui/SettingsDialog.h"
 #include "ui/ExportWorker.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
@@ -170,13 +171,12 @@ void MainWindow::buildMenus() {
   actSelect->setShortcut(Qt::Key_V);
   connect(actSelect, &QAction::triggered, this, [this] { applyTimelineTool(0); });
   auto *actRazor = edit->addAction(QStringLiteral("Herramienta cuchilla"));
-  actRazor->setShortcut(Qt::Key_B);
   connect(actRazor, &QAction::triggered, this, [this] { applyTimelineTool(1); });
   auto *actEscSelect = edit->addAction(QStringLiteral("Volver a seleccionar"));
   actEscSelect->setShortcut(Qt::Key_Escape);
   connect(actEscSelect, &QAction::triggered, this, [this] { applyTimelineTool(0); });
   auto *actSplit = edit->addAction(QStringLiteral("Cortar en el cabezal"));
-  actSplit->setShortcut(Qt::Key_S);
+  actSplit->setShortcuts({QKeySequence(Qt::Key_B), QKeySequence(Qt::Key_S)});
   connect(actSplit, &QAction::triggered, this, [this] {
     if (m_timeline)
       m_timeline->splitAtPlayhead();
@@ -244,6 +244,14 @@ void MainWindow::buildMenus() {
   view->addAction(QStringLiteral("Editor de fotos"), this, &MainWindow::openStillStudio)
       ->setShortcut(Qt::Key_7);
 
+  view->addSeparator();
+  view->addAction(QStringLiteral("Vista previa de la secuencia"), this,
+                  [this] { enterSequencePreview(); });
+  view->addAction(QStringLiteral("Vista previa del medio"), this, [this] {
+    if (m_mediaLibrary)
+      enterMediaPreview(m_mediaLibrary->currentAssetId());
+  });
+
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
   m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
   m_actCatalog->setCheckable(true);
@@ -289,6 +297,7 @@ void MainWindow::buildMenus() {
   connect(fullScreen, &QAction::triggered, this, &MainWindow::toggleFullscreen);
 
   auto *help = menuBar()->addMenu(QStringLiteral("Ayuda"));
+  help->addAction(QStringLiteral("Ajustes"), this, &MainWindow::showSettingsDialog);
   help->addAction(QStringLiteral("Doctor (entorno)"), this, &MainWindow::onDoctor);
   auto *actShortcuts =
       help->addAction(QStringLiteral("Atajos (?)"), this, &MainWindow::showShortcutsDialog);
@@ -311,9 +320,9 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("J / K / L"),
       QStringLiteral("−1 s / pausa / reproducir"),
       QStringLiteral("V / B / Esc"),
-      QStringLiteral("Seleccionar / cuchilla / volver"),
+      QStringLiteral("Seleccionar / partir / volver"),
       QStringLiteral("S"),
-      QStringLiteral("Cortar en el cabezal"),
+      QStringLiteral("Cortar en el cabezal (igual que B)"),
       QStringLiteral("Supr"),
       QStringLiteral("Borrar con ripple (acerca clips siguientes)"),
       QStringLiteral("Mayús+Supr"),
@@ -376,21 +385,32 @@ void MainWindow::showShortcutsDialog() {
   dlg->deleteLater();
 }
 
+void MainWindow::showSettingsDialog() {
+  auto *dlg = new SettingsDialog(this);
+  connect(dlg, &SettingsDialog::filmstripRepeatChanged, this, [this](bool repeat) {
+    if (m_timeline)
+      m_timeline->setFilmstripRepeat(repeat);
+  });
+  connect(dlg, &SettingsDialog::minSpanChanged, this, [this](double seconds) {
+    if (m_timeline)
+      m_timeline->setMinSpanSeconds(seconds);
+  });
+  dlg->exec();
+  dlg->deleteLater();
+}
+
 void MainWindow::applyTimelineTool(int tool) {
   if (!m_timeline)
     return;
   const bool razor = tool == 1;
   m_timeline->setTool(razor ? TimelineWidget::Razor : TimelineWidget::Select);
-  for (IconButton *b : {m_toolSelect, m_toolRazor}) {
-    if (!b)
-      continue;
-    const bool active = (b == m_toolRazor) == razor;
-    b->setProperty("active", active);
-    b->setChecked(active);
-    b->style()->unpolish(b);
-    b->style()->polish(b);
-    b->update();
-  }
+  if (!m_toolSelect)
+    return;
+  m_toolSelect->setProperty("active", !razor);
+  m_toolSelect->setChecked(!razor);
+  m_toolSelect->style()->unpolish(m_toolSelect);
+  m_toolSelect->style()->polish(m_toolSelect);
+  m_toolSelect->update();
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
@@ -499,7 +519,7 @@ void MainWindow::showFirstRunDialog(const QJsonObject &o) {
   box.setText(QStringLiteral("De la grabación al corte publicable.\n\n"
                              "1. Importa o graba.\n"
                              "2. Automatiza silencios y subtítulos.\n"
-                             "3. Pule en la línea de tiempo (Secuencia).\n"
+                             "3. Pule en la línea de tiempo.\n"
                              "4. Exporta (Ctrl+E)."));
   if (!whisperReady) {
     box.setInformativeText(QStringLiteral("Whisper: %1 — hace falta para subtítulos automáticos.\n"
@@ -644,11 +664,11 @@ void MainWindow::onAbout() {
           "pule en la línea de tiempo. Todo en local, en Linux.\n\n"
           "1. Importa o graba.\n"
           "2. Automatiza silencios y subtítulos (tecla 6).\n"
-          "3. Pule en la línea de tiempo (vista Secuencia).\n"
+          "3. Pule en la línea de tiempo.\n"
           "4. Exporta (Ctrl+E).\n\n"
-          "Vista previa Secuencia: el corte (pista 0, huecos, fondo, PiP).\n"
-          "Vista previa Medio: un archivo (el clip bajo el cabezal).\n"
-          "Exportación: concat FFmpeg de pista 0 + look, títulos, SRT y transiciones.\n\n"
+          "Vista previa: clic en un medio de la biblioteca, o en la línea de tiempo "
+          "para ver el corte. Ver → Vista previa del medio si hace falta.\n"
+          "Exportación: el corte de la pista 0 con look, títulos, SRT y transiciones.\n\n"
           "Editor nativo Qt 6 + Rust. Autoguardado cada 30 s.")
           .arg(EngineBridge::version()));
 }

@@ -92,7 +92,7 @@ void SequenceCompositor::paintEvent(QPaintEvent *event) {
   if (!m_on)
     return;
   QPainter p(this);
-  p.setRenderHint(QPainter::SmoothPixmapTransform, false);
+  p.setRenderHint(QPainter::SmoothPixmapTransform, true);
   const QRect r = rect();
   const bool live = m_liveBase && vs::sequenceLiveBaseFromPlayer(m_frame);
   if (!live) {
@@ -138,7 +138,7 @@ void SequenceCompositor::paintEvent(QPaintEvent *event) {
     QImage a = layerImage(m_frame.video[0], m_clips);
     QImage b = layerImage(m_frame.video[1], m_clips);
     if (!a.isNull() && !b.isNull() && a.size() != b.size())
-      b = b.scaled(a.size(), Qt::IgnoreAspectRatio, Qt::FastTransformation);
+      b = b.scaled(a.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     const QImage blended = vs::blendTransition(a, b, m_frame.transitionId, m_frame.transitionMix);
     p.drawImage(r, blended);
     for (int i = 2; i < m_frame.video.size(); ++i)
@@ -149,5 +149,5 @@ void SequenceCompositor::paintEvent(QPaintEvent *event) {
       drawLayer(m_frame.video[i], layerImage(m_frame.video[i], m_clips));
   }
 
-  // Text and stickers stay on CanvasOverlay (handles + hit-test).
+  // Text, stickers and clip-transform handles stay on CanvasOverlay.
 }

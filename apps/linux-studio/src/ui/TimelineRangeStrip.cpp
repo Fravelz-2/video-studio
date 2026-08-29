@@ -1,4 +1,5 @@
 #include "ui/TimelineRangeStrip.h"
+#include "ui/FormatTime.h"
 #include "ui/TimelineWidget.h"
 #include "ui/Theme.h"
 
@@ -6,11 +7,6 @@
 #include <QPainter>
 
 namespace {
-
-QString formatTime(double sec) {
-  sec = qMax(0.0, sec);
-  return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
-}
 
 void drawHandle(QPainter &p, int cx, int cy, int half) {
   const QRect r(cx - half, cy - half, half * 2, half * 2);
@@ -134,8 +130,9 @@ void TimelineRangeStrip::paintEvent(QPaintEvent *) {
     p.setFont(capFont);
     const double a = m_timeline->workAreaIn();
     const double b = m_timeline->workAreaOut();
-    const QString cap =
-        QStringLiteral("%1 – %2  (%3 s)").arg(formatTime(a), formatTime(b)).arg(int(b - a + 0.5));
+    const QString cap = QStringLiteral("%1 – %2  (%3 s)")
+                            .arg(vs::formatTime(a), vs::formatTime(b))
+                            .arg(int(b - a + 0.5));
     if (boxW > 80)
       p.drawText(QRect(x0 + 10, boxY, boxW - 20, boxH), Qt::AlignVCenter | Qt::AlignLeft, cap);
   } else {

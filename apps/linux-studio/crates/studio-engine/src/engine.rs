@@ -12,12 +12,33 @@ use uuid::Uuid;
 fn has_audio_stream(path: &Path) -> bool {
     steps::probe(path)
         .ok()
-        .and_then(|p| p.get("streams").and_then(|s| s.as_array()).cloned())
-        .map(|a| {
-            a.iter()
-                .any(|st| st.get("codec_type") == Some(&serde_json::json!("audio")))
-        })
+        .map(|p| encode::probe_has_audio(&p))
         .unwrap_or(false)
+}
+
+fn path_looks_like_audio(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus")
+    )
+}
+
+fn stream_meta_path(data_root: &Path, asset_id: &str) -> PathBuf {
+    data_root
+        .join("thumbs")
+        .join(format!("{asset_id}.streams.json"))
+}
+
+fn read_stream_meta(data_root: &Path, asset_id: &str) -> Option<(bool, bool)> {
+    let raw = std::fs::read_to_string(stream_meta_path(data_root, asset_id)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    Some((
+        v.get("has_video")?.as_bool()?,
+        v.get("has_audio")?.as_bool()?,
+    ))
 }
 
 fn install_master_as_proxy(master: &Path, dest: &Path) -> Result<(), EngineError> {
@@ -454,6 +475,18 @@ impl Engine {
         Self { db, data_root }
     }
 
+    fn write_stream_meta(&self, asset_id: &str, has_video: bool, has_audio: bool) {
+        let path = stream_meta_path(&self.data_root, asset_id);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let body = serde_json::json!({
+            "has_video": has_video,
+            "has_audio": has_audio,
+        });
+        let _ = std::fs::write(path, body.to_string());
+    }
+
     /// Start job+proxy threads if this process wins `worker.lock`. Keep the guard alive.
     ///
     /// Returns without touching disk: the initial proxy sweep runs ffprobe twice per
@@ -603,6 +636,13 @@ impl Engine {
             }
             Ok(())
         })?;
+        if let Ok(probe) = steps::probe(&dest) {
+            self.write_stream_meta(
+                &id,
+                encode::probe_has_real_video(&probe),
+                encode::probe_has_audio(&probe),
+            );
+        }
         Ok((asset, mode))
     }
 
@@ -616,6 +656,27 @@ impl Engine {
         })?;
         let master_path = PathBuf::from(&master);
         let _ = self.generate_asset_thumb(asset_id, &master_path);
+        if let Ok(probe) = steps::probe(&master_path) {
+            self.write_stream_meta(
+                asset_id,
+                encode::probe_has_real_video(&probe),
+                encode::probe_has_audio(&probe),
+            );
+            if !encode::probe_has_real_video(&probe) {
+                let stale = self
+                    .data_root
+                    .join("proxies")
+                    .join(format!("{asset_id}.mp4"));
+                if stale.is_file() {
+                    let _ = std::fs::remove_file(&stale);
+                }
+                self.with_db(|db| {
+                    db.set_proxy_path(asset_id, master.as_str())?;
+                    Ok(())
+                })?;
+                return Ok(master_path);
+            }
+        }
         let out_dir = self.data_root.join("proxies");
         std::fs::create_dir_all(&out_dir)?;
         let out = out_dir.join(format!("{asset_id}.mp4"));
@@ -708,8 +769,34 @@ impl Engine {
         let mut out = Vec::new();
         for (id, master, proxy) in rows {
             let master_path = Path::new(&master);
+            let (has_v, has_a) = match read_stream_meta(&self.data_root, &id) {
+                Some(f) => f,
+                None => {
+                    if let Ok(probe) = steps::probe(master_path) {
+                        let f = (
+                            encode::probe_has_real_video(&probe),
+                            encode::probe_has_audio(&probe),
+                        );
+                        self.write_stream_meta(&id, f.0, f.1);
+                        f
+                    } else if path_looks_like_audio(master_path) {
+                        (false, true)
+                    } else {
+                        (true, true)
+                    }
+                }
+            };
+            if !has_v {
+                let uses_master = proxy
+                    .as_ref()
+                    .map(|p| Path::new(p) == master_path)
+                    .unwrap_or(false);
+                if !uses_master {
+                    out.push(id);
+                }
+                continue;
+            }
             let master_dur = steps::duration_sec(Path::new(&master)).unwrap_or(0.0);
-            let master_has_audio = has_audio_stream(master_path);
             let proxy_ok = proxy
                 .as_ref()
                 .map(Path::new)
@@ -719,7 +806,7 @@ impl Engine {
                         .ok()
                         .map(|d| encode::proxy_duration_ok(d, master_dur))
                         .unwrap_or(false);
-                    let audio_ok = !master_has_audio || has_audio_stream(p);
+                    let audio_ok = !has_a || has_audio_stream(p);
                     dur_ok && audio_ok
                 })
                 .unwrap_or(false);
@@ -838,7 +925,7 @@ impl Engine {
                     let thumb_path = thumb
                         .is_file()
                         .then(|| thumb.to_string_lossy().into_owned());
-                    serde_json::json!({
+                    let mut item = serde_json::json!({
                         "id": id,
                         "original_name": name,
                         "master_path": master,
@@ -846,7 +933,12 @@ impl Engine {
                         "thumb_path": thumb_path,
                         "source_path": source,
                         "bytes": bytes,
-                    })
+                    });
+                    if let Some((has_video, has_audio)) = read_stream_meta(&data_root, &id) {
+                        item["has_video"] = serde_json::json!(has_video);
+                        item["has_audio"] = serde_json::json!(has_audio);
+                    }
+                    item
                 })
                 .collect();
             Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))

@@ -44,8 +44,9 @@ AutomatePanel::AutomatePanel(QWidget *parent) : QWidget(parent) {
 
   lay->addWidget(new PanelHeader(
       QStringLiteral("Automatizar"),
-      QStringLiteral("El mismo proyecto: recorta silencios y subtítulos; el corte queda en la "
-                     "línea de tiempo. Copy y momentos destacados son heurísticos (no LLM).")));
+      QStringLiteral(
+          "Recorta silencios y genera subtítulos. El resultado va a la línea de tiempo."),
+      content));
 
   // Sección Asset
   auto *assetSec = new SectionFrame(QStringLiteral("Recurso"), content);

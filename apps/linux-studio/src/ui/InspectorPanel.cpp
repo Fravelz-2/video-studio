@@ -1,4 +1,5 @@
 #include "ui/InspectorPanel.h"
+#include "ui/InspectorCopy.h"
 #include "ui/PanelHeader.h"
 #include "ui/Theme.h"
 
@@ -7,6 +8,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLayout>
@@ -15,6 +17,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSizePolicy>
+#include <QStackedWidget>
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <initializer_list>
@@ -52,13 +55,25 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(8, 8, 8, 8);
   lay->setSpacing(6);
-  m_header = new PanelHeader(QStringLiteral("Inspector"),
-                             QStringLiteral("Selecciona un clip en la pista"), this);
+  m_header = new PanelHeader(vs::inspectorEmptyTitle(), vs::inspectorEmptySubtitle(), this);
   lay->addWidget(m_header);
 
-  m_tabs = new QTabWidget(this);
+  m_body = new QStackedWidget(this);
+  m_emptyPage = new QWidget(m_body);
+  auto *emptyLay = new QVBoxLayout(m_emptyPage);
+  emptyLay->setContentsMargins(8, 24, 8, 8);
+  auto *emptyHint = new QLabel(vs::inspectorEmptySubtitle(), m_emptyPage);
+  emptyHint->setObjectName(QStringLiteral("MutedLabel"));
+  emptyHint->setWordWrap(true);
+  emptyHint->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+  emptyLay->addWidget(emptyHint);
+  emptyLay->addStretch(1);
+  m_body->addWidget(m_emptyPage);
+
+  m_tabs = new QTabWidget(m_body);
   vs::theme::polishTabWidget(m_tabs);
-  lay->addWidget(m_tabs, 1);
+  m_body->addWidget(m_tabs);
+  lay->addWidget(m_body, 1);
 
   auto *textInner = new QWidget;
   auto *tf = new QFormLayout(textInner);
@@ -128,10 +143,8 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   kfRow->addWidget(m_kfRot);
   kfRow->addWidget(m_kfOpacity);
   xf->addRow(kfRow);
-  auto *unitHint = new QLabel(
-      QStringLiteral("Unidades: fracción del fotograma. Rotación y opacidad aplican al clip "
-                     "en export y en el compositor de secuencia."),
-      xfInner);
+  auto *unitHint =
+      new QLabel(QStringLiteral("Posición y tamaño en fracción del fotograma."), xfInner);
   unitHint->setObjectName(QStringLiteral("MutedLabel"));
   unitHint->setWordWrap(true);
   xf->addRow(unitHint);
@@ -170,8 +183,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   cf->addRow(QStringLiteral("Saturación"), m_saturation);
   cf->addRow(QStringLiteral("Temperatura"), m_temperature);
   cf->addRow(QStringLiteral("Tinte"), m_tint);
-  auto *lookHint =
-      new QLabel(QStringLiteral("Look global del export (preview + FFmpeg)."), colorInner);
+  auto *lookHint = new QLabel(vs::inspectorLookHint(), colorInner);
   lookHint->setObjectName(QStringLiteral("MutedLabel"));
   lookHint->setWordWrap(true);
   cf->addRow(lookHint);
@@ -196,7 +208,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipSpeed->setCurrentIndex(1);
   m_clipSpeed->setEnabled(false);
   m_clipSpeed->setAccessibleName(QStringLiteral("Velocidad del clip"));
-  auto *speedLabel = new QLabel(QStringLiteral("Velocidad (export y preview del clip)"), clipInner);
+  auto *speedLabel = new QLabel(vs::inspectorClipSpeedLabel(), clipInner);
   speedLabel->setObjectName(QStringLiteral("MutedLabel"));
   cl->addWidget(speedLabel);
   cl->addWidget(m_clipSpeed);
@@ -223,7 +235,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   m_clipFadeOut->setSuffix(QStringLiteral(" s"));
   m_clipFadeOut->setEnabled(false);
   m_clipFadeOut->setAccessibleName(QStringLiteral("Fade de salida"));
-  auto *volLabel = new QLabel(QStringLiteral("Volumen (preview + export)"), clipInner);
+  auto *volLabel = new QLabel(vs::inspectorVolumeLabel(), clipInner);
   volLabel->setObjectName(QStringLiteral("MutedLabel"));
   cl->addWidget(volLabel);
   cl->addWidget(m_clipVolume);
@@ -232,59 +244,69 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
   fadeForm->addRow(QStringLiteral("Fade in"), m_clipFadeIn);
   fadeForm->addRow(QStringLiteral("Fade out"), m_clipFadeOut);
   cl->addLayout(fadeForm);
-  auto *fadeHint = new QLabel(QStringLiteral("Fades de borde en preview y export."), clipInner);
-  fadeHint->setObjectName(QStringLiteral("MutedLabel"));
-  fadeHint->setWordWrap(true);
-  cl->addWidget(fadeHint);
 
-  m_maskOn = new QCheckBox(QStringLiteral("Máscara"), clipInner);
+  m_moreBox = new QGroupBox(vs::inspectorMoreLabel(), clipInner);
+  m_moreBox->setCheckable(true);
+  m_moreBox->setChecked(false);
+  m_moreBox->setObjectName(QStringLiteral("InspectorMore"));
+  auto *moreOuter = new QVBoxLayout(m_moreBox);
+  moreOuter->setContentsMargins(0, 8, 0, 0);
+  moreOuter->setSpacing(kInspectorGap);
+  m_moreInner = new QWidget(m_moreBox);
+  auto *moreLay = new QVBoxLayout(m_moreInner);
+  moreLay->setContentsMargins(0, 0, 0, 0);
+  moreLay->setSpacing(kInspectorGap);
+  moreOuter->addWidget(m_moreInner);
+  m_moreInner->setVisible(false);
+  connect(m_moreBox, &QGroupBox::toggled, m_moreInner, &QWidget::setVisible);
+
+  m_maskOn = new QCheckBox(QStringLiteral("Máscara"), m_moreInner);
   m_maskOn->setAccessibleName(QStringLiteral("Máscara del clip"));
-  m_maskKind = new QComboBox(clipInner);
+  m_maskKind = new QComboBox(m_moreInner);
   m_maskKind->addItem(QStringLiteral("Elipse"), QStringLiteral("ellipse"));
   m_maskKind->addItem(QStringLiteral("Rectángulo"), QStringLiteral("rect"));
   m_maskKind->setAccessibleName(QStringLiteral("Forma de la máscara"));
-  m_maskFeather = new QDoubleSpinBox(clipInner);
+  m_maskFeather = new QDoubleSpinBox(m_moreInner);
   m_maskFeather->setRange(0.0, 0.25);
   m_maskFeather->setSingleStep(0.01);
   m_maskFeather->setDecimals(2);
   m_maskFeather->setAccessibleName(QStringLiteral("Pluma de la máscara"));
-  m_maskInvert = new QCheckBox(QStringLiteral("Invertir"), clipInner);
+  m_maskInvert = new QCheckBox(QStringLiteral("Invertir"), m_moreInner);
   m_maskInvert->setAccessibleName(QStringLiteral("Invertir máscara"));
-  cl->addWidget(m_maskOn);
-  cl->addWidget(m_maskKind);
-  cl->addWidget(new QLabel(QStringLiteral("Suavizado"), clipInner));
-  cl->addWidget(m_maskFeather);
-  cl->addWidget(m_maskInvert);
-  auto *maskHint = new QLabel(
-      QStringLiteral("Arrastra la máscara en el preview. geq en preview y export."), clipInner);
+  moreLay->addWidget(m_maskOn);
+  moreLay->addWidget(m_maskKind);
+  moreLay->addWidget(new QLabel(QStringLiteral("Suavizado"), m_moreInner));
+  moreLay->addWidget(m_maskFeather);
+  moreLay->addWidget(m_maskInvert);
+  auto *maskHint = new QLabel(vs::inspectorMaskHint(), m_moreInner);
   maskHint->setObjectName(QStringLiteral("MutedLabel"));
   maskHint->setWordWrap(true);
-  cl->addWidget(maskHint);
+  moreLay->addWidget(maskHint);
 
-  m_sphOn = new QCheckBox(QStringLiteral("Es 360 (equirect)"), clipInner);
-  m_sphYaw = new QDoubleSpinBox(clipInner);
+  m_sphOn = new QCheckBox(vs::inspectorSphericalLabel(), m_moreInner);
+  m_sphYaw = new QDoubleSpinBox(m_moreInner);
   m_sphYaw->setRange(-180, 180);
   m_sphYaw->setSuffix(QStringLiteral("°"));
-  m_sphPitch = new QDoubleSpinBox(clipInner);
+  m_sphPitch = new QDoubleSpinBox(m_moreInner);
   m_sphPitch->setRange(-90, 90);
   m_sphPitch->setSuffix(QStringLiteral("°"));
-  m_sphFov = new QDoubleSpinBox(clipInner);
+  m_sphFov = new QDoubleSpinBox(m_moreInner);
   m_sphFov->setRange(30, 150);
   m_sphFov->setValue(90);
   m_sphFov->setSuffix(QStringLiteral("°"));
-  cl->addWidget(m_sphOn);
+  moreLay->addWidget(m_sphOn);
   auto *sphForm = new QFormLayout();
   polishInspectorLayout(sphForm, false);
   sphForm->addRow(QStringLiteral("Yaw"), m_sphYaw);
   sphForm->addRow(QStringLiteral("Pitch"), m_sphPitch);
   sphForm->addRow(QStringLiteral("FOV"), m_sphFov);
-  cl->addLayout(sphForm);
-  auto *sphHint = new QLabel(
-      QStringLiteral("Arrastra en el preview para mirar; rueda = FOV. Export = reframe plano."),
-      clipInner);
+  moreLay->addLayout(sphForm);
+  auto *sphHint =
+      new QLabel(QStringLiteral("Arrastra en el preview para mirar; rueda = FOV."), m_moreInner);
   sphHint->setObjectName(QStringLiteral("MutedLabel"));
   sphHint->setWordWrap(true);
-  cl->addWidget(sphHint);
+  moreLay->addWidget(sphHint);
+  cl->addWidget(m_moreBox);
 
   m_unlinkBtn = new QPushButton(QStringLiteral("Desvincular audio"), clipInner);
   m_unlinkBtn->setEnabled(false);
@@ -395,7 +417,7 @@ InspectorPanel::InspectorPanel(QWidget *parent) : QWidget(parent) {
           [this](double) { emitSpherical(); });
   connect(m_sphFov, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
           [this](double) { emitSpherical(); });
-  syncEnabled();
+  updateBodyVisibility();
 }
 
 void InspectorPanel::emitLook() {
@@ -510,9 +532,9 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
     if (id.isEmpty())
       m_clipLink->setText(QString());
     else if (linkedAv)
-      m_clipLink->setText(QStringLiteral("A/V vinculado: recorte y ripple mueven el par."));
+      m_clipLink->setText(vs::inspectorLinkedCopy());
     else
-      m_clipLink->setText(QStringLiteral("Audio desvinculado."));
+      m_clipLink->setText(vs::inspectorUnlinkedCopy());
   }
   if (m_clipSpeed) {
     m_blockSpeed = true;
@@ -612,8 +634,16 @@ void InspectorPanel::setTimelineClip(const QString &id, bool linkedAv, double st
     m_unlinkBtn->setEnabled(!id.isEmpty() && linkedAv);
   if (m_linkBtn)
     m_linkBtn->setEnabled(!id.isEmpty() && !linkedAv);
+  if (m_moreBox) {
+    const QSignalBlocker blockMore(m_moreBox);
+    const bool open = mask.enabled || sph.enabled;
+    m_moreBox->setChecked(open);
+    if (m_moreInner)
+      m_moreInner->setVisible(open);
+  }
   if (!id.isEmpty() && m_tabs && m_clipPage)
     m_tabs->setCurrentWidget(m_clipPage);
+  updateBodyVisibility();
 }
 
 void InspectorPanel::setTarget(const QString &id, const QString &kind, const QString &text,
@@ -640,6 +670,7 @@ void InspectorPanel::setTarget(const QString &id, const QString &kind, const QSt
   syncEnabled();
   if (!id.isEmpty() && m_tabs && m_textPage)
     m_tabs->setCurrentWidget(m_textPage);
+  updateBodyVisibility();
 }
 
 void InspectorPanel::syncEnabled() {
@@ -652,4 +683,10 @@ void InspectorPanel::syncEnabled() {
     if (s)
       s->setEnabled(on);
   }
+}
+
+void InspectorPanel::updateBodyVisibility() {
+  if (!m_body || !m_emptyPage || !m_tabs)
+    return;
+  m_body->setCurrentWidget(m_id.isEmpty() ? m_emptyPage : static_cast<QWidget *>(m_tabs));
 }

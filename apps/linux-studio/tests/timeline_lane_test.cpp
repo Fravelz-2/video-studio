@@ -1,4 +1,5 @@
 #include "ui/TimelineLane.h"
+#include "ui/TimelineDrop.h"
 #include "ui/EditHistory.h"
 #include "ui/LruOrder.h"
 
@@ -173,6 +174,105 @@ int main() {
   expectInt(lifted.size(), 2, "lift drops the selected id");
   expectNear(lifted[1].start, 5.0, "lift leaves later clip where it was");
   expectTrue(lifted[0].id == QLatin1String("keep-early"), "lift keeps earlier clip");
+
+  QVector<TimelineTrackRef> stacked{
+      {0, QStringLiteral("video")},
+      {3, QStringLiteral("video")},
+      {2, QStringLiteral("audio")},
+      {4, QStringLiteral("audio")},
+  };
+  std::sort(stacked.begin(), stacked.end(), timelineTrackOrderLess<TimelineTrackRef>);
+  expectInt(stacked[0].id, 3, "extra video stacks above program");
+  expectInt(stacked[1].id, 0, "program video is the bottom video row");
+  expectInt(stacked[2].id, 2, "A1 sits under V1");
+  expectInt(stacked[3].id, 4, "A2 is below A1");
+  expectTrue(trackHeaderLabel(stacked, 0) == QStringLiteral("Vídeo 2"),
+             "top extra video is Vídeo 2");
+  expectTrue(trackHeaderLabel(stacked, 1) == QStringLiteral("Vídeo 1"), "bottom video is Vídeo 1");
+  expectTrue(trackHeaderLabel(stacked, 2) == QStringLiteral("Audio 1"), "A1 label");
+  expectTrue(trackHeaderLabel(stacked, 3) == QStringLiteral("Audio 2"), "A2 label");
+  expectInt(firstUnlockedAudioTrack(stacked), 2, "first unlocked audio is A1");
+
+  const LinkedAvPlan onProgram = planLinkedAv(true, true, 0, true, 2);
+  expectTrue(onProgram.link && !onProgram.audioOnly, "video on V1 links A/V");
+  expectInt(onProgram.videoTrack, 0, "video stays on dest");
+  expectInt(onProgram.audioTrack, 2, "audio goes to unlocked A");
+
+  const LinkedAvPlan onExtra = planLinkedAv(true, true, 3, true, 2);
+  expectTrue(onExtra.link, "video on extra +V still splits audio");
+  expectInt(onExtra.videoTrack, 3, "extra video dest");
+  expectInt(onExtra.audioTrack, 2, "audio still on A1");
+
+  const LinkedAvPlan audioFile = planLinkedAv(false, true, 2, false, 2);
+  expectTrue(audioFile.audioOnly && !audioFile.link, "wav/mp3 is audio-only");
+  expectInt(audioFile.audioTrack, 2, "audio file stays on audio dest");
+
+  const LinkedAvPlan audioOnVideo = planLinkedAv(false, true, 0, true, 2);
+  expectTrue(audioOnVideo.audioOnly && !audioOnVideo.link,
+             "audio dropped on V still stays audio-only");
+  expectInt(audioOnVideo.audioTrack, 2, "audio dropped on V uses unlocked A");
+
+  const LinkedAvPlan videoSilent = planLinkedAv(true, false, 0, true, 2);
+  expectTrue(!videoSilent.link && !videoSilent.audioOnly, "video without audio does not spawn +A");
+  expectInt(videoSilent.videoTrack, 0, "silent video stays on dest");
+
+  const LinkedAvPlan noAudioLane = planLinkedAv(true, true, 0, true, -1);
+  expectTrue(!noAudioLane.link && noAudioLane.videoTrack == 0, "no audio lane → video only");
+
+  const MediaStreams mp3ViaProxy = guessMediaStreams(
+      QStringLiteral("/data/proxies/c442fc6a.mp4"),
+      QStringLiteral("/data/uploads/c442fc6a_song.mp3"), QStringLiteral("Video by elijah.mp3"));
+  expectTrue(!mp3ViaProxy.hasVideo && mp3ViaProxy.hasAudio,
+             "mp3 master stays audio-only even if the proxy is .mp4");
+  const LinkedAvPlan fromGuess =
+      planLinkedAv(mp3ViaProxy.hasVideo, mp3ViaProxy.hasAudio, 0, true, 2);
+  expectTrue(fromGuess.audioOnly && !fromGuess.link, "guessed mp3 does not create a video clip");
+
+  const MediaStreams wav =
+      guessMediaStreams(QStringLiteral("/tmp/bed.wav"), QString(), QStringLiteral("bed.wav"));
+  expectTrue(!wav.hasVideo && wav.hasAudio, "wav preview is audio-only");
+
+  const MediaStreams mp4 = guessMediaStreams(
+      QStringLiteral("/tmp/clip.mp4"), QStringLiteral("/tmp/clip.mp4"), QStringLiteral("clip.mp4"));
+  expectTrue(mp4.hasVideo && mp4.hasAudio, "mp4 container guesses A/V until probe says otherwise");
+
+  TimelineInterval gapDrop{QStringLiteral("lib"), 0, 10.0, 5.0};
+  auto place = vs::planDrop(gapDrop, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
+  expectInt(int(place.kind), int(vs::DropKind::Place), "free gap is Place");
+  expectTrue(!place.createdTrack, "Place does not create");
+  expectNear(place.start, 10.0, "Place keeps drop time");
+
+  TimelineInterval overlapDrop{QStringLiteral("lib-over"), 0, 2.0, 8.0};
+  auto neu = vs::planDrop(overlapDrop, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
+  expectInt(int(neu.kind), int(vs::DropKind::NewTrack), "overlap under cap is NewTrack");
+  expectTrue(neu.createdTrack, "NewTrack sets createdTrack");
+  expectNear(neu.start, 2.0, "NewTrack keeps time");
+  expectInt(neu.aimTrack, 0, "aim stays on hovered track");
+  expectInt(neu.trackId, 3, "new lane id is nextTrackId");
+
+  auto magPlan = vs::planDrop(overflow, packed, full, QStringLiteral("video"), 0, 6, 99);
+  expectInt(int(magPlan.kind), int(vs::DropKind::Magnet), "cap 6 is Magnet");
+  expectTrue(!magPlan.createdTrack, "Magnet does not create");
+  expectNear(magPlan.start, 20.0, "Magnet uses nearest gap");
+
+  QVector<TimelineTrackRef> lockedPreferred{
+      {0, QStringLiteral("video"), true},
+      {4, QStringLiteral("video"), false},
+      {2, QStringLiteral("audio"), false},
+  };
+  TimelineInterval ontoLock{QStringLiteral("onto-lock"), 0, 2.0, 3.0};
+  auto blocked = vs::planDrop(ontoLock, {}, lockedPreferred, QStringLiteral("video"), 0, 6, 5);
+  expectInt(int(blocked.kind), int(vs::DropKind::Blocked), "drop on locked track is Blocked");
+  expectInt(blocked.aimTrack, 0, "Blocked keeps hovered track");
+  expectTrue(vs::dropPlanLabel(vs::DropKind::Blocked, true) == QStringLiteral("Pista bloqueada"),
+             "Blocked copy");
+  expectTrue(vs::dropPlanLabel(vs::DropKind::Magnet, true) == QStringLiteral("Sin hueco (tope 6)"),
+             "Magnet copy");
+
+  expectInt(vs::insertedTrackRow(avTracks(), {3, QStringLiteral("video"), false}), 0,
+            "new video row stacks above V1");
+  expectInt(vs::insertedTrackRow(avTracks(), {3, QStringLiteral("audio"), false}), 2,
+            "new audio row sits under A1");
 
   vs::EditHistory<int> hist;
   expectTrue(!hist.canUndo() && !hist.canRedo(), "empty history");

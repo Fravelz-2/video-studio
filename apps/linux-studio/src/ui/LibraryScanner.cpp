@@ -1,4 +1,5 @@
 #include "ui/LibraryScanner.h"
+#include "ui/FormatBytes.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -124,13 +125,7 @@ QString LibraryScanner::kindLabel(const QString &kind) {
   return kind;
 }
 
-QString LibraryScanner::formatBytes(qint64 bytes) {
-  if (bytes < 1024)
-    return QStringLiteral("%1 B").arg(bytes);
-  if (bytes < 1024 * 1024)
-    return QStringLiteral("%1 KB").arg(bytes / 1024);
-  return QStringLiteral("%1 MB").arg(bytes / (1024.0 * 1024), 0, 'f', 1);
-}
+QString LibraryScanner::formatBytes(qint64 bytes) { return vs::formatBytes(bytes); }
 
 LibraryScanResult LibraryScanner::scan() {
   LibraryScanResult result;

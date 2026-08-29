@@ -9,7 +9,6 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionSlider>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
@@ -88,14 +87,11 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_loop = new IconButton(QStringLiteral(":/icons/repeat.svg"), this);
   m_loop->setVariant(IconButton::Muted);
   m_loop->setCheckable(true);
-  m_loop->setToolTip(QStringLiteral("Bucle del archivo"));
+  m_loop->setToolTip(QStringLiteral("Bucle"));
   m_loop->setAccessibleName(QStringLiteral("Bucle"));
   m_timeLabel = new QLabel(QStringLiteral("0:00 / 0:00"), this);
   m_timeLabel->setObjectName(QStringLiteral("MonoLabel"));
-  m_timeLabel->setToolTip(QStringLiteral("Reloj de la fuente (archivo en mpv)"));
-  m_cutLabel = new QLabel(QStringLiteral("Corte 0:00 / 0:00"), this);
-  m_cutLabel->setObjectName(QStringLiteral("MonoLabel"));
-  m_cutLabel->setToolTip(QStringLiteral("Duración concatenada de pista 0"));
+  m_timeLabel->setToolTip(QStringLiteral("Tiempo de la línea de tiempo"));
   m_badge = new QLabel(this);
   m_badge->setObjectName(QStringLiteral("MutedLabel"));
   m_speed = new QComboBox(this);
@@ -105,7 +101,8 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_speed->addItem(QStringLiteral("2×"), 2.0);
   m_speed->setCurrentIndex(1);
   m_speed->setFixedWidth(72);
-  m_speed->setAccessibleName(QStringLiteral("Velocidad"));
+  m_speed->setAccessibleName(QStringLiteral("Velocidad de reproducción"));
+  m_speed->setToolTip(QStringLiteral("Velocidad de reproducción"));
   m_speed->setCursor(Qt::PointingHandCursor);
   m_aspect = new QComboBox(this);
   m_aspect->addItem(QStringLiteral("16:9"), QStringLiteral("16:9"));
@@ -115,42 +112,13 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_aspect->setToolTip(QStringLiteral("Proporción del vídeo (marco de exportación)"));
   m_aspect->setAccessibleName(QStringLiteral("Proporción del vídeo"));
   m_aspect->setCursor(Qt::PointingHandCursor);
-  m_modeSequence = new QToolButton(this);
-  m_modeSequence->setObjectName(QStringLiteral("PreviewModeButton"));
-  m_modeSequence->setProperty("segment", QStringLiteral("left"));
-  m_modeSequence->setText(QStringLiteral("Secuencia"));
-  m_modeSequence->setCheckable(true);
-  m_modeSequence->setChecked(true);
-  m_modeSequence->setCursor(Qt::PointingHandCursor);
-  m_modeSequence->setToolTip(
-      QStringLiteral("Reproducir la secuencia de pista 0 (clip bajo el cabezal)"));
-  m_modeSequence->setAccessibleName(QStringLiteral("Vista previa: secuencia"));
-  m_modeMedia = new QToolButton(this);
-  m_modeMedia->setObjectName(QStringLiteral("PreviewModeButton"));
-  m_modeMedia->setProperty("segment", QStringLiteral("right"));
-  m_modeMedia->setText(QStringLiteral("Medio"));
-  m_modeMedia->setCheckable(true);
-  m_modeMedia->setCursor(Qt::PointingHandCursor);
-  m_modeMedia->setToolTip(QStringLiteral("Ver el medio seleccionado en biblioteca"));
-  m_modeMedia->setAccessibleName(QStringLiteral("Vista previa: medio"));
-  m_modeSequence->setAutoExclusive(true);
-  m_modeMedia->setAutoExclusive(true);
   row->addWidget(m_play);
   row->addWidget(back);
   row->addWidget(fwd);
   row->addWidget(m_loop);
   row->addWidget(m_timeLabel);
-  row->addWidget(m_cutLabel);
   row->addWidget(m_badge);
   row->addStretch();
-  auto *modeWrap = new QWidget(this);
-  modeWrap->setObjectName(QStringLiteral("PreviewModeSwitch"));
-  auto *modeLay = new QHBoxLayout(modeWrap);
-  modeLay->setContentsMargins(0, 0, 0, 0);
-  modeLay->setSpacing(0);
-  modeLay->addWidget(m_modeSequence);
-  modeLay->addWidget(m_modeMedia);
-  row->addWidget(modeWrap);
   row->addWidget(m_aspect);
   row->addWidget(m_speed);
   root->addWidget(m_scrub);
@@ -163,14 +131,6 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   connect(back, &QToolButton::clicked, this, &TransportBar::skipBackClicked);
   connect(fwd, &QToolButton::clicked, this, &TransportBar::skipForwardClicked);
   connect(m_loop, &QToolButton::toggled, this, &TransportBar::loopToggled);
-  connect(m_modeSequence, &QToolButton::toggled, this, [this](bool on) {
-    if (on)
-      emit previewModeSequenceToggled(true);
-  });
-  connect(m_modeMedia, &QToolButton::toggled, this, [this](bool on) {
-    if (on)
-      emit previewModeSequenceToggled(false);
-  });
   connect(m_aspect, &QComboBox::currentIndexChanged, this, [this](int idx) {
     if (idx < 0)
       return;
@@ -179,32 +139,18 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
 }
 
 void TransportBar::setFileCaption(const QString &name) {
-  if (!m_fileCaption)
-    return;
-  if (name.isEmpty()) {
-    m_fileCaption->clear();
-    return;
-  }
-  if (name == QLatin1String("__sequence__")) {
-    m_fileCaption->setText(QStringLiteral("Secuencia · recorre pista 0"));
-    return;
-  }
-  if (name.startsWith(QLatin1String("Secuencia")) || name.startsWith(QLatin1String("Hueco"))) {
+  if (m_fileCaption)
     m_fileCaption->setText(name);
-    return;
-  }
-  m_fileCaption->setText(QStringLiteral("Medio · %1 (no es el corte exportable)").arg(name));
 }
 
-void TransportBar::setSourceClock(const QString &text) {
+void TransportBar::setClock(const QString &text) {
   if (m_timeLabel)
     m_timeLabel->setText(text);
 }
 
-void TransportBar::setCutClock(const QString &text) {
-  if (m_cutLabel)
-    m_cutLabel->setText(text);
-}
+void TransportBar::setSourceClock(const QString &text) { setClock(text); }
+
+void TransportBar::setCutClock(const QString &text) { Q_UNUSED(text); }
 
 void TransportBar::setProxyBadge(const QString &text) {
   if (m_badge)
@@ -224,15 +170,7 @@ void TransportBar::setScrubRepresentsSequence(bool sequence) {
   }
 }
 
-void TransportBar::setPreviewModeSequence(bool on) {
-  if (!m_modeSequence || !m_modeMedia)
-    return;
-  const QSignalBlocker blockSeq(m_modeSequence);
-  const QSignalBlocker blockMed(m_modeMedia);
-  m_modeSequence->setChecked(on);
-  m_modeMedia->setChecked(!on);
-  setScrubRepresentsSequence(on);
-}
+void TransportBar::setPreviewModeSequence(bool on) { setScrubRepresentsSequence(on); }
 
 void TransportBar::setAspect(const QString &aspect) {
   if (!m_aspect)

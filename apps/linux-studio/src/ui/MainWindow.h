@@ -129,13 +129,14 @@ private:
   void setPreviewEmptyVisible(bool on);
   void addPathToTimeline(const QString &previewPath, const QString &label,
                          const QString &masterPath = QString(), double startTime = -1,
-                         int trackId = -1);
+                         int trackId = -1, const QString &assetId = {});
   void applyLookPreview();
   void syncTitleAnimPreview();
   void applyCaptionsPreview(const QString &srtBody);
   void applyTimelineTool(int tool);
   void lockPreview(bool on);
   void showShortcutsDialog();
+  void showSettingsDialog();
   void applyPreviewVolume();
   void refreshMarkerMenu();
   void addMarkerAtPlayhead();
@@ -151,6 +152,8 @@ private:
   /// transición limpio -> sucio, para que valga en handlers de arrastre.
   void markDirty();
   void followTimelinePreview();
+  void enterSequencePreview();
+  void enterMediaPreview(const QString &assetId);
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
   void bindPreviewController();
@@ -219,7 +222,6 @@ private:
   QPushButton *m_createRangeBtn = nullptr;
   QPushButton *m_exportClipBtn = nullptr;
   QPushButton *m_clearRangeBtn = nullptr;
-  class QDoubleSpinBox *m_minSpanSpin = nullptr;
   QString m_jobStatusText;
   bool m_scrubbing = false;
   QString m_previewPath;

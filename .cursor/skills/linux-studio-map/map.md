@@ -51,22 +51,25 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Reglas que el agente debe respetar | `.cursor/rules/linux-studio-ui-thread.mdc`, `-ffi.mdc`, `-ui-tokens.mdc` |
 | Verificar antes de commit | `.cursor/skills/linux-studio-verify/SKILL.md` |
 | Layout, rail, menús | `MainWindow.cpp` + `MainWindowShell.cpp`, `MainWindow.h`, `MainWindowHelpers.h`, `StudioSplitter.*` (`StudioStackSplit` = preview/timeline) |
-| Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `SequencePlayback.h`, `TimelineMath.h` |
+| Ajustes (Ayuda) | `SettingsDialog.*`, `QSettings` claves `timeline/filmstripRepeat`, `timeline/minSpanSeconds` |
+| Preview / playhead / proxies / scrub | `MainWindowPreview.cpp`, `PreviewController.*`, `preview/MpvWidget.*`, `PreviewHost.*`, `AspectGuideOverlay.*`, `AspectRatio.h`, `TransportBar.*`, `TransportClock.h`, `SequencePlayback.h`, `TimelineMath.h`, `ClipTransformGeom.h` |
 | Proyecto / import / export glue | `MainWindowProject.cpp`, `ProjectSession.*` |
-| Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, mute/lock, marcadores, ripple/lift, rango export) |
-| Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h`, `ClipProxyBind.h` (path→proxy) |
-| Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `TimelineMediaKeys.h`, `LruOrder.h` |
+| Timeline NLE | `TimelineWidget.*` + `TimelineWidgetEdit.cpp` + `TimelinePaint.cpp`, `TimelineTypes.h`, `TimelineLane.h`, `TimelineRange.h` + `TimelineRangeStrip.*` (pistas +V/+A, V1 abajo / números hacia arriba, mute/lock, scroll H/V, marcadores, ripple/lift, rango export) |
+| Reglas puras del timeline (con test) | `TimelineSnap.h` (snap), `TimelineCoordinate.h` (px↔s y filas Y), `TimelineHit.h` (cuerpo/asa/cabezal), `TimelineDrop.h` (ghost Place/NewTrack/Magnet/Blocked), `TimelineMath.h` (speed), `TimelineSpan.h`, `TimelineRange.h`, `TimelineLane.h` (solape, orden V↑/A↓, A/V al soltar; `guessMediaStreams` ignora el proxy `.mp4`), `ClipProxyBind.h` (path→proxy), `ClipTransformGeom.h` (rect/asas de transform en el preview) |
+| Filmstrip / waveform / caché de medios | `TimelineMediaCache.*`, `TimelineMediaKeys.h` (onda 8 kHz, sobre `waveEnvelope`), `LruOrder.h` |
+| Tamaño de archivo (B→TB) | `FormatBytes.h` |
+| Tiempo de regla / relojes (m:ss) | `FormatTime.h`, `TransportClock.h` |
+| Inspector | `InspectorPanel.*`, `InspectorCopy.h` |
 | Parseo del JSON del engine | `EngineJson.h` (assets, id de import, proxies pendientes) |
 | Estado del sistema (ffmpeg, whisper…) | `DoctorCache.h` — nunca `EngineBridge::doctorJson()` directo |
 | Trabajo fuera del hilo de UI | `StudioAsync.h` (`runIo`) |
 | Deshacer / rehacer | `EditHistory.h` |
 | Tokens / QSS | `src/ui/Theme.h` (incluye `setTone` para roles `danger`/`ok`/`accent`), `resources/theme.qss` |
 | Iconos (HiDPI) | `IconHelper.*` — rasteriza por `devicePixelRatio` |
-| Catálogo / import DnD | `MediaLibraryPanel.*`, `LibraryScanner.*`, `DropZoneWidget.*` |
-| Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*` |
+| Catálogo / import DnD | `MediaLibraryPanel.*`, `MediaFolderBin.*`, `MediaBins.h` (carpetas virtuales), `LibraryScanner.*`, `DropZoneWidget.*` |
+| Tabs biblioteca / cajas | `UserMediaTab.*`, `ResourcesTab.*`, `MediaAssetRowWidget.*`, `AssetListWidget.*` |
 | Automate / jobs UI | `AutomatePanel.*`, `JobCardWidget.*`, `AutomateLabels.h` (etiquetas ES + test) |
-| Overlay canvas (text/transform) | `CanvasOverlay.*` |
-| Inspector | `InspectorPanel.*` |
+| Overlay canvas (text/transform) | `CanvasOverlay.*`, `ClipTransformGeom.h` (asas de escala/posición del clip en el reproductor) |
 | Subtítulos / títulos / mix | `StudioSidePanels.*` (módulo Textos) |
 | Status bar | `StudioStatusBar.*` |
 | Captura pantalla | `CapturePanel.*` + `CapturePreviewFrame.*` (módulo Grabar; preview pantalla+cámara; spawnea wf-recorder/ffmpeg en Qt, no el engine) |
@@ -75,7 +78,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Efectos de preview | `PreviewEffects.h`, `SequenceLayerFx.h`, `EffectCatalog.h`, `CompositionResolve.h`, `KeyframeMath.h`, `TransitionBlend.h` |
 | Still Studio (Foto) | `StillStudioWindow.*` (ventana satélite, tecla 7); `StillPanel.*`, `StillWorkspace.*`, `StillCanvas.*`, `StillTypes.h`; ABI `extract_frame` |
 | Efectos / transiciones | `MotionPanel.*`, `FilterStackWidget.*` (transition + filters; export xfade/LUT/chromakey) |
-| Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (xfade/PiP en teselas; capa base = mpv) |
+| Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (xfade/PiP en teselas; capa base = mpv, también al escalar) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportWorker.*` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |

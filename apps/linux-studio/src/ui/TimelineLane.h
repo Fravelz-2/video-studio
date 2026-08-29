@@ -28,6 +28,127 @@ struct LaneResolve {
   double start = 0;
 };
 
+struct LinkedAvPlan {
+  bool audioOnly = false;
+  bool link = false;
+  int videoTrack = -1;
+  int audioTrack = -1;
+};
+
+struct MediaStreams {
+  bool hasVideo = true;
+  bool hasAudio = true;
+  bool known = false;
+};
+
+inline bool nameLooksLikeAudio(const QString &name) {
+  return name.endsWith(QLatin1String(".mp3"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".wav"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".m4a"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".aac"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".flac"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".ogg"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".opus"), Qt::CaseInsensitive);
+}
+
+inline bool nameLooksLikeVideo(const QString &name) {
+  return name.endsWith(QLatin1String(".mp4"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".mkv"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".mov"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".webm"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".m4v"), Qt::CaseInsensitive);
+}
+
+/// El proxy de studio es siempre `.mp4`; el master/nombre original mandan.
+inline MediaStreams guessMediaStreams(const QString &previewPath, const QString &masterPath,
+                                      const QString &label) {
+  MediaStreams s;
+  s.known = true;
+  const bool audioSrc = nameLooksLikeAudio(masterPath) || nameLooksLikeAudio(label) ||
+                        (nameLooksLikeAudio(previewPath) && !nameLooksLikeVideo(masterPath) &&
+                         !nameLooksLikeVideo(label));
+  const bool videoSrc = nameLooksLikeVideo(masterPath) || nameLooksLikeVideo(label);
+  if (audioSrc && !videoSrc) {
+    s.hasVideo = false;
+    s.hasAudio = true;
+    return s;
+  }
+  s.hasVideo = true;
+  s.hasAudio = true;
+  return s;
+}
+
+/// Vídeo arriba del audio. Dentro de vídeo, id más alto encima (V1 = programa
+/// abajo). Audio: id más bajo arriba (A1 junto a V1).
+template<typename Track> inline bool timelineTrackOrderLess(const Track &a, const Track &b) {
+  const bool aVid = a.type == QLatin1String("video");
+  const bool bVid = b.type == QLatin1String("video");
+  if (aVid != bVid)
+    return aVid;
+  if (aVid)
+    return a.id > b.id;
+  return a.id < b.id;
+}
+
+/// Vídeo: 1 = última fila de vídeo (abajo). Audio: 1 = primera fila de audio.
+template<typename Track> inline int trackLabelOrdinal(const QVector<Track> &tracks, int row) {
+  if (row < 0 || row >= tracks.size())
+    return 0;
+  const QString &ty = tracks[row].type;
+  if (ty == QLatin1String("video")) {
+    int n = 0;
+    for (int i = row; i < tracks.size() && tracks[i].type == QLatin1String("video"); ++i)
+      ++n;
+    return n;
+  }
+  int n = 0;
+  for (int i = 0; i <= row; ++i) {
+    if (tracks[i].type == ty)
+      ++n;
+  }
+  return n;
+}
+
+template<typename Track> inline QString trackHeaderLabel(const QVector<Track> &tracks, int row) {
+  if (row < 0 || row >= tracks.size())
+    return QStringLiteral("Pista");
+  const QString &ty = tracks[row].type;
+  const QString base =
+      ty == QLatin1String("video") ? QStringLiteral("Vídeo") : QStringLiteral("Audio");
+  int total = 0;
+  for (const Track &t : tracks) {
+    if (t.type == ty)
+      ++total;
+  }
+  if (total <= 1)
+    return base;
+  return QStringLiteral("%1 %2").arg(base).arg(trackLabelOrdinal(tracks, row));
+}
+
+inline int firstUnlockedAudioTrack(const QVector<TimelineTrackRef> &tracks) {
+  for (const TimelineTrackRef &t : tracks) {
+    if (t.type == QLatin1String("audio") && !t.locked)
+      return t.id;
+  }
+  return -1;
+}
+
+inline LinkedAvPlan planLinkedAv(bool hasVideo, bool hasAudio, int destTrack, bool destIsVideo,
+                                 int unlockedAudioTrack) {
+  LinkedAvPlan p;
+  if (!hasVideo) {
+    p.audioOnly = true;
+    p.audioTrack = destIsVideo ? (unlockedAudioTrack >= 0 ? unlockedAudioTrack : 2) : destTrack;
+    return p;
+  }
+  p.videoTrack = destTrack;
+  if (!hasAudio || !destIsVideo)
+    return p;
+  p.audioTrack = unlockedAudioTrack;
+  p.link = unlockedAudioTrack >= 0;
+  return p;
+}
+
 inline bool timelineIntervalsOverlap(const TimelineInterval &a, const TimelineInterval &b,
                                      double eps = 1e-3) {
   if (a.track != b.track)

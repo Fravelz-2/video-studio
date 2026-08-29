@@ -37,6 +37,73 @@ static void testKeys() {
   expectInt(vs::timeline::filmstripTileCount(0.4), 1, "short clip still gets one tile");
   expectInt(vs::timeline::filmstripTileCount(2.0), 4, "one tile per 0.5s");
   expectInt(vs::timeline::filmstripTileCount(30.0), 24, "tile count caps at 24");
+
+  expect(!vs::timeline::filmstripShouldSeek(14.0, 24), "14 s clip can decode with fps+tile");
+  expect(vs::timeline::filmstripShouldSeek(7200.0, 24),
+         "2 h clip must seek instead of decoding the whole file");
+  const QVector<double> seeks = vs::timeline::filmstripSeekTimes(10.0, 10.0, 2);
+  expectInt(seeks.size(), 2, "two tiles → two seek times");
+  if (seeks.size() == 2) {
+    expect(qAbs(seeks[0] - 12.5) < 1e-9, "first tile midpoint");
+    expect(qAbs(seeks[1] - 17.5) < 1e-9, "second tile midpoint");
+  }
+
+  const auto shortWin = vs::timeline::clipPreviewWindow(0.0, 14.0, 0.0, 1.0, 0.0, 15.0);
+  expect(vs::timeline::previewWindowValid(shortWin), "14 s clip is in view");
+  expect(qAbs(shortWin.sourceIn - 0.0) < 1e-9, "short clip keeps sourceIn");
+  expect(qAbs(shortWin.duration - 14.0) < 1e-9, "short clip decodes the whole clip");
+
+  const auto longWin = vs::timeline::clipPreviewWindow(0.0, 7200.0, 0.0, 1.0, 0.0, 15.0);
+  expect(vs::timeline::previewWindowValid(longWin), "long clip is in view");
+  expect(longWin.duration <= 20.0, "long clip only decodes the visible window");
+  expect(longWin.sourceIn + longWin.duration <= 22.0,
+         "visible window stays near the 0–15 s viewport");
+
+  const auto hidden = vs::timeline::clipPreviewWindow(100.0, 10.0, 0.0, 1.0, 0.0, 15.0);
+  expect(!vs::timeline::previewWindowValid(hidden), "off-screen clip has no window");
+
+  expectInt(static_cast<int>(
+                vs::timeline::waveformTimeoutMs(vs::timeline::kLargeWaveBytes, 120000, 15.0)),
+            20000, "large file with a 15 s window gets a seek-sized timeout");
+
+  expectInt(vs::timeline::filmstripDestWidth(80, 58, 58), 80, "80x58 tile stays 80 px wide");
+  expectInt(vs::timeline::filmstripDestWidth(0, 58, 58), 58, "invalid source falls back to destH");
+  expectInt(vs::timeline::filmstripSlotCount(160, 80), 2, "4 s at 40 pps is two 80 px slots");
+  expectInt(vs::timeline::filmstripSlotCount(40, 80), 1, "clip narrower than a tile is one slot");
+  expectInt(vs::timeline::filmstripSlotCount(400, 80), 5, "zoom-in 400 px is five native slots");
+  expectInt(vs::timeline::filmstripSlotCount(10000, 80), 125, "long zoomed clip is ceil(px/tileW)");
+  expectInt(vs::timeline::filmstripSlotCount(0, 80), 1, "empty span still one slot");
+
+  expectInt(vs::timeline::filmstripTileIndex(0, 2, 2, false), 0,
+            "filmstrip first slot is first tile");
+  expectInt(vs::timeline::filmstripTileIndex(1, 2, 2, false), 1,
+            "filmstrip second slot is second tile");
+  expectInt(vs::timeline::filmstripTileIndex(4, 5, 2, false), 1,
+            "zoom-in maps last slots to last tile");
+  expectInt(vs::timeline::filmstripTileIndex(1, 2, 24, false), 12,
+            "zoom-out subsamples unique tiles");
+  expectInt(vs::timeline::filmstripTileIndex(3, 5, 2, true), 0,
+            "repeat always uses the first tile");
+  expectInt(vs::timeline::filmstripTileIndex(0, 2, 0, false), -1, "no unique tiles → no index");
+
+  expectInt(vs::timeline::kWaveSampleRate, 8000,
+            "waveform decodes at 8 kHz so music peaks survive");
+  expectInt(vs::timeline::waveColumnStep(2240), 1, "56 s at 40 pps still paints every pixel");
+  QVector<qint8> quiet{-16, 16, -8, 8};
+  vs::timeline::normalizeWavePeaks(&quiet);
+  expectInt(int(quiet.at(1)), 127, "quiet peaks scale up to fill the clip");
+  QVector<qint8> full;
+  for (int i = 0; i < 32; ++i) {
+    full.push_back(-127);
+    full.push_back(127);
+  }
+  const QVector<vs::timeline::WaveEnvelopePoint> env =
+      vs::timeline::waveEnvelope(full, 10, 20, 10, 10, 40, 20, true, 0, 0);
+  expectInt(env.size(), 20, "envelope is top L→R plus bottom R→L");
+  if (env.size() == 20) {
+    expectInt(env.at(0).y, 20, "full-scale max reaches mid-amp");
+    expectInt(env.at(19).y, 60, "full-scale min reaches mid+amp");
+  }
 }
 
 static void testSlice(const QTemporaryDir &tmp) {
@@ -136,7 +203,12 @@ static void testFfmpegJob(QApplication &app) {
     QThread::msleep(25);
   }
   expect(!cache.filmstrip(mp4, 0.0, 1.0).isEmpty(), "filmstrip job fills RAM");
-  expect(cache.waveformPeaks(mp4).size() >= 4, "waveform job fills RAM");
+  const QVector<qint8> peaks = cache.waveformPeaks(mp4);
+  expect(peaks.size() >= 4, "waveform job fills RAM");
+  int maxAmp = 0;
+  for (qint8 sample : peaks)
+    maxAmp = qMax(maxAmp, qAbs(int(sample)));
+  expect(maxAmp >= 40, "440 Hz sine keeps audible peaks (not 200 Hz-resampled silence)");
 }
 
 int main(int argc, char **argv) {

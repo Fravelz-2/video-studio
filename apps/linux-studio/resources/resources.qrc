@@ -34,5 +34,8 @@
     <file>icons/bookmark.svg</file>
     <file>icons/plus.svg</file>
     <file>icons/minus.svg</file>
+    <file>icons/folder.svg</file>
+    <file>icons/chevron-right.svg</file>
+    <file>icons/chevron-down.svg</file>
   </qresource>
 </RCC>

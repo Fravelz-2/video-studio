@@ -6,47 +6,49 @@ Contrato de producto del chrome Qt: una affordance = un comportamiento del engin
 
 **Add until true:** no ocultar controles para “parecer” honestos; implementar el comportamiento hasta que lo visible sea real y bueno. Copy de progreso solo como estado intermedio.
 
-Una affordance = un comportamiento del engine. Export = concat FFmpeg de pista 0 + look + títulos + SRT + transiciones entre clips cuando el clip las declara. Timeline = recorte lineal A/V vinculado. Español en chrome.
+Una affordance = un comportamiento del engine. Export = concat FFmpeg de pista 0 + look + títulos + SRT + transiciones entre clips cuando el clip las declara. Timeline = recorte lineal; A/V vinculado solo si el medio tiene las dos pistas. Español en chrome.
 
 ## Product truth
 
 | Lo que se ve | Lo que es |
 | --- | --- |
-| Preview (modo Medio) | Un archivo en libmpv (proxy o master): el clip bajo el cabezal |
-| Preview (modo Secuencia) | Capa base = libmpv (proxy/master del clip bajo el cabezal). El compositor pinta xfade y PiP (teselas); audio en libmpv (hasta 3 +A). Huecos = fondo de composición |
+| Preview (biblioteca) | Un archivo en libmpv (proxy o master) |
+| Preview (línea de tiempo) | Capa base = libmpv (identidad o escala/posición vía vf). El compositor pinta xfade y PiP; audio en libmpv (hasta 3 +A). Huecos = fondo de composición |
 | Still Studio (Foto) | Ventana satélite: fotograma vía `extract_frame`, bake Qt (crop/look/capas) → Medios o Descargar |
 | Export | Un solo MP4: concat track 0 **con** huecos de fondo; look, texto/stickers canvas, máscara/360, filtros y LUT/chromakey por clip, xfade con duración, PiP +V con transform |
-| Timeline | Recorte lineal con A/V vinculado; +V PiP (transform) y +A mix; keyframes en diamantes bajo el clip seleccionado |
+| Timeline | Recorte lineal con A/V vinculado **solo si el medio tiene las dos pistas**; V1 abajo y números hacia arriba; +V PiP (transform) y +A mix; keyframes en diamantes bajo el clip seleccionado |
 
 ## KEEP / roadmap / DEFER
 
-- **KEEP:** rail 6 módulos (Medios / Fondo / Textos / Efectos / Grabar / Auto), biblioteca, Automate A/C, trim/split/ripple/lift vinculados, look (Color) en mpv, compositor de Secuencia y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura con micrófono (wf-recorder `-a` / ffmpeg pulse; PortalGst no graba sonido; cámara en overlay solo con ffmpeg), JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, multi-select + copiar/pegar/duplicar, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad y volumen/fades por clip (Inspector + preview envelope + export, incluidas extras +A/+V en export), extras +A en preview (hasta 3 que solapan, `amix` lavfi; no el mismo path que el vídeo) y slider de volumen de música (`mix.music`), presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize** + undo/redo, animaciones de título (export + opacidad en canvas durante play), DnD de asset/título al preview, máscara rect/elipse por clip (`geq` en preview + export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), fondo de composición (`composition.background`: color / degradado / imagen / vídeo) en huecos vacíos (preview + export), espacios vacíos **sin** hatch ni overlay «Hueco», reloj Corte = tiempo de timeline **con** huecos (`concatTimeAt` / `concatDuration` ≈ span), Still Studio (Foto) en **ventana satélite** (tecla 7 / Ver → Editor de fotos; no es un rail): capturar fotograma, crop/look/texto/formas/máscara, Agregar a Medios o Descargar (sesión efímera), autosave 30 s + recuperación.
+- **KEEP:** rail 6 módulos (Medios / Fondo / Textos / Efectos / Grabar / Auto), biblioteca con carpetas virtuales por proyecto (acordeón anidable; no mueven archivos), Automate A/C, trim/split/ripple/lift vinculados, look (Color) en mpv, compositor de Secuencia y export (presets + temperatura/tinte), SRT live (botón «Aplicar SRT del job»), captura con micrófono (wf-recorder `-a` / ffmpeg pulse; PortalGst no graba sonido; cámara en overlay solo con ffmpeg), JobCard como progreso, mute/lock de cabecera, marcadores, menú contextual de clip, multi-select + copiar/pegar/duplicar, badge de transición (F/→/B/W) en borde derecho del clip saliente, velocidad y volumen/fades por clip (Inspector + preview envelope + export, incluidas extras +A/+V en export), extras +A en preview (hasta 3 que solapan, `amix` lavfi; no el mismo path que el vídeo) y slider de volumen de música (`mix.music`), presets de título (simple/negrita/sombra/caja), color de relleno de título, canvas con arrastre **y handles de resize** de títulos y del clip de vídeo seleccionado + undo/redo, animaciones de título (export + opacidad en canvas durante play), DnD de asset/título al preview, máscara rect/elipse por clip (`geq` en preview + export), vista 360 equirect (pan/FOV en preview + `v360` reframe en export), fondo de composición (`composition.background`: color / degradado / imagen / vídeo) en huecos vacíos (preview + export), espacios vacíos **sin** hatch ni overlay «Hueco», un reloj de transport = tiempo de timeline **con** huecos (`concatTimeAt` / `concatDuration` ≈ span), Still Studio (Foto) en **ventana satélite** (tecla 7 / Ver → Editor de fotos; no es un rail): capturar fotograma, crop/look/texto/formas/máscara, Agregar a Medios o Descargar (sesión efímera), autosave 30 s + recuperación.
 - **KEEP (CapCut-class):** pila de filtros por clip (módulo Efectos), transiciones xfade con duración, compositor de secuencia, keyframes (opacidad/posición/escala/rotación), LUT `.cube`, chromakey, pegatinas `canvas.kind=image`, Rot/transform de clip con apply en export.
 - **No reintroducir:** pistas Superposición/Música vacías; tab Inspector FX genérico (la pila vive en Efectos); Photo/Mock falso; plantillas de proyecto falsas.
 - **DEFER de producto:** máscaras polígono libres, export esférico 360 completo (solo reframe plano), tema claro, Geist, mockups 3D, `QTranslator`, beauty face ML, plantillas cloud CapCut.
 
 ## Tokens / chrome
 
-Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 300, zinc `#000000` / `#141418` / `#1c1c22`). Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`. Cajas `StudioRegion` y `StudioRail` con borde 1 px, `regionRadius` 12 y gutter `regionGap` 12.
+Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 300, zinc `#000000` / `#141418` / `#1c1c22`). Clips vídeo `#3d4a7a` borde `#8b9cff`; audio `#0f3d32` / `#2dd4a0`. Acento púrpura. QSS con placeholders `{{accent}}` etc. (`Theme::applyTokens`). Fuente Inter embebida. Títulos de panel: `PanelTitle`. Cajas `StudioRegion` y `StudioRail` con borde 1 px, `regionRadius` 8 y gutter `regionGap` 8.
 
 ## Source-follow (preview)
 
 libmpv carga **un** archivo: el clip bajo el cabezal (pista 0 o audio / pista extra seleccionada).
 
-- Tiempo de fuente = `sourceIn + (playhead − start)`. Reloj **Fuente** = posición en el archivo (o «Fondo» en hueco); reloj **Corte** = tiempo de timeline **con huecos**: `concatTimeAt` / `concatDuration` (span).
+- Tiempo de fuente = `sourceIn + (playhead − start)`. Un reloj `m:ss / m:ss`: en la línea de tiempo es `concatTimeAt` / `concatDuration` (span, con huecos); al previsualizar un medio de la biblioteca es la posición del archivo. Ver → Vista previa del medio / de la secuencia si hace falta. No hay toggle Medio/Secuencia en la barra.
 - Espacio vacío (sin hatch ni etiqueta): al pulsar Play se **reproduce el fondo** de composición hasta el siguiente clip **o hasta el span** (cola tras el último clip). En reproducción de secuencia los huecos avanzan con el timer / vídeo de fondo; la secuencia **no** pausa al borde del último medio si el span continúa.
 - IDs de clip: UUID al añadir y al partir (mismo archivo dos veces = dos ids).
 - `pollProxies` no pisa el preview si hay clips en la línea de tiempo o `m_followingTimeline`.
-- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = tiempo de timeline completo (modo Secuencia: 0…span) o archivo fuente (modo Medio).
+- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = tiempo de timeline completo (secuencia: 0…span) o archivo fuente (preview de medio).
 - Look + `v360` se aplican vía `vf` de libmpv (`setVideoFilter`). En Secuencia, sin xfade, esa imagen es la capa base (el compositor no la tapa).
 
 ## Timeline
 
-- Una pista = un carril. Dos clips de la misma pista no pueden solaparse en tiempo.
-- Soltar o mover encima de un ocupante crea una pista nueva del mismo tipo (tope 6). Si no cabe, el clip se magnetiza al hueco válido más cercano. El ocupante no se mueve.
+- Una pista = un carril. Dos clips de la misma pista no pueden solaparse en tiempo. Si las pistas no caben, barra vertical (rueda = tiempo; Mayús o columna de nombres = pistas). Vídeo: V1 abajo (id 0, concat/export); +V apila encima. Audio: A1 arriba del bloque de audio.
+- Soltar un vídeo con audio crea el par vinculado en la pista de audio libre (A1 si cabe). Un audio (mp3/wav/…) solo entra en +A; un vídeo sin pista de audio no inventa un clip de audio. El pane/scroll deja ver vídeo y audio.
+- Soltar o mover encima de un ocupante crea una pista nueva del mismo tipo (tope 6). El ghost pinta el destino de `resolveLane` (pista nueva, imán o rechazo) **antes** de soltar. Si no cabe, el clip se magnetiza al hueco válido más cercano. El ocupante no se mueve. Soltar sobre una pista bloqueada muestra «Pista bloqueada» y no hace nada.
+- Arrastrar un clip deja el original en su sitio; el ghost es el único que sigue al puntero. Asas de trim (`trimHandlePx`) ganan al cabezal si coinciden; el cabezal se puede agarrar encima del cuerpo del clip.
 - Trim se para en el vecino; no crea pistas.
 - Vídeo extra en export = overlay PiP (`transform` x/y/w/h/rot/opacidad). Audio extra = mix. Preview de secuencia pinta el PiP en el compositor.
-- Clips de vídeo: filmstrip de fotogramas (ffmpeg async). Audio: waveform de picos. Placeholder de catálogo hasta que llega la cache.
+- Clips de vídeo: filmstrip de fotogramas a ratio nativo (ffmpeg async; Ayuda → Ajustes: ilustrar cada tramo o repetir la captura inicial). Audio: waveform de picos. Placeholder de catálogo hasta que llega la cache.
 - Drop de asset también aceptado en el **preview** (inserta en playhead, pista 0).
 
 Cabecera: mute y lock. Lock bloquea trim/move/razor/ripple/drop en esa pista (y el par vinculado). Mute en Audio omite extras en export y silencia preview. Mute en Vídeo (id 0) silencia el audio muxed (`-af volume=0` en concat); el vídeo se exporta igual.
@@ -76,9 +78,9 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (May
 
 ## Inspector / canvas
 
-- Tabs: Texto (contenido + color `#RRGGBB`), Transformar (X Y W H, rotación, opacidad, escala, diamantes de keyframe), Color (preajustes Neutro/Intenso/Cálido/Frío + B/C/S + temperatura/tinte), Clip (in/out + velocidad + volumen/fades + máscara + 360 + A/V vinculado + Desvincular).
-- `setTarget` rellena texto, fill y rect. Canvas pinta `text`/`title` con estilos, handles de resize y opacidad de animación de título. Sin elementos / máscara / 360: overlay transparente al ratón.
-- Arrastrar título desde Textos (`application/x-studio-text-preset`) crea elemento bajo el cursor.
+- Tabs visibles solo con selección: Texto, Transformar, Color, Clip (velocidad, volumen, fades, vincular). Máscara y 360 en el grupo **Más**. Vacío: «Selecciona un clip».
+- `setTarget` rellena texto, fill y rect. Canvas pinta `text`/`title` con estilos, handles de resize y opacidad de animación de título. Clip de vídeo seleccionado: recuadro + asas (escala uniforme, arrastre = posición). Sin elementos / máscara / 360 / clip: overlay transparente al ratón.
+- Arrastrar título desde Textos (`application/x-studio-text-preset`) crea elemento bajo el cursor en el preview **o** un título centrado si se suelta en la línea de tiempo.
 
 ## Atajos / preview
 
@@ -92,7 +94,7 @@ Ripple desplaza todos los clips posteriores en las pistas del par A/V. Lift (May
 
 ## Copy ES
 
-Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Aplicar SRT del job, Doctor «correcto»/«falta», Pista bloqueada, A/V vinculado.
+Línea de tiempo, Sin tareas, N vistas previas, Exportación lista/falló, Vídeo o audio en drop zone, Superposiciones (categoría disco, no pista), Aplicar SRT del job, Doctor «correcto»/«falta», Pista bloqueada, Audio vinculado.
 
 **Sin `tr()`.** La chrome es español fijo (`QStringLiteral`), decisión de producto: `QTranslator` está en DEFER arriba. No envolver strings en `tr()` ni introducir `.ts` / `.qm`; el coste del refactor no compra nada mientras no haya un segundo idioma comprometido.
 

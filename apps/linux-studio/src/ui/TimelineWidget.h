@@ -9,6 +9,8 @@
 #include <QWidget>
 
 #include "ui/TimelineCoordinate.h"
+#include "ui/TimelineDrop.h"
+#include "ui/TimelineHit.h"
 #include "ui/TimelineLane.h"
 #include "ui/TimelineTypes.h"
 
@@ -36,6 +38,9 @@ public:
   bool removeTrack(int trackId);
   QString trackType(int trackId) const;
   bool isVideoTrack(int trackId) const;
+  int firstUnlockedAudioTrackId() const;
+  /// Scroll so `trackIdA` (and optional `trackIdB`) sit in the viewport.
+  void ensureTracksVisible(int trackIdA, int trackIdB = -1);
   int nextTrackId() const;
   int preferredHeight() const;
   int minimumUsefulHeight() const;
@@ -46,6 +51,9 @@ public:
   double playhead() const { return m_playhead; }
   void setPixelsPerSecond(double pps);
   double pixelsPerSecond() const { return m_pps; }
+  /// Repeat the first filmstrip capture across the clip instead of unique frames.
+  void setFilmstripRepeat(bool on);
+  bool filmstripRepeat() const { return m_filmstripRepeat; }
   void setTool(Tool t) {
     m_tool = t;
     update();
@@ -150,6 +158,7 @@ signals:
   void selectedClipChanged(const QString &id);
   void editStateChanged();
   void assetDropped(const QString &assetId, double time, int track);
+  void textPresetDropped();
   void tracksChanged();
   void markersChanged();
   void addAtPlayheadRequested();
@@ -174,7 +183,7 @@ protected:
   void resizeEvent(QResizeEvent *event) override;
 
 private:
-  enum class HitTarget { None, Body, LeftEdge, RightEdge };
+  using HitTarget = vs::TimelineHitKind;
   enum class DragMode { None, Playhead, ClipMove, TrimLeft, TrimRight };
 
   void addTrackInternal(const QString &type, bool undo);
@@ -203,6 +212,10 @@ private:
   void showTrackHeaderMenu(const QPoint &globalPos, int row);
   int trackCountOfType(const QString &type) const;
   static constexpr int kMaxTracksPerType = 6;
+  static constexpr int kAddTrackButtonsH = 26;
+  int trackLaneY(int row) const;
+  int vBarWidth() const;
+  void layoutScrollBars();
   int headerRowAtY(int y) const;
   int markerIndexAt(const QPoint &pos) const;
   void showClipContextMenu(const QPoint &globalPos, const TimelineClip *clip);
@@ -212,6 +225,12 @@ private:
   void queueVisibleMedia();
   double dropPreviewDuration(const QMimeData *mime) const;
   void startAsyncDurationProbe(const QString &assetId) const;
+  QVector<TimelineInterval> clipIntervals() const;
+  void clearDropPlan();
+  void setMoveGhost(double start, int destTrack);
+  void setLibraryGhost(const QPoint &pos, const QMimeData *mime);
+  static bool mimeIsAsset(const QMimeData *mime);
+  static bool mimeIsTitle(const QMimeData *mime);
   void invalidateSequenceTrackCache() { m_sequenceTrackDirty = true; }
   void emitSelectionChanged();
   bool isClipSelected(const QString &id) const;
@@ -234,7 +253,9 @@ private:
   QVector<TimelineMarker> m_markers;
   double m_playhead = 0;
   double m_pps = 40;
+  bool m_filmstripRepeat = false;
   double m_scroll = 0;
+  int m_vScrollPx = 0;
   /// Último viewport para el que se emitió `viewChanged`. Evita reencolar
   /// filmstrips en cada repintado (`paintEvent` -> `updateScrollRange`).
   double m_lastViewScroll = -1;
@@ -253,18 +274,22 @@ private:
   double m_trimOrigDuration = 0;
   QString m_emptyHint =
       QStringLiteral("Importa o graba, o abre un resultado de Automatizar (tecla 6).\n"
-                     "Revisa en Secuencia y exporta (Ctrl+E).");
+                     "Arrastra un medio aquí y exporta (Ctrl+E).");
   QString m_trimLinkedId;
   QVector<TimelineEditSnapshot> m_undo;
   QVector<TimelineEditSnapshot> m_redo;
   QString m_hoverId;
   double m_snapGuide = -1;
-  double m_dropPreviewTime = -1;
+  vs::DropPlan m_dropPlan;
+  bool m_dropPlanActive = false;
+  bool m_ghostFromLibrary = false;
+  bool m_titleDropHover = false;
+  QString m_ghostType = QStringLiteral("video");
   double m_dropPreviewDuration = 3.0;
-  int m_dropPreviewTrack = -1;
   bool m_dragMoved = false;
   QString m_headerTipKey;
   QScrollBar *m_hScroll = nullptr;
+  QScrollBar *m_vScroll = nullptr;
   TimelineMediaCache *m_media = nullptr;
   bool m_mediaScheduleQueued = false;
   QHash<QString, QPixmap> m_thumbs;

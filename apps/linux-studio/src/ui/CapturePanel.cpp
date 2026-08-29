@@ -32,6 +32,7 @@
 #include <QSpinBox>
 #include <QStyle>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <csignal>
@@ -84,9 +85,7 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   lay->setSpacing(10);
 
   auto *intro = new QLabel(
-      QStringLiteral("Graba la pantalla (con micrófono si el grabador lo admite). Al terminar se "
-                     "importa y se abre Auto."),
-      inner);
+      QStringLiteral("Graba la pantalla. Al terminar se importa y se abre Auto."), inner);
   intro->setObjectName(QStringLiteral("MutedLabel"));
   intro->setWordWrap(true);
   lay->addWidget(intro);
@@ -107,16 +106,13 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   camText->addWidget(camTitle);
   camText->addWidget(m_camStatus);
   m_camToggle = new ToggleSwitch(camCard);
-  m_camToggle->setToolTip(
-      QStringLiteral("Vista previa de la webcam. Entra en el archivo solo con ffmpeg "
-                     "(no con wf-recorder) y sin VAAPI."));
+  m_camToggle->setToolTip(QStringLiteral("Vista previa de la webcam"));
   m_camToggle->setAccessibleName(QStringLiteral("Cámara"));
   camHead->addLayout(camText, 1);
   camHead->addWidget(m_camToggle, 0, Qt::AlignRight | Qt::AlignVCenter);
   camLay->addLayout(camHead);
   m_camPreview = new CapturePreviewFrame(CapturePreviewRole::Camera, camCard);
   camLay->addWidget(m_camPreview, 1);
-  lay->addWidget(camCard, 1);
 
   auto *screenCard = makeCard(inner);
   auto *screenLay = new QVBoxLayout(screenCard);
@@ -165,11 +161,29 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   micHead->addLayout(micText, 1);
   micHead->addWidget(m_micToggle, 0, Qt::AlignRight | Qt::AlignVCenter);
   micLay->addLayout(micHead);
-  lay->addWidget(micCard);
 
-  auto *countTitle = new QLabel(QStringLiteral("Cuenta atrás"), inner);
+  auto *optBtn = new QToolButton(inner);
+  optBtn->setObjectName(QStringLiteral("CaptureOptionsToggle"));
+  optBtn->setText(QStringLiteral("Opciones"));
+  optBtn->setCheckable(true);
+  optBtn->setChecked(false);
+  optBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+  optBtn->setArrowType(Qt::RightArrow);
+  optBtn->setAutoRaise(true);
+  optBtn->setCursor(Qt::PointingHandCursor);
+  optBtn->setAccessibleName(QStringLiteral("Opciones de grabación"));
+
+  auto *optWrap = new QWidget(inner);
+  optWrap->setVisible(false);
+  auto *optLay = new QVBoxLayout(optWrap);
+  optLay->setContentsMargins(0, 0, 0, 0);
+  optLay->setSpacing(10);
+  optLay->addWidget(camCard, 1);
+  optLay->addWidget(micCard);
+
+  auto *countTitle = new QLabel(QStringLiteral("Cuenta atrás"), optWrap);
   countTitle->setObjectName(QStringLiteral("CaptureCardTitle"));
-  lay->addWidget(countTitle);
+  optLay->addWidget(countTitle);
   auto *chipRow = new QHBoxLayout();
   chipRow->setSpacing(6);
   m_countGroup = new QButtonGroup(this);
@@ -179,23 +193,23 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
     int seconds;
   } chips[] = {{"0 s", 0}, {"3 s", 3}, {"5 s", 5}, {"10 s", 10}};
   for (const auto &chip : chips) {
-    auto *btn = makeChip(QString::fromLatin1(chip.label), chip.seconds, inner);
+    auto *btn = makeChip(QString::fromLatin1(chip.label), chip.seconds, optWrap);
     m_countGroup->addButton(btn);
     chipRow->addWidget(btn);
     if (chip.seconds == 3)
       btn->setChecked(true);
   }
-  auto *custom = makeChip(QStringLiteral("Personalizado"), -1, inner);
+  auto *custom = makeChip(QStringLiteral("Personalizado"), -1, optWrap);
   m_countGroup->addButton(custom);
   chipRow->addWidget(custom, 1);
-  lay->addLayout(chipRow);
-  m_customCount = new QSpinBox(inner);
+  optLay->addLayout(chipRow);
+  m_customCount = new QSpinBox(optWrap);
   m_customCount->setRange(1, 60);
   m_customCount->setValue(15);
   m_customCount->setSuffix(QStringLiteral(" s"));
   m_customCount->setVisible(false);
   m_customCount->setToolTip(QStringLiteral("Segundos de cuenta atrás"));
-  lay->addWidget(m_customCount);
+  optLay->addWidget(m_customCount);
 
   m_start = new QPushButton(inner);
   m_start->setObjectName(QStringLiteral("AccentButton"));
@@ -206,6 +220,12 @@ CapturePanel::CapturePanel(QWidget *parent) : QWidget(parent) {
   m_status->setObjectName(QStringLiteral("MutedLabel"));
   m_status->setWordWrap(true);
   lay->addWidget(m_status);
+  lay->addWidget(optBtn);
+  lay->addWidget(optWrap, 1);
+  connect(optBtn, &QToolButton::toggled, this, [optWrap, optBtn](bool on) {
+    optWrap->setVisible(on);
+    optBtn->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+  });
   lay->addStretch(0);
 
   scroll->setWidget(inner);

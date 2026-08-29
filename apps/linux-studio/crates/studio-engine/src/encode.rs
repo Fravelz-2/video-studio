@@ -144,6 +144,43 @@ fn probe_format_is_seekable_mp4(format_name: &str) -> bool {
     })
 }
 
+fn stream_is_attached_pic(st: &serde_json::Value) -> bool {
+    let disp = match st.get("disposition") {
+        Some(d) => d,
+        None => return false,
+    };
+    disp.get("attached_pic")
+        .and_then(|v| v.as_i64())
+        .map(|n| n != 0)
+        .or_else(|| disp.get("attached_pic").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
+/// Video stream that is not album art / attached_pic.
+pub fn probe_has_real_video(probe: &serde_json::Value) -> bool {
+    probe
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .map(|a| {
+            a.iter().any(|st| {
+                st.get("codec_type").and_then(|v| v.as_str()) == Some("video")
+                    && !stream_is_attached_pic(st)
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub fn probe_has_audio(probe: &serde_json::Value) -> bool {
+    probe
+        .get("streams")
+        .and_then(|s| s.as_array())
+        .map(|a| {
+            a.iter()
+                .any(|st| st.get("codec_type").and_then(|v| v.as_str()) == Some("audio"))
+        })
+        .unwrap_or(false)
+}
+
 /// Already H.264 ≤960p in a seekable MP4/MOV family — skip a 10 GB re-encode.
 pub fn master_usable_as_proxy(probe: &serde_json::Value) -> bool {
     let format_name = probe
@@ -288,5 +325,32 @@ mod tests {
             ]
         });
         assert!(master_usable_as_proxy(&ok_960));
+    }
+
+    #[test]
+    fn attached_pic_is_not_real_video() {
+        let mp3_cover = serde_json::json!({
+            "streams": [
+                {
+                    "codec_type": "video",
+                    "codec_name": "mjpeg",
+                    "disposition": { "attached_pic": 1 }
+                },
+                { "codec_type": "audio", "codec_name": "mp3" }
+            ]
+        });
+        assert!(!probe_has_real_video(&mp3_cover));
+        assert!(probe_has_audio(&mp3_cover));
+    }
+
+    #[test]
+    fn video_without_audio_is_video_only() {
+        let silent = serde_json::json!({
+            "streams": [
+                { "codec_type": "video", "codec_name": "h264", "height": 720 }
+            ]
+        });
+        assert!(probe_has_real_video(&silent));
+        assert!(!probe_has_audio(&silent));
     }
 }

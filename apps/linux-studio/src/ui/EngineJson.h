@@ -27,6 +27,9 @@ struct Asset {
   QString thumbPath;
   QString sourcePath;
   qint64 bytes = 0;
+  bool streamsKnown = false;
+  bool hasVideo = true;
+  bool hasAudio = true;
 
   bool hasProxy() const { return !proxyPath.isEmpty(); }
 
@@ -56,6 +59,11 @@ inline Asset assetFromObject(const QJsonObject &o) {
   a.sourcePath = o.value(QStringLiteral("source_path")).toString();
   // El engine serializa el tamaño como número JSON, que puede no caber en int.
   a.bytes = static_cast<qint64>(o.value(QStringLiteral("bytes")).toDouble());
+  if (o.contains(QStringLiteral("has_video")) || o.contains(QStringLiteral("has_audio"))) {
+    a.streamsKnown = true;
+    a.hasVideo = o.value(QStringLiteral("has_video")).toBool(true);
+    a.hasAudio = o.value(QStringLiteral("has_audio")).toBool(true);
+  }
   return a;
 }
 

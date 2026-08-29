@@ -4,6 +4,7 @@ use crate::encode;
 use crate::EngineError;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 fn ffmpeg() -> String {
     std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into())
@@ -693,22 +694,40 @@ pub fn overlay_video_clips(
 }
 
 pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(), EngineError> {
-    let mut cmd = crate::proc::command(ffmpeg());
-    cmd.args([
-        "-y",
-        "-ss",
-        &format!("{at_sec:.3}"),
-        "-i",
-        input.to_str().unwrap_or(""),
-        "-frames:v",
-        "1",
-        output.to_str().unwrap_or(""),
-    ]);
-    let status = crate::proc::run_status(cmd)?;
-    if !status.success() {
-        return Err(EngineError::Msg("no se pudo generar la miniatura".into()));
+    let try_at = |t: f64| -> Result<(), EngineError> {
+        let mut cmd = crate::proc::command(ffmpeg());
+        cmd.args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            &format!("{t:.3}"),
+            "-i",
+            input.to_str().unwrap_or(""),
+            "-frames:v",
+            "1",
+            "-an",
+            "-q:v",
+            "5",
+            output.to_str().unwrap_or(""),
+        ]);
+        crate::proc::run_checked(cmd, "miniatura", Some(Duration::from_secs(20)))?;
+        if output.is_file() {
+            Ok(())
+        } else {
+            Err(EngineError::Msg("no se pudo generar la miniatura".into()))
+        }
+    };
+    if try_at(at_sec).is_ok() {
+        return Ok(());
     }
-    Ok(())
+    let _ = std::fs::remove_file(output);
+    if at_sec > 0.05 && try_at(0.0).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(output);
+    Err(EngineError::Msg("no se pudo generar la miniatura".into()))
 }
 
 pub fn mix_bed_music(
@@ -822,11 +841,7 @@ pub fn zip_pack(files: &[PathBuf], zip_path: &Path) -> Result<(), EngineError> {
 pub fn has_video(input: &Path) -> bool {
     crate::steps::probe(input)
         .ok()
-        .and_then(|p| p.get("streams").and_then(|s| s.as_array()).cloned())
-        .map(|a| {
-            a.iter()
-                .any(|st| st.get("codec_type") == Some(&serde_json::json!("video")))
-        })
+        .map(|p| crate::encode::probe_has_real_video(&p))
         .unwrap_or(false)
 }
 

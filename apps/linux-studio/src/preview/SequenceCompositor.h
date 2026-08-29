@@ -10,7 +10,7 @@
 class DecoderSlot;
 class TimelineMediaCache;
 
-/// Sequence-mode compositor: paints resolved layers with QPainter (filmstrip frames).
+/// Sequence-mode compositor: xfade and PiP extras (filmstrip frames). Base video is libmpv.
 class SequenceCompositor : public QWidget {
   Q_OBJECT
 public:

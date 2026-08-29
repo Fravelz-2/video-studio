@@ -18,7 +18,7 @@ CanvasOverlay::CanvasOverlay(QWidget *parent) : QWidget(parent) {
 }
 
 bool CanvasOverlay::acceptMouse() const {
-  return !m_elements.isEmpty() || m_mask.enabled || m_sphericalEdit;
+  return !m_elements.isEmpty() || m_mask.enabled || m_sphericalEdit || m_clipEdit;
 }
 
 void CanvasOverlay::setElements(const QVector<CanvasElement> &els) {
@@ -64,6 +64,16 @@ void CanvasOverlay::setPipRects(const QVector<QRectF> &rects) {
   update();
 }
 
+void CanvasOverlay::setClipTransformEdit(bool on, const ClipTransform &xf) {
+  m_clipEdit = on;
+  if (!m_dragging || (m_dragTarget != HitTarget::ClipBody && m_dragTarget != HitTarget::ClipNW &&
+                      m_dragTarget != HitTarget::ClipNE && m_dragTarget != HitTarget::ClipSW &&
+                      m_dragTarget != HitTarget::ClipSE))
+    m_clipXf = xf;
+  setAttribute(Qt::WA_TransparentForMouseEvents, !acceptMouse());
+  update();
+}
+
 void CanvasOverlay::beginEdit() { m_history.push(m_elements); }
 
 void CanvasOverlay::undo() {
@@ -99,15 +109,19 @@ QRect CanvasOverlay::handleRect(const QRect &r, HitTarget corner) const {
   switch (corner) {
   case HitTarget::HandleNW:
   case HitTarget::MaskNW:
+  case HitTarget::ClipNW:
     return QRect(r.left() - s / 2, r.top() - s / 2, s, s);
   case HitTarget::HandleNE:
   case HitTarget::MaskNE:
+  case HitTarget::ClipNE:
     return QRect(r.right() - s / 2, r.top() - s / 2, s, s);
   case HitTarget::HandleSW:
   case HitTarget::MaskSW:
+  case HitTarget::ClipSW:
     return QRect(r.left() - s / 2, r.bottom() - s / 2, s, s);
   case HitTarget::HandleSE:
   case HitTarget::MaskSE:
+  case HitTarget::ClipSE:
     return QRect(r.right() - s / 2, r.bottom() - s / 2, s, s);
   default:
     return {};
@@ -142,6 +156,25 @@ CanvasOverlay::HitTarget CanvasOverlay::hitTest(const QPoint &pos) const {
     if (r.contains(pos))
       return HitTarget::Body;
   }
+  if (m_clipEdit) {
+    const vs::ClipHandle h = vs::hitTestClipTransform(m_clipXf, pos, width(), height(), kHandle);
+    switch (h) {
+    case vs::ClipHandle::NW:
+      return HitTarget::ClipNW;
+    case vs::ClipHandle::NE:
+      return HitTarget::ClipNE;
+    case vs::ClipHandle::SW:
+      return HitTarget::ClipSW;
+    case vs::ClipHandle::SE:
+      return HitTarget::ClipSE;
+    case vs::ClipHandle::Body:
+      if (!m_sphericalEdit)
+        return HitTarget::ClipBody;
+      break;
+    default:
+      break;
+    }
+  }
   if (m_sphericalEdit)
     return HitTarget::Spherical;
   return HitTarget::None;
@@ -151,7 +184,8 @@ void CanvasOverlay::updateCursorFromHit(HitTarget hit) {
   if (m_dragging) {
     if (m_dragTarget == HitTarget::Spherical)
       setCursor(Qt::ClosedHandCursor);
-    else if (m_dragTarget == HitTarget::Body || m_dragTarget == HitTarget::MaskBody)
+    else if (m_dragTarget == HitTarget::Body || m_dragTarget == HitTarget::MaskBody ||
+             m_dragTarget == HitTarget::ClipBody)
       setCursor(Qt::ClosedHandCursor);
     else
       setCursor(Qt::SizeFDiagCursor);
@@ -160,18 +194,23 @@ void CanvasOverlay::updateCursorFromHit(HitTarget hit) {
   switch (hit) {
   case HitTarget::Body:
   case HitTarget::MaskBody:
+  case HitTarget::ClipBody:
     setCursor(Qt::PointingHandCursor);
     break;
   case HitTarget::HandleNW:
   case HitTarget::HandleSE:
   case HitTarget::MaskNW:
   case HitTarget::MaskSE:
+  case HitTarget::ClipNW:
+  case HitTarget::ClipSE:
     setCursor(Qt::SizeFDiagCursor);
     break;
   case HitTarget::HandleNE:
   case HitTarget::HandleSW:
   case HitTarget::MaskNE:
   case HitTarget::MaskSW:
+  case HitTarget::ClipNE:
+  case HitTarget::ClipSW:
     setCursor(Qt::SizeBDiagCursor);
     break;
   case HitTarget::Spherical:
@@ -266,6 +305,17 @@ void CanvasOverlay::paintEvent(QPaintEvent *) {
     p.drawRect(pr);
   }
 
+  if (m_clipEdit) {
+    const QRect cr = vs::clipTransformPixelRect(m_clipXf, width(), height());
+    p.setPen(QPen(vs::theme::accent(), 1, Qt::DashLine));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(cr);
+    p.setBrush(vs::theme::accent());
+    p.setPen(Qt::NoPen);
+    for (HitTarget t : {HitTarget::ClipNW, HitTarget::ClipNE, HitTarget::ClipSW, HitTarget::ClipSE})
+      p.drawRect(handleRect(cr, t));
+  }
+
   p.setOpacity(m_titleOpacity);
   for (const CanvasElement &el : m_elements) {
     const QRect r = elementRect(el);
@@ -345,6 +395,16 @@ void CanvasOverlay::mousePressEvent(QMouseEvent *e) {
     return;
   }
 
+  if (hit == HitTarget::ClipBody || hit == HitTarget::ClipNW || hit == HitTarget::ClipNE ||
+      hit == HitTarget::ClipSW || hit == HitTarget::ClipSE) {
+    m_dragging = true;
+    m_dragTarget = hit;
+    m_last = n;
+    m_clipUndoPending = true;
+    updateCursorFromHit(hit);
+    return;
+  }
+
   m_selected.clear();
   for (int i = m_elements.size() - 1; i >= 0; --i) {
     if (m_elements[i].kind != QLatin1String("text") && m_elements[i].kind != QLatin1String("title"))
@@ -407,6 +467,39 @@ void CanvasOverlay::mouseMoveEvent(QMouseEvent *e) {
     return;
   }
 
+  if (m_dragTarget == HitTarget::ClipBody) {
+    if (m_clipUndoPending) {
+      m_clipUndoPending = false;
+      emit clipTransformEditBegan();
+    }
+    m_clipXf = vs::moveClipTransform(m_clipXf, d);
+    m_last = n;
+    emit clipTransformEdited(m_clipXf);
+    update();
+    return;
+  }
+  if (m_dragTarget == HitTarget::ClipNW || m_dragTarget == HitTarget::ClipNE ||
+      m_dragTarget == HitTarget::ClipSW || m_dragTarget == HitTarget::ClipSE) {
+    if (m_clipUndoPending) {
+      m_clipUndoPending = false;
+      emit clipTransformEditBegan();
+    }
+    vs::ClipHandle handle = vs::ClipHandle::None;
+    if (m_dragTarget == HitTarget::ClipNW)
+      handle = vs::ClipHandle::NW;
+    else if (m_dragTarget == HitTarget::ClipNE)
+      handle = vs::ClipHandle::NE;
+    else if (m_dragTarget == HitTarget::ClipSW)
+      handle = vs::ClipHandle::SW;
+    else
+      handle = vs::ClipHandle::SE;
+    m_clipXf = vs::resizeClipTransform(m_clipXf, handle, n);
+    m_last = n;
+    emit clipTransformEdited(m_clipXf);
+    update();
+    return;
+  }
+
   if (m_selected.isEmpty())
     return;
   for (CanvasElement &el : m_elements) {
@@ -428,6 +521,7 @@ void CanvasOverlay::mouseMoveEvent(QMouseEvent *e) {
 void CanvasOverlay::mouseReleaseEvent(QMouseEvent *e) {
   m_dragging = false;
   m_dragTarget = HitTarget::None;
+  m_clipUndoPending = false;
   updateCursorFromHit(hitTest(e->pos()));
 }
 

@@ -23,12 +23,13 @@ public:
   ~TimelineMediaCache() override;
 
   void requestFilmstrip(const QString &path, double sourceIn, double duration);
-  void requestWaveform(const QString &path);
+  void requestWaveform(const QString &path, double sourceIn = 0, double duration = 0);
   /// RAM-only; never does disk I/O (safe from paintEvent).
   QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;
   /// RAM-only; never does disk I/O (safe from paintEvent).
-  QVector<qint8> waveformPeaks(const QString &path) const;
-  WaveformStatus waveformStatus(const QString &path) const;
+  QVector<qint8> waveformPeaks(const QString &path, double sourceIn = 0, double duration = 0) const;
+  WaveformStatus waveformStatus(const QString &path, double sourceIn = 0,
+                                double duration = 0) const;
   /// Inject tiles/peaks for tests (and optional catalog seed). Skips ffmpeg.
   void seedFilmstrip(const QString &path, double sourceIn, double duration, QVector<QPixmap> tiles);
   void seedWaveform(const QString &path, QVector<qint8> peaks);
@@ -48,6 +49,8 @@ private:
 
   struct WaveJob {
     QString path;
+    double sourceIn = 0;
+    double duration = 0;
     /// 0 = probe duration on the worker thread before generating peaks.
     qint64 timeoutMs = 0;
   };
@@ -56,6 +59,7 @@ private:
   static QString cacheRoot();
   static QString pathKey(const QString &path);
   static QString filmKey(const QString &path, double sourceIn, double duration);
+  static QString waveMemKey(const QString &path, double sourceIn, double duration);
   void insertFilmstripCache(const QString &key, QVector<QPixmap> &&pixmaps);
   void insertWaveformCache(const QString &key, QVector<qint8> &&peaks);
   /// Blocking ffprobe — call only from the media worker thread.

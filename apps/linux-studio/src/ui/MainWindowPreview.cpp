@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/TransportClock.h"
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
 #include "ui/DoctorCache.h"
@@ -30,6 +31,7 @@
 #include "ui/EffectCatalog.h"
 #include "ui/CompositionResolve.h"
 #include "ui/KeyframeMath.h"
+#include "ui/ClipTransformGeom.h"
 #include "ui/ClipProxyBind.h"
 #include "preview/SequenceCompositor.h"
 #include "ui/StudioAsync.h"
@@ -160,6 +162,9 @@ void MainWindow::applyLookPreview() {
     const QString clipVf = vs::filtersVf(fxClip.filters);
     if (!clipVf.isEmpty())
       parts << clipVf;
+    const QString xfVf = vs::clipTransformVf(vs::resolveTransform(*under, m_timeline->playhead()));
+    if (!xfVf.isEmpty())
+      parts << xfVf;
   }
 
   QString transitionHint;
@@ -245,7 +250,10 @@ void MainWindow::updateSequenceCompositor() {
     bgImg.load(m_background.path);
   comp->setBackground(m_background, bgImg);
   QVector<QRectF> pips;
+  const QString selectedId = m_timeline->selectedClipId();
   for (const vs::ResolvedLayer &layer : fr.video) {
+    if (layer.clipId == selectedId)
+      continue;
     if (vs::clipTransformIdentity(layer.transform))
       continue;
     pips.push_back(QRectF(layer.transform.x, layer.transform.y,
@@ -311,6 +319,10 @@ void MainWindow::syncClipOverlay() {
   m_canvas->setMaskEdit(mask);
   const ClipSpherical sph = m_timeline->selectedClipSpherical();
   m_canvas->setSphericalEdit(sph.enabled);
+  const TimelineClip c = m_timeline->selectedClip();
+  const bool video = !c.id.isEmpty() && vs::trackIsVideo(m_timeline->tracks(), c.track);
+  m_canvas->setClipTransformEdit(video, video ? vs::resolveTransform(c, m_timeline->playhead())
+                                              : ClipTransform{});
 }
 
 void MainWindow::onMixChanged() {
@@ -404,7 +416,10 @@ void MainWindow::loadPreview(const QString &path, bool /*preserveTransport*/) {
 void MainWindow::onTimelinePlayhead(double /*s*/) {
   if (m_updatingPlayheadFromPreview)
     return;
-  followTimelinePreview();
+  if (!m_previewSequenceMode)
+    enterSequencePreview();
+  else
+    followTimelinePreview();
 }
 
 void MainWindow::onScrub(int value) {
@@ -625,7 +640,7 @@ void MainWindow::followTimelinePreview() {
     setPreviewEmptyVisible(true);
     if (m_transport) {
       m_transport->setPreviewModeSequence(true);
-      m_transport->setFileCaption(QStringLiteral("__sequence__"));
+      m_transport->setFileCaption(QString());
       m_transport->setProxyBadge(QString());
     }
     updateEmptySequenceTransport();
@@ -642,21 +657,23 @@ void MainWindow::followTimelinePreview() {
     const TimelineClip *c = m_timeline->clipUnderPlayhead();
     if (!c) {
       if (m_timeline->sequenceTrackId() != 0) {
-        m_transport->setFileCaption(QStringLiteral("Secuencia · pista extra (export = pista 0)"));
+        m_transport->setFileCaption(
+            vs::formatPreviewCaption(vs::PreviewClockMode::Sequence, QString(), true));
         m_transport->setProxyBadge(QStringLiteral("Pista extra"));
       } else {
-        m_transport->setFileCaption(QStringLiteral("Secuencia"));
+        m_transport->setFileCaption(QString());
         m_transport->setProxyBadge(QString());
       }
     } else if (c->track != 0) {
       m_transport->setFileCaption(
-          QStringLiteral("Secuencia · %1 · vista de pista extra (export = pista 0)").arg(c->label));
+          vs::formatPreviewCaption(vs::PreviewClockMode::Sequence, c->label, true));
       m_transport->setProxyBadge(QStringLiteral("Pista extra"));
     } else {
       const QString badge = c->path.contains(QStringLiteral("/proxies/"))
                                 ? QStringLiteral("Vista previa")
                                 : QString();
-      m_transport->setFileCaption(QStringLiteral("Secuencia · %1").arg(c->label));
+      m_transport->setFileCaption(
+          vs::formatPreviewCaption(vs::PreviewClockMode::Sequence, c->label, false));
       m_transport->setProxyBadge(badge);
     }
   }
@@ -664,6 +681,28 @@ void MainWindow::followTimelinePreview() {
   syncTitleAnimPreview();
   updateEmptySequenceTransport();
   updateSequenceCompositor();
+}
+
+void MainWindow::enterSequencePreview() {
+  m_previewSequenceMode = true;
+  lockPreview(false);
+  followTimelinePreview();
+}
+
+void MainWindow::enterMediaPreview(const QString &assetId) {
+  if (assetId.isEmpty() || !m_preview)
+    return;
+  stopEmptySequencePlayback();
+  lockPreview(false);
+  m_followingTimeline = false;
+  m_previewSequenceMode = false;
+  if (m_transport)
+    m_transport->setPreviewModeSequence(false);
+  if (m_previewHost) {
+    m_previewHost->setGapVisible(false);
+    m_previewHost->setPlayerVisible(true);
+  }
+  loadPreview(EngineBridge::scrubPath(assetId));
 }
 
 void MainWindow::skipTimeline(double seconds) {
@@ -704,14 +743,7 @@ void MainWindow::updateEmptySequenceTransport() {
     return;
   const double t = m_timeline->playhead();
   const double span = qMax(0.01, m_timeline->spanSeconds());
-  auto fmt = [](double sec) {
-    sec = qMax(0.0, sec);
-    return QStringLiteral("%1:%2").arg(int(sec) / 60).arg(int(sec) % 60, 2, 10, QChar('0'));
-  };
-  // Fuente lo pone updateClocks (archivo / Fondo); solo vaciar en secuencia vacía.
-  if (isEmptySequencePreview())
-    m_transport->setSourceClock(QString());
-  m_transport->setCutClock(QStringLiteral("Corte %1 / %2").arg(fmt(t), fmt(span)));
+  m_transport->setClock(vs::formatPrimaryClock(vs::PreviewClockMode::Sequence, t, span));
   if (m_scrub) {
     const QSignalBlocker block(m_scrub);
     m_scrub->setValue(static_cast<int>(qBound(0.0, (t / span) * 1000.0, 1000.0)));

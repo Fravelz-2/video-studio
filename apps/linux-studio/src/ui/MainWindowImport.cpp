@@ -2,7 +2,10 @@
 #include "ui/MainWindowHelpers.h"
 #include "ui/AutomatePanel.h"
 #include "ui/EngineJson.h"
+#include "ui/FormatBytes.h"
+#include "ui/TimelineLane.h"
 #include "ui/TimelineWidget.h"
+#include "ui/EngineJson.h"
 #include "ui/MediaLibraryPanel.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
@@ -40,9 +43,8 @@ void MainWindow::importPaths(const QStringList &files) {
   if (free > 0 && need > free) {
     QMessageBox::warning(this, QStringLiteral("Espacio"),
                          QStringLiteral("Puede no haber espacio suficiente para proxies "
-                                        "(estimado %1 MB, libre %2 MB).")
-                             .arg(need / (1024 * 1024))
-                             .arg(free / (1024 * 1024)));
+                                        "(estimado %1, libre %2).")
+                             .arg(vs::formatBytes(need), vs::formatBytes(free)));
   }
 
   qint64 largeBytes = 0;
@@ -57,10 +59,10 @@ void MainWindow::importPaths(const QStringList &files) {
   if (largeCount > 0) {
     const auto ans = QMessageBox::question(
         this, QStringLiteral("Importar"),
-        QStringLiteral("Hay %1 archivo(s) grandes (%2 MB). Si no se puede usar un enlace, "
+        QStringLiteral("Hay %1 archivo(s) grandes (%2). Si no se puede usar un enlace, "
                        "se copiarán al proyecto. ¿Continuar?")
             .arg(largeCount)
-            .arg(largeBytes / (1024 * 1024)),
+            .arg(vs::formatBytes(largeBytes)),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (ans != QMessageBox::Yes)
       return;
@@ -154,22 +156,14 @@ void MainWindow::refreshAssets() {
 }
 
 void MainWindow::onAssetActivated(const QString &id) {
-  if (id.isEmpty() || !m_preview)
+  if (id.isEmpty())
     return;
-  stopEmptySequencePlayback();
-  lockPreview(false);
-  m_followingTimeline = false;
-  m_previewSequenceMode = false;
-  if (m_transport)
-    m_transport->setPreviewModeSequence(false);
-  if (m_previewHost)
-    m_previewHost->setGapVisible(false);
-  if (m_previewHost)
-    m_previewHost->setPlayerVisible(true);
   const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
   if (m_automate)
     m_automate->setSelectedAssetId(id, name);
-  loadPreview(EngineBridge::scrubPath(id));
+  if (m_timeline && !m_timeline->selectedClipId().isEmpty())
+    return;
+  enterMediaPreview(id);
 }
 
 void MainWindow::onAssetDoubleClicked(const QString &id) {
@@ -182,25 +176,28 @@ void MainWindow::onAssetDoubleClicked(const QString &id) {
   QString masterPath = m_mediaLibrary ? m_mediaLibrary->assetMasterPath(id) : previewPath;
   if (masterPath.isEmpty())
     masterPath = previewPath;
-  addPathToTimeline(previewPath, label, masterPath);
+  addPathToTimeline(previewPath, label, masterPath, -1, -1, id);
 }
 
 void MainWindow::addPathToTimeline(const QString &previewPath, const QString &label,
-                                   const QString &masterPath, double startTime, int trackId) {
+                                   const QString &masterPath, double startTime, int trackId,
+                                   const QString &assetId) {
   if (previewPath.isEmpty() || !m_preview || !m_timeline)
     return;
   loadPreview(previewPath);
   const QString vidId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString audId = QUuid::createUuid().toString(QUuid::WithoutBraces);
   const QString master = masterPath.isEmpty() ? previewPath : masterPath;
-  const bool isAudioFile = previewPath.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive) ||
-                           previewPath.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive) ||
-                           previewPath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+  MediaStreams streams = guessMediaStreams(previewPath, master, label);
+  if (!assetId.isEmpty() && m_mediaLibrary) {
+    const MediaStreams known = m_mediaLibrary->assetStreams(assetId);
+    if (known.known)
+      streams = known;
+  }
   int dest = trackId;
   if (dest < 0)
-    dest = isAudioFile ? 2 : 0;
-  // Si es video pero se soltó en una pista de audio, redirigir a la pista de video
-  if (!isAudioFile && dest >= 0 && !m_timeline->isVideoTrack(dest))
+    dest = streams.hasVideo ? 0 : 2;
+  if (streams.hasVideo && dest >= 0 && !m_timeline->isVideoTrack(dest))
     dest = 0;
   if (m_timeline->trackLocked(dest)) {
     if (m_studioStatus)
@@ -220,27 +217,28 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   c.duration = placeholderDur ? 10.0 : m_preview->duration();
   c.mediaDuration = placeholderDur ? 0 : m_preview->duration();
   auto clips = m_timeline->clips();
-  const bool linkAv = !isAudioFile && destVideo && dest == 0 && !m_timeline->trackLocked(2);
-  if (isAudioFile || !destVideo) {
+  const int audioTrack = m_timeline->firstUnlockedAudioTrackId();
+  const LinkedAvPlan plan =
+      planLinkedAv(streams.hasVideo, streams.hasAudio, dest, destVideo, audioTrack);
+  if (plan.audioOnly) {
     c.id = audId;
-    c.track = destVideo ? 2 : dest;
-    if (m_timeline->isVideoTrack(c.track))
-      c.track = 2;
+    c.track = plan.audioTrack;
     dest = c.track;
     clips.push_back(c);
-  } else if (linkAv) {
+  } else if (plan.link) {
     TimelineClip audio;
     audio.id = audId;
     audio.label = c.label + QStringLiteral(" (audio)");
     audio.path = previewPath;
     audio.masterPath = master;
     audio.sourceIn = 0;
-    audio.track = 2;
+    audio.track = plan.audioTrack;
     audio.start = c.start;
     audio.duration = c.duration;
     audio.mediaDuration = c.mediaDuration;
     audio.linkedId = c.id;
     c.linkedId = audio.id;
+    c.track = plan.videoTrack;
     clips.push_back(c);
     clips.push_back(audio);
   } else {
@@ -248,13 +246,25 @@ void MainWindow::addPathToTimeline(const QString &previewPath, const QString &la
   }
   m_timeline->setClips(clips);
   m_timeline->applyLaneResolve(c.id, dest, c.start);
-  if (linkAv)
-    m_timeline->applyLaneResolve(audId, 2, c.start);
+  if (plan.link)
+    m_timeline->applyLaneResolve(audId, plan.audioTrack, c.start);
+  int shownVideo = c.track;
+  int shownAudio = plan.audioTrack;
+  for (const TimelineClip &placed : m_timeline->clips()) {
+    if (placed.id == c.id)
+      shownVideo = placed.track;
+    if (plan.link && placed.id == audId)
+      shownAudio = placed.track;
+  }
+  if (plan.link)
+    m_timeline->ensureTracksVisible(shownVideo, shownAudio);
+  else
+    m_timeline->ensureTracksVisible(shownVideo);
   applyClipThumb(previewPath);
   m_pendingDurationIds.clear();
   if (placeholderDur) {
     m_pendingDurationIds.append(c.id);
-    if (linkAv)
+    if (plan.link)
       m_pendingDurationIds.append(audId);
   }
   setPreviewEmptyVisible(false);

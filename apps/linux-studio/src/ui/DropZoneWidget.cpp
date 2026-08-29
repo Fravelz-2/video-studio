@@ -19,9 +19,9 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   setFocusPolicy(Qt::StrongFocus);
   setAccessibleName(QStringLiteral("Zona para importar vídeo o audio"));
 
-  auto *outer = new QVBoxLayout(this);
-  outer->setContentsMargins(12, 12, 12, 12);
-  outer->setSpacing(6);
+  m_layout = new QVBoxLayout(this);
+  m_layout->setContentsMargins(12, 12, 12, 12);
+  m_layout->setSpacing(6);
 
   m_icon = new QLabel(this);
   m_icon->setAlignment(Qt::AlignCenter);
@@ -33,10 +33,11 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   m_hint->setAlignment(Qt::AlignCenter);
   m_hint->setWordWrap(true);
 
-  m_subtitle = new QLabel(QStringLiteral("Vídeo o audio · varios a la vez · o pulsa Enter"), this);
+  m_subtitle = new QLabel(this);
   m_subtitle->setObjectName(QStringLiteral("MutedLabel"));
   m_subtitle->setAlignment(Qt::AlignCenter);
   m_subtitle->setWordWrap(true);
+  m_subtitle->hide();
 
   m_asset = new QLabel(this);
   m_asset->setObjectName(QStringLiteral("MonoLabel"));
@@ -44,10 +45,12 @@ DropZoneWidget::DropZoneWidget(QWidget *parent) : QFrame(parent) {
   m_asset->setWordWrap(true);
   m_asset->hide();
 
-  outer->addWidget(m_icon, 0, Qt::AlignHCenter);
-  outer->addWidget(m_hint);
-  outer->addWidget(m_subtitle);
-  outer->addWidget(m_asset);
+  m_layout->addStretch(1);
+  m_layout->addWidget(m_icon, 0, Qt::AlignHCenter);
+  m_layout->addWidget(m_hint);
+  m_layout->addWidget(m_subtitle);
+  m_layout->addWidget(m_asset);
+  m_layout->addStretch(1);
 
   applyMode();
 }
@@ -71,8 +74,11 @@ void DropZoneWidget::applyMode() {
   setProperty("compact", compact);
   setProperty("empty", !compact);
   if (compact) {
-    setMinimumHeight(40);
-    setMaximumHeight(48);
+    m_layout->setContentsMargins(12, vs::theme::chromePadY, 12, 12);
+    m_layout->setSpacing(6);
+    setMinimumHeight(vs::theme::dropZoneCompactMinH);
+    setMaximumHeight(QWIDGETSIZE_MAX);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     m_icon->setPixmap(
         IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 16));
     m_hint->setText(QStringLiteral("Importar"));
@@ -82,8 +88,11 @@ void DropZoneWidget::applyMode() {
     if (!m_hasAsset)
       m_hint->show();
   } else {
-    setMinimumHeight(140);
+    m_layout->setContentsMargins(12, 12, 12, 12);
+    m_layout->setSpacing(6);
+    setMinimumHeight(vs::theme::dropZoneEmptyMinH);
     setMaximumHeight(QWIDGETSIZE_MAX);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     m_icon->setPixmap(
         IconHelper::tintedPixmap(QStringLiteral(":/icons/upload.svg"), vs::theme::muted(), 32));
     m_hint->setText(QStringLiteral("Arrastra vídeo o audio aquí"));
@@ -93,6 +102,7 @@ void DropZoneWidget::applyMode() {
   }
   style()->unpolish(this);
   style()->polish(this);
+  updateGeometry();
   update();
 }
 

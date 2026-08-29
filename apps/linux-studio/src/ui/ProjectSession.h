@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/CanvasOverlay.h"
+#include "ui/MediaBins.h"
 #include "ui/TimelineTypes.h"
 
 #include <QJsonObject>
@@ -54,6 +55,7 @@ struct ProjectDocument {
   bool titleAnimOut = false;
   QString aspect = QStringLiteral("16:9");
   QJsonObject ui;
+  vs::media::LibraryOrg library;
 };
 
 namespace ProjectSession {
