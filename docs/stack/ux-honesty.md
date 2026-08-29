@@ -33,11 +33,11 @@ Fuente: `Theme.h` (`railWidth` 72, `timelineDefault` 300, zinc `#000000` / `#141
 
 libmpv carga **un** archivo: el clip bajo el cabezal (pista 0 o audio / pista extra seleccionada).
 
-- Tiempo de fuente = `sourceIn + (playhead − start)`. Un reloj `m:ss / m:ss`: en la línea de tiempo es `concatTimeAt` / `concatDuration` (span, con huecos); al previsualizar un medio de la biblioteca es la posición del archivo. Ver → Vista previa del medio / de la secuencia si hace falta. No hay toggle Medio/Secuencia en la barra.
+- Tiempo de fuente = `sourceIn + (playhead − start)`. Un reloj `m:ss / m:ss`: en la línea de tiempo es `concatTimeAt` / `concatDuration` (span, con huecos); al previsualizar un medio de la biblioteca es la posición del archivo. Switcher **Secuencia / Medio** en la barra (también Ver → Vista previa). Clic en biblioteca = Medio aunque haya un clip seleccionado; clic en la línea de tiempo o en un clip = Secuencia. Sin medio seleccionado, Medio se deshabilita.
 - Espacio vacío (sin hatch ni etiqueta): al pulsar Play se **reproduce el fondo** de composición hasta el siguiente clip **o hasta el span** (cola tras el último clip). En reproducción de secuencia los huecos avanzan con el timer / vídeo de fondo; la secuencia **no** pausa al borde del último medio si el span continúa.
 - IDs de clip: UUID al añadir y al partir (mismo archivo dos veces = dos ids).
 - `pollProxies` no pisa el preview si hay clips en la línea de tiempo o `m_followingTimeline`.
-- J/K/L: −1 s en el corte / pausa / play (no shuttle). Scrub del transport = tiempo de timeline completo (secuencia: 0…span) o archivo fuente (preview de medio).
+- J/K/L: −1 s / pausa / play (no shuttle). En Secuencia, skip y scrub siguen el span; en Medio buscan en el archivo.
 - Look + `v360` se aplican vía `vf` de libmpv (`setVideoFilter`). En Secuencia, sin xfade, esa imagen es la capa base (el compositor no la tapa).
 
 ## Timeline

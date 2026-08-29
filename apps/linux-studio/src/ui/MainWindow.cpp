@@ -220,8 +220,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_previewHost->setEmptyText(m_preview->error(), QStringLiteral("Comprueba DISPLAY o Wayland."));
   }
   m_transport = new TransportBar(m_previewColumn);
-  m_transport->setPreviewModeSequence(true);
   m_previewSequenceMode = true;
+  syncPreviewModeChrome();
   m_scrub = m_transport->scrub();
   m_timeLabel = m_transport->timeLabel();
   m_playBtn = m_transport->playButton();
@@ -604,6 +604,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_transport, &TransportBar::playPauseClicked, this, &MainWindow::onPlayPause);
   connect(m_transport, &TransportBar::skipBackClicked, this, &MainWindow::onSkipBack);
   connect(m_transport, &TransportBar::skipForwardClicked, this, &MainWindow::onSkipForward);
+  connect(m_transport, &TransportBar::previewModeSequenceToggled, this,
+          &MainWindow::applyPreviewModeToggle);
   connect(m_transport->speedCombo(), qOverload<int>(&QComboBox::currentIndexChanged), this,
           [this](int idx) {
             if (m_preview)

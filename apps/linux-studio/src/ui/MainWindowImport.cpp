@@ -9,6 +9,7 @@
 #include "ui/MediaLibraryPanel.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
+#include "ui/PreviewMode.h"
 #include "ui/StudioStatusBar.h"
 #include "ui/StillStudioWindow.h"
 #include "engine/EngineBridge.h"
@@ -153,6 +154,7 @@ void MainWindow::refreshAssets() {
     m_mediaLibrary->refreshAssets();
   if (m_stillStudio)
     m_stillStudio->refreshAssets();
+  syncPreviewModeChrome();
 }
 
 void MainWindow::onAssetActivated(const QString &id) {
@@ -161,9 +163,9 @@ void MainWindow::onAssetActivated(const QString &id) {
   const QString name = m_mediaLibrary ? m_mediaLibrary->assetName(id) : id;
   if (m_automate)
     m_automate->setSelectedAssetId(id, name);
-  if (m_timeline && !m_timeline->selectedClipId().isEmpty())
-    return;
-  enterMediaPreview(id);
+  const bool clipSelected = m_timeline && !m_timeline->selectedClipId().isEmpty();
+  if (vs::librarySelectionEntersMedia(clipSelected))
+    enterMediaPreview(id);
 }
 
 void MainWindow::onAssetDoubleClicked(const QString &id) {

@@ -246,11 +246,9 @@ void MainWindow::buildMenus() {
 
   view->addSeparator();
   view->addAction(QStringLiteral("Vista previa de la secuencia"), this,
-                  [this] { enterSequencePreview(); });
-  view->addAction(QStringLiteral("Vista previa del medio"), this, [this] {
-    if (m_mediaLibrary)
-      enterMediaPreview(m_mediaLibrary->currentAssetId());
-  });
+                  [this] { applyPreviewModeToggle(true); });
+  view->addAction(QStringLiteral("Vista previa del medio"), this,
+                  [this] { applyPreviewModeToggle(false); });
 
   auto *panelsMenu = view->addMenu(QStringLiteral("Paneles"));
   m_actCatalog = panelsMenu->addAction(QStringLiteral("Panel izquierdo"));
@@ -594,8 +592,7 @@ void MainWindow::restoreUiLayout(const QJsonObject &ui) {
   }
   if (ui.contains(QStringLiteral("previewSequence"))) {
     m_previewSequenceMode = ui.value(QStringLiteral("previewSequence")).toBool(true);
-    if (m_transport)
-      m_transport->setPreviewModeSequence(m_previewSequenceMode);
+    syncPreviewModeChrome();
   }
 }
 
@@ -666,8 +663,9 @@ void MainWindow::onAbout() {
           "2. Automatiza silencios y subtítulos (tecla 6).\n"
           "3. Pule en la línea de tiempo.\n"
           "4. Exporta (Ctrl+E).\n\n"
-          "Vista previa: clic en un medio de la biblioteca, o en la línea de tiempo "
-          "para ver el corte. Ver → Vista previa del medio si hace falta.\n"
+          "Vista previa: Secuencia o Medio en la barra bajo el reproductor "
+          "(también Ver → Vista previa). Clic en un medio o en la línea de tiempo "
+          "cambia el modo.\n"
           "Exportación: el corte de la pista 0 con look, títulos, SRT y transiciones.\n\n"
           "Editor nativo Qt 6 + Rust. Autoguardado cada 30 s.")
           .arg(EngineBridge::version()));

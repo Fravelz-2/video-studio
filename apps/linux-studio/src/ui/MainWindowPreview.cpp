@@ -14,6 +14,7 @@
 #include "ui/ExportWorker.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
+#include "ui/PreviewMode.h"
 #include "ui/StudioStatusBar.h"
 #include "ui/MediaLibraryPanel.h"
 #include "ui/CapturePanel.h"
@@ -119,7 +120,7 @@ void MainWindow::applyLookPreview() {
   ClipSpherical sph;
   ClipMask mask;
   const TimelineClip *under = nullptr;
-  if (m_timeline) {
+  if (m_timeline && vs::previewAppliesTimelineClipFx(m_previewSequenceMode)) {
     // Prefer selected clip; else clip under playhead.
     sph = m_timeline->selectedClipSpherical();
     mask = m_timeline->selectedClipMask();
@@ -222,7 +223,8 @@ void MainWindow::updateSequenceCompositor() {
   if (!m_previewHost || !m_previewHost->compositor() || !m_timeline)
     return;
   SequenceCompositor *comp = m_previewHost->compositor();
-  const bool on = m_previewSequenceMode && !m_timeline->clips().isEmpty();
+  const bool on =
+      vs::sequenceCompositorActive(m_previewSequenceMode, !m_timeline->clips().isEmpty());
   if (!on) {
     comp->setLiveBaseFromPlayer(false);
     comp->setEnabledCompositor(false);
@@ -683,9 +685,28 @@ void MainWindow::followTimelinePreview() {
   updateSequenceCompositor();
 }
 
+void MainWindow::applyPreviewModeToggle(bool sequenceMode) {
+  const bool hasAsset = m_mediaLibrary && !m_mediaLibrary->currentAssetId().isEmpty();
+  switch (vs::resolvePreviewToggle(sequenceMode, hasAsset)) {
+  case vs::PreviewToggleResult::EnterSequence:
+    enterSequencePreview();
+    break;
+  case vs::PreviewToggleResult::EnterMedia:
+    enterMediaPreview(m_mediaLibrary->currentAssetId());
+    break;
+  case vs::PreviewToggleResult::RejectMediaNoAsset:
+    if (m_transport)
+      m_transport->setPreviewModeSequence(true);
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Selecciona un medio en la biblioteca"));
+    break;
+  }
+}
+
 void MainWindow::enterSequencePreview() {
   m_previewSequenceMode = true;
   lockPreview(false);
+  syncPreviewModeChrome();
   followTimelinePreview();
 }
 
@@ -696,16 +717,40 @@ void MainWindow::enterMediaPreview(const QString &assetId) {
   lockPreview(false);
   m_followingTimeline = false;
   m_previewSequenceMode = false;
-  if (m_transport)
-    m_transport->setPreviewModeSequence(false);
+  syncPreviewModeChrome();
   if (m_previewHost) {
     m_previewHost->setGapVisible(false);
     m_previewHost->setPlayerVisible(true);
   }
-  loadPreview(EngineBridge::scrubPath(assetId));
+  const QString path = EngineBridge::scrubPath(assetId);
+  loadPreview(path);
+  if (m_transport && !path.isEmpty())
+    m_transport->setFileCaption(QFileInfo(path).fileName());
+  applyLookPreview();
+  updateTransportClocks();
+}
+
+void MainWindow::syncPreviewModeChrome() {
+  if (!m_transport)
+    return;
+  m_transport->setPreviewModeSequence(m_previewSequenceMode);
+  const bool hasAsset = m_mediaLibrary && !m_mediaLibrary->currentAssetId().isEmpty();
+  m_transport->setMediaModeEnabled(hasAsset);
 }
 
 void MainWindow::skipTimeline(double seconds) {
+  if (!vs::transportSkipUsesTimeline(m_previewSequenceMode)) {
+    if (!m_preview)
+      return;
+    double next = m_preview->position() + seconds;
+    if (next < 0.0)
+      next = 0.0;
+    const double dur = m_preview->duration();
+    if (dur > 0.0 && next > dur)
+      next = dur;
+    m_preview->seek(next);
+    return;
+  }
   m_previewCtl.skip(seconds);
   if (usesSequenceTimelineScrub())
     updateEmptySequenceTransport();

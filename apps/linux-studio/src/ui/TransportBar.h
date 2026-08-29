@@ -5,6 +5,7 @@
 class QSlider;
 class QLabel;
 class QComboBox;
+class QToolButton;
 class IconButton;
 
 class TransportBar : public QWidget {
@@ -17,6 +18,7 @@ public:
   IconButton *loopButton() const { return m_loop; }
   QComboBox *speedCombo() const { return m_speed; }
   void setPreviewModeSequence(bool on);
+  void setMediaModeEnabled(bool on);
   void setAspect(const QString &aspect);
   QComboBox *aspectCombo() const { return m_aspect; }
 
@@ -32,6 +34,7 @@ signals:
   void skipBackClicked();
   void skipForwardClicked();
   void loopToggled(bool on);
+  void previewModeSequenceToggled(bool on);
   void aspectChanged(const QString &aspect);
 
 private:
@@ -43,4 +46,6 @@ private:
   QComboBox *m_speed = nullptr;
   QComboBox *m_aspect = nullptr;
   QLabel *m_fileCaption = nullptr;
+  QToolButton *m_modeSequence = nullptr;
+  QToolButton *m_modeMedia = nullptr;
 };

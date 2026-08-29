@@ -16,6 +16,7 @@
 - Masters grandes (~10 GB): el clip pasa al proxy 540p al terminar; mpv restaura demuxer 64 MiB tras captura y escala el master a 540 mientras no hay proxy; Secuencia deja ver mpv en la capa base (compositor = xfade/PiP)
 
 ### Fixed
+- Preview: el switcher Secuencia/Medio vuelve a la barra; clic en biblioteca entra en Medio aunque haya un clip seleccionado; skip ±5 s en Medio busca en el archivo
 - Timeline: un mp3 (o vídeo sin audio) ya no crea el par A/V fantasma; el proxy `.mp4` no manda sobre el master
 - Timeline: la onda se decodifica a 8 kHz y se pinta como envolvente, no puntitos de un resample a 200 Hz
 - Preview: al escalar el clip en Secuencia se mantiene libmpv (misma calidad que Medio); el compositor ya no estira teselas de filmstrip
@@ -37,7 +38,7 @@
 - Timeline: la onda usa el proxy de studio (`/proxies/`) en vez de decodificar el master de varios GB
 
 ### Changed
-- Preview: un reloj `m:ss / m:ss`; Medio/Secuencia sale de la barra (Ver → Vista previa del medio / de la secuencia; clic en biblioteca o en la línea de tiempo)
+- Preview: un reloj `m:ss / m:ss`; switcher Secuencia/Medio en la barra (clic en biblioteca o en la línea de tiempo; Ver → Vista previa sigue disponible)
 - Inspector: vacío sin pestañas; máscara y 360 en «Más»; copy sin jerga de engine
 - Timeline: barra compacta (partir / imán / zoom); duración mínima en Ayuda → Ajustes
 - Timeline: mover y soltar pintan un ghost del destino (`resolveLane`); B y las tijeras parten en el cabezal; títulos se sueltan también en la línea de tiempo

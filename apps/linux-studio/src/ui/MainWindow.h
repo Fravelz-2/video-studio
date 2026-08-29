@@ -154,6 +154,8 @@ private:
   void followTimelinePreview();
   void enterSequencePreview();
   void enterMediaPreview(const QString &assetId);
+  void applyPreviewModeToggle(bool sequenceMode);
+  void syncPreviewModeChrome();
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
   void bindPreviewController();

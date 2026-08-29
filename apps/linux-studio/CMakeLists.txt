@@ -343,6 +343,15 @@ target_include_directories(transport_clock_test PRIVATE
 target_link_libraries(transport_clock_test PRIVATE Qt6::Core)
 add_test(NAME transport_clock_test COMMAND transport_clock_test)
 
+add_executable(preview_mode_test
+  tests/preview_mode_test.cpp
+)
+target_include_directories(preview_mode_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(preview_mode_test PRIVATE Qt6::Core)
+add_test(NAME preview_mode_test COMMAND preview_mode_test)
+
 add_executable(aspect_ratio_test
   tests/aspect_ratio_test.cpp
 )

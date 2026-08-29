@@ -1,6 +1,8 @@
 #include "ui/TransportBar.h"
 #include "ui/IconButton.h"
 
+#include <QAbstractButton>
+#include <QButtonGroup>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -9,6 +11,7 @@
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleOptionSlider>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace {
@@ -112,6 +115,27 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   m_aspect->setToolTip(QStringLiteral("Proporción del vídeo (marco de exportación)"));
   m_aspect->setAccessibleName(QStringLiteral("Proporción del vídeo"));
   m_aspect->setCursor(Qt::PointingHandCursor);
+  m_modeSequence = new QToolButton(this);
+  m_modeSequence->setObjectName(QStringLiteral("PreviewModeButton"));
+  m_modeSequence->setProperty("segment", QStringLiteral("left"));
+  m_modeSequence->setText(QStringLiteral("Secuencia"));
+  m_modeSequence->setCheckable(true);
+  m_modeSequence->setChecked(true);
+  m_modeSequence->setCursor(Qt::PointingHandCursor);
+  m_modeSequence->setToolTip(QStringLiteral("Reproducir el corte de la línea de tiempo (pista 0)"));
+  m_modeSequence->setAccessibleName(QStringLiteral("Vista previa: secuencia"));
+  m_modeMedia = new QToolButton(this);
+  m_modeMedia->setObjectName(QStringLiteral("PreviewModeButton"));
+  m_modeMedia->setProperty("segment", QStringLiteral("right"));
+  m_modeMedia->setText(QStringLiteral("Medio"));
+  m_modeMedia->setCheckable(true);
+  m_modeMedia->setCursor(Qt::PointingHandCursor);
+  m_modeMedia->setToolTip(QStringLiteral("Reproducir el archivo seleccionado en Medios"));
+  m_modeMedia->setAccessibleName(QStringLiteral("Vista previa: medio"));
+  auto *modeGroup = new QButtonGroup(this);
+  modeGroup->setExclusive(true);
+  modeGroup->addButton(m_modeSequence);
+  modeGroup->addButton(m_modeMedia);
   row->addWidget(m_play);
   row->addWidget(back);
   row->addWidget(fwd);
@@ -119,6 +143,14 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   row->addWidget(m_timeLabel);
   row->addWidget(m_badge);
   row->addStretch();
+  auto *modeWrap = new QWidget(this);
+  modeWrap->setObjectName(QStringLiteral("PreviewModeSwitch"));
+  auto *modeLay = new QHBoxLayout(modeWrap);
+  modeLay->setContentsMargins(0, 0, 0, 0);
+  modeLay->setSpacing(0);
+  modeLay->addWidget(m_modeSequence);
+  modeLay->addWidget(m_modeMedia);
+  row->addWidget(modeWrap);
   row->addWidget(m_aspect);
   row->addWidget(m_speed);
   root->addWidget(m_scrub);
@@ -131,6 +163,8 @@ TransportBar::TransportBar(QWidget *parent) : QWidget(parent) {
   connect(back, &QToolButton::clicked, this, &TransportBar::skipBackClicked);
   connect(fwd, &QToolButton::clicked, this, &TransportBar::skipForwardClicked);
   connect(m_loop, &QToolButton::toggled, this, &TransportBar::loopToggled);
+  connect(modeGroup, &QButtonGroup::buttonClicked, this,
+          [this](QAbstractButton *b) { emit previewModeSequenceToggled(b == m_modeSequence); });
   connect(m_aspect, &QComboBox::currentIndexChanged, this, [this](int idx) {
     if (idx < 0)
       return;
@@ -170,7 +204,20 @@ void TransportBar::setScrubRepresentsSequence(bool sequence) {
   }
 }
 
-void TransportBar::setPreviewModeSequence(bool on) { setScrubRepresentsSequence(on); }
+void TransportBar::setPreviewModeSequence(bool on) {
+  if (!m_modeSequence || !m_modeMedia)
+    return;
+  const QSignalBlocker blockSeq(m_modeSequence);
+  const QSignalBlocker blockMed(m_modeMedia);
+  m_modeSequence->setChecked(on);
+  m_modeMedia->setChecked(!on);
+  setScrubRepresentsSequence(on);
+}
+
+void TransportBar::setMediaModeEnabled(bool on) {
+  if (m_modeMedia)
+    m_modeMedia->setEnabled(on);
+}
 
 void TransportBar::setAspect(const QString &aspect) {
   if (!m_aspect)
