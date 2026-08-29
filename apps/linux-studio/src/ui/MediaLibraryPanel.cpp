@@ -3,11 +3,10 @@
 #include "ui/DropZoneWidget.h"
 #include "ui/EngineJson.h"
 #include "ui/FormatBytes.h"
-#include "ui/IconHelper.h"
+#include "ui/IconButton.h"
 #include "ui/LibraryScanner.h"
 #include "ui/MediaAssetRowWidget.h"
 #include "ui/MediaFolderBin.h"
-#include "ui/PanelHeader.h"
 #include "ui/ResourcesTab.h"
 #include "ui/Theme.h"
 #include "ui/UserMediaTab.h"
@@ -34,7 +33,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QSet>
@@ -69,15 +67,41 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
 
   auto *lay = new QVBoxLayout(this);
   lay->setContentsMargins(4, 4, 4, 4);
-  lay->setSpacing(8);
+  lay->setSpacing(6);
 
-  m_header = new PanelHeader(QStringLiteral("Medios"), QStringLiteral("0 medios"), this);
-  lay->addWidget(m_header);
+  auto makeChromeBtn = [this](const QString &icon, const QString &tip) {
+    auto *b = new IconButton(icon, this);
+    b->setFixedSize(32, 32);
+    b->setToolTip(tip);
+    b->setAccessibleName(tip);
+    return b;
+  };
+
+  auto *tools = new QHBoxLayout;
+  tools->setContentsMargins(0, 0, 0, 0);
+  tools->setSpacing(4);
 
   m_search = new QLineEdit(this);
   m_search->setPlaceholderText(QStringLiteral("Buscar…"));
   m_search->setClearButtonEnabled(true);
-  lay->addWidget(m_search);
+  tools->addWidget(m_search, 1);
+
+  m_count = new QLabel(this);
+  m_count->setObjectName(QStringLiteral("MutedLabel"));
+  m_count->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  tools->addWidget(m_count);
+
+  m_newFolderBtn =
+      makeChromeBtn(QStringLiteral(":/icons/folder.svg"), QStringLiteral("Nueva carpeta"));
+  connect(m_newFolderBtn, &IconButton::clicked, this, [this] { createFolderAt(QString()); });
+  tools->addWidget(m_newFolderBtn);
+
+  m_importBtn = makeChromeBtn(QStringLiteral(":/icons/upload.svg"), QStringLiteral("Importar"));
+  connect(m_importBtn, &IconButton::clicked, this, &MediaLibraryPanel::importRequested);
+  tools->addWidget(m_importBtn);
+
+  lay->addLayout(tools);
+
   m_searchEmpty = new QLabel(this);
   m_searchEmpty->setObjectName(QStringLiteral("EmptyHint"));
   m_searchEmpty->setWordWrap(true);
@@ -90,35 +114,24 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
 
   m_projectPage = new QWidget(this);
   auto *projectLay = new QVBoxLayout(m_projectPage);
-  projectLay->setContentsMargins(0, 0, 0, 0);
+  projectLay->setContentsMargins(0, vs::theme::regionGap, 0, 0);
   projectLay->setSpacing(8);
 
-  m_newFolderBtn = new QPushButton(QStringLiteral("Nueva carpeta"), m_projectPage);
-  m_newFolderBtn->setIcon(
-      IconHelper::tinted(QStringLiteral(":/icons/folder.svg"), vs::theme::foreground(), 16));
-  m_newFolderBtn->setCursor(Qt::PointingHandCursor);
-  auto *btnRow = new QHBoxLayout;
-  btnRow->setContentsMargins(0, 0, 0, 0);
-  btnRow->addWidget(m_newFolderBtn, 0, Qt::AlignLeft);
-  btnRow->addStretch();
-  projectLay->addLayout(btnRow);
-  connect(m_newFolderBtn, &QPushButton::clicked, this, [this] { createFolderAt(QString()); });
-
-  auto *scroll = new QScrollArea(m_projectPage);
-  scroll->setWidgetResizable(true);
-  scroll->setFrameShape(QFrame::NoFrame);
-  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  m_catalogHost = new QWidget(scroll);
+  m_catalogScroll = new QScrollArea(m_projectPage);
+  m_catalogScroll->setWidgetResizable(true);
+  m_catalogScroll->setFrameShape(QFrame::NoFrame);
+  m_catalogScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  m_catalogHost = new QWidget(m_catalogScroll);
   m_catalogLay = new QVBoxLayout(m_catalogHost);
   m_catalogLay->setContentsMargins(0, 0, 0, 0);
   m_catalogLay->setSpacing(8);
-  scroll->setWidget(m_catalogHost);
-  projectLay->addWidget(scroll, 1);
+  m_catalogScroll->setWidget(m_catalogHost);
+  projectLay->addWidget(m_catalogScroll, 1);
 
   m_dropZone = new DropZoneWidget(m_projectPage);
   connect(m_dropZone, &DropZoneWidget::importClicked, this, &MediaLibraryPanel::importRequested);
   connect(m_dropZone, &DropZoneWidget::filesDropped, this, &MediaLibraryPanel::importPaths);
-  projectLay->addWidget(m_dropZone);
+  projectLay->addWidget(m_dropZone, 1);
 
   m_tabs->addTab(m_projectPage, QStringLiteral("Proyecto"));
 
@@ -144,16 +157,15 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
     switchToProjectTab();
   });
   connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
-    const QWidget *page = m_tabs->widget(idx);
-    m_search->setVisible(page == m_projectPage || page == m_resources);
-    if (page == m_resources) {
+    updateChrome();
+    if (m_tabs->widget(idx) == m_resources) {
       m_resources->setSearchQuery(m_filter);
       m_resources->reload();
     }
   });
-  m_search->setVisible(true);
 
   rebuildCatalog();
+  updateChrome();
   updateDropZoneMode();
 }
 
@@ -419,11 +431,7 @@ void MediaLibraryPanel::rebuildCatalog() {
     if (q.isEmpty() || a.originalName.toLower().contains(q))
       ++visibleCount;
   }
-  if (m_filter.trimmed().isEmpty())
-    m_header->setSubtitle(QStringLiteral("%1 %2").arg(total).arg(
-        total == 1 ? QStringLiteral("medio") : QStringLiteral("medios")));
-  else
-    m_header->setSubtitle(QStringLiteral("%1 de %2 medios").arg(visibleCount).arg(total));
+  updateCountLabel(visibleCount, total);
 
   if (m_searchEmpty) {
     const bool noHits = !q.isEmpty() && visibleCount == 0 && !anyFolderVisible();
@@ -584,11 +592,40 @@ void MediaLibraryPanel::addMoveToMenu(QMenu *menu, const QStringList &assetIds) 
   addChildren(move, QString(), 0);
 }
 
+void MediaLibraryPanel::updateChrome() {
+  const QWidget *page = m_tabs ? m_tabs->currentWidget() : nullptr;
+  const bool project = page == m_projectPage;
+  const bool searchable = project || page == m_resources;
+  if (m_search)
+    m_search->setVisible(searchable);
+  if (m_count)
+    m_count->setVisible(searchable);
+  if (m_newFolderBtn)
+    m_newFolderBtn->setVisible(project);
+}
+
+void MediaLibraryPanel::updateCountLabel(int visible, int total) {
+  if (!m_count)
+    return;
+  const bool filtering = !m_filter.trimmed().isEmpty();
+  m_count->setText(filtering ? QStringLiteral("%1/%2").arg(visible).arg(total)
+                             : QString::number(total));
+  const QString tip =
+      filtering ? QStringLiteral("%1 de %2 medios").arg(visible).arg(total)
+                : (total == 1 ? QStringLiteral("1 medio") : QStringLiteral("%1 medios").arg(total));
+  m_count->setToolTip(tip);
+  m_count->setAccessibleName(tip);
+}
+
 void MediaLibraryPanel::updateDropZoneMode() {
   const bool empty =
       m_cachedAssets.isEmpty() && m_library.folders.isEmpty() && m_filter.trimmed().isEmpty();
-  m_dropZone->setMode(empty ? DropZoneWidget::Mode::EmptyProminent
-                            : DropZoneWidget::Mode::CompactFooter);
+  if (m_dropZone) {
+    m_dropZone->setMode(DropZoneWidget::Mode::EmptyProminent);
+    m_dropZone->setVisible(empty);
+  }
+  if (m_catalogScroll)
+    m_catalogScroll->setVisible(!empty);
 }
 
 QStringList MediaLibraryPanel::selectedAssetIds() const {

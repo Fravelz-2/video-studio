@@ -13,14 +13,14 @@
 
 class AssetListWidget;
 class DropZoneWidget;
-class PanelHeader;
+class IconButton;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QMenu;
-class QPushButton;
 class QResizeEvent;
+class QScrollArea;
 class QTabWidget;
 class QVBoxLayout;
 class ResourcesTab;
@@ -67,6 +67,8 @@ private slots:
 
 private:
   void updateDropZoneMode();
+  void updateChrome();
+  void updateCountLabel(int visible, int total);
   void updateRowSelection();
   QStringList selectedAssetIds() const;
   void deleteSelected(bool purgeLocal);
@@ -91,12 +93,14 @@ private:
   QStringList visibleAssetIdsInFolder(const QString &folderId) const;
   bool anyFolderVisible() const;
 
-  PanelHeader *m_header = nullptr;
   QTabWidget *m_tabs = nullptr;
   QWidget *m_projectPage = nullptr;
   QLineEdit *m_search = nullptr;
+  QLabel *m_count = nullptr;
   QLabel *m_searchEmpty = nullptr;
-  QPushButton *m_newFolderBtn = nullptr;
+  IconButton *m_newFolderBtn = nullptr;
+  IconButton *m_importBtn = nullptr;
+  QScrollArea *m_catalogScroll = nullptr;
   QWidget *m_catalogHost = nullptr;
   QVBoxLayout *m_catalogLay = nullptr;
   AssetListWidget *m_assets = nullptr;

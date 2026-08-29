@@ -1,6 +1,7 @@
 #include "ui/UserMediaTab.h"
 #include "ui/LibraryScanner.h"
 #include "ui/StudioAsync.h"
+#include "ui/Theme.h"
 
 #include <QCoreApplication>
 #include <QFileDialog>
@@ -15,7 +16,7 @@
 
 UserMediaTab::UserMediaTab(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
-  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setContentsMargins(0, vs::theme::regionGap, 0, 0);
   lay->setSpacing(8);
 
   auto *srcRow = new QHBoxLayout;

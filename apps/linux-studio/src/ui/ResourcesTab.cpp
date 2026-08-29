@@ -1,6 +1,7 @@
 #include "ui/ResourcesTab.h"
 #include "ui/LibraryScanner.h"
 #include "ui/StudioAsync.h"
+#include "ui/Theme.h"
 
 #include <QCoreApplication>
 #include <QLabel>
@@ -11,7 +12,7 @@
 
 ResourcesTab::ResourcesTab(QWidget *parent) : QWidget(parent) {
   auto *lay = new QVBoxLayout(this);
-  lay->setContentsMargins(0, 0, 0, 0);
+  lay->setContentsMargins(0, vs::theme::regionGap, 0, 0);
   lay->setSpacing(8);
 
   m_source = new QLabel(this);
