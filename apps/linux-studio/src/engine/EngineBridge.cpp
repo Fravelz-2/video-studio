@@ -135,6 +135,13 @@ QString EngineBridge::exportTimeline(const QString &timelineJson, int height,
   return takeCString(studio_engine_export_timeline(json.constData(), height, srt.constData()));
 }
 
+double EngineBridge::exportProgress() { return studio_engine_export_progress(); }
+
+QString EngineBridge::exportStill(const QString &timelineJson, double atSec) {
+  const QByteArray json = timelineJson.toUtf8();
+  return takeCString(studio_engine_export_still(json.constData(), atSec));
+}
+
 bool EngineBridge::cancelExport() { return studio_engine_cancel_export() == 0; }
 
 QString EngineBridge::doctorJson() { return takeCString(studio_engine_doctor_json()); }

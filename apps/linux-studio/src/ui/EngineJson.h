@@ -112,6 +112,27 @@ inline constexpr qint64 kLargeImportBytes = 200LL * 1024 * 1024;
 
 inline bool importNeedsCopyConfirm(qint64 bytes) { return bytes >= kLargeImportBytes; }
 
+/// Worker overlay: height/aspect/burn without dropping rangeIn/rangeOut already in `export`.
+inline QJsonObject mergeExportFields(QJsonObject root, int height, const QString &aspect,
+                                     bool burnCaptions, const QString &quality = {},
+                                     bool audioOnly = false, bool writeSidecarSrt = false,
+                                     const QString &fileStem = {}) {
+  QJsonObject exp = root.value(QStringLiteral("export")).toObject();
+  exp.insert(QStringLiteral("height"), height);
+  exp.insert(QStringLiteral("aspect"), aspect);
+  exp.insert(QStringLiteral("burnCaptions"), burnCaptions);
+  if (!quality.isEmpty())
+    exp.insert(QStringLiteral("quality"), quality);
+  if (audioOnly)
+    exp.insert(QStringLiteral("audioOnly"), true);
+  if (writeSidecarSrt)
+    exp.insert(QStringLiteral("writeSidecarSrt"), true);
+  if (!fileStem.isEmpty())
+    exp.insert(QStringLiteral("fileStem"), fileStem);
+  root.insert(QStringLiteral("export"), exp);
+  return root;
+}
+
 /// Nombres de los proxies en cola, de `EngineBridge::proxyPendingJson()`.
 inline QStringList parseProxyPending(const QString &json) {
   QStringList out;

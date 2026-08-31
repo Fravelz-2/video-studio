@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/EffectCatalog.h"
+#include "ui/TimelineLane.h"
 #include "ui/TimelineMath.h"
 #include "ui/TimelineTypes.h"
 
@@ -236,6 +237,22 @@ inline bool extraAudioSourceJumped(double lastSourceTime, double sourceTime) {
     return true;
   const double delta = sourceTime - lastSourceTime;
   return delta < -0.08 || delta > 0.45;
+}
+
+/// Masters de vídeo se bajan a 540p en preview. Un mp3 no tiene vídeo: el
+/// `scale` deja libmpv sin AO. Los proxies de studio ya van a 540p.
+inline bool previewDownscaleMaster(const QString &path) {
+  if (path.contains(QLatin1String("/proxies/")))
+    return false;
+  return !nameLooksLikeAudio(path);
+}
+
+inline QString previewVideoFilterChain(const QString &vf, bool downscaleMaster) {
+  if (!downscaleMaster)
+    return vf;
+  if (vf.contains(QLatin1String("v360=")))
+    return vf;
+  return vf.isEmpty() ? QStringLiteral("scale=-2:540") : (QStringLiteral("scale=-2:540,") + vf);
 }
 
 } // namespace vs

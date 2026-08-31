@@ -40,6 +40,8 @@ int studio_engine_save_project(const char *timeline_json);
 char *studio_engine_load_project(void);
 char *studio_engine_export_timeline(const char *timeline_json, int height,
                                     const char *captions_srt);
+double studio_engine_export_progress(void);
+char *studio_engine_export_still(const char *timeline_json, double at_sec);
 int studio_engine_cancel_export(void);
 char *studio_engine_doctor_json(void);
 char *studio_engine_latest_captions(void);

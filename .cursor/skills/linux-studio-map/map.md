@@ -18,7 +18,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
   ├─ MotionPanel + FilterStackWidget ──► TimelineClip.transition/filters → xfade + vf
   ├─ CapturePanel + CapturePreviewFrame ──► ffmpeg/PipeWire ──► preview pantalla+cámara; importa al terminar
   ├─ StillStudioWindow (Ver → Editor de fotos / tecla 7) ──► StillPanel + StillWorkspace ──► extract_frame + bake PNG
-  └─ ExportDialog + ExportWorker ──► EngineBridge.export_timeline
+  └─ ExportDialog + ExportQueue + ExportWorker ──► EngineBridge.export_timeline / export_still
          │
          ▼
     EngineBridge ──► studio_engine.h (C ABI)
@@ -80,7 +80,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Efectos / transiciones | `MotionPanel.*`, `FilterStackWidget.*` (transition + filters; export xfade/LUT/chromakey) |
 | Compositor secuencia | `preview/SequenceCompositor.*`, `preview/DecoderSlot.*` (xfade/PiP en teselas; capa base = mpv, también al escalar) |
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
-| Export UI | `ExportDialog.*`, `ExportWorker.*` |
+| Export UI | `ExportDialog.*`, `ExportQueue.*`, `ExportWorker.*`, `ExportClipIsolate.h`, `ExportQueueModel.h` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
 | ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `asset_duration`, `delete_asset_local`) |
 | API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |

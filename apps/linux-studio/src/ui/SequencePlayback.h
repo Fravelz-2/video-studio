@@ -40,4 +40,69 @@ inline bool shouldContinueSequencePastClip(bool wantsSequencePlay, double clipEn
 /// Export waits until drop placeholders have a real duration (not the 10 s guess).
 inline bool timelineDurationsReady(int pendingCount) { return pendingCount <= 0; }
 
+enum class SequencePreviewKind { Empty, GapSilent, SequenceVideo, Still, AudioPrimary };
+
+struct SequencePreviewPlan {
+  SequencePreviewKind kind = SequencePreviewKind::GapSilent;
+  bool useTimelineClock = true;
+  bool showPlayer = false;
+  bool mutePrimary = false;
+};
+
+/// Qué debe hacer el preview de Secuencia en un instante: vídeo, still, audio
+/// suelto, hueco o vacío. La UI solo aplica el plan; no reinterpreta el hueco.
+inline SequencePreviewPlan planSequencePreview(bool hasClips, bool seqClipIsStill,
+                                               bool seqClipExists, bool extraAudioAtT,
+                                               bool bgIsVideo) {
+  SequencePreviewPlan p;
+  if (!hasClips) {
+    p.kind = SequencePreviewKind::Empty;
+    p.useTimelineClock = true;
+    p.showPlayer = bgIsVideo;
+    p.mutePrimary = bgIsVideo;
+    return p;
+  }
+  if (seqClipExists) {
+    if (seqClipIsStill) {
+      p.kind = SequencePreviewKind::Still;
+      p.useTimelineClock = true;
+      p.showPlayer = true;
+      p.mutePrimary = false;
+      return p;
+    }
+    p.kind = SequencePreviewKind::SequenceVideo;
+    p.useTimelineClock = false;
+    p.showPlayer = true;
+    p.mutePrimary = false;
+    return p;
+  }
+  if (extraAudioAtT) {
+    p.kind = SequencePreviewKind::AudioPrimary;
+    p.useTimelineClock = false;
+    p.showPlayer = false;
+    p.mutePrimary = false;
+    return p;
+  }
+  p.kind = SequencePreviewKind::GapSilent;
+  p.useTimelineClock = true;
+  p.showPlayer = bgIsVideo;
+  p.mutePrimary = bgIsVideo;
+  return p;
+}
+
+/// libmpv (`vo=libmpv`) solo avanza si `paintGL` corre. QWidget::update() no
+/// hace nada en un widget oculto, así que un bed de solo audio no se oye.
+inline bool sequenceKeepsRendererMapped(const SequencePreviewPlan &p) {
+  if (p.kind == SequencePreviewKind::AudioPrimary)
+    return true;
+  return p.showPlayer;
+}
+
+/// Cama +A como primario: el slider de música, no el de voz.
+inline int sequencePrimaryMixPercent(SequencePreviewKind kind, int voicePercent, int musicPercent) {
+  if (kind == SequencePreviewKind::AudioPrimary)
+    return musicPercent;
+  return voicePercent;
+}
+
 } // namespace vs

@@ -289,7 +289,10 @@ inline QString suggestedFolderName(const LibraryOrg &org, const QString &parentI
   return prefix + QString::number(any ? maxN + 1 : 1);
 }
 
-inline void sanitize(LibraryOrg &org, const QStringList &knownAssetIds) {
+/// `dropUnknownAssets`: when false, keep placements for ids not in
+/// `knownAssetIds` (catalog not listed yet). When true, drop them.
+inline void sanitize(LibraryOrg &org, const QStringList &knownAssetIds,
+                     bool dropUnknownAssets = true) {
   const QSet<QString> known(knownAssetIds.begin(), knownAssetIds.end());
   QSet<QString> folderIds;
   for (const Folder &f : org.folders) {
@@ -313,7 +316,7 @@ inline void sanitize(LibraryOrg &org, const QStringList &knownAssetIds) {
 
   QHash<QString, QString> next;
   for (auto it = org.placements.begin(); it != org.placements.end(); ++it) {
-    if (!known.contains(it.key()))
+    if (dropUnknownAssets && !known.contains(it.key()))
       continue;
     if (it.value().isEmpty() || !folderIds.contains(it.value()))
       continue;

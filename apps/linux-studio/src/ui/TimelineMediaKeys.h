@@ -200,6 +200,23 @@ inline int wavePeakPairIndex(int pairs, bool windowed, double u, int i0, int i1)
   return qMin(i0 + int(qBound(0.0, u, 1.0) * (i1 - i0)), pairs - 1);
 }
 
+/// Pair range inside a file-wide peak array for a clip's source in/out.
+inline void waveSourcePairRange(double sourceIn, double sourceSpan, double mediaDuration, int pairs,
+                                int *i0, int *i1) {
+  if (!i0 || !i1)
+    return;
+  *i0 = 0;
+  *i1 = qMax(0, pairs - 1);
+  if (pairs < 2)
+    return;
+  const double span = (std::isfinite(sourceSpan) && sourceSpan > 0.0) ? sourceSpan : 0.0;
+  double dur = mediaDuration;
+  if (!std::isfinite(dur) || dur <= 0.05)
+    dur = span > 0.05 ? span : 1.0;
+  *i0 = qBound(0, int(sourceIn / dur * pairs), pairs - 1);
+  *i1 = qBound(*i0 + 1, int((sourceIn + span) / dur * pairs), pairs - 1);
+}
+
 /// Closed min/max envelope (top L→R, bottom R→L) in clip pixels.
 inline QVector<WaveEnvelopePoint> waveEnvelope(const QVector<qint8> &pk, int x0, int x1,
                                                int waveLeft, int clipW, int mid, int amp,

@@ -3,6 +3,7 @@
 #include "ui/PreviewEffects.h"
 #include "ui/PreviewHost.h"
 #include "ui/SequencePlayback.h"
+#include "ui/TimelineLane.h"
 #include "ui/TimelineWidget.h"
 #include "ui/TransportBar.h"
 #include "preview/MpvWidget.h"
@@ -10,13 +11,29 @@
 #include <QSlider>
 #include <QtGlobal>
 
+vs::SequencePreviewPlan PreviewController::previewPlan() const {
+  const bool bg = isBackgroundVideo && isBackgroundVideo();
+  if (!timeline)
+    return vs::planSequencePreview(false, false, false, false, bg);
+  if (timeline->clips().isEmpty())
+    return vs::planSequencePreview(false, false, false, false, bg);
+  const double t = timeline->playhead();
+  const TimelineClip *seq = timeline->clipAtTime(t, timeline->sequenceTrackId());
+  const bool still = seq && clipLooksLikeStill(seq->path, seq->masterPath, seq->label);
+  const QString skip = seq ? seq->path : QString();
+  const bool extra =
+      !vs::extraAudioCuesAt(t, 0.0, timeline->clips(), timeline->tracks(), skip).isEmpty();
+  return vs::planSequencePreview(true, still, seq != nullptr, extra, bg);
+}
+
 void PreviewController::follow() {
   if (!timeline || !preview || !previewPath || !following)
     return;
-  if (timeline->clips().isEmpty()) {
+  const vs::SequencePreviewPlan plan = previewPlan();
+  if (plan.kind == vs::SequencePreviewKind::Empty) {
     if (host) {
-      host->setPlayerVisible(false);
-      host->setGapVisible(true);
+      host->setPlayerVisible(plan.showPlayer);
+      host->setGapVisible(!plan.showPlayer);
     }
     if (setEmpty)
       setEmpty(true);
@@ -25,41 +42,106 @@ void PreviewController::follow() {
     return;
   }
   *following = true;
-  const double t = timeline->playhead();
-  // Hueco = pista de secuencia (misma regla que el timer), no “cualquier clip bajo cabezal”.
-  const int seqTrack = timeline->sequenceTrackId();
-  const TimelineClip *c = timeline->clipAtTime(t, seqTrack);
-  const bool gap = c == nullptr;
-  const bool gapClock = isGapPlaybackActive && isGapPlaybackActive();
-  if (host) {
-    host->setPlayerVisible(!gap);
-    host->setGapVisible(gap);
-  }
   if (setEmpty)
     setEmpty(false);
-  if (gap) {
-    // Solo stop al entrar al hueco. Con reloj activo no thrash (reload cada ~33 ms).
-    if (!gapClock) {
+  const double t = timeline->playhead();
+  const int seqTrack = timeline->sequenceTrackId();
+  const TimelineClip *seq = timeline->clipAtTime(t, seqTrack);
+  const bool wantPlay = sequencePlaying && *sequencePlaying;
+  const bool gapClock = isGapPlaybackActive && isGapPlaybackActive();
+
+  if (plan.kind == vs::SequencePreviewKind::AudioPrimary) {
+    const auto cues =
+        vs::extraAudioCuesAt(t, 0.0, timeline->clips(), timeline->tracks(), QString());
+    if (cues.isEmpty())
+      return;
+    if (stopGapTimer)
+      stopGapTimer();
+    const QString path = cues[0].path;
+    const double src = cues[0].sourceTime;
+    double clipSpeed = 1.0;
+    for (const TimelineClip &clip : timeline->clips()) {
+      if (clip.path == path && t + 1e-3 >= clip.start && t <= clip.start + clip.duration + 1e-3) {
+        clipSpeed = clip.speed > 0.01 ? clip.speed : 1.0;
+        break;
+      }
+    }
+    preview->setSpeed(clipSpeed);
+    preview->setLoop(false);
+    preview->setPauseOnLoad(vs::pauseAfterFileLoad(false, wantPlay));
+    if (path != *previewPath || preview->duration() <= 0.0) {
+      if (pendingSeek)
+        *pendingSeek = src;
+      if (loadFile)
+        loadFile(path);
+    } else if (qAbs(preview->position() - src) > 0.12) {
+      preview->seek(src);
+    }
+    if (host) {
+      host->setPlayerVisible(vs::sequenceKeepsRendererMapped(plan));
+      host->setGapVisible(!plan.showPlayer);
+    }
+    if (wantPlay)
+      preview->setPaused(false);
+    if (refreshPreviewFilters)
+      refreshPreviewFilters();
+    updateClocks();
+    return;
+  }
+
+  if (plan.kind == vs::SequencePreviewKind::Still && seq) {
+    if (host) {
+      host->setPlayerVisible(true);
+      host->setGapVisible(false);
+    }
+    preview->setSpeed(1.0);
+    preview->setLoop(true);
+    preview->setPauseOnLoad(true);
+    if (seq->path != *previewPath || preview->duration() <= 0.0) {
+      if (loadFile)
+        loadFile(seq->path);
+    }
+    preview->setPaused(true);
+    if (refreshPreviewFilters)
+      refreshPreviewFilters();
+    if (transport)
+      transport->setProxyBadge(QString());
+    updateClocks();
+    return;
+  }
+
+  if (plan.kind == vs::SequencePreviewKind::GapSilent) {
+    if (host) {
+      host->setPlayerVisible(plan.showPlayer);
+      host->setGapVisible(!plan.showPlayer);
+    }
+    if (!gapClock && !plan.showPlayer) {
       preview->stopPlayback();
       preview->setPaused(true);
     }
     updateClocks();
     return;
   }
-  // Salir del hueco: solo detener el reloj; no cancelar sequencePlaying.
+
+  // SequenceVideo
+  if (!seq)
+    return;
+  if (host) {
+    host->setPlayerVisible(true);
+    host->setGapVisible(false);
+  }
   if (!vs::leaveGapClearsSequencePlaying()) {
     if (stopGapTimer)
       stopGapTimer();
   } else if (stopGapPlayback) {
     stopGapPlayback();
   }
-  const QString path = c->path;
-  const double src = timeline->mappedSourceTime(t, c->track);
-  const bool wantPlay = sequencePlaying && *sequencePlaying;
-  const double clipSpeed = c->speed > 0.01 ? c->speed : 1.0;
+  const QString path = seq->path;
+  const double src = timeline->mappedSourceTime(t, seq->track);
+  const double clipSpeed = seq->speed > 0.01 ? seq->speed : 1.0;
   preview->setSpeed(clipSpeed);
+  preview->setLoop(false);
   preview->setPauseOnLoad(vs::pauseAfterFileLoad(false, wantPlay));
-  // Tras stop en hueco, duration=0 aunque previewPath coincida: hay que recargar.
   if (path != *previewPath || preview->duration() <= 0.0) {
     if (pendingSeek)
       *pendingSeek = src;
@@ -95,7 +177,7 @@ void PreviewController::skip(double seconds) {
 }
 
 void PreviewController::playPause() {
-  if (following && *following && timeline && timeline->playheadInGap(timeline->playhead())) {
+  if (following && *following && timeline && previewPlan().useTimelineClock) {
     if (isGapPlaybackActive && isGapPlaybackActive()) {
       if (stopGapPlayback)
         stopGapPlayback();
@@ -128,7 +210,6 @@ void PreviewController::onPosition(double s) {
   if (!preview || (scrubbing && *scrubbing))
     return;
   const double dur = preview->duration();
-  // En Secuencia el scrub lo gobierna el span del timeline (MainWindow), no mpv.
   const bool sequenceFollow = following && *following;
   if (!sequenceFollow && dur > 0 && scrub) {
     const int v = static_cast<int>((s / dur) * 1000.0);
@@ -137,6 +218,10 @@ void PreviewController::onPosition(double s) {
   }
   const bool wantsSequencePlay = sequencePlaying && *sequencePlaying;
   if (following && *following && timeline) {
+    if (previewPlan().useTimelineClock) {
+      updateClocks();
+      return;
+    }
     const TimelineClip *c = timeline->clipUnderPlayhead();
     if (c) {
       const double speed = c->speed > 0.01 ? c->speed : 1.0;
@@ -152,24 +237,19 @@ void PreviewController::onPosition(double s) {
         if (vs::shouldContinueSequencePastClip(wantsSequencePlay, endT, span)) {
           if (updatingPlayhead)
             *updatingPlayhead = true;
-          // Hueco intermedio o cola hasta span: reproducir fondo.
           timeline->setPlayhead(endT + vs::sequenceAdvanceEpsilon());
           if (updatingPlayhead)
             *updatingPlayhead = false;
-          if (timeline->playheadInGap(timeline->playhead())) {
-            // stop del clip mientras el reloj de hueco aún no está activo.
-            follow();
+          follow();
+          if (previewPlan().useTimelineClock) {
             if (startGapPlayback)
               startGapPlayback();
-            updateClocks();
-            return;
+          } else if (preview) {
+            preview->setPaused(false);
           }
-          follow();
-          preview->setPaused(false);
           updateClocks();
           return;
         }
-        // Fin real del span (o sin play): pausar.
         if (sequencePlaying)
           *sequencePlaying = false;
         preview->setPaused(true);
@@ -187,7 +267,6 @@ void PreviewController::onPosition(double s) {
         refreshTitleAnim();
     }
   }
-  // En Secuencia el scrub/Corte siguen el cabezal: sync en cada tick de mpv.
   if (sequenceFollow) {
     updateClocks();
     return;

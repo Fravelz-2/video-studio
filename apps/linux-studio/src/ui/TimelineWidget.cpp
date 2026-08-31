@@ -390,7 +390,7 @@ void TimelineWidget::scheduleVisibleMedia() {
     if (isVideoTrack(c->track))
       m_media->requestFilmstrip(clipDecodePath(*c), win.sourceIn, win.duration);
     else
-      m_media->requestWaveform(clipWaveformPath(*c), win.sourceIn, win.duration);
+      m_media->requestWaveform(clipWaveformPath(*c));
   }
 }
 

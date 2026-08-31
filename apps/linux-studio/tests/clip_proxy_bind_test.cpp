@@ -94,6 +94,33 @@ static void testUnknownClipUntouched() {
   expect(c.path == QLatin1String("/tmp/drop.mp4"), "path stays");
 }
 
+static void testDropClipsMatchingDeletedAsset() {
+  vs::engine::Asset gone =
+      asset(QStringLiteral("a1"), QStringLiteral("/m/clip.mp4"), QStringLiteral("/proxies/a1.mp4"));
+  gone.sourcePath = QStringLiteral("/home/u/Videos/clip.mp4");
+  const vs::engine::Asset keep = asset(QStringLiteral("a2"), QStringLiteral("/m/other.mp4"),
+                                       QStringLiteral("/proxies/a2.mp4"));
+  QVector<TimelineClip> clips{
+      clipAt(QStringLiteral("v"), QStringLiteral("/proxies/a1.mp4"), QStringLiteral("/m/clip.mp4")),
+      clipAt(QStringLiteral("a"), QStringLiteral("/proxies/a1.mp4"), QStringLiteral("/m/clip.mp4")),
+      clipAt(QStringLiteral("src"), QStringLiteral("/home/u/Videos/clip.mp4"),
+             QStringLiteral("/home/u/Videos/clip.mp4")),
+      clipAt(QStringLiteral("keep"), QStringLiteral("/m/other.mp4"),
+             QStringLiteral("/m/other.mp4"))};
+  clips[1].track = 2;
+  expect(vs::timeline::clipUsesAsset(clips[0], gone), "proxy path uses deleted asset");
+  expect(vs::timeline::clipUsesAsset(clips[2], gone), "source path uses deleted asset");
+  expect(!vs::timeline::clipUsesAsset(clips[3], gone), "other master stays");
+
+  const QVector<TimelineClip> next = vs::timeline::withoutClipsForAssets(clips, {gone});
+  expect(next.size() == 1, "drops every clip of the deleted asset");
+  expect(next[0].id == QLatin1String("keep"), "keeps unrelated clip");
+  expect(vs::timeline::withoutClipsForAssets(clips, {}).size() == 4,
+         "empty delete list is a no-op");
+  expect(!vs::timeline::clipUsesAsset(clipAt(QStringLiteral("empty"), QString(), QString()), keep),
+         "empty clip path does not match");
+}
+
 int main() {
   testBindsWhenProxyReady();
   testNoBindWithoutProxy();
@@ -102,6 +129,7 @@ int main() {
   testMatchByPathWhenMasterEmpty();
   testLinkedAudioAndVideo();
   testUnknownClipUntouched();
+  testDropClipsMatchingDeletedAsset();
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

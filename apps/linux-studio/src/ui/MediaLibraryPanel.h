@@ -50,6 +50,8 @@ signals:
   void assetSelected(const QString &id);
   void assetDoubleClicked(const QString &id);
   void libraryChanged();
+  /// Assets already removed from the catalog (and, if asked, from disk).
+  void assetsDeleted(const QVector<vs::engine::Asset> &assets);
 
 protected:
   void dragEnterEvent(QDragEnterEvent *event) override;
@@ -72,6 +74,7 @@ private:
   void updateRowSelection();
   QStringList selectedAssetIds() const;
   void deleteSelected(bool purgeLocal);
+  QVector<vs::engine::Asset> cachedAssetsByIds(const QStringList &ids) const;
   QString guessLocalSource(const QString &id) const;
   static bool sourceIsAppResource(const QString &path);
   static QString kindFromName(const QString &name);
@@ -121,4 +124,5 @@ private:
   QHash<QString, bool> m_hasAudio;
   QVector<vs::engine::Asset> m_cachedAssets;
   vs::media::LibraryOrg m_library;
+  bool m_assetsListed = false;
 };

@@ -1,12 +1,12 @@
 //! Tracked FFmpeg/ffprobe children so cancel can kill the process group.
 
 use crate::EngineError;
-use std::cell::RefCell;
-use std::io::Read;
+use std::cell::{Cell, RefCell};
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ struct LivePid {
 
 thread_local! {
     static CURRENT_SCOPE: RefCell<ProcScope> = const { RefCell::new(ProcScope::Untagged) };
+    static ATTACH_PROGRESS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Restores the previous process-scope when dropped.
@@ -55,6 +56,110 @@ fn current_scope() -> ProcScope {
 static LIVE_PIDS: Mutex<Vec<LivePid>> = Mutex::new(Vec::new());
 static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
 static PGID_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// 0..=10000 → 0.0..=1.0
+static EXPORT_PROGRESS_BP: AtomicU32 = AtomicU32::new(0);
+static PROGRESS_BASE_BP: AtomicU32 = AtomicU32::new(0);
+static PROGRESS_WEIGHT_BP: AtomicU32 = AtomicU32::new(10000);
+static PROGRESS_DURATION_US: AtomicU64 = AtomicU64::new(0);
+
+pub fn export_progress() -> f64 {
+    EXPORT_PROGRESS_BP.load(Ordering::Relaxed) as f64 / 10000.0
+}
+
+pub fn reset_export_progress() {
+    EXPORT_PROGRESS_BP.store(0, Ordering::Relaxed);
+    PROGRESS_BASE_BP.store(0, Ordering::Relaxed);
+    PROGRESS_WEIGHT_BP.store(10000, Ordering::Relaxed);
+    PROGRESS_DURATION_US.store(0, Ordering::Relaxed);
+    ATTACH_PROGRESS.with(|c| c.set(false));
+}
+
+pub fn set_export_progress(p: f64) {
+    let bp = (p.clamp(0.0, 1.0) * 10000.0).round() as u32;
+    EXPORT_PROGRESS_BP.store(bp, Ordering::Relaxed);
+}
+
+pub fn begin_progress_span(base: f64, weight: f64, duration_sec: f64) {
+    PROGRESS_BASE_BP.store(
+        (base.clamp(0.0, 1.0) * 10000.0).round() as u32,
+        Ordering::Relaxed,
+    );
+    PROGRESS_WEIGHT_BP.store(
+        (weight.clamp(0.0, 1.0) * 10000.0).round() as u32,
+        Ordering::Relaxed,
+    );
+    PROGRESS_DURATION_US.store(
+        (duration_sec.max(0.0) * 1_000_000.0).round() as u64,
+        Ordering::Relaxed,
+    );
+    set_export_progress(base);
+}
+
+/// Parse one ffmpeg `-progress` key=value line into media time (microseconds).
+pub fn parse_progress_time_us(line: &str) -> Option<u64> {
+    let line = line.trim();
+    if let Some(rest) = line.strip_prefix("out_time_us=") {
+        return rest.parse().ok();
+    }
+    if let Some(rest) = line.strip_prefix("out_time_ms=") {
+        // FFmpeg names this milliseconds but the value is microseconds.
+        return rest.parse().ok();
+    }
+    if let Some(rest) = line.strip_prefix("out_time=") {
+        return parse_hhmmss_us(rest);
+    }
+    None
+}
+
+fn parse_hhmmss_us(s: &str) -> Option<u64> {
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let h: f64 = parts[0].parse().ok()?;
+    let m: f64 = parts[1].parse().ok()?;
+    let sec: f64 = parts[2].parse().ok()?;
+    Some(((h * 3600.0 + m * 60.0 + sec) * 1_000_000.0).round() as u64)
+}
+
+pub fn apply_progress_line(line: &str) {
+    let Some(us) = parse_progress_time_us(line) else {
+        return;
+    };
+    let dur = PROGRESS_DURATION_US.load(Ordering::Relaxed);
+    let frac = if dur == 0 {
+        1.0
+    } else {
+        (us as f64 / dur as f64).clamp(0.0, 1.0)
+    };
+    let base = PROGRESS_BASE_BP.load(Ordering::Relaxed) as f64 / 10000.0;
+    let weight = PROGRESS_WEIGHT_BP.load(Ordering::Relaxed) as f64 / 10000.0;
+    set_export_progress(base + weight * frac);
+}
+
+struct ProgressAttachGuard;
+
+impl Drop for ProgressAttachGuard {
+    fn drop(&mut self) {
+        ATTACH_PROGRESS.with(|c| c.set(false));
+    }
+}
+
+pub fn with_progress_span<T>(
+    base: f64,
+    weight: f64,
+    duration_sec: f64,
+    f: impl FnOnce() -> T,
+) -> T {
+    begin_progress_span(base, weight, duration_sec);
+    ATTACH_PROGRESS.with(|c| c.set(true));
+    let _g = ProgressAttachGuard;
+    f()
+}
+
+pub fn set_attach_progress(on: bool) {
+    ATTACH_PROGRESS.with(|c| c.set(on));
+}
 
 pub fn ffmpeg() -> Command {
     command(std::env::var("FFMPEG_PATH").unwrap_or_else(|_| "ffmpeg".into()))
@@ -67,6 +172,9 @@ pub fn ffprobe() -> Command {
 pub fn command(bin: impl AsRef<str>) -> Command {
     let mut cmd = Command::new(bin.as_ref());
     cmd.process_group(0);
+    if ATTACH_PROGRESS.with(|c| c.get()) {
+        cmd.args(["-nostats", "-progress", "pipe:1"]);
+    }
     cmd
 }
 
@@ -271,8 +379,21 @@ pub fn run_timed(cmd: Command, timeout: Option<Duration>) -> Result<Output, Engi
 
 fn read_stdout(pipe: Option<std::process::ChildStdout>) -> Vec<u8> {
     let mut buf = Vec::new();
-    if let Some(mut p) = pipe {
-        let _ = p.read_to_end(&mut buf);
+    let Some(p) = pipe else {
+        return buf;
+    };
+    let mut reader = BufReader::new(p);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                apply_progress_line(line.trim_end());
+                buf.extend_from_slice(line.as_bytes());
+            }
+            Err(_) => break,
+        }
     }
     buf
 }
@@ -413,5 +534,33 @@ mod tests {
             assert_eq!(current_scope(), ProcScope::Export);
         }
         assert_eq!(current_scope(), ProcScope::Untagged);
+    }
+
+    #[test]
+    fn parse_progress_out_time_us() {
+        assert_eq!(
+            parse_progress_time_us("out_time_us=1500000"),
+            Some(1_500_000)
+        );
+        assert_eq!(
+            parse_progress_time_us("out_time_ms=1500000"),
+            Some(1_500_000)
+        );
+        assert_eq!(
+            parse_progress_time_us("out_time=00:00:01.500000"),
+            Some(1_500_000)
+        );
+        assert!(parse_progress_time_us("frame=12").is_none());
+    }
+
+    #[test]
+    fn apply_progress_line_scales_span() {
+        reset_export_progress();
+        begin_progress_span(0.7, 0.3, 2.0);
+        apply_progress_line("out_time_us=1000000");
+        let p = export_progress();
+        assert!((p - 0.85).abs() < 0.02, "got {p}");
+        set_export_progress(1.0);
+        assert!((export_progress() - 1.0).abs() < f64::EPSILON);
     }
 }

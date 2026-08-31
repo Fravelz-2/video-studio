@@ -10,8 +10,6 @@
 #include "ui/InspectorPanel.h"
 #include "ui/StudioSidePanels.h"
 #include "ui/ProjectsDialog.h"
-#include "ui/ExportDialog.h"
-#include "ui/ExportWorker.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
 #include "ui/PreviewMode.h"
@@ -116,6 +114,11 @@ void MainWindow::applyCaptionsPreview(const QString &srtBody) {
 void MainWindow::applyLookPreview() {
   if (!m_preview)
     return;
+  if (m_previewSequenceMode &&
+      m_previewCtl.previewPlan().kind == vs::SequencePreviewKind::AudioPrimary) {
+    m_preview->setVideoFilter(QString());
+    return;
+  }
   QStringList parts;
   ClipSpherical sph;
   ClipMask mask;
@@ -357,14 +360,13 @@ void MainWindow::applyGapBackgroundPreview() {
                                   m_background.angle, imgPath, m_background.fit);
   if (!m_timeline || !m_preview)
     return;
-  const bool inGap =
-      m_timeline->clips().isEmpty() || m_timeline->playheadInGap(m_timeline->playhead());
-  if (!inGap) {
-    m_preview->setLoop(false);
+  const vs::SequencePreviewPlan plan = m_previewCtl.previewPlan();
+  if (plan.kind == vs::SequencePreviewKind::AudioPrimary ||
+      plan.kind == vs::SequencePreviewKind::SequenceVideo ||
+      plan.kind == vs::SequencePreviewKind::Still)
     return;
-  }
   if (m_background.type == QLatin1String("video") && !m_background.path.isEmpty() &&
-      QFileInfo::exists(m_background.path)) {
+      QFileInfo::exists(m_background.path) && plan.showPlayer) {
     m_previewHost->setPlayerVisible(true);
     m_previewHost->setGapVisible(false);
     m_preview->setLoop(true);
@@ -511,6 +513,16 @@ void MainWindow::bindTimelineClipsToProxies() {
   m_timeline->refreshVisibleMediaPreviews();
 }
 
+void MainWindow::removeTimelineClipsForAssets(const QVector<vs::engine::Asset> &assets) {
+  if (!m_timeline || assets.isEmpty())
+    return;
+  const QVector<TimelineClip> clips = m_timeline->clips();
+  const QVector<TimelineClip> next = vs::timeline::withoutClipsForAssets(clips, assets);
+  if (next.size() == clips.size())
+    return;
+  m_timeline->setClips(next);
+}
+
 void MainWindow::pollProxies() {
   const int proxyN = EngineBridge::proxyPendingCount();
   // Skip full library rebuild when proxy pressure unchanged (JSON short-circuit still helps).
@@ -553,7 +565,7 @@ void MainWindow::pollProxies() {
   } else {
     m_lastProxyPendingCount = proxyN;
   }
-  if (m_previewLocked || m_exportBusy || m_followingTimeline || m_previewSequenceMode ||
+  if (m_previewLocked || m_followingTimeline || m_previewSequenceMode ||
       (m_timeline && !m_timeline->clips().isEmpty()) ||
       (m_automate && m_automate->hasAwaitingReview()))
     return;
@@ -633,13 +645,14 @@ void MainWindow::followTimelinePreview() {
       m_preview->setSubtitleFile(QString());
     }
     m_previewPath.clear();
+    const bool canvasContent = m_canvas && !m_canvas->elements().isEmpty();
     if (m_previewHost) {
       m_previewHost->setPlayerVisible(false);
       m_previewHost->setGapVisible(true);
       m_previewHost->setEmptyText(QStringLiteral("Secuencia vacía"),
                                   QStringLiteral("Añade clips a la línea de tiempo."));
     }
-    setPreviewEmptyVisible(true);
+    setPreviewEmptyVisible(!canvasContent);
     if (m_transport) {
       m_transport->setPreviewModeSequence(true);
       m_transport->setFileCaption(QString());
@@ -650,7 +663,7 @@ void MainWindow::followTimelinePreview() {
     applyGapBackgroundPreview();
     return;
   }
-  if (!m_timeline->playheadInGap(m_timeline->playhead()))
+  if (!m_previewCtl.previewPlan().useTimelineClock)
     stopGapTimer();
   m_previewCtl.follow();
   applyGapBackgroundPreview();
@@ -763,9 +776,7 @@ bool MainWindow::isEmptySequencePreview() const {
 bool MainWindow::usesTimelineClockPlayback() const {
   if (!m_previewSequenceMode || !m_timeline)
     return false;
-  if (m_timeline->clips().isEmpty())
-    return true;
-  return m_timeline->playheadInGap(m_timeline->playhead());
+  return m_previewCtl.previewPlan().useTimelineClock;
 }
 
 bool MainWindow::usesSequenceTimelineScrub() const { return m_previewSequenceMode && m_timeline; }
@@ -797,6 +808,14 @@ void MainWindow::updateEmptySequenceTransport() {
 
 void MainWindow::tickEmptySequence() {
   if (!usesTimelineClockPlayback() || !m_timeline || !m_emptySeqPlaying) {
+    if (m_sequencePlaying && m_emptySeqPlaying) {
+      stopGapTimer();
+      followTimelinePreview();
+      if (m_preview)
+        m_preview->setPaused(false);
+      updatePlayIcon(true);
+      return;
+    }
     stopEmptySequencePlayback();
     return;
   }
@@ -818,8 +837,7 @@ void MainWindow::tickEmptySequence() {
   m_updatingPlayheadFromPreview = true;
   m_timeline->setPlayhead(t);
   m_updatingPlayheadFromPreview = false;
-  if (!isEmptySequencePreview() && !m_timeline->playheadInGap(m_timeline->playhead())) {
-    // Entró a un clip: follow completo una vez y el reloj de hueco cede a mpv.
+  if (!isEmptySequencePreview() && !usesTimelineClockPlayback()) {
     followTimelinePreview();
     stopGapTimer();
     if (m_preview && m_sequencePlaying)
@@ -868,6 +886,9 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.isGapPlaybackActive = [this] { return m_emptySeqPlaying; };
   m_previewCtl.refreshPreviewFilters = [this] { applyLookPreview(); };
   m_previewCtl.refreshTitleAnim = [this] { syncTitleAnimPreview(); };
+  m_previewCtl.isBackgroundVideo = [this] {
+    return m_background.type == QLatin1String("video") && !m_background.path.isEmpty();
+  };
   m_previewCtl.onClocks = [this] {
     if (usesSequenceTimelineScrub())
       updateEmptySequenceTransport();
@@ -959,27 +980,53 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
 void MainWindow::applyPreviewVolume() {
   if (!m_preview)
     return;
-  double primary = (m_side ? m_side->voiceMix() : 100.0) / 100.0;
+  const vs::SequencePreviewPlan plan =
+      m_timeline ? m_previewCtl.previewPlan() : vs::SequencePreviewPlan{};
+  const int voice = m_side ? m_side->voiceMix() : 100;
+  const int musicPct = m_side ? m_side->musicMix() : 100;
+  double primary = vs::sequencePrimaryMixPercent(plan.kind, voice, musicPct) / 100.0;
   if (m_timeline) {
     const double t = m_timeline->playhead();
-    const TimelineClip *c = m_timeline->clipUnderPlayhead();
-    if (c && m_timeline->trackMuted(c->track))
+    const TimelineClip *seq = m_timeline->clipAtTime(t, m_timeline->sequenceTrackId());
+    const TimelineClip *under = m_timeline->clipUnderPlayhead();
+    QString videoPath;
+    double videoSrc = 0.0;
+    if (plan.kind == vs::SequencePreviewKind::SequenceVideo && seq) {
+      videoPath = seq->path;
+      videoSrc = m_timeline->mappedSourceTime(t, seq->track);
+      if (m_timeline->trackMuted(seq->track))
+        primary = 0.0;
+      else
+        primary *= vs::clipAudioGain(t - seq->start, seq->duration, seq->volume, seq->fadeIn,
+                                     seq->fadeOut);
+    } else if (plan.kind == vs::SequencePreviewKind::AudioPrimary) {
+      const auto primaryCues =
+          vs::extraAudioCuesAt(t, 0.0, m_timeline->clips(), m_timeline->tracks(), QString());
+      if (!primaryCues.isEmpty()) {
+        videoPath = primaryCues[0].path;
+        videoSrc = primaryCues[0].sourceTime;
+      }
+      if (under && under->path == videoPath) {
+        if (m_timeline->trackMuted(under->track))
+          primary = 0.0;
+        else
+          primary *= vs::clipAudioGain(t - under->start, under->duration, under->volume,
+                                       under->fadeIn, under->fadeOut);
+      }
+    } else if (plan.mutePrimary) {
       primary = 0.0;
-    else if (c && c->track == 0 && m_timeline->trackMuted(0))
+      videoPath = m_background.path;
+    } else if (plan.kind == vs::SequencePreviewKind::Still && seq) {
+      videoPath = seq->path;
       primary = 0.0;
-    else if ((!c || m_timeline->playheadInGap(t)) && m_background.type == QLatin1String("video"))
-      primary = 0.0;
-    else if (c)
-      primary *= vs::clipAudioGain(t - c->start, c->duration, c->volume, c->fadeIn, c->fadeOut);
-    const QString videoPath = c ? c->path : QString();
-    const double videoSrc = c ? m_timeline->mappedSourceTime(t, c->track) : 0.0;
+    }
     const auto cues =
         vs::extraAudioCuesAt(t, videoSrc, m_timeline->clips(), m_timeline->tracks(), videoPath);
     QVector<vs::ExtraAudioCue> preview = vs::takeExtraAudioPreview(cues);
     const double music = (m_side ? m_side->musicMix() : 100.0) / 100.0;
     for (vs::ExtraAudioCue &cue : preview)
       cue.gain *= music;
-    if (!preview.isEmpty() && c)
+    if (!preview.isEmpty())
       m_preview->syncExtraAudio(preview, primary);
     else
       m_preview->syncExtraAudio({}, primary);

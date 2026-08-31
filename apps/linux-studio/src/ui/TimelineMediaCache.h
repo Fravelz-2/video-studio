@@ -23,6 +23,7 @@ public:
   ~TimelineMediaCache() override;
 
   void requestFilmstrip(const QString &path, double sourceIn, double duration);
+  /// File-wide peaks (`duration` omitted). Windowed keys are not used by the timeline.
   void requestWaveform(const QString &path, double sourceIn = 0, double duration = 0);
   /// RAM-only; never does disk I/O (safe from paintEvent).
   QVector<QPixmap> filmstrip(const QString &path, double sourceIn, double duration) const;

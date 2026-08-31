@@ -229,6 +229,8 @@ void MediaLibraryPanel::setProxyPendingCount(int n) {
 
 void MediaLibraryPanel::setLibrary(const vs::media::LibraryOrg &org) {
   m_library = org;
+  m_assetsListed = false;
+  m_lastAssetsJson.clear();
   if (m_catalogLay)
     rebuildCatalog();
 }
@@ -248,11 +250,13 @@ QString MediaLibraryPanel::formatBytes(qint64 bytes) { return vs::formatBytes(by
 
 void MediaLibraryPanel::refreshAssets() {
   const QString json = EngineBridge::listAssetsJson();
-  if (json == m_lastAssetsJson && m_filter == m_lastFilter && m_proxyPending == m_lastProxyPending)
+  if (m_assetsListed && json == m_lastAssetsJson && m_filter == m_lastFilter &&
+      m_proxyPending == m_lastProxyPending)
     return;
   m_lastAssetsJson = json;
   m_lastFilter = m_filter;
   m_lastProxyPending = m_proxyPending;
+  m_assetsListed = true;
 
   m_cachedAssets = vs::engine::parseAssets(json);
   m_assetNames.clear();
@@ -273,6 +277,16 @@ void MediaLibraryPanel::refreshAssets() {
   }
 
   rebuildCatalog();
+}
+
+QVector<vs::engine::Asset> MediaLibraryPanel::cachedAssetsByIds(const QStringList &ids) const {
+  QVector<vs::engine::Asset> out;
+  out.reserve(ids.size());
+  for (const QString &id : ids) {
+    if (const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, id))
+      out.push_back(*a);
+  }
+  return out;
 }
 
 QStringList MediaLibraryPanel::visibleAssetIdsInFolder(const QString &folderId) const {
@@ -383,7 +397,7 @@ void MediaLibraryPanel::rebuildCatalog() {
   allIds.reserve(m_cachedAssets.size());
   for (const vs::engine::Asset &a : m_cachedAssets)
     allIds << a.id;
-  vs::media::sanitize(m_library, allIds);
+  vs::media::sanitize(m_library, allIds, m_assetsListed);
 
   LibraryScanner::clearLayout(m_catalogLay);
   m_assetLists.clear();
@@ -512,7 +526,8 @@ void MediaLibraryPanel::onDeleteFolder(const QString &id) {
   box.setWindowTitle(QStringLiteral("Borrar carpeta"));
   box.setText(QStringLiteral("¿Borrar la carpeta «%1»?\n"
                              "Puedes dejar los medios en el proyecto o eliminarlos "
-                             "junto con las subcarpetas.")
+                             "junto con las subcarpetas.\n"
+                             "Si los eliminas, sus clips del timeline también se quitarán.")
                   .arg(folder->name));
   auto *keepBtn = box.addButton(QStringLiteral("Soltar medios"), QMessageBox::AcceptRole);
   auto *purgeBtn =
@@ -524,18 +539,26 @@ void MediaLibraryPanel::onDeleteFolder(const QString &id) {
   if (box.clickedButton() == cancelBtn || box.clickedButton() == nullptr)
     return;
   const bool purge = box.clickedButton() == purgeBtn;
+  QVector<vs::engine::Asset> purged;
   if (purge) {
     vs::media::LibraryOrg preview = m_library;
     const vs::media::DeleteFolderResult plan =
         vs::media::deleteFolder(preview, id, vs::media::DeleteFolderMode::PurgeMedia);
     for (const QString &assetId : plan.purgedAssetIds) {
+      vs::engine::Asset snapshot;
+      if (const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, assetId))
+        snapshot = *a;
       if (!EngineBridge::deleteAsset(assetId)) {
         QMessageBox::warning(
             this, QStringLiteral("Borrar carpeta"),
             QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
+        if (!purged.isEmpty())
+          emit assetsDeleted(purged);
         refreshAssets();
         return;
       }
+      if (!snapshot.id.isEmpty())
+        purged.push_back(snapshot);
     }
   }
   vs::media::deleteFolder(m_library, id,
@@ -546,6 +569,8 @@ void MediaLibraryPanel::onDeleteFolder(const QString &id) {
     refreshAssets();
   else
     rebuildCatalog();
+  if (!purged.isEmpty())
+    emit assetsDeleted(purged);
 }
 
 void MediaLibraryPanel::onPlaceAssets(const QString &folderId, const QStringList &ids) {
@@ -780,33 +805,39 @@ void MediaLibraryPanel::deleteSelected(bool purgeLocal) {
                                    : (ids.size() == 1 ? QStringLiteral("Borrar medio")
                                                       : QStringLiteral("Borrar medios"));
   QString body;
+  const QString timelineHint =
+      QStringLiteral("Si hay clips de este medio en el timeline, también se quitarán.");
   if (purgeLocal) {
     if (ids.size() == 1) {
       body = QStringLiteral("¿Eliminar \"%1\" del proyecto y borrar el archivo en disco?\n"
-                            "Esta acción no se puede deshacer.")
-                 .arg(assetName(ids.first()));
+                            "Esta acción no se puede deshacer.\n%2")
+                 .arg(assetName(ids.first()), timelineHint);
       const QString src = guessLocalSource(ids.first());
       if (!src.isEmpty() && !sourceIsAppResource(src))
         body += QStringLiteral("\n\nSe borrará:\n%1").arg(src);
     } else {
       body = QStringLiteral("¿Eliminar %1 medios del proyecto y borrar sus archivos en disco?\n"
-                            "Esta acción no se puede deshacer.")
+                            "Esta acción no se puede deshacer.\n"
+                            "Si hay clips de estos medios en el timeline, también se quitarán.")
                  .arg(ids.size());
     }
   } else {
-    body =
-        ids.size() == 1
-            ? QStringLiteral(
-                  "¿Eliminar \"%1\" del proyecto?\nEl archivo original se queda en disco.")
-                  .arg(assetName(ids.first()))
-            : QStringLiteral(
-                  "¿Eliminar %1 medios del proyecto?\nLos archivos originales se quedan en disco.")
-                  .arg(ids.size());
+    body = ids.size() == 1
+               ? QStringLiteral("¿Eliminar \"%1\" del proyecto?\n"
+                                "El archivo original se queda en disco.\n%2")
+                     .arg(assetName(ids.first()), timelineHint)
+               : QStringLiteral("¿Eliminar %1 medios del proyecto?\n"
+                                "Los archivos originales se quedan en disco.\n"
+                                "Si hay clips de estos medios en el timeline, también se quitarán.")
+                     .arg(ids.size());
   }
   const int answer =
       QMessageBox::question(this, title, body, QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
   if (answer != QMessageBox::Yes)
     return;
+  const QVector<vs::engine::Asset> doomed = cachedAssetsByIds(ids);
+  QVector<vs::engine::Asset> removed;
+  removed.reserve(doomed.size());
   for (const QString &id : ids) {
     const QString src = guessLocalSource(id);
     const bool local = purgeLocal && !sourceIsAppResource(src);
@@ -814,13 +845,19 @@ void MediaLibraryPanel::deleteSelected(bool purgeLocal) {
     if (!ok) {
       QMessageBox::warning(this, title,
                            QStringLiteral("No se pudo borrar:\n%1").arg(EngineBridge::lastError()));
+      if (!removed.isEmpty())
+        emit assetsDeleted(removed);
       refreshAssets();
       return;
     }
+    if (const vs::engine::Asset *a = vs::engine::findById(doomed, id))
+      removed.push_back(*a);
   }
   refreshAssets();
   if (purgeLocal && m_userMedia)
     m_userMedia->reload();
+  if (!removed.isEmpty())
+    emit assetsDeleted(removed);
   const QString next = currentAssetId();
   if (!next.isEmpty())
     emit assetSelected(next);

@@ -58,6 +58,20 @@ static void testKeys() {
   expect(longWin.duration <= 20.0, "long clip only decodes the visible window");
   expect(longWin.sourceIn + longWin.duration <= 22.0,
          "visible window stays near the 0–15 s viewport");
+  const auto longWinScrolled = vs::timeline::clipPreviewWindow(0.0, 7200.0, 0.0, 1.0, 60.0, 75.0);
+  expect(vs::timeline::previewWindowValid(longWinScrolled), "scrolled long clip is in view");
+  expect(qAbs(longWin.sourceIn - longWinScrolled.sourceIn) > 1.0,
+         "filmstrip window sourceIn moves with the viewport");
+
+  int i0 = 0;
+  int i1 = 0;
+  vs::timeline::waveSourcePairRange(10.0, 10.0, 100.0, 100, &i0, &i1);
+  expectInt(i0, 10, "file peaks start at sourceIn");
+  expectInt(i1, 20, "file peaks end at sourceIn + source span");
+  vs::timeline::waveSourcePairRange(0.0, vs::sourceSpanForTimeline(10.0, 2.0), 100.0, 100, &i0,
+                                    &i1);
+  expectInt(i0, 0, "2x speed still starts at sourceIn");
+  expectInt(i1, 20, "2x speed uses source span, not timeline duration");
 
   const auto hidden = vs::timeline::clipPreviewWindow(100.0, 10.0, 0.0, 1.0, 0.0, 15.0);
   expect(!vs::timeline::previewWindowValid(hidden), "off-screen clip has no window");
@@ -169,6 +183,46 @@ static void testDecodePath(const QTemporaryDir &tmp) {
             "large file without probe still caps");
 }
 
+static void testWaveformFileKeyIgnoresViewport() {
+  TimelineMediaCache cache;
+  const QString path = QStringLiteral("/tmp/bed-120s.mp3");
+  QVector<qint8> peaks;
+  peaks.reserve(64);
+  for (int i = 0; i < 32; ++i) {
+    peaks.push_back(-127);
+    peaks.push_back(127);
+  }
+  cache.seedWaveform(path, peaks);
+  const auto win0 = vs::timeline::clipPreviewWindow(0.0, 120.0, 0.0, 1.0, 0.0, 15.0);
+  const auto win1 = vs::timeline::clipPreviewWindow(0.0, 120.0, 0.0, 1.0, 60.0, 75.0);
+  expect(vs::timeline::previewWindowValid(win0) && vs::timeline::previewWindowValid(win1),
+         "120 s clip has a filmstrip window in both viewports");
+  expect(cache.waveformPeaks(path).size() == peaks.size(),
+         "seeded file-wide peaks stay on the path key");
+  expect(cache.waveformStatus(path) == WaveformStatus::Ready, "file-wide status is Ready");
+  expect(cache.waveformPeaks(path, win0.sourceIn, win0.duration).isEmpty(),
+         "viewport 0–15 s is not the audio cache key");
+  expect(cache.waveformPeaks(path, win1.sourceIn, win1.duration).isEmpty(),
+         "viewport 60–75 s is not the audio cache key");
+}
+
+static void testWaveformLruIsPerFile() {
+  TimelineMediaCache cache;
+  const QVector<qint8> peaks{-127, 127, -64, 64};
+  QString firstPath;
+  QString lastPath;
+  for (int i = 0; i < 33; ++i) {
+    const QString path = QStringLiteral("/tmp/wave-lru-%1.mp3").arg(i);
+    cache.seedWaveform(path, peaks);
+    if (i == 0)
+      firstPath = path;
+    lastPath = path;
+  }
+  expect(cache.waveformPeaks(firstPath).isEmpty(), "33rd file-wide insert evicts the oldest path");
+  expect(cache.waveformPeaks(lastPath).size() == peaks.size(),
+         "newest file-wide peaks stay in RAM");
+}
+
 static bool haveBin(const QString &name) { return !QStandardPaths::findExecutable(name).isEmpty(); }
 
 static void testFfmpegJob(QApplication &app) {
@@ -220,6 +274,8 @@ int main(int argc, char **argv) {
   testKeys();
   testSlice(tmp);
   testDecodePath(tmp);
+  testWaveformFileKeyIgnoresViewport();
+  testWaveformLruIsPerFile();
   testFfmpegJob(app);
 
   if (g_fails) {

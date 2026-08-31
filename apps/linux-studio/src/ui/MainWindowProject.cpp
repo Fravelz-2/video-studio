@@ -9,7 +9,8 @@
 #include "ui/StudioSidePanels.h"
 #include "ui/ProjectsDialog.h"
 #include "ui/ExportDialog.h"
-#include "ui/ExportWorker.h"
+#include "ui/ExportQueue.h"
+#include "ui/ExportClipIsolate.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
@@ -81,6 +82,7 @@
 #include <QGridLayout>
 #include <QMenu>
 #include <QWidget>
+#include <QUrl>
 #include <QUuid>
 #include <QPixmap>
 #include <QSvgWidget>
@@ -146,7 +148,7 @@ void MainWindow::clearAutosave() {
 }
 
 void MainWindow::autosaveTick() {
-  if (!m_dirty || m_restoringProject || m_exportBusy)
+  if (!m_dirty || m_restoringProject)
     return;
   const QString projectId = activeProjectId();
   if (projectId.isEmpty())
@@ -219,77 +221,105 @@ void MainWindow::updateExportRangeLabel() {
     m_clearRangeBtn->setEnabled(true);
 }
 
-void MainWindow::runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
-                                   const QString &doneNotice) {
+void MainWindow::ensureExportUi() {
+  if (!m_exportQueue) {
+    m_exportQueue = new ExportQueue(this);
+    connect(m_exportQueue, &ExportQueue::updated, this, [this] {
+      m_exportBusy = m_exportQueue && m_exportQueue->isBusy();
+      if (m_exportDlg)
+        m_exportDlg->setQueue(m_exportQueue->model(), m_exportQueue->recentPaths());
+      if (m_studioStatus) {
+        const QString line = m_exportQueue->statusLine();
+        if (!line.isEmpty())
+          m_studioStatus->setNotice(line);
+      }
+    });
+    connect(m_exportQueue, &ExportQueue::notice, this, [this](const QString &text) {
+      if (m_studioStatus)
+        m_studioStatus->setNotice(text);
+    });
+  }
+  if (!m_exportDlg) {
+    m_exportDlg = new ExportDialog(EngineBridge::hwEncoder(), this);
+    connect(m_exportDlg, &ExportDialog::sequenceRequested, this,
+            [this] { enqueueExportSequence(false); });
+    connect(m_exportDlg, &ExportDialog::clipsRequested, this, &MainWindow::enqueueExportClips);
+    connect(m_exportDlg, &ExportDialog::audioOnlyRequested, this, &MainWindow::enqueueExportAudio);
+    connect(m_exportDlg, &ExportDialog::stillRequested, this, &MainWindow::enqueueExportStill);
+    connect(m_exportDlg, &ExportDialog::cancelJobRequested, this, [this](const QString &id) {
+      if (m_exportQueue)
+        m_exportQueue->cancelJob(id);
+    });
+    connect(m_exportDlg, &ExportDialog::cancelQueuedRequested, this, [this] {
+      if (m_exportQueue)
+        m_exportQueue->cancelQueued();
+    });
+    connect(m_exportDlg, &ExportDialog::openFolderRequested, this, [this] {
+      const QString path = EngineBridge::dataRoot() + QStringLiteral("/exports");
+      QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+      if (m_studioStatus)
+        m_studioStatus->setNotice(QStringLiteral("Carpeta exports abierta"));
+    });
+    connect(m_exportDlg, &ExportDialog::playPathRequested, this, [this](const QString &path) {
+      if (!path.isEmpty())
+        loadPreview(path);
+    });
+  }
+  refreshExportDialog();
+}
+
+void MainWindow::refreshExportDialog() {
+  if (!m_exportDlg)
+    return;
+  m_exportDlg->setDefaultAspect(m_projectAspect);
+  m_exportDlg->setDefaultStem(m_projectName);
+  const QString srt = m_side ? m_side->captionsText() : QString();
+  m_exportDlg->setCaptionsAvailable(!srt.trimmed().isEmpty());
+  m_exportDlg->setOutputHint(EngineBridge::dataRoot() + QStringLiteral("/exports/"));
+  QJsonObject root = QJsonDocument::fromJson(timelineJson().toUtf8()).object();
+  const vs::ClipExportCounts n = vs::clipExportCounts(root);
+  m_exportDlg->setClipCounts(n.video, n.looseAudio);
+  if (m_exportQueue)
+    m_exportDlg->setQueue(m_exportQueue->model(), m_exportQueue->recentPaths());
+}
+
+static vs::ExportJob jobFromDialog(ExportDialog *dlg, vs::ExportKind kind, const QString &title,
+                                   const QString &captions) {
+  vs::ExportJob j;
+  j.kind = kind;
+  j.title = title;
+  if (!dlg)
+    return j;
+  j.height = dlg->heightPx();
+  j.aspect = dlg->aspect();
+  j.quality = dlg->quality();
+  j.fileStem = dlg->fileStem();
+  j.burnCaptions = dlg->burnCaptions();
+  j.writeSidecarSrt = dlg->writeSidecarSrt();
+  j.captionsSrt = captions;
+  j.audioOnly = kind == vs::ExportKind::AudioOnly;
+  return j;
+}
+
+static QString snapshotWithOptionalRange(const QString &timelineJson, TimelineWidget *timeline,
+                                         bool withRange) {
+  QJsonObject root = QJsonDocument::fromJson(timelineJson.toUtf8()).object();
+  if (withRange && timeline && timeline->hasWorkArea()) {
+    QJsonObject exp = root.value(QStringLiteral("export")).toObject();
+    exp.insert(QStringLiteral("rangeIn"), timeline->workAreaIn());
+    exp.insert(QStringLiteral("rangeOut"), timeline->workAreaOut());
+    root.insert(QStringLiteral("export"), exp);
+  }
+  return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+void MainWindow::enqueueExportSequence(bool requireRange) {
   if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
     if (m_studioStatus)
       m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
     return;
   }
-  if (m_exportBusy) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Exportación en curso…"));
-    return;
-  }
-  m_exportBusy = true;
-  lockPreview(true);
-  if (m_studioStatus)
-    m_studioStatus->setNotice(busyNotice);
-
-  auto *thread = new QThread(this);
-  QJsonObject root = QJsonDocument::fromJson(timelineJson().toUtf8()).object();
-  root.insert(QStringLiteral("export"), exportOpts);
-  const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
-  const int height = exportOpts.value(QStringLiteral("height")).toInt(1080);
-  const bool doBurn = exportOpts.value(QStringLiteral("burnCaptions")).toBool(false);
-  const QString captions = m_side ? m_side->captionsText() : QString();
-  auto *worker =
-      new ExportWorker(json, height, exportOpts.value(QStringLiteral("aspect")).toString(), doBurn,
-                       doBurn ? captions : QString());
-  worker->moveToThread(thread);
-  connect(thread, &QThread::started, worker, &ExportWorker::run);
-  connect(
-      worker, &ExportWorker::finished, this,
-      [this, thread, worker, doneNotice](const QString &path) {
-        m_exportBusy = false;
-        if (m_studioStatus)
-          m_studioStatus->setNotice(doneNotice);
-        QMessageBox box(this);
-        box.setWindowTitle(QStringLiteral("Exportar"));
-        box.setText(QStringLiteral("Exportación lista.\n%1\n¿Reproducir el archivo?").arg(path));
-        auto *playBtn = box.addButton(QStringLiteral("Reproducir"), QMessageBox::YesRole);
-        auto *keepBtn = box.addButton(QStringLiteral("Seguir en el corte"), QMessageBox::NoRole);
-        box.setDefaultButton(qobject_cast<QPushButton *>(keepBtn));
-        box.exec();
-        if (box.clickedButton() == playBtn) {
-          lockPreview(true);
-          loadPreview(path);
-        }
-        thread->quit();
-        worker->deleteLater();
-      });
-  connect(worker, &ExportWorker::failed, this, [this, thread, worker](const QString &err) {
-    m_exportBusy = false;
-    if (!err.contains(QStringLiteral("cancel"), Qt::CaseInsensitive))
-      QMessageBox::warning(this, QStringLiteral("Exportar"),
-                           err.isEmpty() ? QStringLiteral("Timeline vacía o sin rutas de media.")
-                                         : err);
-    if (m_studioStatus)
-      m_studioStatus->setNotice(err.contains(QStringLiteral("cancel"))
-                                    ? QStringLiteral("Exportación cancelada")
-                                    : QStringLiteral("Exportación falló"));
-    thread->quit();
-    worker->deleteLater();
-  });
-  connect(thread, &QThread::finished, thread, &QObject::deleteLater);
-  thread->start();
-}
-
-void MainWindow::onExportClip() {
-  if (!m_timeline) {
-    return;
-  }
-  if (!m_timeline->hasWorkArea()) {
+  if (requireRange && (!m_timeline || !m_timeline->hasWorkArea())) {
     QMessageBox::information(
         this, QStringLiteral("Exportar clip"),
         QStringLiteral("Marca un rango con «Crear rango» y ajusta los extremos en la barra "
@@ -297,14 +327,85 @@ void MainWindow::onExportClip() {
                        "(salida) con el cabezal."));
     return;
   }
-  QJsonObject exp;
-  exp.insert(QStringLiteral("height"), 1080);
-  exp.insert(QStringLiteral("aspect"), m_projectAspect);
-  exp.insert(QStringLiteral("burnCaptions"), false);
-  exp.insert(QStringLiteral("rangeIn"), m_timeline->workAreaIn());
-  exp.insert(QStringLiteral("rangeOut"), m_timeline->workAreaOut());
-  runTimelineExport(exp, QStringLiteral("Exportando clip…"), QStringLiteral("Clip exportado"));
+  ensureExportUi();
+  const bool withRange = requireRange || (m_timeline && m_timeline->hasWorkArea());
+  vs::ExportJob job =
+      jobFromDialog(m_exportDlg, vs::ExportKind::Sequence,
+                    withRange ? QStringLiteral("Secuencia (rango)") : QStringLiteral("Secuencia"),
+                    m_side ? m_side->captionsText() : QString());
+  job.timelineJson = snapshotWithOptionalRange(timelineJson(), m_timeline, withRange);
+  m_exportQueue->enqueue(std::move(job));
 }
+
+void MainWindow::enqueueExportClips() {
+  if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
+    return;
+  }
+  ensureExportUi();
+  const QJsonObject root = QJsonDocument::fromJson(timelineJson().toUtf8()).object();
+  const QVector<vs::ClipExportSpec> specs = vs::clipExportJobs(root);
+  if (specs.isEmpty()) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No hay clips exportables."));
+    return;
+  }
+  const QString captions = m_side ? m_side->captionsText() : QString();
+  const QString stem = m_exportDlg->fileStem();
+  int i = 0;
+  for (const vs::ClipExportSpec &spec : specs) {
+    ++i;
+    vs::ExportJob job = jobFromDialog(
+        m_exportDlg, spec.audioOnly ? vs::ExportKind::AudioOnly : vs::ExportKind::Clip, spec.title,
+        captions);
+    job.timelineJson = QString::fromUtf8(QJsonDocument(spec.json).toJson(QJsonDocument::Compact));
+    job.fileStem = QStringLiteral("%1_%2").arg(stem).arg(i, 2, 10, QLatin1Char('0'));
+    job.audioOnly = spec.audioOnly;
+    job.burnCaptions = spec.audioOnly ? false : job.burnCaptions;
+    m_exportQueue->enqueue(std::move(job));
+  }
+}
+
+void MainWindow::enqueueExportAudio() {
+  if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
+    return;
+  }
+  ensureExportUi();
+  vs::ExportJob job =
+      jobFromDialog(m_exportDlg, vs::ExportKind::AudioOnly, QStringLiteral("Solo audio"),
+                    m_side ? m_side->captionsText() : QString());
+  job.timelineJson = snapshotWithOptionalRange(timelineJson(), m_timeline,
+                                               m_timeline && m_timeline->hasWorkArea());
+  job.audioOnly = true;
+  job.burnCaptions = false;
+  m_exportQueue->enqueue(std::move(job));
+}
+
+void MainWindow::enqueueExportStill() {
+  ensureExportUi();
+  if (!m_timeline) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(QStringLiteral("No hay línea de tiempo."));
+    return;
+  }
+  const double t = m_timeline->playhead();
+  if (m_timeline->playheadInGap(t)) {
+    if (m_studioStatus)
+      m_studioStatus->setNotice(
+          QStringLiteral("El cabezal está en un hueco (no hay clip de vídeo)."));
+    return;
+  }
+  vs::ExportJob job =
+      jobFromDialog(m_exportDlg, vs::ExportKind::Thumbnail, QStringLiteral("Miniatura"), QString());
+  job.timelineJson = timelineJson();
+  job.stillAtSec = t;
+  m_exportQueue->enqueue(std::move(job));
+}
+
+void MainWindow::onExportClip() { enqueueExportSequence(true); }
 
 void MainWindow::onExport() {
   if (!vs::timelineDurationsReady(m_pendingDurationIds.size())) {
@@ -312,40 +413,10 @@ void MainWindow::onExport() {
       m_studioStatus->setNotice(QStringLiteral("Esperando la duración de los clips…"));
     return;
   }
-  if (m_exportBusy) {
-    if (m_studioStatus)
-      m_studioStatus->setNotice(QStringLiteral("Exportación en curso…"));
-    return;
-  }
-  ExportDialog dlg(EngineBridge::hwEncoder(), this);
-  dlg.setDefaultAspect(m_projectAspect);
-  const QString srt = m_side ? m_side->captionsText() : QString();
-  dlg.setCaptionsAvailable(!srt.trimmed().isEmpty());
-  dlg.setOutputHint(EngineBridge::dataRoot() + QStringLiteral("/exports/"));
-  QPointer<ExportDialog> dlgPtr = &dlg;
-  connect(&dlg, &ExportDialog::cancelExportRequested, this, [this] {
-    if (!EngineBridge::cancelExport() && m_studioStatus)
-      m_studioStatus->setNotice(
-          QStringLiteral("No se pudo cancelar: %1").arg(EngineBridge::lastError()));
-  });
-  connect(&dlg, &ExportDialog::exportRequested, this,
-          [this, dlgPtr](int h, const QString &aspect, bool burn) {
-            if (m_exportBusy)
-              return;
-            QJsonObject exp;
-            exp.insert(QStringLiteral("height"), h);
-            exp.insert(QStringLiteral("aspect"), aspect);
-            exp.insert(QStringLiteral("burnCaptions"), burn);
-            dlgPtr->setBusy(true);
-            runTimelineExport(exp, QStringLiteral("Exportando…"),
-                              QStringLiteral("Exportación lista"));
-            if (dlgPtr)
-              dlgPtr->accept();
-          });
-  dlg.exec();
-  if (m_exportBusy && !EngineBridge::cancelExport() && m_studioStatus)
-    m_studioStatus->setNotice(
-        QStringLiteral("No se pudo cancelar: %1").arg(EngineBridge::lastError()));
+  ensureExportUi();
+  m_exportDlg->show();
+  m_exportDlg->raise();
+  m_exportDlg->activateWindow();
 }
 
 void MainWindow::onJobActivity(const QString &text) {

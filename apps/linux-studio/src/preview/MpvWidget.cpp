@@ -163,7 +163,7 @@ void MpvWidget::loadFile(const QString &path) {
   m_extraAudioPaths.clear();
   mpv_set_property_string(m_mpv, "lavfi-complex", "");
   const bool proxy = path.contains(QLatin1String("/proxies/"));
-  m_downscaleMaster = !proxy;
+  m_downscaleMaster = vs::previewDownscaleMaster(path);
   m_lastVfValid = false;
   mpv_set_property_string(m_mpv, "hr-seek", proxy ? "yes" : "no");
   if (proxy) {
@@ -172,6 +172,8 @@ void MpvWidget::loadFile(const QString &path) {
     mpv_set_property_string(m_mpv, "demuxer-lavf-analyzeduration", "0.5");
     mpv_set_property_string(m_mpv, "framedrop", "vo");
   }
+  // Cover art on mp3 counts as video and stalls vo=libmpv if paintGL doesn't run.
+  mpv_set_property_string(m_mpv, "vid", nameLooksLikeAudio(path) ? "no" : "auto");
   const QByteArray utf8 = path.toUtf8();
   const char *cmd[] = {"loadfile", utf8.constData(), nullptr};
   mpv_command_async(m_mpv, 0, cmd);
@@ -328,11 +330,7 @@ void MpvWidget::setVideoEq(double brightness, double contrast, double saturation
 void MpvWidget::setVideoFilter(const QString &vf) {
   if (!m_mpv)
     return;
-  QString chain = vf;
-  if (m_downscaleMaster && !chain.contains(QLatin1String("v360="))) {
-    chain = chain.isEmpty() ? QStringLiteral("scale=-2:540")
-                            : (QStringLiteral("scale=-2:540,") + chain);
-  }
+  const QString chain = vs::previewVideoFilterChain(vf, m_downscaleMaster);
   if (m_lastVfValid && chain == m_lastVf)
     return;
   m_lastVf = chain;

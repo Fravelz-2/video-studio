@@ -191,6 +191,14 @@ fn clip_source_in(c: &serde_json::Value) -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Furthest clip end on any track (audio beds included). Not the UI pad.
+pub fn program_content_end(clips: &[serde_json::Value]) -> f64 {
+    clips
+        .iter()
+        .map(|c| clip_timeline_start(c) + clip_timeline_duration(c))
+        .fold(0.0_f64, f64::max)
+}
+
 /// Map a clip span onto the export timeline. `None` if it does not overlap `range`.
 /// Returns (start in export seconds, visible duration, source-time shift).
 pub fn shift_span_into_range(
@@ -349,8 +357,8 @@ pub enum ConcatPiece<'a> {
 }
 
 /// Track-0 export: media with **background-filled gaps** (empty timeline time is encoded).
-/// Optional `range` trims to I/O; gaps inside the range are filled. `tail_end` extends past the
-/// last clip (e.g. minSpanSeconds) when no explicit range is set.
+/// Optional `range` trims to I/O; gaps inside the range are filled. `tail_end` may extend past
+/// the last clip when a caller wants a longer program; export itself passes `None`.
 pub fn concat_pieces_with_gaps<'a>(
     clips: &'a [serde_json::Value],
     range: Option<(f64, f64)>,
@@ -364,7 +372,8 @@ pub fn concat_pieces_with_gaps<'a>(
                 .last()
                 .map(|c| clip_timeline_start(c) + clip_timeline_duration(c))
                 .unwrap_or(0.0);
-            let end = tail_end.unwrap_or(last_end).max(last_end);
+            let content_end = program_content_end(clips);
+            let end = tail_end.unwrap_or(last_end).max(last_end).max(content_end);
             (0.0, end)
         }
     };
@@ -433,6 +442,55 @@ impl ImportMode {
             Self::Copy => "copy",
         }
     }
+}
+
+pub fn sanitize_file_stem(raw: &str) -> String {
+    let mut s = String::new();
+    for c in raw.chars() {
+        if s.len() >= 80 {
+            break;
+        }
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            s.push(c);
+        } else if c == ' ' || c == '.' {
+            s.push('_');
+        }
+    }
+    let s = s.trim_matches('_').to_string();
+    if s.is_empty() {
+        "studio".into()
+    } else {
+        s
+    }
+}
+
+fn unique_export_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let p = dir.join(format!("{stem}.{ext}"));
+    if !p.exists() {
+        return p;
+    }
+    let tag: String = Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .take(8)
+        .collect();
+    dir.join(format!("{stem}_{tag}.{ext}"))
+}
+
+fn piece_duration(p: &ConcatPiece) -> f64 {
+    match p {
+        ConcatPiece::Background { duration } => *duration,
+        ConcatPiece::Media { duration, .. } => *duration,
+    }
+}
+
+fn clip_speed(c: &serde_json::Value) -> f64 {
+    c.get("speed")
+        .and_then(|s| s.as_f64())
+        .filter(|s| s.is_finite() && *s > 0.01)
+        .unwrap_or(1.0)
+        .clamp(0.25, 4.0)
 }
 
 pub struct Engine {
@@ -1023,6 +1081,7 @@ impl Engine {
         captions_srt: &str,
     ) -> Result<PathBuf, EngineError> {
         crate::proc::clear_cancel();
+        crate::proc::reset_export_progress();
         let _scope = crate::proc::ScopeGuard::push(crate::proc::ProcScope::Export);
         let v: serde_json::Value =
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
@@ -1035,6 +1094,27 @@ impl Engine {
             .and_then(|e| e.get("burnCaptions"))
             .and_then(|b| b.as_bool())
             .unwrap_or(false);
+        let write_sidecar = export_opts
+            .and_then(|e| e.get("writeSidecarSrt"))
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false);
+        let audio_only = export_opts
+            .and_then(|e| e.get("audioOnly"))
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false);
+        let quality = encode::EncodeQuality::parse(
+            export_opts
+                .and_then(|e| e.get("quality"))
+                .and_then(|q| q.as_str())
+                .unwrap_or("fast"),
+        );
+        let file_stem = sanitize_file_stem(
+            export_opts
+                .and_then(|e| e.get("fileStem"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("studio"),
+        );
+        let _quality = encode::QualityGuard::push(quality);
         let export_h = export_opts
             .and_then(|e| e.get("height"))
             .and_then(|h| h.as_i64())
@@ -1054,13 +1134,18 @@ impl Engine {
                 None
             }
         });
-        let pieces = {
-            let min_span = v
-                .get("timelineSettings")
-                .and_then(|t| t.get("minSpanSeconds"))
-                .and_then(|x| x.as_f64());
-            concat_pieces_with_gaps(&clips_v, export_range, min_span)
-        };
+        if audio_only {
+            return self.export_timeline_audio(
+                &v,
+                &clips_v,
+                export_range,
+                captions_srt,
+                write_sidecar,
+                &file_stem,
+            );
+        }
+        // Tail is last media/work, not minSpanSeconds (that min is only the empty-canvas ruler).
+        let pieces = concat_pieces_with_gaps(&clips_v, export_range, None);
         let (export_w, export_h_dim) = composite::aspect_dimensions(aspect, export_h);
         let background = v
             .get("composition")
@@ -1104,8 +1189,13 @@ impl Engine {
         let concat_out = work.join("concat.mp4");
         let mut last_err = String::from("el concat del export falló");
         let mut concat_ok = false;
+        let total_piece: f64 = pieces.iter().map(piece_duration).sum::<f64>().max(0.001);
+        let mut piece_done = 0.0_f64;
         let used_stream_copy = export_allows_stream_copy(&pieces, &look, &canvas_refs)
-            && try_stream_copy_concat(&pieces, &data_root, &work, &concat_out).is_ok();
+            && crate::proc::with_progress_span(0.0, 0.7, total_piece, || {
+                try_stream_copy_concat(&pieces, &data_root, &work, &concat_out)
+            })
+            .is_ok();
         if used_stream_copy {
             concat_ok = true;
             for piece in &pieces {
@@ -1133,14 +1223,22 @@ impl Engine {
                     ConcatPiece::Background { duration: dur } => {
                         let seg = work.join(format!("s{file_i}.mp4"));
                         file_i += 1;
-                        clips::export_background_segment(
-                            &background,
+                        crate::proc::with_progress_span(
+                            0.7 * piece_done / total_piece,
+                            0.7 * *dur / total_piece,
                             *dur,
-                            &seg,
-                            export_w,
-                            export_h_dim,
-                            &data_root,
+                            || {
+                                clips::export_background_segment(
+                                    &background,
+                                    *dur,
+                                    &seg,
+                                    export_w,
+                                    export_h_dim,
+                                    &data_root,
+                                )
+                            },
                         )?;
+                        piece_done += *dur;
                         if !files.is_empty() {
                             // Hard cut into/out of background; keep pending for next media.
                             transition_after.push(None);
@@ -1231,17 +1329,25 @@ impl Engine {
                             file_i += 1;
                             let fi = if bi == 0 { fade_in } else { 0.0 };
                             let fo = if bi + 1 == span_n { fade_out } else { 0.0 };
-                            clips::export_clip_with_speed_audio(
-                                &path,
-                                src_in,
-                                src_end,
-                                &seg,
-                                Some(clip_vf.as_str()),
-                                speed,
-                                volume,
-                                fi,
-                                fo,
+                            crate::proc::with_progress_span(
+                                0.7 * piece_done / total_piece,
+                                0.7 * span.dur / total_piece,
+                                span.dur,
+                                || {
+                                    clips::export_clip_with_speed_audio(
+                                        &path,
+                                        src_in,
+                                        src_end,
+                                        &seg,
+                                        Some(clip_vf.as_str()),
+                                        speed,
+                                        volume,
+                                        fi,
+                                        fo,
+                                    )
+                                },
                             )?;
+                            piece_done += span.dur;
                             if !files.is_empty() {
                                 if bi == 0 {
                                     transition_after.push(pending_transition.take());
@@ -1283,6 +1389,8 @@ impl Engine {
         };
 
         let rough_dur: f64 = seg_durs.iter().sum();
+        crate::proc::begin_progress_span(0.70, 0.25, rough_dur.max(0.1));
+        crate::proc::set_attach_progress(true);
         let canvas_refs_dup = canvas_refs.clone();
         let text_vf_dup = composite::canvas_text_vf_ex(
             &canvas_refs_dup,
@@ -1670,22 +1778,23 @@ impl Engine {
 
         let out_dir = data_root.join("exports");
         std::fs::create_dir_all(&out_dir)?;
-        let out = out_dir.join(format!("studio_{}.mp4", Uuid::new_v4()));
+        let out = unique_export_path(&out_dir, &file_stem, "mp4");
 
+        let raw_srt = if !captions_srt.trim().is_empty() {
+            captions_srt.to_string()
+        } else {
+            v.get("captions")
+                .and_then(|c| c.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let srt_remapped = if raw_srt.contains("(Sin SRT aún") || raw_srt.trim().is_empty() {
+            String::new()
+        } else {
+            composite::remap_srt_to_concat(&raw_srt, &concat_map)
+        };
         let srt_body = if burn {
-            let raw = if !captions_srt.trim().is_empty() {
-                captions_srt.to_string()
-            } else {
-                v.get("captions")
-                    .and_then(|c| c.as_str())
-                    .unwrap_or("")
-                    .to_string()
-            };
-            if raw.contains("(Sin SRT aún") {
-                String::new()
-            } else {
-                composite::remap_srt_to_concat(&raw, &concat_map)
-            }
+            srt_remapped.clone()
         } else {
             String::new()
         };
@@ -1701,9 +1810,269 @@ impl Engine {
             std::fs::copy(&video_for_burn, &out)?;
         }
 
+        if write_sidecar && !srt_remapped.trim().is_empty() {
+            let sidecar = out.with_extension("srt");
+            let _ = std::fs::write(&sidecar, &srt_remapped);
+        }
+
+        crate::proc::set_attach_progress(false);
+        crate::proc::set_export_progress(1.0);
         let _ = std::fs::remove_dir_all(&work);
         Ok(out)
     }
+
+    fn export_timeline_audio(
+        &self,
+        v: &serde_json::Value,
+        clips_v: &[serde_json::Value],
+        export_range: Option<(f64, f64)>,
+        captions_srt: &str,
+        write_sidecar: bool,
+        file_stem: &str,
+    ) -> Result<PathBuf, EngineError> {
+        crate::proc::reset_export_progress();
+        let data_root = self.data_root.clone();
+        let work = data_root
+            .join("tmp")
+            .join(format!("studio-audio-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&work)?;
+        let out_dir = data_root.join("exports");
+        std::fs::create_dir_all(&out_dir)?;
+        let out = unique_export_path(&out_dir, file_stem, "m4a");
+
+        let muted_tracks = muted_track_ids(v);
+        let audio_ids = audio_track_ids(v);
+        let video = concat_video_clips(clips_v);
+        let mut files: Vec<PathBuf> = Vec::new();
+        let mut file_i: usize = 0;
+        let mut concat_map: Vec<composite::ConcatClip> = Vec::new();
+
+        let extract_one = |c: &serde_json::Value,
+                           src_in: f64,
+                           dur: f64,
+                           dest: &Path|
+         -> Result<(), EngineError> {
+            let path = c
+                .get("masterPath")
+                .or_else(|| c.get("path"))
+                .and_then(|p| p.as_str())
+                .unwrap_or("");
+            let path = require_existing_media(path, &data_root)?;
+            let speed = clip_speed(c);
+            let volume = c
+                .get("volume")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.5);
+            let fade_in = c
+                .get("fadeIn")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(0.0)
+                .max(0.0);
+            let fade_out = c
+                .get("fadeOut")
+                .and_then(|s| s.as_f64())
+                .filter(|s| s.is_finite())
+                .unwrap_or(0.0)
+                .max(0.0);
+            clips::extract_audio_span(
+                &path,
+                src_in,
+                src_in + dur * speed,
+                dest,
+                volume,
+                speed,
+                fade_in,
+                fade_out,
+            )
+        };
+
+        if video.is_empty() {
+            let extras: Vec<&serde_json::Value> = clips_v
+                .iter()
+                .filter(|c| {
+                    let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+                    extra_audio_exportable_in(tr, &muted_tracks, &audio_ids)
+                        && c.get("masterPath")
+                            .or_else(|| c.get("path"))
+                            .and_then(|p| p.as_str())
+                            .map(|s| !s.is_empty())
+                            .unwrap_or(false)
+                })
+                .collect();
+            if extras.is_empty() {
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(EngineError::Msg("no hay audio para exportar".into()));
+            }
+            let total: f64 = extras
+                .iter()
+                .map(|c| clip_timeline_duration(c))
+                .sum::<f64>()
+                .max(0.001);
+            let mut done = 0.0;
+            for c in extras {
+                if crate::proc::is_cancelled() {
+                    return Err(crate::proc::cancelled_error());
+                }
+                let dur = clip_timeline_duration(c);
+                let src = clip_source_in(c);
+                let seg = work.join(format!("a{file_i}.m4a"));
+                file_i += 1;
+                crate::proc::with_progress_span(
+                    0.9 * done / total,
+                    0.9 * dur / total,
+                    dur,
+                    || extract_one(c, src, dur, &seg),
+                )?;
+                files.push(seg);
+                concat_map.push(composite::ConcatClip {
+                    source_in: src,
+                    duration: dur,
+                });
+                done += dur;
+            }
+        } else {
+            let pieces = concat_pieces_with_gaps(clips_v, export_range, None);
+            let total: f64 = pieces.iter().map(piece_duration).sum::<f64>().max(0.001);
+            let mut done = 0.0;
+            for piece in &pieces {
+                if crate::proc::is_cancelled() {
+                    return Err(crate::proc::cancelled_error());
+                }
+                let seg = work.join(format!("a{file_i}.m4a"));
+                file_i += 1;
+                match piece {
+                    ConcatPiece::Background { duration: dur } => {
+                        crate::proc::with_progress_span(
+                            0.9 * done / total,
+                            0.9 * *dur / total,
+                            *dur,
+                            || clips::silence_audio(*dur, &seg),
+                        )?;
+                        concat_map.push(composite::ConcatClip {
+                            source_in: -1.0,
+                            duration: *dur,
+                        });
+                        done += *dur;
+                    }
+                    ConcatPiece::Media {
+                        clip: c,
+                        source_in,
+                        duration: dur,
+                    } => {
+                        crate::proc::with_progress_span(
+                            0.9 * done / total,
+                            0.9 * *dur / total,
+                            *dur,
+                            || extract_one(c, *source_in, *dur, &seg),
+                        )?;
+                        concat_map.push(composite::ConcatClip {
+                            source_in: *source_in,
+                            duration: *dur,
+                        });
+                        done += *dur;
+                    }
+                }
+                files.push(seg);
+            }
+        }
+
+        if files.is_empty() {
+            let _ = std::fs::remove_dir_all(&work);
+            return Err(EngineError::Msg("no hay audio para exportar".into()));
+        }
+        clips::concat_audio_files(&files, &out)?;
+
+        if write_sidecar {
+            let raw = if !captions_srt.trim().is_empty() {
+                captions_srt.to_string()
+            } else {
+                v.get("captions")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            if !raw.contains("(Sin SRT aún") && !raw.trim().is_empty() {
+                let body = composite::remap_srt_to_concat(&raw, &concat_map);
+                if !body.trim().is_empty() {
+                    let _ = std::fs::write(out.with_extension("srt"), body);
+                }
+            }
+        }
+
+        crate::proc::set_export_progress(1.0);
+        let _ = std::fs::remove_dir_all(&work);
+        Ok(out)
+    }
+
+    /// Frame of the video clip under `at_sec`. Error if the playhead is in a gap.
+    pub fn export_playhead_still(
+        &self,
+        timeline_json: &str,
+        at_sec: f64,
+    ) -> Result<PathBuf, EngineError> {
+        crate::proc::clear_cancel();
+        crate::proc::reset_export_progress();
+        let v: serde_json::Value =
+            serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
+        let clips_v = v
+            .get("clips")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let video_ids = video_track_ids(&v);
+        let at = at_sec.max(0.0);
+        let mut hit: Option<&serde_json::Value> = None;
+        let mut hit_track = i64::MAX;
+        for c in &clips_v {
+            let tr = c.get("track").and_then(|t| t.as_i64()).unwrap_or(0);
+            if tr != 0 && !video_ids.contains(&tr) {
+                continue;
+            }
+            let start = clip_timeline_start(c);
+            let end = start + clip_timeline_duration(c);
+            if at + 0.001 < start || at >= end - 0.001 {
+                continue;
+            }
+            if tr == 0 {
+                hit = Some(c);
+                break;
+            }
+            if hit.is_none() || tr < hit_track {
+                hit = Some(c);
+                hit_track = tr;
+            }
+        }
+        let Some(c) = hit else {
+            return Err(EngineError::Msg(
+                "el cabezal está en un hueco (no hay clip de vídeo)".into(),
+            ));
+        };
+        let path = c
+            .get("masterPath")
+            .or_else(|| c.get("path"))
+            .and_then(|p| p.as_str())
+            .unwrap_or("");
+        let path = require_existing_media(path, &self.data_root)?;
+        let start = clip_timeline_start(c);
+        let speed = clip_speed(c);
+        let src = clip_source_in(c) + (at - start) * speed;
+        let stem = sanitize_file_stem(
+            v.get("export")
+                .and_then(|e| e.get("fileStem"))
+                .and_then(|s| s.as_str())
+                .unwrap_or("studio"),
+        );
+        let out_dir = self.data_root.join("exports");
+        std::fs::create_dir_all(&out_dir)?;
+        let out = unique_export_path(&out_dir, &format!("{stem}_still"), "jpg");
+        clips::extract_thumbnail(&path, src.max(0.0), &out)?;
+        crate::proc::set_export_progress(1.0);
+        Ok(out)
+    }
+
     pub fn doctor_json(&self) -> String {
         use std::time::Duration;
         let probe = Duration::from_secs(5);
@@ -1827,6 +2196,14 @@ mod tests {
         let (v, m) = mix_percents(&serde_json::json!({"voice": 80, "music": 0}));
         assert!((v - 80.0).abs() < f64::EPSILON);
         assert!((m - 0.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn sanitize_file_stem_strips_junk() {
+        assert_eq!(sanitize_file_stem("Mi Corte 1"), "Mi_Corte_1");
+        assert_eq!(sanitize_file_stem("../../../etc"), "etc");
+        assert_eq!(sanitize_file_stem(""), "studio");
+        assert_eq!(sanitize_file_stem("***"), "studio");
     }
 
     #[test]
@@ -2001,6 +2378,42 @@ mod tests {
         match &pieces[1] {
             ConcatPiece::Background { duration } => assert!((*duration - 5.0).abs() < 0.001),
             _ => panic!("expected gap background"),
+        }
+    }
+
+    #[test]
+    fn program_content_end_includes_audio_tracks() {
+        let clips = vec![
+            serde_json::json!({"track": 2, "start": 0.0, "duration": 60.0, "path": "/tmp/bed.mp3"}),
+        ];
+        assert!((program_content_end(&clips) - 60.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn concat_pieces_audio_only_extends_past_min_span() {
+        let clips = vec![
+            serde_json::json!({"track": 2, "start": 0.0, "sourceIn": 0.0, "duration": 60.0, "path": "/tmp/bed.mp3"}),
+        ];
+        let pieces = concat_pieces_with_gaps(&clips, None, Some(10.0));
+        assert_eq!(pieces.len(), 1);
+        match &pieces[0] {
+            ConcatPiece::Background { duration } => {
+                assert!((*duration - 60.0).abs() < 0.001, "got {duration}")
+            }
+            _ => panic!("audio-only program is background for the audio length"),
+        }
+    }
+
+    #[test]
+    fn concat_pieces_without_tail_stops_at_last_clip() {
+        let clips = vec![serde_json::json!({
+            "track": 0, "start": 0.0, "sourceIn": 0.0, "duration": 5.0, "path": "/tmp/a.mp4"
+        })];
+        let pieces = concat_pieces_with_gaps(&clips, None, None);
+        assert_eq!(pieces.len(), 1);
+        match &pieces[0] {
+            ConcatPiece::Media { duration, .. } => assert!((*duration - 5.0).abs() < 0.001),
+            _ => panic!("short program is not padded to minSpan"),
         }
     }
 }

@@ -264,36 +264,24 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     const int x0 = qMax(clipLeft, labelW);
     const int x1 = qMin(clipRight, width() - vBarW);
     if (ty != QLatin1String("video") && x1 - x0 > 8) {
-      QVector<qint8> pk;
-      WaveformStatus waveSt = WaveformStatus::Missing;
-      bool windowed = false;
-      if (vs::timeline::previewWindowValid(win)) {
-        pk = m_media->waveformPeaks(wavePath, win.sourceIn, win.duration);
-        waveSt = m_media->waveformStatus(wavePath, win.sourceIn, win.duration);
-        windowed = pk.size() >= 4;
-      }
-      if (!windowed) {
-        pk = m_media->waveformPeaks(wavePath);
-        waveSt = m_media->waveformStatus(wavePath);
-      }
+      const QVector<qint8> pk = m_media->waveformPeaks(wavePath);
+      const WaveformStatus waveSt = m_media->waveformStatus(wavePath);
       if (waveSt == WaveformStatus::Ready && pk.size() >= 4) {
         const int pairs = pk.size() / 2;
         const int mid = y + h / 2;
         const int amp = qMax(2, h / 2 - 4);
-        const double waveT0 =
-            windowed ? vs::timelineFromSource(c.start, c.sourceIn, win.sourceIn, c.speed) : c.start;
-        const double waveT1 =
-            windowed
-                ? vs::timelineFromSource(c.start, c.sourceIn, win.sourceIn + win.duration, c.speed)
-                : (c.start + c.duration);
+        const double waveT0 = c.start;
+        const double waveT1 = c.start + c.duration;
         const int waveLeft = timeToX(waveT0);
         const int waveRight = timeToX(waveT1);
         const int clipW = qMax(1, waveRight - waveLeft);
-        const double mediaDur = c.mediaDuration > 0.05 ? c.mediaDuration : c.duration;
-        const int i0 = qBound(0, int(c.sourceIn / mediaDur * pairs), pairs - 1);
-        const int i1 = qBound(i0 + 1, int((c.sourceIn + c.duration) / mediaDur * pairs), pairs - 1);
+        const double sourceSpan = vs::sourceSpanForTimeline(c.duration, c.speed);
+        const double mediaDur = c.mediaDuration > 0.05 ? c.mediaDuration : sourceSpan;
+        int i0 = 0;
+        int i1 = 0;
+        vs::timeline::waveSourcePairRange(c.sourceIn, sourceSpan, mediaDur, pairs, &i0, &i1);
         const QVector<vs::timeline::WaveEnvelopePoint> env = vs::timeline::waveEnvelope(
-            pk, x0 + 1, x1 - 1, waveLeft, clipW, mid, amp, windowed, i0, i1);
+            pk, x0 + 1, x1 - 1, waveLeft, clipW, mid, amp, false, i0, i1);
         if (env.size() >= 4) {
           QPainterPath wave;
           wave.moveTo(env.constFirst().x, env.constFirst().y);

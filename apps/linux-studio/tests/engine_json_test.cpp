@@ -80,11 +80,39 @@ static void testProxyPending() {
   expect(vs::engine::parseProxyPending(QStringLiteral("{}")).isEmpty(), "sin items da lista vacia");
 }
 
+static void testMergeExportFields() {
+  QJsonObject root;
+  QJsonObject exp;
+  exp.insert(QStringLiteral("rangeIn"), 1.5);
+  exp.insert(QStringLiteral("rangeOut"), 8.0);
+  exp.insert(QStringLiteral("height"), 720);
+  root.insert(QStringLiteral("export"), exp);
+  const QJsonObject merged =
+      vs::engine::mergeExportFields(root, 1080, QStringLiteral("9:16"), true);
+  const QJsonObject out = merged.value(QStringLiteral("export")).toObject();
+  expect(out.value(QStringLiteral("height")).toInt() == 1080, "height del worker gana");
+  expect(out.value(QStringLiteral("aspect")).toString() == QLatin1String("9:16"), "aspect");
+  expect(out.value(QStringLiteral("burnCaptions")).toBool() == true, "burn");
+  expect(out.value(QStringLiteral("rangeIn")).toDouble() == 1.5, "conserva rangeIn");
+  expect(out.value(QStringLiteral("rangeOut")).toDouble() == 8.0, "conserva rangeOut");
+
+  const QJsonObject extra = vs::engine::mergeExportFields(root, 720, QStringLiteral("16:9"), false,
+                                                          QStringLiteral("quality"), true, true,
+                                                          QStringLiteral("mi_corte"));
+  const QJsonObject ex = extra.value(QStringLiteral("export")).toObject();
+  expect(ex.value(QStringLiteral("quality")).toString() == QLatin1String("quality"), "quality");
+  expect(ex.value(QStringLiteral("audioOnly")).toBool() == true, "audioOnly");
+  expect(ex.value(QStringLiteral("writeSidecarSrt")).toBool() == true, "sidecar");
+  expect(ex.value(QStringLiteral("fileStem")).toString() == QLatin1String("mi_corte"), "stem");
+  expect(ex.value(QStringLiteral("rangeIn")).toDouble() == 1.5, "range sobrevive merge extra");
+}
+
 int main() {
   testAssets();
   testDisplayName();
   testImportedId();
   testProxyPending();
+  testMergeExportFields();
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

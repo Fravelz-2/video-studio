@@ -570,6 +570,27 @@ pub extern "C" fn studio_engine_export_timeline(
 }
 
 #[no_mangle]
+pub extern "C" fn studio_engine_export_progress() -> f64 {
+    crate::proc::export_progress()
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_export_still(
+    timeline_json: *const c_char,
+    at_sec: f64,
+) -> *mut c_char {
+    let json = cstr_owned(timeline_json, "{}");
+    with_engine(|eng| {
+        Ok(eng
+            .export_playhead_still(&json, at_sec)?
+            .to_string_lossy()
+            .into_owned())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
 pub extern "C" fn studio_engine_cancel_export() -> i32 {
     ffi_catch_i32(|| {
         crate::proc::request_cancel();

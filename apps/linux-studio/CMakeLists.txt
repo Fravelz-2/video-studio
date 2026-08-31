@@ -149,6 +149,8 @@ add_executable(video-studio
   src/ui/ProjectsDialog.h
   src/ui/ExportDialog.cpp
   src/ui/ExportDialog.h
+  src/ui/ExportQueue.cpp
+  src/ui/ExportQueue.h
   src/ui/SettingsDialog.cpp
   src/ui/SettingsDialog.h
   src/ui/ExportWorker.cpp
@@ -238,6 +240,24 @@ target_include_directories(engine_json_test PRIVATE
 )
 target_link_libraries(engine_json_test PRIVATE Qt6::Core)
 add_test(NAME engine_json_test COMMAND engine_json_test)
+
+add_executable(export_clip_isolate_test
+  tests/export_clip_isolate_test.cpp
+)
+target_include_directories(export_clip_isolate_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(export_clip_isolate_test PRIVATE Qt6::Core)
+add_test(NAME export_clip_isolate_test COMMAND export_clip_isolate_test)
+
+add_executable(export_queue_test
+  tests/export_queue_test.cpp
+)
+target_include_directories(export_queue_test PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(export_queue_test PRIVATE Qt6::Core)
+add_test(NAME export_queue_test COMMAND export_queue_test)
 
 add_executable(clip_proxy_bind_test
   tests/clip_proxy_bind_test.cpp

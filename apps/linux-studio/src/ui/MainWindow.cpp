@@ -11,7 +11,6 @@
 #include "ui/ProjectsDialog.h"
 #include "ui/ExportDialog.h"
 #include "ui/SettingsDialog.h"
-#include "ui/ExportWorker.h"
 #include "ui/PreviewHost.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
@@ -205,6 +204,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_mediaLibrary, &MediaLibraryPanel::assetDoubleClicked, this,
           &MainWindow::onAssetDoubleClicked);
   connect(m_mediaLibrary, &MediaLibraryPanel::libraryChanged, this, &MainWindow::markDirty);
+  connect(m_mediaLibrary, &MediaLibraryPanel::assetsDeleted, this,
+          &MainWindow::removeTimelineClipsForAssets);
 
   m_previewColumn = new QWidget;
   auto *prevLay = new QVBoxLayout(m_previewColumn);
@@ -276,9 +277,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   };
   m_toolSelect =
       makeTool(QStringLiteral(":/icons/mouse-pointer.svg"), QStringLiteral("Seleccionar (V)"));
-  m_toolRazor =
-      makeTool(QStringLiteral(":/icons/scissors.svg"), QStringLiteral("Partir en el cabezal (B)"));
-  m_toolRazor->setCheckable(false);
+  m_toolRazor = makeTool(QStringLiteral(":/icons/scissors.svg"),
+                         QStringLiteral("Cuchilla: cortar al clic (C)"));
+  m_toolSplit = makeTool(QStringLiteral(":/icons/split-playhead.svg"),
+                         QStringLiteral("Partir en el cabezal (B)"));
+  m_toolSplit->setCheckable(false);
   m_toolSelect->setProperty("active", true);
   m_toolSelect->setChecked(true);
   m_toolSnap = makeTool(QStringLiteral(":/icons/magnet.svg"),
@@ -331,6 +334,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   m_exportClipBtn->setVisible(false);
   tlTools->addWidget(m_toolSelect);
   tlTools->addWidget(m_toolRazor);
+  tlTools->addWidget(m_toolSplit);
   tlTools->addWidget(m_toolSnap);
   tlTools->addWidget(m_toolMarker);
   tlTools->addWidget(m_markerGo);
@@ -631,8 +635,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   });
   connect(m_timeline, &TimelineWidget::playheadChanged, this, &MainWindow::onTimelinePlayhead);
   connect(m_toolSelect, &QToolButton::clicked, this, [this] { applyTimelineTool(0); });
-  connect(m_toolRazor, &QToolButton::clicked, this, [this] {
-    applyTimelineTool(0);
+  connect(m_toolRazor, &QToolButton::clicked, this, [this] { applyTimelineTool(1); });
+  connect(m_toolSplit, &QToolButton::clicked, this, [this] {
     if (m_timeline)
       m_timeline->splitAtPlayhead();
   });

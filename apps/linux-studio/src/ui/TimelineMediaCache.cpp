@@ -36,6 +36,7 @@ struct TimelineProcessControl {
 namespace {
 constexpr int kMaxBuckets = 60000;
 constexpr int kMaxFilmCacheKeys = 32;
+/// File-wide peak arrays (one key per source path), not viewport windows.
 constexpr int kMaxWaveCacheKeys = 32;
 constexpr qint64 kFailedRetryCooldownMs = 4000;
 
@@ -638,6 +639,8 @@ QString TimelineMediaCache::filmKey(const QString &path, double sourceIn, double
 
 QString TimelineMediaCache::waveMemKey(const QString &path, double sourceIn, double duration) {
   const QString base = pathKey(path);
+  // UI always requests duration=0 (one peak file per source). Windowed keys are
+  // leftover disk files and tests; they must not be the paint lookup.
   if (duration <= 0.05)
     return base;
   return QStringLiteral("%1|%2|%3")

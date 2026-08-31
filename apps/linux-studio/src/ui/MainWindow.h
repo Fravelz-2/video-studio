@@ -42,9 +42,15 @@ class TransportBar;
 class StudioStatusBar;
 class MediaLibraryPanel;
 class StillStudioWindow;
+class ExportQueue;
+class ExportDialog;
 class RailButton;
 class IconButton;
 class PanelHeader;
+
+namespace vs::engine {
+struct Asset;
+}
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -68,6 +74,12 @@ private slots:
   void onExport();
   void onExportClip();
   void updateExportRangeLabel();
+  void ensureExportUi();
+  void refreshExportDialog();
+  void enqueueExportSequence(bool requireRange);
+  void enqueueExportClips();
+  void enqueueExportAudio();
+  void enqueueExportStill();
   void onProjects();
   void onNewProject();
   void onOpenProject();
@@ -108,6 +120,8 @@ private:
   void refreshAssets();
   /// Rewrite clip.path to the catalog proxy when one becomes ready.
   void bindTimelineClipsToProxies();
+  /// Drop timeline clips that play deleted library assets.
+  void removeTimelineClipsForAssets(const QVector<vs::engine::Asset> &assets);
   void updateStatus();
   void buildMenus();
   void setupHotkeys();
@@ -160,7 +174,7 @@ private:
   void loadSidecarsAsync();
   void bindPreviewController();
   bool isEmptySequencePreview() const;
-  /// Hueco o secuencia vacía: reloj/timer de fondo (no play sobre clip).
+  /// Vacío, hueco silencioso o still: reloj de timeline. Audio/vídeo usan mpv.
   bool usesTimelineClockPlayback() const;
   /// Modo Secuencia: scrub y Corte siguen el span del timeline.
   bool usesSequenceTimelineScrub() const;
@@ -168,8 +182,6 @@ private:
   void stopGapTimer();
   void stopEmptySequencePlayback();
   void tickEmptySequence();
-  void runTimelineExport(const QJsonObject &exportOpts, const QString &busyNotice,
-                         const QString &doneNotice);
   void setProjectAspect(const QString &aspect, bool dirty = true);
 
   QString m_projectId;
@@ -178,6 +190,8 @@ private:
 
   MediaLibraryPanel *m_mediaLibrary = nullptr;
   CapturePanel *m_capture = nullptr;
+  ExportQueue *m_exportQueue = nullptr;
+  QPointer<ExportDialog> m_exportDlg;
   MotionPanel *m_motion = nullptr;
   BackgroundPanel *m_backgroundPanel = nullptr;
   QPointer<StillStudioWindow> m_stillStudio;
@@ -216,6 +230,7 @@ private:
   QVector<RailButton *> m_railButtons;
   IconButton *m_toolSelect = nullptr;
   IconButton *m_toolRazor = nullptr;
+  IconButton *m_toolSplit = nullptr;
   IconButton *m_toolSnap = nullptr;
   IconButton *m_toolMarker = nullptr;
   QToolButton *m_markerGo = nullptr;

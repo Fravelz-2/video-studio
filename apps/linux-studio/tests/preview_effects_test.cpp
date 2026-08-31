@@ -103,6 +103,16 @@ int main() {
     expect(vs::extraAudioCuesAt(3.0, 3.0, {video, bed}, tracks, QStringLiteral("/tmp/v.mp4"))
                .isEmpty(),
            "muted audio track omitted");
+    tracks[1].muted = false;
+    const auto gapCues = vs::extraAudioCuesAt(3.0, 0.0, {bed}, tracks, QString());
+    expect(gapCues.size() == 1, "hueco: bed no se omite con videoPath vacío");
+    if (!gapCues.isEmpty()) {
+      expect(gapCues[0].path == QLatin1String("/tmp/bed.wav"), "hueco bed path");
+      expectNear(gapCues[0].sourceTime, 2.0, 1e-12, "hueco source time");
+    }
+    const auto bgSkip =
+        vs::extraAudioCuesAt(3.0, 0.0, {bed}, tracks, QStringLiteral("/tmp/bg-loop.mp4"));
+    expect(bgSkip.size() == 1, "fondo vídeo no oculta un bed distinto");
   }
 
   expect(vs::extraAudioMixSig(QStringLiteral("/tmp/bed.wav"), 0.5, 1.0) ==
@@ -115,6 +125,18 @@ int main() {
   expect(!vs::extraAudioSourceJumped(1.00, 1.40), "slow poll still play");
   expect(vs::extraAudioSourceJumped(1.00, 2.00), "forward seek jumps");
   expect(vs::extraAudioSourceJumped(5.00, 1.00), "backward seek jumps");
+  expect(!vs::previewDownscaleMaster(QStringLiteral("/tmp/bed.mp3")),
+         "mp3 no lleva vf=scale (rompe el AO)");
+  expect(!vs::previewDownscaleMaster(QStringLiteral("/home/u/song.wav")), "wav tampoco");
+  expect(vs::previewDownscaleMaster(QStringLiteral("/tmp/clip.mp4")),
+         "master de vídeo sí se escala a 540p");
+  expect(!vs::previewDownscaleMaster(QStringLiteral("/data/proxies/a1.mp4")),
+         "proxy de studio no se vuelve a escalar");
+  expect(vs::previewVideoFilterChain(QString(), false).isEmpty(),
+         "sin downscale, vf vacío se queda vacío");
+  expect(vs::previewVideoFilterChain(QString(), true) == QLatin1String("scale=-2:540"),
+         "master de vídeo vacío aún escala");
+
   expect(vs::extraAudioLavfiGraph({}, 1.0).contains(QLatin1String("amix=inputs=1")),
          "no extras: mix 1");
   {

@@ -36,6 +36,8 @@ public:
   static QString loadProject();
   static QString exportTimeline(const QString &timelineJson, int height,
                                 const QString &captionsSrt);
+  static double exportProgress();
+  static QString exportStill(const QString &timelineJson, double atSec);
   static bool cancelExport();
   static QString doctorJson();
   static QString latestCaptions();

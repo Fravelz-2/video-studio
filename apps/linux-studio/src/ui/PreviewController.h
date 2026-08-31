@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/SequencePlayback.h"
+
 #include <QString>
 #include <functional>
 
@@ -40,7 +42,9 @@ public:
   std::function<void()> refreshPreviewFilters;
   /// Actualiza opacidad de títulos / máscara preview según playhead.
   std::function<void()> refreshTitleAnim;
+  std::function<bool()> isBackgroundVideo;
 
+  vs::SequencePreviewPlan previewPlan() const;
   void follow();
   void skip(double seconds);
   void playPause();

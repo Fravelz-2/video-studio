@@ -297,6 +297,78 @@ static QScrollBar *barOf(TimelineWidget *tl, Qt::Orientation orient) {
   return nullptr;
 }
 
+static QVector<qint8> fullScalePeaks(int pairs) {
+  QVector<qint8> peaks;
+  peaks.reserve(pairs * 2);
+  for (int i = 0; i < pairs; ++i) {
+    peaks.push_back(-127);
+    peaks.push_back(127);
+  }
+  return peaks;
+}
+
+static void testLongAudioClipRequestsFileWaveform() {
+  TimelineWidget tl;
+  TimelineClip c;
+  c.id = QStringLiteral("long-aud");
+  c.path = QStringLiteral("/tmp/long-bed.mp3");
+  c.track = 2;
+  c.start = 0;
+  c.duration = 120;
+  c.sourceIn = 0;
+  c.mediaDuration = 120;
+  tl.setClips({c});
+  tl.resize(640, 280);
+  tl.show();
+  QApplication::processEvents();
+
+  const QString wavePath = TimelineWidget::clipWaveformPath(c);
+  const double viewT0 = tl.rawTimeAtWidgetX(vs::theme::trackLabelW);
+  const double viewT1 = tl.rawTimeAtWidgetX(qMax(vs::theme::trackLabelW + 1, tl.width() - 1));
+  const auto win =
+      vs::timeline::clipPreviewWindow(c.start, c.duration, c.sourceIn, c.speed, viewT0, viewT1);
+  expect(vs::timeline::previewWindowValid(win), "long audio clip has a visible filmstrip window");
+  const WaveformStatus fileSt = tl.mediaCache()->waveformStatus(wavePath);
+  expect(fileSt == WaveformStatus::Pending || fileSt == WaveformStatus::Failed,
+         "long audio clip requests the file-wide waveform");
+  expect(tl.mediaCache()->waveformStatus(wavePath, win.sourceIn, win.duration) ==
+             WaveformStatus::Missing,
+         "scroll window is not a waveform job");
+}
+
+static void testLongAudioWaveformSurvivesScroll() {
+  TimelineWidget tl;
+  TimelineClip c;
+  c.id = QStringLiteral("scroll-aud");
+  c.path = QStringLiteral("/tmp/scroll-bed.mp3");
+  c.track = 2;
+  c.start = 0;
+  c.duration = 120;
+  c.sourceIn = 0;
+  c.mediaDuration = 120;
+  tl.setClips({c});
+  tl.mediaCache()->seedWaveform(TimelineWidget::clipWaveformPath(c), fullScalePeaks(64));
+
+  const QImage first = grabTimeline(&tl);
+  const int rowY = vs::theme::rulerH + vs::theme::trackRowH + vs::theme::clipPadTop;
+  const int y0 = imgY(first, &tl, rowY + 8);
+  const int y1 = imgY(first, &tl, rowY + 36);
+  const int earlyX = imgX(first, &tl, tl.widgetXForTime(1.0));
+  expect(rectHasNear(first, earlyX - 6, y0, earlyX + 6, y1, vs::theme::audio(), 25, 80, 80),
+         "seeded long clip paints audio() in the first viewport");
+
+  QScrollBar *hbar = barOf(&tl, Qt::Horizontal);
+  expect(hbar != nullptr, "timeline has a horizontal scrollbar");
+  if (!hbar)
+    return;
+  hbar->setValue(int(60.0 * tl.pixelsPerSecond()));
+  QApplication::processEvents();
+  const QImage scrolled = tl.grab().toImage();
+  const int lateX = imgX(scrolled, &tl, tl.widgetXForTime(61.0));
+  expect(rectHasNear(scrolled, lateX - 6, y0, lateX + 6, y1, vs::theme::audio(), 25, 80, 80),
+         "seeded long clip still paints audio() after scrolling to 60 s");
+}
+
 static void testVideoTracksStackUp() {
   TimelineWidget tl;
   tl.addTrack(QStringLiteral("video"));
@@ -400,6 +472,83 @@ static void testClipMoveGhostDoesNotMutateUntilRelease() {
   expect(std::fabs(tl.clips().at(0).start - 1.5) < 0.15, "release commits the planned start");
 }
 
+static TimelineClip makeClip(const char *id, int track, double start, double duration,
+                             double sourceIn = 0) {
+  TimelineClip c;
+  c.id = QString::fromUtf8(id);
+  c.track = track;
+  c.start = start;
+  c.duration = duration;
+  c.sourceIn = sourceIn;
+  return c;
+}
+
+static const TimelineClip *clipStartingAt(const QVector<TimelineClip> &clips, double start) {
+  for (const TimelineClip &c : clips) {
+    if (std::fabs(c.start - start) < 1e-6)
+      return &c;
+  }
+  return nullptr;
+}
+
+static void testSplitAtPlayheadCutsClipUnderHead() {
+  TimelineWidget tl;
+  tl.setClips({makeClip("c1", 0, 0, 4, 0)});
+  tl.selectClip(QStringLiteral("c1"));
+  tl.setPlayhead(1.5);
+  tl.splitAtPlayhead();
+  const QVector<TimelineClip> clips = tl.clips();
+  expect(clips.size() == 2, "split at playhead yields two clips");
+  const TimelineClip *left = clipStartingAt(clips, 0);
+  const TimelineClip *right = clipStartingAt(clips, 1.5);
+  expect(left != nullptr, "left piece starts at original start");
+  expect(right != nullptr, "right piece starts at playhead");
+  if (!left || !right)
+    return;
+  expect(left->id == QStringLiteral("c1"), "left piece keeps id");
+  expect(std::fabs(left->duration - 1.5) < 1e-6, "left piece ends at playhead");
+  expect(std::fabs(right->duration - 2.5) < 1e-6, "right piece is the remainder");
+  expect(std::fabs(right->sourceIn - 1.5) < 1e-6, "right piece advances sourceIn");
+  expect(right->id != left->id, "right piece gets a new id");
+}
+
+static void testSplitAtPlayheadMissIsNoOp() {
+  TimelineWidget tl;
+  tl.setClips({makeClip("c1", 0, 2, 2, 0)});
+  tl.setPlayhead(0.5);
+  tl.splitAtPlayhead();
+  expect(tl.clips().size() == 1, "playhead outside clip does not split");
+}
+
+static void testSplitAtPlayheadUsesSelectedTrack() {
+  TimelineWidget tl;
+  tl.setClips({makeClip("v", 0, 0, 4, 0), makeClip("a", 2, 0, 4, 0)});
+  tl.selectClip(QStringLiteral("a"));
+  tl.setPlayhead(2.0);
+  tl.splitAtPlayhead();
+  int nVideo = 0;
+  int nAudio = 0;
+  for (const TimelineClip &c : tl.clips()) {
+    if (c.track == 0)
+      ++nVideo;
+    if (c.track == 2)
+      ++nAudio;
+  }
+  expect(nVideo == 1, "unselected video track stays whole");
+  expect(nAudio == 2, "selected track splits at playhead");
+}
+
+static void testApplyRazorCutsAtGivenTimeNotPlayhead() {
+  TimelineWidget tl;
+  tl.setClips({makeClip("c1", 0, 0, 4, 0)});
+  tl.setPlayhead(0.5);
+  tl.applyRazor(3.0, 0);
+  const QVector<TimelineClip> clips = tl.clips();
+  expect(clips.size() == 2, "razor at 3s yields two clips");
+  expect(clipStartingAt(clips, 3.0) != nullptr, "razor cuts at the click time, not the playhead");
+  expect(clipStartingAt(clips, 0.5) == nullptr, "razor does not cut at the playhead");
+}
+
 static void testLockedDropIsSilentNoOp() {
   TimelineWidget tl;
   tl.toggleTrackLocked(0);
@@ -438,6 +587,8 @@ int main(int argc, char **argv) {
   c.duration = 4;
   c.sourceIn = 0;
   withClip.setClips({c});
+  expect(std::fabs(withClip.spanSeconds() - 4.0) < 1e-9,
+         "span ends at last clip (no 2s pad / minSpan tail)");
   expectPlayheadVisible(&withClip, 1.0, "playhead still visible when clips exist");
 
   testSeededFilmstripRed();
@@ -446,10 +597,16 @@ int main(int argc, char **argv) {
   testFilmstripModes();
   testFilmstripNoStretchOnZoom();
   testFailedWaveformCopy();
+  testLongAudioClipRequestsFileWaveform();
+  testLongAudioWaveformSurvivesScroll();
   testVideoTracksStackUp();
   testVerticalTrackScroll();
   testClipMoveGhostDoesNotMutateUntilRelease();
   testLockedDropIsSilentNoOp();
+  testSplitAtPlayheadCutsClipUnderHead();
+  testSplitAtPlayheadMissIsNoOp();
+  testSplitAtPlayheadUsesSelectedTrack();
+  testApplyRazorCutsAtGivenTimeNotPlayhead();
 
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);

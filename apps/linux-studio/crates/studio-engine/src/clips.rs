@@ -262,6 +262,34 @@ pub fn export_clip(
     export_clip_with_speed(input, start, end, output, extra_vf, 1.0)
 }
 
+pub fn path_looks_like_image(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "webp" | "bmp")
+    )
+}
+
+/// `-loop 1` + silent AAC so a PNG/JPEG holds for `duration` seconds.
+pub fn still_clip_input_args(path: &Path, duration: f64) -> Vec<String> {
+    let dur = duration.max(0.05);
+    vec![
+        "-loop".into(),
+        "1".into(),
+        "-i".into(),
+        path.to_string_lossy().into_owned(),
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        "anullsrc=channel_layout=stereo:sample_rate=48000".into(),
+        "-t".into(),
+        format!("{dur:.3}"),
+        "-shortest".into(),
+    ]
+}
+
 /// `speed` > 1 fast-forwards: consumes `(end-start)` of source into shorter output via setpts/atempo.
 /// Callers that store timeline duration `D` at speed `S` should pass source span `end = start + D*S`
 /// and `speed = S` so the encoded segment lasts `D`.
@@ -316,7 +344,8 @@ pub fn export_clip_with_speed_audio(
     let vf_on = extra_vf.map(|s| !s.is_empty()).unwrap_or(false) || need_speed;
     let dur = (end - start).max(0.1);
     let out_dur = if need_speed { dur / speed } else { dur };
-    if !vf_on && !need_audio {
+    let still = path_looks_like_image(input);
+    if !still && !vf_on && !need_audio {
         let mut copy = crate::proc::command(ffmpeg());
         copy.args([
             "-y",
@@ -341,7 +370,7 @@ pub fn export_clip_with_speed_audio(
         let _ = std::fs::remove_file(output);
     }
     let mut vf_parts: Vec<String> = Vec::new();
-    if need_speed {
+    if need_speed && !still {
         vf_parts.push(format!("setpts=PTS/{speed:.6}"));
     }
     if let Some(extra) = extra_vf.filter(|s| !s.is_empty()) {
@@ -354,11 +383,13 @@ pub fn export_clip_with_speed_audio(
         Some(vf_joined.as_str())
     };
     let mut af_parts: Vec<String> = Vec::new();
-    if need_speed {
-        af_parts.push(atempo_filter(speed));
-    }
-    if let Some(audio) = clip_audio_af(volume, fade_in, fade_out, out_dur) {
-        af_parts.push(audio);
+    if !still {
+        if need_speed {
+            af_parts.push(atempo_filter(speed));
+        }
+        if let Some(audio) = clip_audio_af(volume, fade_in, fade_out, out_dur) {
+            af_parts.push(audio);
+        }
     }
     let af_joined = af_parts.join(",");
     let af = if af_joined.is_empty() {
@@ -372,20 +403,29 @@ pub fn export_clip_with_speed_audio(
         |enc| {
             let _ = std::fs::remove_file(&out);
             let mut cmd = crate::proc::command(ffmpeg());
-            cmd.args([
-                "-y",
-                "-ss",
-                &format!("{start:.3}"),
-                "-i",
-                inp.to_str().unwrap_or(""),
-                "-t",
-                &format!("{dur:.3}"),
-            ]);
+            cmd.arg("-y");
+            if still {
+                for arg in still_clip_input_args(&inp, out_dur) {
+                    cmd.arg(arg);
+                }
+            } else {
+                cmd.args([
+                    "-ss",
+                    &format!("{start:.3}"),
+                    "-i",
+                    inp.to_str().unwrap_or(""),
+                    "-t",
+                    &format!("{dur:.3}"),
+                ]);
+            }
             for arg in encode::video_encode_args(enc, vf) {
                 cmd.arg(arg);
             }
             if let Some(ref a) = af {
                 cmd.args(["-af", a.as_str()]);
+            }
+            if still {
+                cmd.args(["-map", "0:v:0", "-map", "1:a:0"]);
             }
             cmd.args(["-c:a", "aac", out.to_str().unwrap_or("")]);
             cmd
@@ -728,6 +768,111 @@ pub fn extract_thumbnail(input: &Path, at_sec: f64, output: &Path) -> Result<(),
     }
     let _ = std::fs::remove_file(output);
     Err(EngineError::Msg("no se pudo generar la miniatura".into()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn extract_audio_span(
+    input: &Path,
+    start: f64,
+    end: f64,
+    output: &Path,
+    volume: f64,
+    speed: f64,
+    fade_in: f64,
+    fade_out: f64,
+) -> Result<(), EngineError> {
+    let start = start.max(0.0);
+    let speed = if speed.is_finite() && speed > 0.01 {
+        speed.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    let dur = (end - start).max(0.05);
+    let out_dur = dur / speed;
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-ss",
+        &format!("{start:.3}"),
+        "-i",
+        input.to_str().unwrap_or(""),
+        "-t",
+        &format!("{dur:.3}"),
+        "-vn",
+    ]);
+    let mut af_parts: Vec<String> = Vec::new();
+    if (speed - 1.0).abs() > 0.01 {
+        af_parts.push(atempo_filter(speed));
+    }
+    if let Some(audio) = clip_audio_af(volume, fade_in, fade_out, out_dur) {
+        af_parts.push(audio);
+    }
+    if !af_parts.is_empty() {
+        cmd.args(["-af", &af_parts.join(",")]);
+    }
+    cmd.args(["-c:a", "aac", "-b:a", "192k", output.to_str().unwrap_or("")]);
+    crate::proc::run_checked(cmd, "audio del clip", Some(Duration::from_secs(600)))?;
+    if !output.is_file() {
+        return Err(EngineError::Msg("no se pudo extraer el audio".into()));
+    }
+    Ok(())
+}
+
+pub fn silence_audio(duration: f64, output: &Path) -> Result<(), EngineError> {
+    let dur = duration.max(0.05);
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo",
+        "-t",
+        &format!("{dur:.3}"),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        output.to_str().unwrap_or(""),
+    ]);
+    crate::proc::run_checked(cmd, "silencio", Some(Duration::from_secs(30)))?;
+    Ok(())
+}
+
+pub fn concat_audio_files(files: &[PathBuf], output: &Path) -> Result<(), EngineError> {
+    if files.is_empty() {
+        return Err(EngineError::Msg("no hay audio para concatenar".into()));
+    }
+    if files.len() == 1 {
+        if files[0] != output {
+            std::fs::copy(&files[0], output)?;
+        }
+        return Ok(());
+    }
+    let list = output.with_extension("concat.txt");
+    let mut lines = String::new();
+    for f in files {
+        lines.push_str(&crate::paths::concat_file_line(f));
+    }
+    std::fs::write(&list, &lines)?;
+    let mut cmd = crate::proc::command(ffmpeg());
+    cmd.args([
+        "-y",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        list.to_str().unwrap_or(""),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        output.to_str().unwrap_or(""),
+    ]);
+    crate::proc::run_checked(cmd, "concat audio", Some(Duration::from_secs(600)))?;
+    let _ = std::fs::remove_file(&list);
+    Ok(())
 }
 
 pub fn mix_bed_music(
@@ -1178,6 +1323,27 @@ mod tests {
             f.contains("[1:v]eq=brightness=0.1,fade=t=in:st=0:d=0.200,setpts="),
             "{f}"
         );
+    }
+
+    #[test]
+    fn path_looks_like_image_detects_stills() {
+        assert!(path_looks_like_image(Path::new("/tmp/foto.png")));
+        assert!(path_looks_like_image(Path::new("/tmp/Foto.JPEG")));
+        assert!(path_looks_like_image(Path::new("x.webp")));
+        assert!(!path_looks_like_image(Path::new("/tmp/clip.mp4")));
+        assert!(!path_looks_like_image(Path::new("/tmp/bed.mp3")));
+    }
+
+    #[test]
+    fn still_clip_input_args_loop_and_silence() {
+        let args = still_clip_input_args(Path::new("/tmp/foto.png"), 10.0);
+        let joined = args.join(" ");
+        assert!(joined.contains("-loop 1"), "{joined}");
+        assert!(joined.contains("-i /tmp/foto.png"), "{joined}");
+        assert!(joined.contains("anullsrc="), "{joined}");
+        assert!(joined.contains("-t 10.000"), "{joined}");
+        assert!(joined.contains("-shortest"), "{joined}");
+        assert!(!joined.contains("-ss"), "{joined}");
     }
 
     fn tmp_bg_root(label: &str) -> PathBuf {

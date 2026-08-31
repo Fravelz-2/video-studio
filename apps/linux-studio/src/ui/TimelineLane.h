@@ -59,6 +59,24 @@ inline bool nameLooksLikeVideo(const QString &name) {
          name.endsWith(QLatin1String(".m4v"), Qt::CaseInsensitive);
 }
 
+inline bool nameLooksLikeImage(const QString &name) {
+  return name.endsWith(QLatin1String(".png"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".jpg"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".jpeg"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".webp"), Qt::CaseInsensitive) ||
+         name.endsWith(QLatin1String(".bmp"), Qt::CaseInsensitive);
+}
+
+/// Still en el timeline: el proxy de studio es `.mp4`; mandan master y etiqueta.
+inline bool clipLooksLikeStill(const QString &previewPath, const QString &masterPath,
+                               const QString &label) {
+  if (nameLooksLikeAudio(masterPath) || nameLooksLikeAudio(label) ||
+      nameLooksLikeVideo(masterPath) || nameLooksLikeVideo(label))
+    return false;
+  return nameLooksLikeImage(masterPath) || nameLooksLikeImage(label) ||
+         nameLooksLikeImage(previewPath);
+}
+
 /// El proxy de studio es siempre `.mp4`; el master/nombre original mandan.
 inline MediaStreams guessMediaStreams(const QString &previewPath, const QString &masterPath,
                                       const QString &label) {
@@ -71,6 +89,11 @@ inline MediaStreams guessMediaStreams(const QString &previewPath, const QString 
   if (audioSrc && !videoSrc) {
     s.hasVideo = false;
     s.hasAudio = true;
+    return s;
+  }
+  if (clipLooksLikeStill(previewPath, masterPath, label)) {
+    s.hasVideo = true;
+    s.hasAudio = false;
     return s;
   }
   s.hasVideo = true;

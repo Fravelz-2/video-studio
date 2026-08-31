@@ -43,6 +43,75 @@ int main() {
   expect(vs::timelineDurationsReady(0), "sin pendientes se puede exportar");
   expect(!vs::timelineDurationsReady(1), "duración placeholder bloquea export");
 
+  {
+    const vs::SequencePreviewPlan empty =
+        vs::planSequencePreview(false, false, false, false, false);
+    expect(empty.kind == vs::SequencePreviewKind::Empty, "sin clips → Empty");
+    expect(empty.useTimelineClock, "vacío usa reloj de timeline");
+    expect(!empty.showPlayer, "vacío sin fondo-vídeo oculta mpv");
+    expect(!empty.mutePrimary, "vacío color no silencia un primario");
+  }
+  {
+    const vs::SequencePreviewPlan emptyBg =
+        vs::planSequencePreview(false, false, false, false, true);
+    expect(emptyBg.kind == vs::SequencePreviewKind::Empty, "vacío + fondo vídeo sigue Empty");
+    expect(emptyBg.showPlayer, "fondo vídeo se ve en vacío");
+    expect(emptyBg.mutePrimary, "fondo vídeo va muteado");
+    expect(emptyBg.useTimelineClock, "vacío + fondo vídeo usa reloj de timeline");
+  }
+  {
+    const vs::SequencePreviewPlan gap = vs::planSequencePreview(true, false, false, false, false);
+    expect(gap.kind == vs::SequencePreviewKind::GapSilent,
+           "clips pero hueco sin audio → GapSilent");
+    expect(gap.useTimelineClock, "hueco silencioso usa reloj de timeline");
+    expect(!gap.showPlayer, "hueco color oculta mpv");
+  }
+  {
+    const vs::SequencePreviewPlan gapBg = vs::planSequencePreview(true, false, false, false, true);
+    expect(gapBg.kind == vs::SequencePreviewKind::GapSilent, "hueco + fondo vídeo");
+    expect(gapBg.showPlayer && gapBg.mutePrimary, "fondo vídeo muteado en hueco");
+  }
+  {
+    const vs::SequencePreviewPlan still = vs::planSequencePreview(true, true, true, false, false);
+    expect(still.kind == vs::SequencePreviewKind::Still, "clip still en secuencia");
+    expect(still.useTimelineClock, "still usa reloj de timeline (mpv sin duración)");
+    expect(still.showPlayer, "still enseña el player");
+    expect(!still.mutePrimary, "still no es fondo-vídeo");
+  }
+  {
+    const vs::SequencePreviewPlan video = vs::planSequencePreview(true, false, true, true, false);
+    expect(video.kind == vs::SequencePreviewKind::SequenceVideo, "clip de vídeo gana a extras");
+    expect(!video.useTimelineClock, "vídeo usa reloj de mpv");
+    expect(video.showPlayer, "vídeo enseña el player");
+  }
+  {
+    const vs::SequencePreviewPlan audio = vs::planSequencePreview(true, false, false, true, false);
+    expect(audio.kind == vs::SequencePreviewKind::AudioPrimary, "solo audio en hueco");
+    expect(!audio.useTimelineClock, "audio primario usa reloj de mpv");
+    expect(!audio.showPlayer, "audio primario deja ver la capa hueco");
+    expect(!audio.mutePrimary, "el mp3 no va muteado");
+    expect(vs::sequenceKeepsRendererMapped(audio),
+           "audio primario mantiene libmpv mapeado (vo=libmpv no avanza si se oculta)");
+    expect(vs::sequencePrimaryMixPercent(audio.kind, 20, 80) == 80,
+           "cama +A usa mix.music, no el de voz");
+  }
+  {
+    const vs::SequencePreviewPlan audioBg = vs::planSequencePreview(true, false, false, true, true);
+    expect(audioBg.kind == vs::SequencePreviewKind::AudioPrimary,
+           "audio gana al fondo vídeo: hay que oír el bed");
+    expect(!audioBg.showPlayer, "capa hueco encima del audio");
+    expect(vs::sequenceKeepsRendererMapped(audioBg), "fondo no justifica ocultar el renderer");
+  }
+  {
+    const vs::SequencePreviewPlan video = vs::planSequencePreview(true, false, true, false, false);
+    expect(vs::sequenceKeepsRendererMapped(video), "vídeo también mapea el player");
+    expect(vs::sequencePrimaryMixPercent(video.kind, 20, 80) == 20, "vídeo usa mix.voice");
+  }
+  {
+    const vs::SequencePreviewPlan gap = vs::planSequencePreview(true, false, false, false, false);
+    expect(!vs::sequenceKeepsRendererMapped(gap), "hueco silencioso puede ocultar mpv");
+  }
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

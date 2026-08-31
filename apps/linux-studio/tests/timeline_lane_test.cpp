@@ -236,6 +236,25 @@ int main() {
       QStringLiteral("/tmp/clip.mp4"), QStringLiteral("/tmp/clip.mp4"), QStringLiteral("clip.mp4"));
   expectTrue(mp4.hasVideo && mp4.hasAudio, "mp4 container guesses A/V until probe says otherwise");
 
+  expectTrue(nameLooksLikeImage(QStringLiteral("/tmp/foto.png")), "png is image");
+  expectTrue(nameLooksLikeImage(QStringLiteral("Foto.JPEG")), "jpeg is image");
+  expectTrue(!nameLooksLikeImage(QStringLiteral("/tmp/clip.mp4")), "mp4 is not image");
+  const MediaStreams png = guessMediaStreams(
+      QStringLiteral("/tmp/foto.png"), QStringLiteral("/tmp/foto.png"), QStringLiteral("foto.png"));
+  expectTrue(png.hasVideo && !png.hasAudio, "png is video still without audio");
+  const LinkedAvPlan pngPlan = planLinkedAv(png.hasVideo, png.hasAudio, 0, true, 2);
+  expectTrue(!pngPlan.link && !pngPlan.audioOnly, "png does not spawn +A");
+  expectTrue(clipLooksLikeStill(QStringLiteral("/tmp/foto.png"), QStringLiteral("/tmp/foto.png"),
+                                QStringLiteral("foto.png")),
+             "png clip is still");
+  expectTrue(!clipLooksLikeStill(QStringLiteral("/tmp/clip.mp4"), QStringLiteral("/tmp/clip.mp4"),
+                                 QStringLiteral("clip.mp4")),
+             "mp4 clip is not still");
+  expectTrue(!clipLooksLikeStill(QStringLiteral("/data/proxies/x.mp4"),
+                                 QStringLiteral("/data/uploads/song.mp3"),
+                                 QStringLiteral("song.mp3")),
+             "proxied mp3 is not still");
+
   TimelineInterval gapDrop{QStringLiteral("lib"), 0, 10.0, 5.0};
   auto place = vs::planDrop(gapDrop, occ, avTracks(), QStringLiteral("video"), 0, 6, 3);
   expectInt(int(place.kind), int(vs::DropKind::Place), "free gap is Place");

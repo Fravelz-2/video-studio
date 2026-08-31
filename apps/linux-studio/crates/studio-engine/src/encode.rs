@@ -60,33 +60,103 @@ where
         .find(|enc| attempt(enc))
 }
 
-/// Append video encode args for the given encoder label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EncodeQuality {
+    Fast,
+    Balanced,
+    Quality,
+}
+
+impl EncodeQuality {
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "balanced" => Self::Balanced,
+            "quality" => Self::Quality,
+            _ => Self::Fast,
+        }
+    }
+}
+
+thread_local! {
+    static CURRENT_QUALITY: std::cell::Cell<EncodeQuality> =
+        const { std::cell::Cell::new(EncodeQuality::Fast) };
+}
+
+/// Restores the previous encode quality when dropped.
+pub struct QualityGuard {
+    prev: EncodeQuality,
+}
+
+impl QualityGuard {
+    pub fn push(q: EncodeQuality) -> Self {
+        let prev = CURRENT_QUALITY.with(|c| c.replace(q));
+        Self { prev }
+    }
+}
+
+impl Drop for QualityGuard {
+    fn drop(&mut self) {
+        let prev = self.prev;
+        CURRENT_QUALITY.with(|c| c.set(prev));
+    }
+}
+
+fn current_quality() -> EncodeQuality {
+    CURRENT_QUALITY.with(|c| c.get())
+}
+
+/// Append video encode args for the given encoder label (current quality).
 pub fn push_video_encode_args(args: &mut Vec<String>, encoder: &str) {
+    push_video_encode_args_quality(args, encoder, current_quality());
+}
+
+pub fn push_video_encode_args_quality(
+    args: &mut Vec<String>,
+    encoder: &str,
+    quality: EncodeQuality,
+) {
     match encoder {
         "h264_nvenc" => {
+            let preset = match quality {
+                EncodeQuality::Fast => "p4",
+                EncodeQuality::Balanced => "p5",
+                EncodeQuality::Quality => "p7",
+            };
             args.extend([
                 "-c:v".into(),
                 "h264_nvenc".into(),
                 "-preset".into(),
-                "p4".into(),
+                preset.into(),
             ]);
         }
         "h264_vaapi" => {
+            let qp = match quality {
+                EncodeQuality::Fast => "26",
+                EncodeQuality::Balanced => "22",
+                EncodeQuality::Quality => "18",
+            };
             args.extend([
                 "-vaapi_device".into(),
                 vaapi_device(),
                 "-c:v".into(),
                 "h264_vaapi".into(),
+                "-qp".into(),
+                qp.into(),
             ]);
         }
         _ => {
+            let (preset, crf) = match quality {
+                EncodeQuality::Fast => ("veryfast", "23"),
+                EncodeQuality::Balanced => ("medium", "20"),
+                EncodeQuality::Quality => ("slow", "18"),
+            };
             args.extend([
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
-                "veryfast".into(),
+                preset.into(),
                 "-crf".into(),
-                "23".into(),
+                crf.into(),
             ]);
         }
     }
@@ -94,6 +164,14 @@ pub fn push_video_encode_args(args: &mut Vec<String>, encoder: &str) {
 
 /// Build ffmpeg args for re-encoding with optional scale filter prefix.
 pub fn video_encode_args(encoder: &str, scale_vf: Option<&str>) -> Vec<String> {
+    video_encode_args_quality(encoder, scale_vf, current_quality())
+}
+
+pub fn video_encode_args_quality(
+    encoder: &str,
+    scale_vf: Option<&str>,
+    quality: EncodeQuality,
+) -> Vec<String> {
     let mut args = Vec::new();
     if let Some(vf) = scale_vf {
         match encoder {
@@ -107,7 +185,7 @@ pub fn video_encode_args(encoder: &str, scale_vf: Option<&str>) -> Vec<String> {
     } else if encoder == "h264_vaapi" {
         args.extend(["-vf".into(), "format=nv12,hwupload".into()]);
     }
-    push_video_encode_args(&mut args, encoder);
+    push_video_encode_args_quality(&mut args, encoder, quality);
     args
 }
 
@@ -352,5 +430,37 @@ mod tests {
         });
         assert!(probe_has_real_video(&silent));
         assert!(!probe_has_audio(&silent));
+    }
+
+    #[test]
+    fn quality_parse_defaults_fast() {
+        assert_eq!(EncodeQuality::parse("fast"), EncodeQuality::Fast);
+        assert_eq!(EncodeQuality::parse("balanced"), EncodeQuality::Balanced);
+        assert_eq!(EncodeQuality::parse("quality"), EncodeQuality::Quality);
+        assert_eq!(EncodeQuality::parse(""), EncodeQuality::Fast);
+    }
+
+    #[test]
+    fn x264_quality_maps_preset_and_crf() {
+        let mut fast = Vec::new();
+        push_video_encode_args_quality(&mut fast, "libx264", EncodeQuality::Fast);
+        assert!(fast
+            .windows(2)
+            .any(|w| w[0] == "-preset" && w[1] == "veryfast"));
+        assert!(fast.windows(2).any(|w| w[0] == "-crf" && w[1] == "23"));
+        let mut hq = Vec::new();
+        push_video_encode_args_quality(&mut hq, "libx264", EncodeQuality::Quality);
+        assert!(hq.windows(2).any(|w| w[0] == "-preset" && w[1] == "slow"));
+        assert!(hq.windows(2).any(|w| w[0] == "-crf" && w[1] == "18"));
+    }
+
+    #[test]
+    fn nvenc_and_vaapi_quality_presets() {
+        let mut nv = Vec::new();
+        push_video_encode_args_quality(&mut nv, "h264_nvenc", EncodeQuality::Quality);
+        assert!(nv.windows(2).any(|w| w[0] == "-preset" && w[1] == "p7"));
+        let mut va = Vec::new();
+        push_video_encode_args_quality(&mut va, "h264_vaapi", EncodeQuality::Balanced);
+        assert!(va.windows(2).any(|w| w[0] == "-qp" && w[1] == "22"));
     }
 }

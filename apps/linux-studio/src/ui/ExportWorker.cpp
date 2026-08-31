@@ -1,25 +1,33 @@
 #include "ui/ExportWorker.h"
 #include "engine/EngineBridge.h"
+#include "ui/EngineJson.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
 
-ExportWorker::ExportWorker(QString timelineJson, int height, QString aspect, bool burnCaptions,
-                           QString captionsSrt, QObject *parent)
-    : QObject(parent), m_timelineJson(std::move(timelineJson)), m_height(height),
-      m_aspect(std::move(aspect)), m_burnCaptions(burnCaptions),
-      m_captionsSrt(std::move(captionsSrt)) {}
+ExportWorker::ExportWorker(vs::ExportJob job, QObject *parent)
+    : QObject(parent), m_job(std::move(job)) {}
 
 void ExportWorker::run() {
-  QJsonObject root = QJsonDocument::fromJson(m_timelineJson.toUtf8()).object();
-  QJsonObject exp;
-  exp.insert(QStringLiteral("height"), m_height);
-  exp.insert(QStringLiteral("aspect"), m_aspect);
-  exp.insert(QStringLiteral("burnCaptions"), m_burnCaptions);
-  root.insert(QStringLiteral("export"), exp);
-  const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+  if (m_job.kind == vs::ExportKind::Thumbnail) {
+    const QString path = EngineBridge::exportStill(m_job.timelineJson, m_job.stillAtSec);
+    if (path.isEmpty()) {
+      const QString err = EngineBridge::lastError();
+      emit failed(err.isEmpty() ? QStringLiteral("No hay fotograma en el cabezal.") : err);
+      return;
+    }
+    emit finished(path);
+    return;
+  }
 
-  const QString path = EngineBridge::exportTimeline(json, m_height, m_captionsSrt);
+  QJsonObject root = QJsonDocument::fromJson(m_job.timelineJson.toUtf8()).object();
+  root = vs::engine::mergeExportFields(root, m_job.height, m_job.aspect, m_job.burnCaptions,
+                                       m_job.quality, m_job.audioOnly, m_job.writeSidecarSrt,
+                                       m_job.fileStem);
+  const QString json = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+  const QString captions =
+      m_job.burnCaptions || m_job.writeSidecarSrt ? m_job.captionsSrt : QString();
+  const QString path = EngineBridge::exportTimeline(json, m_job.height, captions);
   if (path.isEmpty()) {
     const QString err = EngineBridge::lastError();
     emit failed(err.isEmpty() ? QStringLiteral("La exportación falló.") : err);

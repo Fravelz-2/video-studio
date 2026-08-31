@@ -142,6 +142,18 @@ int main() {
          "dangling parent promoted to root");
   expect(!org.collapsed.contains(QStringLiteral("missing")), "drops collapsed of missing folder");
 
+  LibraryOrg pending;
+  expect(createFolder(pending, QStringLiteral("Takes"), QString(), QStringLiteral("f-takes")).ok,
+         "pending folder");
+  expect(placeAsset(pending, QStringLiteral("clip-1"), QStringLiteral("f-takes")),
+         "pending placement");
+  sanitize(pending, QStringList(), false);
+  expectStr(folderOf(pending, QStringLiteral("clip-1")), QStringLiteral("f-takes"),
+            "unlisted catalog keeps placements");
+  sanitize(pending, QStringList(), true);
+  expect(folderOf(pending, QStringLiteral("clip-1")).isEmpty(),
+         "listed empty catalog drops placements");
+
   const QJsonObject json = toJson(org);
   const LibraryOrg round = fromJson(json);
   expectInt(round.folders.size(), org.folders.size(), "json folder count");

@@ -8,9 +8,7 @@
 #include "ui/InspectorPanel.h"
 #include "ui/StudioSidePanels.h"
 #include "ui/ProjectsDialog.h"
-#include "ui/ExportDialog.h"
 #include "ui/SettingsDialog.h"
-#include "ui/ExportWorker.h"
 #include "ui/TransportBar.h"
 #include "ui/StudioStatusBar.h"
 #include "ui/MediaLibraryPanel.h"
@@ -171,6 +169,7 @@ void MainWindow::buildMenus() {
   actSelect->setShortcut(Qt::Key_V);
   connect(actSelect, &QAction::triggered, this, [this] { applyTimelineTool(0); });
   auto *actRazor = edit->addAction(QStringLiteral("Herramienta cuchilla"));
+  actRazor->setShortcut(Qt::Key_C);
   connect(actRazor, &QAction::triggered, this, [this] { applyTimelineTool(1); });
   auto *actEscSelect = edit->addAction(QStringLiteral("Volver a seleccionar"));
   actEscSelect->setShortcut(Qt::Key_Escape);
@@ -317,10 +316,10 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("Reproducir / pausa"),
       QStringLiteral("J / K / L"),
       QStringLiteral("−1 s / pausa / reproducir"),
-      QStringLiteral("V / B / Esc"),
-      QStringLiteral("Seleccionar / partir / volver"),
-      QStringLiteral("S"),
-      QStringLiteral("Cortar en el cabezal (igual que B)"),
+      QStringLiteral("V / C / Esc"),
+      QStringLiteral("Seleccionar / cuchilla / volver"),
+      QStringLiteral("B / S"),
+      QStringLiteral("Partir en el cabezal"),
       QStringLiteral("Supr"),
       QStringLiteral("Borrar con ripple (acerca clips siguientes)"),
       QStringLiteral("Mayús+Supr"),
@@ -402,13 +401,17 @@ void MainWindow::applyTimelineTool(int tool) {
     return;
   const bool razor = tool == 1;
   m_timeline->setTool(razor ? TimelineWidget::Razor : TimelineWidget::Select);
-  if (!m_toolSelect)
-    return;
-  m_toolSelect->setProperty("active", !razor);
-  m_toolSelect->setChecked(!razor);
-  m_toolSelect->style()->unpolish(m_toolSelect);
-  m_toolSelect->style()->polish(m_toolSelect);
-  m_toolSelect->update();
+  auto polishTool = [](IconButton *btn, bool on) {
+    if (!btn)
+      return;
+    btn->setProperty("active", on);
+    btn->setChecked(on);
+    btn->style()->unpolish(btn);
+    btn->style()->polish(btn);
+    btn->update();
+  };
+  polishTool(m_toolSelect, !razor);
+  polishTool(m_toolRazor, razor);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {

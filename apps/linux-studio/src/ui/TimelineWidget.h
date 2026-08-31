@@ -112,7 +112,7 @@ public:
   bool playheadInGap(double t, int trackId) const;
   double mappedSourceTime(double t, int trackId = 0) const;
   double concatDuration() const;
-  /// Visible length: ≥ minSpan when empty, else furthest clip/marker/work area + pad.
+  /// Visible length: minSpan when empty, else furthest clip / marker / work area (no trailing pad).
   double spanSeconds() const;
   double minSpanSeconds() const { return m_minSpanSeconds; }
   void setMinSpanSeconds(double seconds);
