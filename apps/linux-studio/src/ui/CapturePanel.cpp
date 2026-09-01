@@ -733,7 +733,7 @@ void CapturePanel::applyPendingUnixFds() {
       const long n = sysconf(_SC_OPEN_MAX);
       const int hi = (n > 4 && n < 1024) ? static_cast<int>(n) : 256;
       for (int i = 4; i < hi; ++i)
-        (void)close(i);
+        (void)::close(i);
 #endif
     });
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
