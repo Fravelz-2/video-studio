@@ -729,14 +729,24 @@ void CapturePanel::applyPendingUnixFds() {
       if (dup2(fd, 3) < 0)
         return;
       fcntl(3, F_SETFD, 0);
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
+      const long n = sysconf(_SC_OPEN_MAX);
+      const int hi = (n > 4 && n < 1024) ? static_cast<int>(n) : 256;
+      for (int i = 4; i < hi; ++i)
+        (void)close(i);
+#endif
     });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     QProcess::UnixProcessParameters params;
     params.flags = QProcess::UnixProcessFlag::CloseFileDescriptors;
     params.lowestFileDescriptorToClose = 4;
     m_proc->setUnixProcessParameters(params);
+#endif
   } else {
     m_proc->setChildProcessModifier({});
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     m_proc->setUnixProcessParameters(QProcess::UnixProcessFlags{});
+#endif
   }
 }
 
