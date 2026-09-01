@@ -25,7 +25,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            qt6-base-dev libqt6svg6-dev libmpv-dev cmake ninja-build pkg-config ffmpeg \
+            qt6-base-dev libqt6svg6-dev qt6-multimedia-dev libmpv-dev cmake ninja-build pkg-config ffmpeg \
             build-essential
 
       - uses: dtolnay/rust-toolchain@stable
