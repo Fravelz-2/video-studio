@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QFont>
 #include <QCoreApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -280,12 +281,16 @@ static void testFailedWaveformCopy() {
   tl.mediaCache()->markWaveformFailed(TimelineWidget::clipWaveformPath(c));
   const QImage img = grabTimeline(&tl);
   const int clipX = imgX(img, &tl, tl.widgetXForTime(1.0));
+  const int textX0 = imgX(img, &tl, tl.widgetXForTime(0.0) + 8);
+  const int textX1 = imgX(img, &tl, tl.widgetXForTime(0.0) + 110);
   const int rowY = vs::theme::rulerH + vs::theme::trackRowH + vs::theme::clipPadTop;
   const int y0 = imgY(img, &tl, rowY + 8);
   const int y1 = imgY(img, &tl, rowY + 36);
   expect(!rectHasNear(img, clipX - 8, y0, clipX + 40, y1, vs::theme::audio(), 20, 100, 100),
          "failed waveform does not paint a fake audio() wave");
-  expect(rectHasNear(img, clipX, y0, clipX + 80, y1, vs::theme::muted(), 30, 20, 80),
+  // muted() is #9a9aa6 (HSV sat ≈ 18). Hinted glyphs can sit at sat 12–18; requiring
+  // 20 only passed where FreeType produced a more chromatic AA fringe.
+  expect(rectHasNear(img, textX0, y0, textX1, y1, vs::theme::muted(), 40, 8, 70),
          "failed waveform paints Sin audio in muted()");
 }
 
@@ -571,6 +576,9 @@ static void testLockedDropIsSilentNoOp() {
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   QApplication app(argc, argv);
+  QFont appFont(QStringLiteral("DejaVu Sans"));
+  appFont.setStyleHint(QFont::SansSerif);
+  app.setFont(appFont);
 
   TimelineWidget empty;
   expect(empty.clips().isEmpty(), "timeline starts empty");
