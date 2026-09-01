@@ -37,6 +37,19 @@ int main() {
   expect(vs::previewAppliesTimelineClipFx(true), "Secuencia aplica vf del clip");
   expect(!vs::previewAppliesTimelineClipFx(false), "Medio no hereda máscara/filtros del clip");
 
+  expect(vs::transportClockFollowsTimeline(true), "reloj de Secuencia es el span del timeline");
+  expect(!vs::transportClockFollowsTimeline(false), "reloj de Medio es el archivo");
+  expect(vs::previewMixesTimelineAudio(true), "Secuencia mezcla camas y fades");
+  expect(!vs::previewMixesTimelineAudio(false), "Medio no mezcla el corte encima del archivo");
+  expect(vs::previewShowsProgramCanvas(true), "Secuencia muestra títulos");
+  expect(!vs::previewShowsProgramCanvas(false), "Medio oculta el canvas del corte");
+  expect(vs::previewShowsAspectGuide(true), "Secuencia muestra el marco de exportación");
+  expect(!vs::previewShowsAspectGuide(false), "Medio muestra el archivo sin recorte 9:16");
+  expect(vs::previewAppliesProjectLook(true), "Secuencia aplica look");
+  expect(!vs::previewAppliesProjectLook(false), "Medio es la fuente sin look");
+  expect(vs::keepPlayingOnPreviewModeSwitch(), "cambiar de modo no pausa ni lanza play");
+  expect(!vs::mediaPreviewShowsSequenceProxyBadge(), "Medio no hereda el badge de proxy");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

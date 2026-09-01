@@ -14,6 +14,7 @@ public:
   void setThumbPath(const QString &path);
   void setSelected(bool on);
   void setHovered(bool on);
+  void setMissing(bool on);
 
 private:
   QLabel *m_thumb = nullptr;

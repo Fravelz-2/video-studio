@@ -78,6 +78,12 @@ QLabel#MutedLabel { color: {{muted}}; }
 QLabel[tone="danger"] { color: {{danger}}; }
 QLabel[tone="ok"] { color: {{ok}}; }
 QLabel[tone="accent"] { color: {{accent}}; }
+QLabel#MediaMissingBanner {
+  color: {{danger}};
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+}
 QLabel#EmptyHint {
   color: {{muted}};
   padding: 16px 8px;
@@ -345,6 +351,13 @@ QFrame#MediaAssetRow[hovered="true"] {
 QFrame#MediaAssetRow[selected="true"] {
   background: {{accentSoft}};
   border-color: {{accent}};
+}
+QFrame#MediaAssetRow[missing="true"] {
+  border-color: {{danger}};
+}
+QFrame#MediaAssetRow[missing="true"][selected="true"] {
+  background: {{accentSoft}};
+  border-color: {{danger}};
 }
 QFrame#MediaFolderBin {
   background: transparent;

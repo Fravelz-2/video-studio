@@ -19,7 +19,7 @@ chmod +x scripts/build-release.sh
 ./build-release/video-studio
 ```
 
-Data: `~/.local/share/video-studio/`  
+Data: `~/.local/share/video-studio/` (jobs JSON, recents). Proyectos: `*.vstudio`.  
 Logs: `~/.local/state/video-studio/jobs.jsonl`
 
 API local (n8n): [n8n-local.md](../../apps/linux-studio/docs/n8n-local.md) — `video-studio-daemon` en `127.0.0.1:9473` (loopback + Bearer; body 64 MiB; masters de export bajo `data_root`). Threat model: [linux-studio-security-design](../superpowers/specs/2026-08-20-linux-studio-security-design.md).
@@ -68,7 +68,7 @@ Done (2026-08-20 CapCut-lite P0/P1/P2 slice): proxy poll skips library rebuild w
 
 ## Import policy
 
-Never silently copy multi‑GB masters. Prefer hardlink, then symlink, copy only when required or chosen.
+Never silently copy multi‑GB masters. Default import is a **reference** (path only). Copy into `media/` next to the `.vstudio` only when the user asks.
 
 ## LGPL compliance (Qt)
 

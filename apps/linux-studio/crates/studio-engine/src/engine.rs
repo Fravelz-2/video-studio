@@ -5,8 +5,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use studio_db::{default_data_root, StudioDb};
 use studio_domain::{AssetRef, ProjectMeta};
+use studio_store::{
+    default_data_root, ensure_data_dirs, recents_add, AssetRecord, JobStore, ProjectFile,
+    RecentEntry,
+};
 use uuid::Uuid;
 
 fn has_audio_stream(path: &Path) -> bool {
@@ -158,7 +161,11 @@ pub fn concat_video_clips(clips: &[serde_json::Value]) -> Vec<&serde_json::Value
     video
 }
 
-fn require_existing_media(raw: &str, data_root: &Path) -> Result<PathBuf, EngineError> {
+fn require_existing_media(
+    raw: &str,
+    data_root: &Path,
+    allowed: &[PathBuf],
+) -> Result<PathBuf, EngineError> {
     if raw.is_empty() {
         return Err(EngineError::Msg(
             "un clip de la línea de tiempo no tiene archivo".into(),
@@ -170,7 +177,7 @@ fn require_existing_media(raw: &str, data_root: &Path) -> Result<PathBuf, Engine
             "falta el archivo del clip: {raw}"
         )));
     }
-    crate::fs_guard::validate_media_path(data_root, p)
+    crate::fs_guard::validate_media_path_allowed(data_root, p, allowed)
 }
 
 fn clip_timeline_start(c: &serde_json::Value) -> f64 {
@@ -299,6 +306,7 @@ fn try_stream_copy_concat(
     data_root: &Path,
     work: &Path,
     concat_out: &Path,
+    allowed: &[PathBuf],
 ) -> Result<(), EngineError> {
     let list = work.join("copy-list.txt");
     let mut lines = String::new();
@@ -316,7 +324,7 @@ fn try_stream_copy_concat(
             .or_else(|| c.get("path"))
             .and_then(|p| p.as_str())
             .unwrap_or("");
-        let path = require_existing_media(path, data_root)?;
+        let path = require_existing_media(path, data_root, allowed)?;
         lines.push_str(&paths::concat_file_line(&path));
         lines.push_str(&format!("inpoint {source_in:.3}\n"));
         lines.push_str(&format!("outpoint {:.3}\n", source_in + duration));
@@ -432,6 +440,7 @@ pub enum ImportMode {
     Hardlink,
     Symlink,
     Copy,
+    Reference,
 }
 
 impl ImportMode {
@@ -440,6 +449,7 @@ impl ImportMode {
             Self::Hardlink => "hardlink",
             Self::Symlink => "symlink",
             Self::Copy => "copy",
+            Self::Reference => "reference",
         }
     }
 }
@@ -494,14 +504,16 @@ fn clip_speed(c: &serde_json::Value) -> f64 {
 }
 
 pub struct Engine {
-    pub(crate) db: Arc<Mutex<StudioDb>>,
+    pub(crate) jobs: Arc<Mutex<JobStore>>,
+    pub(crate) session: Arc<Mutex<ProjectFile>>,
     pub(crate) data_root: PathBuf,
 }
 
 impl Clone for Engine {
     fn clone(&self) -> Self {
         Self {
-            db: self.db.clone(),
+            jobs: self.jobs.clone(),
+            session: self.session.clone(),
             data_root: self.data_root.clone(),
         }
     }
@@ -519,18 +531,42 @@ impl Engine {
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, EngineError> {
-        let db = StudioDb::open(path)?;
-        let data_root = db.root().to_path_buf();
+        let data_root = path.as_ref().to_path_buf();
+        ensure_data_dirs(&data_root)?;
         crate::proc::set_pgid_file(data_root.join("tmp").join("live-ffmpeg.pgid"));
+        let jobs = JobStore::open(&data_root)?;
+        let mut session = ProjectFile::untitled("");
+        let sqlite = data_root.join("studio.sqlite");
+        if sqlite.is_file() && !studio_store::migrated_mark(&data_root).is_file() {
+            let dest = studio_store::default_migrate_dest();
+            let _ = studio_store::migrate_sqlite(&sqlite, &dest, &data_root);
+        }
+        if let Some(entry) = studio_store::recents_existing(&data_root)
+            .ok()
+            .and_then(|v| v.into_iter().next())
+        {
+            if let Ok(pf) = ProjectFile::open(&entry.path) {
+                session = pf;
+            }
+        }
         Ok(Self {
-            db: Arc::new(Mutex::new(db)),
+            jobs: Arc::new(Mutex::new(jobs)),
+            session: Arc::new(Mutex::new(session)),
             data_root,
         })
     }
 
-    pub fn from_db(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) -> Self {
+    pub fn from_parts(
+        jobs: Arc<Mutex<JobStore>>,
+        session: Arc<Mutex<ProjectFile>>,
+        data_root: PathBuf,
+    ) -> Self {
         crate::proc::set_pgid_file(data_root.join("tmp").join("live-ffmpeg.pgid"));
-        Self { db, data_root }
+        Self {
+            jobs,
+            session,
+            data_root,
+        }
     }
 
     fn write_stream_meta(&self, asset_id: &str, has_video: bool, has_audio: bool) {
@@ -551,65 +587,244 @@ impl Engine {
     /// asset, so it must never sit between the caller and its first frame of UI.
     pub fn try_become_worker_leader(&self) -> Option<crate::lock::WorkerLock> {
         let lock = crate::lock::try_acquire_worker_lock(&self.data_root)?;
-        Self::start_job_worker_background(self.db.clone(), self.data_root.clone());
-        crate::jobs::start_proxy_worker_background(self.db.clone(), self.data_root.clone());
-        crate::jobs::start_proxy_backfill_background(self.db.clone(), self.data_root.clone());
+        Self::start_job_worker_background(
+            self.jobs.clone(),
+            self.session.clone(),
+            self.data_root.clone(),
+        );
+        crate::jobs::start_proxy_worker_background(
+            self.jobs.clone(),
+            self.session.clone(),
+            self.data_root.clone(),
+        );
+        crate::jobs::start_proxy_backfill_background(
+            self.jobs.clone(),
+            self.session.clone(),
+            self.data_root.clone(),
+        );
         Some(lock)
     }
 
-    pub fn db_arc(&self) -> Arc<Mutex<StudioDb>> {
-        self.db.clone()
+    pub fn jobs_arc(&self) -> Arc<Mutex<JobStore>> {
+        self.jobs.clone()
     }
 
-    pub(crate) fn with_db<T>(
+    pub fn session_arc(&self) -> Arc<Mutex<ProjectFile>> {
+        self.session.clone()
+    }
+
+    pub(crate) fn with_jobs<T>(
         &self,
-        f: impl FnOnce(&StudioDb) -> Result<T, EngineError>,
+        f: impl FnOnce(&JobStore) -> Result<T, EngineError>,
     ) -> Result<T, EngineError> {
         let guard = self
-            .db
+            .jobs
             .lock()
-            .map_err(|_| EngineError::Msg("db lock poisoned".into()))?;
+            .map_err(|_| EngineError::Msg("jobs lock poisoned".into()))?;
         f(&guard)
     }
 
-    pub fn checkpoint_wal(&self) -> Result<(), EngineError> {
-        self.with_db(|db| {
-            db.wal_checkpoint()?;
+    pub(crate) fn with_session<T>(
+        &self,
+        f: impl FnOnce(&mut ProjectFile) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let mut guard = self
+            .session
+            .lock()
+            .map_err(|_| EngineError::Msg("session lock poisoned".into()))?;
+        f(&mut guard)
+    }
+
+    fn remember_session(&self) -> Result<(), EngineError> {
+        self.with_session(|pf| {
+            if let Some(path) = pf.path.as_ref() {
+                recents_add(
+                    &self.data_root,
+                    RecentEntry {
+                        path: path.to_string_lossy().into_owned(),
+                        name: pf.meta.name.clone(),
+                        id: pf.meta.id.clone(),
+                        updated_at: chrono::Utc::now().to_rfc3339(),
+                    },
+                )?;
+            }
             Ok(())
         })
+    }
+
+    pub fn checkpoint_wal(&self) -> Result<(), EngineError> {
+        Ok(())
     }
 
     pub fn data_root(&self) -> &Path {
         &self.data_root
     }
 
+    pub fn current_path(&self) -> Result<Option<PathBuf>, EngineError> {
+        self.with_session(|pf| Ok(pf.path.clone()))
+    }
+
     pub fn latest_project(&self) -> Result<Option<(String, String)>, EngineError> {
-        self.with_db(|db| Ok(db.latest_project_id()?))
+        self.with_session(|pf| {
+            if pf.meta.id.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some((pf.meta.id.clone(), pf.meta.name.clone())))
+        })
     }
 
     pub fn project_name(&self, id: &str) -> Result<String, EngineError> {
-        Ok(self
-            .with_db(|db| Ok(db.project_name(id)?))?
-            .unwrap_or_default())
+        self.with_session(|pf| {
+            if pf.meta.id == id {
+                return Ok(pf.meta.name.clone());
+            }
+            Ok(String::new())
+        })
     }
 
     pub fn has_project(&self, id: &str) -> Result<bool, EngineError> {
-        self.with_db(|db| Ok(db.project_name(id)?.is_some()))
+        if Path::new(id).is_file() {
+            return Ok(true);
+        }
+        let in_session = self.with_session(|pf| Ok(pf.meta.id == id))?;
+        if in_session {
+            return Ok(true);
+        }
+        Ok(studio_store::find_path_for_id(&self.data_root, id)?.is_some())
     }
 
     pub fn create_project(&self, name: &str) -> Result<ProjectMeta, EngineError> {
-        let mut meta = ProjectMeta::new_untitled();
-        if !name.trim().is_empty() {
-            meta.name = name.trim().to_string();
-        }
-        self.with_db(|db| {
-            db.insert_project(&meta.id, &meta.name, meta.width, meta.height, meta.fps)?;
-            Ok(())
-        })?;
+        let pf = ProjectFile::untitled(name);
+        let meta = pf.meta.clone();
+        let mut g = self
+            .session
+            .lock()
+            .map_err(|_| EngineError::Msg("session lock poisoned".into()))?;
+        *g = pf;
         Ok(meta)
     }
 
-    /// Import: hardlink → optional symlink → copy. `allow_symlink=false` for API (no TOCTOU).
+    pub fn create_project_at(&self, path: &Path, name: &str) -> Result<ProjectMeta, EngineError> {
+        let pf = ProjectFile::create_at(path, name)?;
+        let meta = pf.meta.clone();
+        {
+            let mut g = self
+                .session
+                .lock()
+                .map_err(|_| EngineError::Msg("session lock poisoned".into()))?;
+            *g = pf;
+        }
+        self.remember_session()?;
+        Ok(meta)
+    }
+
+    /// Crea un `.vstudio` bajo `data_root/projects/` (API local / n8n).
+    pub fn create_project_file(&self, name: &str) -> Result<ProjectMeta, EngineError> {
+        let dir = self.data_root.join("projects");
+        std::fs::create_dir_all(&dir)?;
+        let stem = if name.trim().is_empty() {
+            "proyecto"
+        } else {
+            name.trim()
+        };
+        let path = studio_store::unique_vstudio_path(&dir, stem);
+        self.create_project_at(&path, stem)
+    }
+
+    pub(crate) fn with_project<T>(
+        &self,
+        project_id: &str,
+        f: impl FnOnce(&ProjectFile) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let use_session = self.with_session(|pf| Ok(pf.meta.id == project_id))?;
+        if use_session {
+            return self.with_session(|pf| f(pf));
+        }
+        let path = studio_store::find_path_for_id(&self.data_root, project_id)?
+            .ok_or_else(|| EngineError::Msg("project not found".into()))?;
+        let pf = ProjectFile::open(&path)?;
+        f(&pf)
+    }
+
+    pub(crate) fn with_project_mut<T>(
+        &self,
+        project_id: &str,
+        f: impl FnOnce(&mut ProjectFile) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let use_session = self.with_session(|pf| Ok(pf.meta.id == project_id))?;
+        if use_session {
+            return self.with_session(f);
+        }
+        let path = studio_store::find_path_for_id(&self.data_root, project_id)?
+            .ok_or_else(|| EngineError::Msg("project not found".into()))?;
+        let mut pf = ProjectFile::open(&path)?;
+        let out = f(&mut pf)?;
+        if pf.path.is_some() {
+            pf.save_self()?;
+        }
+        Ok(out)
+    }
+
+    pub fn open_project_path(&self, path: &Path) -> Result<ProjectMeta, EngineError> {
+        let pf = ProjectFile::open(path)?;
+        let meta = pf.meta.clone();
+        {
+            let mut g = self
+                .session
+                .lock()
+                .map_err(|_| EngineError::Msg("session lock poisoned".into()))?;
+            *g = pf;
+        }
+        self.remember_session()?;
+        Ok(meta)
+    }
+
+    pub fn open_project_id_or_path(&self, id_or_path: &str) -> Result<ProjectMeta, EngineError> {
+        let p = Path::new(id_or_path);
+        if p.is_file()
+            || id_or_path.ends_with(".vstudio")
+            || id_or_path.contains('/')
+            || id_or_path.contains('\\')
+        {
+            return self.open_project_path(p);
+        }
+        if let Some(path) = studio_store::find_path_for_id(&self.data_root, id_or_path)? {
+            return self.open_project_path(&path);
+        }
+        let in_session = self.with_session(|pf| Ok(pf.meta.id == id_or_path))?;
+        if in_session {
+            return self.with_session(|pf| Ok(pf.meta.clone()));
+        }
+        Err(EngineError::Msg("project not found".into()))
+    }
+
+    pub fn ensure_session_project(&self, project_id: &str) -> Result<(), EngineError> {
+        let ok = self.with_session(|pf| Ok(pf.meta.id == project_id))?;
+        if ok {
+            return Ok(());
+        }
+        self.open_project_id_or_path(project_id)?;
+        Ok(())
+    }
+
+    pub fn allowed_media_paths(&self) -> Result<Vec<PathBuf>, EngineError> {
+        self.with_session(|pf| {
+            let dir = pf.project_dir();
+            Ok(pf
+                .assets
+                .iter()
+                .flat_map(|a| {
+                    let mut v = vec![a.resolved_master(dir.as_deref())];
+                    if let Some(src) = a.source_path.as_ref() {
+                        v.push(PathBuf::from(src));
+                    }
+                    v
+                })
+                .collect())
+        })
+    }
+
+    /// Import: reference by default; `prefer_copy` copies next to the project or into library/.
     pub fn import_master(
         &self,
         project_id: &str,
@@ -624,9 +839,10 @@ impl Engine {
         project_id: &str,
         source: &Path,
         prefer_copy: bool,
-        allow_symlink: bool,
+        _allow_symlink: bool,
     ) -> Result<(AssetRef, ImportMode), EngineError> {
         let project_id = crate::fs_guard::sanitize_project_id(project_id)?;
+        self.ensure_session_project(project_id)?;
         if !source.is_file() {
             return Err(EngineError::Msg(format!(
                 "not a file: {}",
@@ -640,61 +856,54 @@ impl Engine {
             .unwrap_or("media.bin")
             .to_string();
         let id = Uuid::new_v4().to_string();
-        let dest_dir = self.data_root.join("uploads").join(project_id);
-        std::fs::create_dir_all(&dest_dir)?;
-        let dest = dest_dir.join(format!("{id}_{original_name}"));
-        let source_path = source
+        let source_canon = source
             .canonicalize()
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned());
+            .unwrap_or_else(|_| source.to_path_buf());
+        let source_path = source_canon.to_string_lossy().into_owned();
 
-        let mode = if prefer_copy {
+        let (master_path, mode) = if prefer_copy {
+            let dest_dir = self.with_session(|pf| {
+                Ok(match pf.project_dir() {
+                    Some(d) => d.join("media"),
+                    None => self.data_root.join("library").join(project_id),
+                })
+            })?;
+            std::fs::create_dir_all(&dest_dir)?;
+            let dest = dest_dir.join(format!("{id}_{original_name}"));
             std::fs::copy(source, &dest)?;
-            ImportMode::Copy
-        } else if std::fs::hard_link(source, &dest).is_ok() {
-            ImportMode::Hardlink
-        } else if allow_symlink {
-            #[cfg(unix)]
-            {
-                if std::os::unix::fs::symlink(source, &dest).is_ok() {
-                    ImportMode::Symlink
-                } else {
-                    std::fs::copy(source, &dest)?;
-                    ImportMode::Copy
-                }
-            }
-            #[cfg(not(unix))]
-            {
-                std::fs::copy(source, &dest)?;
-                ImportMode::Copy
-            }
+            (dest, ImportMode::Copy)
         } else {
-            std::fs::copy(source, &dest)?;
-            ImportMode::Copy
+            (source_canon, ImportMode::Reference)
         };
 
         let asset = AssetRef {
             id: id.clone(),
-            original_name,
-            master_path: dest.to_string_lossy().into_owned(),
+            original_name: original_name.clone(),
+            master_path: master_path.to_string_lossy().into_owned(),
             proxy_path: None,
             bytes: meta.len(),
         };
-        self.with_db(|db| {
-            db.insert_asset(
-                &asset.id,
-                project_id,
-                &asset.original_name,
-                &asset.master_path,
-                None,
-                asset.bytes,
-            )?;
-            if let Some(src) = source_path.as_deref() {
-                db.set_asset_source_path(&asset.id, src)?;
+        self.with_session(|pf| {
+            let stored = match pf.project_dir() {
+                Some(dir) => {
+                    studio_store::relativize_media_path(&dir, Path::new(&asset.master_path))
+                }
+                None => asset.master_path.clone(),
+            };
+            pf.upsert_asset(AssetRecord {
+                id: asset.id.clone(),
+                original_name: original_name.clone(),
+                master_path: stored,
+                proxy_path: None,
+                source_path: Some(source_path.clone()),
+                bytes: asset.bytes,
+            });
+            if pf.path.is_some() {
+                pf.save_self()?;
             }
             Ok(())
         })?;
-        if let Ok(probe) = steps::probe(&dest) {
+        if let Ok(probe) = steps::probe(&master_path) {
             self.write_stream_meta(
                 &id,
                 encode::probe_has_real_video(&probe),
@@ -704,15 +913,45 @@ impl Engine {
         Ok((asset, mode))
     }
 
-    /// Generate ~540p CFR H.264 proxy with ffmpeg (DB lock only for metadata).
-    pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
-        let master = self.with_db(|db| {
-            let Some((_, _, master, _, _, _)) = db.get_asset(asset_id)? else {
+    pub(crate) fn asset_master_resolved(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        self.with_session(|pf| {
+            let a = pf
+                .get_asset(asset_id)
+                .ok_or_else(|| EngineError::Msg("asset not found".into()))?;
+            Ok(a.resolved_master(pf.project_dir().as_deref()))
+        })
+    }
+
+    pub(crate) fn asset_master_in_project(
+        &self,
+        project_id: &str,
+        asset_id: &str,
+    ) -> Result<PathBuf, EngineError> {
+        self.with_project(project_id, |pf| {
+            let a = pf
+                .get_asset(asset_id)
+                .ok_or_else(|| EngineError::Msg("asset not found".into()))?;
+            Ok(a.resolved_master(pf.project_dir().as_deref()))
+        })
+    }
+
+    fn set_proxy_path(&self, asset_id: &str, proxy: &str) -> Result<(), EngineError> {
+        self.with_session(|pf| {
+            let Some(a) = pf.get_asset_mut(asset_id) else {
                 return Err(EngineError::Msg("asset not found".into()));
             };
-            Ok(master)
-        })?;
-        let master_path = PathBuf::from(&master);
+            a.proxy_path = Some(proxy.to_string());
+            if pf.path.is_some() {
+                pf.save_self()?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Generate ~540p CFR H.264 proxy with ffmpeg (DB lock only for metadata).
+    pub fn generate_proxy(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
+        let master_path = self.asset_master_resolved(asset_id)?;
+        let master = master_path.to_string_lossy().into_owned();
         let _ = self.generate_asset_thumb(asset_id, &master_path);
         if let Ok(probe) = steps::probe(&master_path) {
             self.write_stream_meta(
@@ -728,10 +967,7 @@ impl Engine {
                 if stale.is_file() {
                     let _ = std::fs::remove_file(&stale);
                 }
-                self.with_db(|db| {
-                    db.set_proxy_path(asset_id, master.as_str())?;
-                    Ok(())
-                })?;
+                self.set_proxy_path(asset_id, master.as_str())?;
                 return Ok(master_path);
             }
         }
@@ -742,10 +978,7 @@ impl Engine {
         if out.is_file() {
             if let Ok(pd) = steps::duration_sec(&out) {
                 if encode::proxy_duration_ok(pd, master_dur) {
-                    self.with_db(|db| {
-                        db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
-                        Ok(())
-                    })?;
+                    self.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
                     return Ok(out);
                 }
             }
@@ -754,16 +987,10 @@ impl Engine {
         if let Ok(probe) = steps::probe(&master_path) {
             if encode::master_usable_as_proxy(&probe) {
                 if install_master_as_proxy(&master_path, &out).is_ok() {
-                    self.with_db(|db| {
-                        db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
-                        Ok(())
-                    })?;
+                    self.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
                     return Ok(out);
                 }
-                self.with_db(|db| {
-                    db.set_proxy_path(asset_id, master.as_str())?;
-                    Ok(())
-                })?;
+                self.set_proxy_path(asset_id, master.as_str())?;
                 return Ok(master_path);
             }
         }
@@ -812,10 +1039,7 @@ impl Engine {
                         format!("proxy too short ({proxy_dur:.1}s vs {master_dur:.1}s, {encoder})");
                     continue;
                 }
-                self.with_db(|db| {
-                    db.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
-                    Ok(())
-                })?;
+                self.set_proxy_path(asset_id, out.to_string_lossy().as_ref())?;
                 return Ok(out);
             }
         }
@@ -823,7 +1047,22 @@ impl Engine {
     }
 
     pub fn ids_needing_proxy(&self) -> Result<Vec<String>, EngineError> {
-        let rows = self.with_db(|db| Ok(db.list_asset_proxy_rows()?))?;
+        let rows: Vec<(String, String, Option<String>)> = self.with_session(|pf| {
+            let dir = pf.project_dir();
+            Ok(pf
+                .assets
+                .iter()
+                .map(|a| {
+                    (
+                        a.id.clone(),
+                        a.resolved_master(dir.as_deref())
+                            .to_string_lossy()
+                            .into_owned(),
+                        a.proxy_path.clone(),
+                    )
+                })
+                .collect())
+        })?;
         let mut out = Vec::new();
         for (id, master, proxy) in rows {
             let master_path = Path::new(&master);
@@ -901,13 +1140,8 @@ impl Engine {
         &self,
         asset_id: &str,
     ) -> Result<Option<PathBuf>, EngineError> {
-        let master = self.with_db(|db| {
-            let Some((_, _, master, _, _, _)) = db.get_asset(asset_id)? else {
-                return Err(EngineError::Msg("asset not found".into()));
-            };
-            Ok(master)
-        })?;
-        self.generate_asset_thumb(asset_id, Path::new(&master))
+        let master = self.asset_master_resolved(asset_id)?;
+        self.generate_asset_thumb(asset_id, &master)
     }
 
     /// Single frame at `at_sec` for Still Studio. Writes PNG under tmp/ if `out` is None.
@@ -961,38 +1195,46 @@ impl Engine {
     }
 
     pub fn scrub_path(&self, asset_id: &str) -> Result<PathBuf, EngineError> {
-        self.with_db(|db| {
-            let Some((_, _, master, proxy, _, _)) = db.get_asset(asset_id)? else {
-                return Err(EngineError::Msg("asset not found".into()));
-            };
-            if let Some(p) = proxy {
-                return Ok(PathBuf::from(p));
+        self.with_session(|pf| {
+            let a = pf
+                .get_asset(asset_id)
+                .ok_or_else(|| EngineError::Msg("asset not found".into()))?;
+            if let Some(p) = a.proxy_path.as_ref() {
+                let pb = PathBuf::from(p);
+                if pb.is_file() {
+                    return Ok(pb);
+                }
             }
-            Ok(PathBuf::from(master))
+            Ok(a.resolved_master(pf.project_dir().as_deref()))
         })
     }
 
     pub fn list_assets_json(&self, project_id: &str) -> Result<String, EngineError> {
+        let _ = project_id;
         let data_root = self.data_root.clone();
-        self.with_db(|db| {
-            let rows = db.list_assets(project_id)?;
-            let items: Vec<_> = rows
+        self.with_session(|pf| {
+            let dir = pf.project_dir();
+            let items: Vec<_> = pf
+                .list_assets()
                 .into_iter()
-                .map(|(id, name, master, proxy, bytes, source)| {
-                    let thumb = data_root.join("thumbs").join(format!("{id}.jpg"));
+                .map(|a| {
+                    let resolved = a.resolved_master(dir.as_deref());
+                    let missing = !resolved.is_file();
+                    let thumb = data_root.join("thumbs").join(format!("{}.jpg", a.id));
                     let thumb_path = thumb
                         .is_file()
                         .then(|| thumb.to_string_lossy().into_owned());
                     let mut item = serde_json::json!({
-                        "id": id,
-                        "original_name": name,
-                        "master_path": master,
-                        "proxy_path": proxy,
+                        "id": a.id,
+                        "original_name": a.original_name,
+                        "master_path": resolved.to_string_lossy(),
+                        "proxy_path": a.proxy_path,
                         "thumb_path": thumb_path,
-                        "source_path": source,
-                        "bytes": bytes,
+                        "source_path": a.source_path,
+                        "bytes": a.bytes,
+                        "missing": missing,
                     });
-                    if let Some((has_video, has_audio)) = read_stream_meta(&data_root, &id) {
+                    if let Some((has_video, has_audio)) = read_stream_meta(&data_root, &a.id) {
                         item["has_video"] = serde_json::json!(has_video);
                         item["has_audio"] = serde_json::json!(has_audio);
                     }
@@ -1001,6 +1243,24 @@ impl Engine {
                 .collect();
             Ok(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()))
         })
+    }
+
+    pub fn relink_asset(&self, asset_id: &str, new_path: &Path) -> Result<(), EngineError> {
+        self.with_session(|pf| {
+            pf.relink_asset(asset_id, new_path)?;
+            if pf.path.is_some() {
+                pf.save_self()?;
+            }
+            Ok(())
+        })?;
+        if let Ok(probe) = steps::probe(new_path) {
+            self.write_stream_meta(
+                asset_id,
+                encode::probe_has_real_video(&probe),
+                encode::probe_has_audio(&probe),
+            );
+        }
+        Ok(())
     }
 
     pub fn delete_asset(&self, asset_id: &str) -> Result<(), EngineError> {
@@ -1026,16 +1286,26 @@ impl Engine {
         purge_source: bool,
         source_hint: Option<&str>,
     ) -> Result<(), EngineError> {
-        let (id, _, master, proxy, _, source) = self.with_db(|db| {
-            let Some(asset) = db.get_asset(asset_id)? else {
-                return Err(EngineError::Msg("asset not found".into()));
-            };
-            Ok(asset)
+        let (id, master, proxy, source) = self.with_session(|pf| {
+            let a = pf
+                .get_asset(asset_id)
+                .ok_or_else(|| EngineError::Msg("asset not found".into()))?;
+            Ok((
+                a.id.clone(),
+                a.resolved_master(pf.project_dir().as_deref())
+                    .to_string_lossy()
+                    .into_owned(),
+                a.proxy_path.clone(),
+                a.source_path.clone(),
+            ))
         })?;
 
-        self.with_db(|db| {
-            if !db.delete_asset(&id)? {
+        self.with_session(|pf| {
+            if !pf.delete_asset(&id) {
                 return Err(EngineError::Msg("asset not found".into()));
+            }
+            if pf.path.is_some() {
+                pf.save_self()?;
             }
             Ok(())
         })?;
@@ -1063,15 +1333,41 @@ impl Engine {
         encode::detect_hw_encoder()
     }
     pub fn save_project(&self, project_id: &str, timeline_json: &str) -> Result<(), EngineError> {
-        self.with_db(|db| {
-            db.save_timeline(project_id, timeline_json)?;
+        let _ = project_id;
+        self.with_session(|pf| {
+            if pf.path.is_none() {
+                return Err(EngineError::Msg("Usa Guardar como".into()));
+            }
+            pf.save_timeline(timeline_json)?;
             Ok(())
         })?;
+        self.remember_session()?;
+        Ok(())
+    }
+
+    pub fn save_project_as(&self, path: &Path, timeline_json: &str) -> Result<(), EngineError> {
+        self.with_session(|pf| {
+            pf.apply_timeline(timeline_json)?;
+            pf.save_as(path)?;
+            Ok(())
+        })?;
+        self.remember_session()?;
         Ok(())
     }
 
     pub fn load_project(&self, project_id: &str) -> Result<String, EngineError> {
-        self.with_db(|db| Ok(db.load_timeline(project_id)?))
+        let _ = project_id;
+        self.with_session(|pf| Ok(pf.timeline_json()))
+    }
+
+    pub fn migrate_sqlite_if_needed(&self) -> Result<u32, EngineError> {
+        let sqlite = self.data_root.join("studio.sqlite");
+        if !sqlite.is_file() || studio_store::migrated_mark(&self.data_root).is_file() {
+            return Ok(0);
+        }
+        let dest = studio_store::default_migrate_dest();
+        let paths = studio_store::migrate_sqlite(&sqlite, &dest, &self.data_root)?;
+        Ok(paths.len() as u32)
     }
 
     pub fn export_timeline(
@@ -1082,6 +1378,7 @@ impl Engine {
     ) -> Result<PathBuf, EngineError> {
         crate::proc::clear_cancel();
         crate::proc::reset_export_progress();
+        let allowed = self.allowed_media_paths().unwrap_or_default();
         let _scope = crate::proc::ScopeGuard::push(crate::proc::ProcScope::Export);
         let v: serde_json::Value =
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
@@ -1193,7 +1490,7 @@ impl Engine {
         let mut piece_done = 0.0_f64;
         let used_stream_copy = export_allows_stream_copy(&pieces, &look, &canvas_refs)
             && crate::proc::with_progress_span(0.0, 0.7, total_piece, || {
-                try_stream_copy_concat(&pieces, &data_root, &work, &concat_out)
+                try_stream_copy_concat(&pieces, &data_root, &work, &concat_out, &allowed)
             })
             .is_ok();
         if used_stream_copy {
@@ -1261,7 +1558,7 @@ impl Engine {
                             .or_else(|| c.get("path"))
                             .and_then(|p| p.as_str())
                             .unwrap_or("");
-                        let path = require_existing_media(path, &data_root)?;
+                        let path = require_existing_media(path, &data_root, &allowed)?;
                         let effects = c
                             .get("effects")
                             .and_then(|e| e.as_array())
@@ -1544,7 +1841,7 @@ impl Engine {
                 .or_else(|| c.get("path"))
                 .and_then(|p| p.as_str())
                 .unwrap_or("");
-            let path = require_existing_media(path, &data_root)?;
+            let path = require_existing_media(path, &data_root, &allowed)?;
             let timeline_start = c
                 .get("timelineStart")
                 .or_else(|| c.get("start"))
@@ -1718,7 +2015,7 @@ impl Engine {
             if video_paths.contains(path) {
                 continue;
             }
-            let path = require_existing_media(path, &data_root)?;
+            let path = require_existing_media(path, &data_root, &allowed)?;
             let timeline_start = c
                 .get("timelineStart")
                 .or_else(|| c.get("start"))
@@ -1831,6 +2128,7 @@ impl Engine {
         file_stem: &str,
     ) -> Result<PathBuf, EngineError> {
         crate::proc::reset_export_progress();
+        let allowed = self.allowed_media_paths().unwrap_or_default();
         let data_root = self.data_root.clone();
         let work = data_root
             .join("tmp")
@@ -1857,7 +2155,7 @@ impl Engine {
                 .or_else(|| c.get("path"))
                 .and_then(|p| p.as_str())
                 .unwrap_or("");
-            let path = require_existing_media(path, &data_root)?;
+            let path = require_existing_media(path, &data_root, &allowed)?;
             let speed = clip_speed(c);
             let volume = c
                 .get("volume")
@@ -2015,6 +2313,7 @@ impl Engine {
     ) -> Result<PathBuf, EngineError> {
         crate::proc::clear_cancel();
         crate::proc::reset_export_progress();
+        let allowed = self.allowed_media_paths().unwrap_or_default();
         let v: serde_json::Value =
             serde_json::from_str(timeline_json).unwrap_or(serde_json::json!({}));
         let clips_v = v
@@ -2055,7 +2354,7 @@ impl Engine {
             .or_else(|| c.get("path"))
             .and_then(|p| p.as_str())
             .unwrap_or("");
-        let path = require_existing_media(path, &self.data_root)?;
+        let path = require_existing_media(path, &self.data_root, &allowed)?;
         let start = clip_timeline_start(c);
         let speed = clip_speed(c);
         let src = clip_source_in(c) + (at - start) * speed;
@@ -2131,7 +2430,26 @@ impl Engine {
         .to_string()
     }
     pub fn list_projects_json(&self) -> Result<String, EngineError> {
-        self.with_db(|db| Ok(db.list_projects_json()?))
+        Ok(studio_store::list_projects_json(&self.data_root)?)
+    }
+
+    pub fn list_recents_json(&self) -> Result<String, EngineError> {
+        self.list_projects_json()
+    }
+
+    pub fn add_recent(&self, path: &Path) -> Result<(), EngineError> {
+        if let Ok(pf) = ProjectFile::open(path) {
+            recents_add(
+                &self.data_root,
+                RecentEntry {
+                    path: path.to_string_lossy().into_owned(),
+                    name: pf.meta.name,
+                    id: pf.meta.id,
+                    updated_at: chrono::Utc::now().to_rfc3339(),
+                },
+            )?;
+        }
+        Ok(())
     }
 }
 

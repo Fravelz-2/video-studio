@@ -49,6 +49,14 @@ char *studio_engine_job_captions(const char *job_id, const char *preset);
 int studio_engine_update_job_review(const char *job_id, const char *clips_json);
 int studio_engine_open_project(const char *project_id);
 char *studio_engine_list_projects_json(void);
+char *studio_engine_create_project_at(const char *path, const char *name);
+int studio_engine_open_project_path(const char *path);
+int studio_engine_save_project_as(const char *path, const char *timeline_json);
+char *studio_engine_current_project_path(void);
+char *studio_engine_list_recents_json(void);
+int studio_engine_add_recent(const char *path);
+int studio_engine_migrate_sqlite_if_needed(void);
+int studio_engine_relink_asset(const char *asset_id, const char *new_path);
 
 #ifdef __cplusplus
 }

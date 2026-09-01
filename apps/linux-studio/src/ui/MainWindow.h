@@ -87,6 +87,7 @@ private slots:
   void showModule(int index);
   void syncMotionPanel();
   void onSave();
+  void onSaveAs();
   void onJobActivity(const QString &text);
   void onAddResultPath(const QString &path);
   void onAutoCaptions(const QString &payload);
@@ -158,6 +159,8 @@ private:
   void resetEditState();
   /// Id del proyecto vivo, resolviéndolo contra el engine si aún no lo tenemos.
   QString activeProjectId() const;
+  QString autosaveFilePath() const;
+  void rematchTimelineMedia(const QString &oldPath, const QString &newPath);
   void clearAutosave();
   /// Al arrancar: si quedó un autosave, la sesión anterior no cerró limpia.
   void maybeRecoverAutosave();
@@ -170,6 +173,7 @@ private:
   void enterMediaPreview(const QString &assetId);
   void applyPreviewModeToggle(bool sequenceMode);
   void syncPreviewModeChrome();
+  void syncProgramCanvasVisible();
   void skipTimeline(double seconds);
   void loadSidecarsAsync();
   void bindPreviewController();
@@ -185,6 +189,7 @@ private:
   void setProjectAspect(const QString &aspect, bool dirty = true);
 
   QString m_projectId;
+  QString m_projectPath;
   QString m_projectName = QStringLiteral("Proyecto local");
   void loadPreview(const QString &path, bool preserveTransport = false);
 

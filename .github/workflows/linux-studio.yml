@@ -57,7 +57,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       # Todo el workspace, no solo el daemon: los tests de studio-engine y
-      # studio-db no corrían en CI y son la mayoría de los que hay.
+      # studio-store no corrían en CI y son la mayoría de los que hay.
       - name: Rust tests
         working-directory: apps/linux-studio
         run: cargo test --workspace -- --test-threads=1

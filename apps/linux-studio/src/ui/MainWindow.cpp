@@ -95,8 +95,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   resize(1600, 960);
 
   m_projectId = EngineBridge::currentProject();
+  m_projectPath = EngineBridge::currentProjectPath();
   if (m_projectId.isEmpty()) {
     m_projectId = EngineBridge::createProject(m_projectName);
+    m_projectPath.clear();
     if (m_projectId.isEmpty()) {
       QMessageBox::critical(
           this, QStringLiteral("Video Studio"),
@@ -206,6 +208,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(m_mediaLibrary, &MediaLibraryPanel::libraryChanged, this, &MainWindow::markDirty);
   connect(m_mediaLibrary, &MediaLibraryPanel::assetsDeleted, this,
           &MainWindow::removeTimelineClipsForAssets);
+  connect(m_mediaLibrary, &MediaLibraryPanel::assetRelinked, this,
+          [this](const QString &, const QString &oldPath, const QString &newPath) {
+            rematchTimelineMedia(oldPath, newPath);
+            markDirty();
+          });
 
   m_previewColumn = new QWidget;
   auto *prevLay = new QVBoxLayout(m_previewColumn);

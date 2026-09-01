@@ -2,9 +2,10 @@
 Type=Application
 Name=Video Studio
 Comment=Editor de vídeo offline: automatiza, pule y exporta
-Exec=video-studio
+Exec=video-studio %F
 Icon=video-studio
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-videostudio-project;
 StartupNotify=true
 StartupWMClass=video-studio

@@ -30,7 +30,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
       ├─ jobs.rs       cola, enqueue_job, workers (impl Engine)
       ├─ lock.rs       flock worker.lock (un FFmpeg leader)
       ├─ pipeline.rs   dispatcher de pasos de preset
-      ├─ studio-db     SQLite WAL  (~/.local/share/video-studio/studio.sqlite)
+      ├─ studio-store  .vstudio JSON + cola de jobs en data_root
       ├─ studio-domain PresetId, ProjectMeta, AssetRef
       ├─ steps.rs      probe, silence-cut, transcribe sidecar, export
       ├─ clips.rs      highlights, bed, zoom, burn captions, packs
@@ -82,7 +82,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Fondo (huecos) | `BackgroundPanel.*`, `composition.background` en `ProjectSession`; preview `PreviewHost` + gap timer; export `concat_pieces_with_gaps` |
 | Export UI | `ExportDialog.*`, `ExportQueue.*`, `ExportWorker.*`, `ExportClipIsolate.h`, `ExportQueueModel.h` |
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
-| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `asset_duration`, `delete_asset_local`) |
+| ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `relink_asset`, `create_project_at`) |
 | API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |
 | Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
 | Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
@@ -94,7 +94,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Sidecars Python | `crates/studio-engine/src/sidecars.rs`, `python/transcribe.py`, `python/detect_face.py` |
 | Encoder HW | `crates/studio-engine/src/encode.rs` |
 | Filtros vf | `crates/studio-engine/src/composite.rs` |
-| SQLite schema y migraciones | `crates/studio-db/src/lib.rs` (`SCHEMA_VERSION`, v4 = `source_path` en assets) |
+| Persistencia `.vstudio` / jobs JSON / recents | `crates/studio-store/` (`ProjectFile`, `JobStore`, `recents.json`) |
 | Guardas de escritura en disco | `crates/studio-engine/src/fs_guard.rs` |
 | Presets y tipos | `crates/studio-domain/src/lib.rs` |
 | Build / link `.so` | `CMakeLists.txt`, `Cargo.toml` (LTO thin, PCH de Qt) |
@@ -127,4 +127,4 @@ Medios / Fondo / Textos / Efectos / Grabar / Auto. Foto es ventana aparte (tecla
 
 ## Datos runtime
 
-`~/.local/share/video-studio/` — `studio.sqlite`, `uploads/`, `exports/`, `proxies/`, `tmp/`. Logs: `~/.local/state/video-studio/jobs.jsonl`.
+`~/.local/share/video-studio/` — `jobs/` (JSON), `recents.json`, `uploads/`, `exports/`, `proxies/`, `tmp/`. Proyectos: archivos `.vstudio`. Logs: `~/.local/state/video-studio/jobs.jsonl`.

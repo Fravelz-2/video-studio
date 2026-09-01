@@ -105,6 +105,13 @@ void MpvWidget::handleMpvEvents() {
     if (event->event_id == MPV_EVENT_NONE)
       break;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
+      // loadfile is async: applyPreviewVolume may have audio-add'd extras on
+      // the previous file and cached the mix sig. Drop that so the next
+      // syncExtraAudio re-attaches +A after this file is actually current.
+      m_extraSig.clear();
+      m_extraAudioPaths.clear();
+      m_lastExtraSourceTime = -1.0;
+      mpv_set_property_string(m_mpv, "lavfi-complex", "");
       if (m_liveFollow) {
         setVolume(0);
         setPaused(false);
@@ -161,6 +168,7 @@ void MpvWidget::loadFile(const QString &path) {
   stopLiveFollow();
   m_extraSig.clear();
   m_extraAudioPaths.clear();
+  m_lastExtraSourceTime = -1.0;
   mpv_set_property_string(m_mpv, "lavfi-complex", "");
   const bool proxy = path.contains(QLatin1String("/proxies/"));
   m_downscaleMaster = vs::previewDownscaleMaster(path);
@@ -384,21 +392,31 @@ void MpvWidget::syncExtraAudio(const QVector<vs::ExtraAudioCue> &extrasIn, doubl
   QStringList want;
   for (const vs::ExtraAudioCue &c : extras)
     want.append(c.path);
+  QVector<vs::ExtraAudioCue> attached = extras;
   if (want != m_extraAudioPaths) {
     for (int i = 0; i < m_extraAudioPaths.size(); ++i) {
       const char *rm[] = {"audio-remove", nullptr};
       mpv_command(m_mpv, rm);
     }
     m_extraAudioPaths.clear();
-    for (const QString &path : want) {
-      const QByteArray utf8 = path.toUtf8();
+    attached.clear();
+    for (const vs::ExtraAudioCue &c : extras) {
+      const QByteArray utf8 = c.path.toUtf8();
       const char *cmd[] = {"audio-add", utf8.constData(), "auto", nullptr};
-      mpv_command(m_mpv, cmd);
-      m_extraAudioPaths.append(path);
+      if (mpv_command(m_mpv, cmd) < 0)
+        continue;
+      m_extraAudioPaths.append(c.path);
+      attached.append(c);
     }
   }
-  const QByteArray graph = vs::extraAudioLavfiGraph(extras, p).toUtf8();
+  if (attached.isEmpty()) {
+    mpv_set_property_string(m_mpv, "lavfi-complex", "");
+    m_extraSig = sig;
+    setVolume(p * 100.0);
+    return;
+  }
+  const QByteArray graph = vs::extraAudioLavfiGraph(attached, p).toUtf8();
   mpv_set_property_string(m_mpv, "lavfi-complex", graph.constData());
-  m_extraSig = sig;
+  m_extraSig = vs::extraAudioMixSig(attached, p);
   setVolume(100.0);
 }

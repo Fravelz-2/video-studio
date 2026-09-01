@@ -30,6 +30,33 @@ pub fn validate_media_path(root: &Path, path: &Path) -> Result<PathBuf, EngineEr
     Ok(p)
 }
 
+/// Input media: under `root`, or a regular file listed in `allowed` (imported masters).
+pub fn validate_media_path_allowed(
+    root: &Path,
+    path: &Path,
+    allowed: &[PathBuf],
+) -> Result<PathBuf, EngineError> {
+    match validate_media_path(root, path) {
+        Ok(p) => Ok(p),
+        Err(e) => {
+            let cand = match resolve_path(path) {
+                Ok(c) => c,
+                Err(_) => return Err(e),
+            };
+            if !cand.is_file() {
+                return Err(e);
+            }
+            for a in allowed {
+                let ac = a.canonicalize().unwrap_or_else(|_| a.clone());
+                if cand == ac {
+                    return Ok(cand);
+                }
+            }
+            Err(e)
+        }
+    }
+}
+
 /// Unlink `candidate` if its parent directory resolves under `root`.
 ///
 /// Unlike [`ensure_under_root`], this does not follow a final symlink: a

@@ -650,18 +650,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "studio-db"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "rusqlite",
- "serde",
- "serde_json",
- "studio-domain",
- "thiserror",
-]
-
-[[package]]
 name = "studio-domain"
 version = "0.1.0"
 dependencies = [
@@ -677,10 +665,23 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "libc",
+ "serde",
+ "serde_json",
+ "studio-domain",
+ "studio-store",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
+name = "studio-store"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
- "studio-db",
  "studio-domain",
  "thiserror",
  "uuid",

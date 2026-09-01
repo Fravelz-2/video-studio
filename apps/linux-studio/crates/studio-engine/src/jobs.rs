@@ -5,8 +5,8 @@ use crate::{clips, encode, paths, steps, EngineError};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use studio_db::StudioDb;
 use studio_domain::{AssetRef, PresetId};
+use studio_store::JobStore;
 use uuid::Uuid;
 
 fn encode_silence_segment(input: &Path, start: f64, dur: f64, seg: &Path, encoder: &str) -> bool {
@@ -86,7 +86,7 @@ impl Engine {
             "language": language,
             "steps": steps,
         });
-        self.with_db(|db| {
+        self.with_jobs(|db| {
             db.insert_job(&id, project_id, preset.as_str(), &payload.to_string())?;
             db.insert_job_steps(&id, &steps)?;
             Ok(())
@@ -96,7 +96,7 @@ impl Engine {
 
     pub fn process_one_job(&self) -> Result<Option<String>, EngineError> {
         let Some((job_id, project_id, preset, payload)) =
-            self.with_db(|db| Ok(db.claim_next_job()?))?
+            self.with_jobs(|db| Ok(db.claim_next_job()?))?
         else {
             return Ok(None);
         };
@@ -117,13 +117,7 @@ impl Engine {
             .to_string();
 
         let result = (|| -> Result<serde_json::Value, EngineError> {
-            let master = self.with_db(|db| {
-                let Some((_, _, master, _, _, _)) = db.get_asset(&asset_id)? else {
-                    return Err(EngineError::Msg("asset missing".into()));
-                };
-                Ok(master)
-            })?;
-            let master = PathBuf::from(master);
+            let master = self.asset_master_in_project(&project_id, &asset_id)?;
             let work = data_root.join("tmp").join(&job_id);
             std::fs::create_dir_all(&work)?;
             let mut current = master.clone();
@@ -144,7 +138,7 @@ impl Engine {
                 {
                     return Err(EngineError::Msg("cancelled".into()));
                 }
-                self.with_db(|db| {
+                self.with_jobs(|db| {
                     db.update_job(&job_id, "running", (i as f64) / n, None)?;
                     let _ = db.update_job_step(&job_id, step, "running", None);
                     Ok(())
@@ -168,7 +162,7 @@ impl Engine {
                     crate::pipeline::StepOutcome::Continue => {}
                     crate::pipeline::StepOutcome::Finished(v) => return Ok(v),
                 }
-                self.with_db(|db| {
+                self.with_jobs(|db| {
                     db.update_job_step(&job_id, step, "done", None)?;
                     Ok(())
                 })?;
@@ -183,7 +177,7 @@ impl Engine {
                 {
                     return Ok(Some(job_id));
                 }
-                self.with_db(|db| {
+                self.with_jobs(|db| {
                     let mut result = v;
                     if result.get("stats").is_none() {
                         if let Some(obj) = result.as_object_mut() {
@@ -216,11 +210,8 @@ impl Engine {
                     return Ok(Some(job_id));
                 }
                 let err_s = e.to_string();
-                self.with_db(|db| {
-                    let _ = db.connection().execute(
-                        "UPDATE job_steps SET status = 'failed', error = ?1 WHERE job_id = ?2 AND status = 'running'",
-                        rusqlite::params![err_s, job_id],
-                    );
+                self.with_jobs(|db| {
+                    let _ = db.fail_running_steps(&job_id, &err_s);
                     db.update_job(
                         &job_id,
                         "failed",
@@ -338,7 +329,7 @@ impl Engine {
 
     pub fn cancel_job(&self, id: &str) -> Result<(), EngineError> {
         crate::proc::kill_job(id);
-        self.with_db(|db| {
+        self.with_jobs(|db| {
             db.cancel_job(id)?;
             Ok(())
         })?;
@@ -347,7 +338,7 @@ impl Engine {
     }
 
     pub fn retry_job(&self, id: &str) -> Result<(), EngineError> {
-        let ok = self.with_db(|db| Ok(db.retry_job(id)?))?;
+        let ok = self.with_jobs(|db| Ok(db.retry_job(id)?))?;
         if !ok {
             return Err(EngineError::Msg("job no se puede reintentar".into()));
         }
@@ -356,7 +347,7 @@ impl Engine {
 
     pub fn resume_review(&self, job_id: &str, clips_json: &str) -> Result<String, EngineError> {
         let t0 = std::time::Instant::now();
-        let (preset, status, result_json) = self.with_db(|db| {
+        let (preset, status, result_json) = self.with_jobs(|db| {
             let Some((_, _, preset, status, _, _, result_json)) = db.get_job(job_id)? else {
                 return Err(EngineError::Msg("job not found".into()));
             };
@@ -411,7 +402,7 @@ impl Engine {
         if zip_ok {
             pack["zip"] = serde_json::json!(zip.to_string_lossy());
         }
-        self.with_db(|db| {
+        self.with_jobs(|db| {
             db.update_job(job_id, "done", 1.0, Some(&pack.to_string()))?;
             Ok(())
         })?;
@@ -429,7 +420,7 @@ impl Engine {
     pub fn update_job_review(&self, job_id: &str, clips_json: &str) -> Result<(), EngineError> {
         let clips: Vec<serde_json::Value> =
             serde_json::from_str(clips_json).map_err(|e| EngineError::Msg(e.to_string()))?;
-        let (status, result_json) = self.with_db(|db| {
+        let (status, result_json) = self.with_jobs(|db| {
             let Some((_, _, _, status, _, _, result_json)) = db.get_job(job_id)? else {
                 return Err(EngineError::Msg("job not found".into()));
             };
@@ -445,7 +436,7 @@ impl Engine {
             .and_then(|s| serde_json::from_str(s).ok())
             .unwrap_or(serde_json::json!({}));
         existing["clips"] = serde_json::json!(clips);
-        self.with_db(|db| {
+        self.with_jobs(|db| {
             db.update_job(job_id, "awaiting_review", 0.95, Some(&existing.to_string()))?;
             Ok(())
         })?;
@@ -467,7 +458,10 @@ impl Engine {
         Ok(String::new())
     }
     pub fn latest_captions(&self, project_id: &str) -> Result<String, EngineError> {
-        if let Some(words) = self.with_db(|db| Ok(db.latest_transcript(project_id)?))? {
+        let _ = project_id;
+        if let Some(words) =
+            self.with_session(|pf| Ok(pf.latest_transcript().map(|s| s.to_string())))?
+        {
             let tmp = self.data_root.join("tmp").join("latest.srt");
             let _ = std::fs::create_dir_all(tmp.parent().unwrap_or(&self.data_root));
             clips::words_to_srt(&words, &tmp)?;
@@ -476,11 +470,11 @@ impl Engine {
         Ok(String::new())
     }
     pub fn job_status(&self, id: &str) -> Result<Option<(String, f64)>, EngineError> {
-        self.with_db(|db| Ok(db.job_status(id)?))
+        self.with_jobs(|db| Ok(db.job_status(id)?))
     }
 
     pub fn job_detail_json(&self, id: &str) -> Result<serde_json::Value, EngineError> {
-        self.with_db(|db| {
+        self.with_jobs(|db| {
             let Some((.., preset, status, progress, _, result_json)) = db.get_job(id)? else {
                 return Err(EngineError::Msg("job not found".into()));
             };
@@ -520,17 +514,21 @@ impl Engine {
     }
 
     pub fn list_jobs_json(&self, project_id: &str) -> Result<String, EngineError> {
-        self.with_db(|db| Ok(db.list_jobs_json(project_id)?))
+        self.with_jobs(|db| Ok(db.list_jobs_json(project_id)?))
     }
 
     pub fn has_active_jobs(&self) -> Result<bool, EngineError> {
-        self.with_db(|db| Ok(db.count_active_jobs()? > 0))
+        self.with_jobs(|db| Ok(db.count_active_jobs()? > 0))
     }
 
-    pub fn start_job_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+    pub fn start_job_worker_background(
+        jobs: Arc<Mutex<JobStore>>,
+        session: Arc<Mutex<studio_store::ProjectFile>>,
+        data_root: PathBuf,
+    ) {
         thread::spawn(move || {
-            let engine = Engine::from_db(db, data_root);
-            if let Err(e) = engine.with_db(|db| {
+            let engine = Engine::from_parts(jobs, session, data_root);
+            if let Err(e) = engine.with_jobs(|db| {
                 let n = db.reclaim_orphaned_jobs()?;
                 Ok(n)
             }) {
@@ -634,9 +632,13 @@ pub fn enqueue_proxy(id: String) {
 /// One-shot sweep that seeds `PROXY_QUEUE` so `proxy_pending_count()` reports the
 /// real backlog right away. The proxy worker would rediscover these on its own, but
 /// only one at a time, leaving the UI showing 0 pending while work remains.
-pub fn start_proxy_backfill_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+pub fn start_proxy_backfill_background(
+    jobs: Arc<Mutex<JobStore>>,
+    session: Arc<Mutex<studio_store::ProjectFile>>,
+    data_root: PathBuf,
+) {
     thread::spawn(move || {
-        let engine = Engine::from_db(db, data_root);
+        let engine = Engine::from_parts(jobs, session, data_root);
         if let Ok(ids) = engine.ids_needing_proxy() {
             for id in ids {
                 enqueue_proxy(id);
@@ -645,9 +647,13 @@ pub fn start_proxy_backfill_background(db: Arc<Mutex<StudioDb>>, data_root: Path
     });
 }
 
-pub fn start_proxy_worker_background(db: Arc<Mutex<StudioDb>>, data_root: PathBuf) {
+pub fn start_proxy_worker_background(
+    jobs: Arc<Mutex<JobStore>>,
+    session: Arc<Mutex<studio_store::ProjectFile>>,
+    data_root: PathBuf,
+) {
     thread::spawn(move || {
-        let engine = Engine::from_db(db, data_root);
+        let engine = Engine::from_parts(jobs, session, data_root);
         loop {
             let queued = PROXY_QUEUE
                 .lock()

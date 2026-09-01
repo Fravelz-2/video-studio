@@ -52,6 +52,8 @@ signals:
   void libraryChanged();
   /// Assets already removed from the catalog (and, if asked, from disk).
   void assetsDeleted(const QVector<vs::engine::Asset> &assets);
+  /// Medio cuya ruta se acaba de actualizar (timeline debe remapear clips).
+  void assetRelinked(const QString &assetId, const QString &oldPath, const QString &newPath);
 
 protected:
   void dragEnterEvent(QDragEnterEvent *event) override;
@@ -66,6 +68,7 @@ private slots:
   void onAssetContextMenuRequested(const QPoint &pos);
   void onDeleteCurrentAssetRequested();
   void onDeleteLocalAssetRequested();
+  void onRelinkCurrentAssetRequested();
 
 private:
   void updateDropZoneMode();
@@ -74,6 +77,8 @@ private:
   void updateRowSelection();
   QStringList selectedAssetIds() const;
   void deleteSelected(bool purgeLocal);
+  void relinkAsset(const QString &id);
+  void updateMissingBanner();
   QVector<vs::engine::Asset> cachedAssetsByIds(const QStringList &ids) const;
   QString guessLocalSource(const QString &id) const;
   static bool sourceIsAppResource(const QString &path);
@@ -98,6 +103,7 @@ private:
 
   QTabWidget *m_tabs = nullptr;
   QWidget *m_projectPage = nullptr;
+  QLabel *m_missingBanner = nullptr;
   QLineEdit *m_search = nullptr;
   QLabel *m_count = nullptr;
   QLabel *m_searchEmpty = nullptr;

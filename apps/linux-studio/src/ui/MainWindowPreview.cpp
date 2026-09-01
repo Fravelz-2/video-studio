@@ -114,6 +114,13 @@ void MainWindow::applyCaptionsPreview(const QString &srtBody) {
 void MainWindow::applyLookPreview() {
   if (!m_preview)
     return;
+  if (!vs::previewAppliesProjectLook(m_previewSequenceMode)) {
+    m_preview->setVideoFilter(QString());
+    if (m_canvas)
+      m_canvas->setTransitionHint(QString());
+    updateSequenceCompositor();
+    return;
+  }
   if (m_previewSequenceMode &&
       m_previewCtl.previewPlan().kind == vs::SequencePreviewKind::AudioPrimary) {
     m_preview->setVideoFilter(QString());
@@ -410,8 +417,10 @@ void MainWindow::loadPreview(const QString &path, bool /*preserveTransport*/) {
       vs::pauseAfterFileLoad(false, m_followingTimeline && m_sequencePlaying));
   m_preview->loadFile(path);
   applyLookPreview();
-  if (m_side)
+  if (m_side && m_previewSequenceMode)
     applyCaptionsPreview(m_side->captionsText());
+  else if (!m_previewSequenceMode)
+    m_preview->setSubtitleFile(QString());
   setPreviewEmptyVisible(false);
   if (m_transport)
     m_transport->setFileCaption(QFileInfo(path).fileName());
@@ -582,7 +591,8 @@ void MainWindow::onPosition(double s) {
   if (m_emptySeqPlaying && m_timeline && m_timeline->playheadInGap(m_timeline->playhead()))
     return;
   m_previewCtl.onPosition(s);
-  applyPreviewVolume();
+  if (vs::previewMixesTimelineAudio(m_previewSequenceMode))
+    applyPreviewVolume();
 }
 
 void MainWindow::onDuration(double s) {
@@ -593,6 +603,8 @@ void MainWindow::onDuration(double s) {
       m_preview->setPaused(false);
   }
   updateTransportClocks();
+  if (vs::previewMixesTimelineAudio(m_previewSequenceMode))
+    applyPreviewVolume();
   if (s <= 0.5 || !m_timeline || m_pendingDurationIds.isEmpty())
     return;
   auto clips = m_timeline->clips();
@@ -717,30 +729,76 @@ void MainWindow::applyPreviewModeToggle(bool sequenceMode) {
 }
 
 void MainWindow::enterSequencePreview() {
+  const bool keepPlaying =
+      vs::keepPlayingOnPreviewModeSwitch() && m_preview && !m_preview->paused();
   m_previewSequenceMode = true;
   lockPreview(false);
+  if (keepPlaying)
+    m_sequencePlaying = true;
   syncPreviewModeChrome();
+  syncProgramCanvasVisible();
+  if (m_side)
+    applyCaptionsPreview(m_side->captionsText());
   followTimelinePreview();
+  if (keepPlaying && usesTimelineClockPlayback()) {
+    m_sequencePlaying = true;
+    if (!m_emptySeqPlaying) {
+      m_emptySeqPlaying = true;
+      m_emptySeqClock.start();
+      if (m_emptySeqTimer)
+        m_emptySeqTimer->start();
+    }
+    updatePlayIcon(true);
+    applyGapBackgroundPreview();
+    updateEmptySequenceTransport();
+  }
 }
 
 void MainWindow::enterMediaPreview(const QString &assetId) {
   if (assetId.isEmpty() || !m_preview)
     return;
+  const QString path = EngineBridge::scrubPath(assetId);
+  if (path.isEmpty())
+    return;
+  const bool keepPlaying = vs::keepPlayingOnPreviewModeSwitch() && !m_preview->paused();
   stopEmptySequencePlayback();
   lockPreview(false);
   m_followingTimeline = false;
   m_previewSequenceMode = false;
+  m_sequencePlaying = false;
   syncPreviewModeChrome();
+  syncProgramCanvasVisible();
   if (m_previewHost) {
     m_previewHost->setGapVisible(false);
     m_previewHost->setPlayerVisible(true);
+    m_previewHost->setEmptyVisible(false);
   }
-  const QString path = EngineBridge::scrubPath(assetId);
+  m_preview->setSubtitleFile(QString());
+  const double speed = m_transport ? m_transport->speedCombo()->currentData().toDouble() : 1.0;
+  m_preview->setSpeed(speed > 0.01 ? speed : 1.0);
+  m_preview->setLoop(m_transport && m_transport->loopButton() &&
+                     m_transport->loopButton()->isChecked());
+  m_preview->setPauseOnLoad(!keepPlaying);
   loadPreview(path);
-  if (m_transport && !path.isEmpty())
+  if (m_transport) {
     m_transport->setFileCaption(QFileInfo(path).fileName());
+    if (!vs::mediaPreviewShowsSequenceProxyBadge())
+      m_transport->setProxyBadge(QString());
+  }
   applyLookPreview();
+  applyPreviewVolume();
+  if (keepPlaying)
+    m_preview->setPaused(false);
+  else
+    m_preview->setPaused(true);
+  updatePlayIcon(keepPlaying);
   updateTransportClocks();
+  if (m_scrub && m_preview->duration() > 0.0) {
+    const QSignalBlocker block(m_scrub);
+    const double dur = m_preview->duration();
+    m_scrub->setValue(
+        static_cast<int>(qBound(0.0, (m_preview->position() / dur) * 1000.0, 1000.0)));
+  }
 }
 
 void MainWindow::syncPreviewModeChrome() {
@@ -749,6 +807,14 @@ void MainWindow::syncPreviewModeChrome() {
   m_transport->setPreviewModeSequence(m_previewSequenceMode);
   const bool hasAsset = m_mediaLibrary && !m_mediaLibrary->currentAssetId().isEmpty();
   m_transport->setMediaModeEnabled(hasAsset);
+}
+
+void MainWindow::syncProgramCanvasVisible() {
+  if (m_previewHost)
+    m_previewHost->setProgramOverlaysVisible(vs::previewShowsProgramCanvas(m_previewSequenceMode),
+                                             vs::previewShowsAspectGuide(m_previewSequenceMode));
+  else if (m_canvas)
+    m_canvas->setVisible(vs::previewShowsProgramCanvas(m_previewSequenceMode));
 }
 
 void MainWindow::skipTimeline(double seconds) {
@@ -861,6 +927,7 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.scrub = m_scrub;
   m_previewCtl.previewPath = &m_previewPath;
   m_previewCtl.following = &m_followingTimeline;
+  m_previewCtl.sequenceMode = &m_previewSequenceMode;
   m_previewCtl.updatingPlayhead = &m_updatingPlayheadFromPreview;
   m_previewCtl.scrubbing = &m_scrubbing;
   m_previewCtl.sequencePlaying = &m_sequencePlaying;
@@ -980,6 +1047,10 @@ void MainWindow::applyClipThumb(const QString &mediaPath) {
 void MainWindow::applyPreviewVolume() {
   if (!m_preview)
     return;
+  if (!vs::previewMixesTimelineAudio(m_previewSequenceMode)) {
+    m_preview->syncExtraAudio({}, 1.0);
+    return;
+  }
   const vs::SequencePreviewPlan plan =
       m_timeline ? m_previewCtl.previewPlan() : vs::SequencePreviewPlan{};
   const int voice = m_side ? m_side->voiceMix() : 100;

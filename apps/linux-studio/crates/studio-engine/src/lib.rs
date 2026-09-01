@@ -34,7 +34,7 @@ pub enum EngineError {
     #[error("{0}")]
     Msg(String),
     #[error(transparent)]
-    Db(#[from] studio_db::DbError),
+    Store(#[from] studio_store::StoreError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -46,6 +46,7 @@ mod tests {
     use std::process::Command;
     use std::thread;
     use studio_domain::PresetId;
+    use studio_store::AssetRecord;
 
     #[test]
     fn version_nonempty() {
@@ -76,8 +77,10 @@ mod tests {
         std::fs::write(&src, b"hello-video").unwrap();
         let (asset, mode) = eng.import_master(&p.id, &src, false).unwrap();
         assert!(!asset.master_path.is_empty());
-        assert!(
-            mode == ImportMode::Hardlink || mode == ImportMode::Symlink || mode == ImportMode::Copy
+        assert_eq!(mode, ImportMode::Reference);
+        assert_eq!(
+            PathBuf::from(&asset.master_path).canonicalize().unwrap(),
+            src.canonicalize().unwrap()
         );
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -135,15 +138,18 @@ mod tests {
             std::fs::copy(&orig, &dest).unwrap();
         }
         {
-            let db = eng.db.lock().unwrap();
-            db.insert_asset(
-                "legacy-id",
-                &p.id,
-                "legacy.bin",
-                dest.to_str().unwrap(),
-                None,
-                6,
-            )
+            let dest_s = dest.to_string_lossy().into_owned();
+            eng.with_session(|pf| {
+                pf.upsert_asset(AssetRecord {
+                    id: "legacy-id".into(),
+                    original_name: "legacy.bin".into(),
+                    master_path: dest_s,
+                    proxy_path: None,
+                    source_path: None,
+                    bytes: 6,
+                });
+                Ok(())
+            })
             .unwrap();
         }
         eng.delete_asset_local_hint("legacy-id", orig.to_str())
@@ -197,7 +203,7 @@ mod tests {
         let job = eng
             .enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false)
             .unwrap();
-        eng.with_db(|db| {
+        eng.with_jobs(|db| {
             db.update_job(&job, "failed", 1.0, Some(r#"{"error":"boom"}"#))?;
             Ok(())
         })
@@ -264,7 +270,9 @@ mod tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("studio-tl-{stamp}"));
         let eng = Engine::open(&dir).unwrap();
-        let p = eng.create_project("tl").unwrap();
+        let p = eng
+            .create_project_at(&dir.join("tl.vstudio"), "tl")
+            .unwrap();
         let json = r#"{"clips":[{"id":"a","path":"/tmp/x.mp4","start":0,"duration":2,"track":0}]}"#;
         eng.save_project(&p.id, json).unwrap();
         let loaded = eng.load_project(&p.id).unwrap();
@@ -307,7 +315,9 @@ mod tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("studio-list-{stamp}"));
         let eng = Engine::open(&dir).unwrap();
-        let p = eng.create_project("listed").unwrap();
+        let p = eng
+            .create_project_at(&dir.join("listed.vstudio"), "listed")
+            .unwrap();
         let json = eng.list_projects_json().unwrap();
         assert!(json.contains(&p.id));
         let _ = std::fs::remove_dir_all(dir);
@@ -326,9 +336,10 @@ mod tests {
         std::fs::write(&src, b"x").unwrap();
         let (asset, _) = eng.import_master(&p.id, &src, true).unwrap();
         let _ = eng.enqueue_job(&p.id, &asset.id, PresetId::SilenceOnly, "auto", false);
-        let db = eng.db_arc();
+        let jobs = eng.jobs_arc();
+        let session = eng.session_arc();
         let data_root = eng.data_root().to_path_buf();
-        let eng2 = Engine::from_db(db, data_root);
+        let eng2 = Engine::from_parts(jobs, session, data_root);
         let handle = thread::spawn(move || {
             for _ in 0..20 {
                 let _ = eng2.list_assets_json(&p.id);
@@ -406,7 +417,7 @@ mod tests {
             "language": "auto",
             "steps": ["nope"],
         });
-        eng.with_db(|db| {
+        eng.with_jobs(|db| {
             db.insert_job(&job, &p.id, "silence-only", &payload.to_string())?;
             db.insert_job_steps(&job, &["nope"])?;
             Ok(())
@@ -503,6 +514,31 @@ mod tests {
             .expect_err("missing clip");
         let msg = err.to_string();
         assert!(msg.contains("falta") || msg.contains("archivo"), "{msg}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn list_assets_marks_missing_and_relink_clears() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio-relink-{stamp}"));
+        let eng = Engine::open(&dir).unwrap();
+        let p = eng.create_project("r").unwrap();
+        let src = dir.join("gone.bin");
+        std::fs::write(&src, b"hello").unwrap();
+        let (asset, _) = eng.import_master(&p.id, &src, false).unwrap();
+        std::fs::remove_file(&src).unwrap();
+        let listed = eng.list_assets_json(&p.id).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(v[0]["missing"], true, "{listed}");
+        let neu = dir.join("found.bin");
+        std::fs::write(&neu, b"hello").unwrap();
+        eng.relink_asset(&asset.id, &neu).unwrap();
+        let listed = eng.list_assets_json(&p.id).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&listed).unwrap();
+        assert_eq!(v[0]["missing"], false, "{listed}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

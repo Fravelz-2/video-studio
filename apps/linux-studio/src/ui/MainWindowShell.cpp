@@ -110,6 +110,8 @@ void MainWindow::buildMenus() {
   actImport->setShortcuts({QKeySequence::Open, QKeySequence(Qt::CTRL | Qt::Key_I)});
   auto *actSave = file->addAction(QStringLiteral("Guardar"), this, &MainWindow::onSave);
   actSave->setShortcut(QKeySequence::Save);
+  auto *actSaveAs = file->addAction(QStringLiteral("Guardar como…"), this, &MainWindow::onSaveAs);
+  actSaveAs->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
   auto *actExport = file->addAction(QStringLiteral("Exportar…"), this, &MainWindow::onExport);
   actExport->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
   file->addSeparator();

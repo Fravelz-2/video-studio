@@ -30,6 +30,7 @@ struct Asset {
   bool streamsKnown = false;
   bool hasVideo = true;
   bool hasAudio = true;
+  bool missing = false;
 
   bool hasProxy() const { return !proxyPath.isEmpty(); }
 
@@ -64,6 +65,7 @@ inline Asset assetFromObject(const QJsonObject &o) {
     a.hasVideo = o.value(QStringLiteral("has_video")).toBool(true);
     a.hasAudio = o.value(QStringLiteral("has_audio")).toBool(true);
   }
+  a.missing = o.value(QStringLiteral("missing")).toBool(false);
   return a;
 }
 

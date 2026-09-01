@@ -107,6 +107,13 @@ void PreviewHost::setAspect(const QString &aspect) {
     m_aspectGuide->setAspect(aspect);
 }
 
+void PreviewHost::setProgramOverlaysVisible(bool canvasOn, bool aspectGuideOn) {
+  if (m_canvas)
+    m_canvas->setVisible(canvasOn);
+  if (m_aspectGuide)
+    m_aspectGuide->setVisible(aspectGuideOn);
+}
+
 void PreviewHost::setEmptyVisible(bool on) { m_emptyWrap->setVisible(on); }
 
 void PreviewHost::setGapVisible(bool on) {

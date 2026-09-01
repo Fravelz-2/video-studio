@@ -82,13 +82,19 @@ cat > "${APPS}/video-studio.desktop" <<EOF
 Type=Application
 Name=Video Studio
 Comment=Studio de vídeo nativo Linux (offline)
-Exec=${WRAPPER}
+Exec=${WRAPPER} %F
 Icon=video-studio
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-videostudio-project;
 StartupNotify=true
 Keywords=video;editor;ffmpeg;nle;
 EOF
+
+MIME_DIR="${HOME}/.local/share/mime/packages"
+mkdir -p "${MIME_DIR}"
+install -Dm644 "${ROOT}/resources/video-studio-mime.xml" "${MIME_DIR}/video-studio.xml"
+update-mime-database "${HOME}/.local/share/mime" 2>/dev/null || true
 
 update-desktop-database "${APPS}" 2>/dev/null || true
 gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true

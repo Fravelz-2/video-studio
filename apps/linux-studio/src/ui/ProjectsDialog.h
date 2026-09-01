@@ -19,6 +19,7 @@ public:
 
 private:
   void acceptOpen();
+  void acceptNew();
   void syncOkLabel();
 
   QLineEdit *m_name = nullptr;

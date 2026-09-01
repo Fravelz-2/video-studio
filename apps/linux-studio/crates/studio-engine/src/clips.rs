@@ -520,6 +520,8 @@ fn extra_audio_branch(input_idx: usize, extra: &ExtraAudioMix, volume: f64) -> S
         parts.push(atempo_filter(speed));
     }
     parts.push(format!("adelay={delay_ms}|{delay_ms}"));
+    parts.push("aresample=48000".into());
+    parts.push("aformat=sample_fmts=fltp:channel_layouts=stereo".into());
     if let Some(af) = clip_audio_af(volume, extra.fade_in, extra.fade_out, extra.duration) {
         parts.push(af);
     }
@@ -547,7 +549,9 @@ pub fn mix_timeline_audio(
         cmd.arg("-i").arg(&extra.path);
     }
 
-    let mut filter = format!("[0:a]volume={voice_vol:.3}[a0]");
+    let mut filter = format!(
+        "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={voice_vol:.3}[a0]"
+    );
     let mut labels = vec!["[a0]".to_string()];
     for (i, extra) in extras.iter().enumerate() {
         let vol = (music_vol * extra.volume.clamp(0.0, 1.5)).clamp(0.0, 1.5);
@@ -558,7 +562,7 @@ pub fn mix_timeline_audio(
     }
     let inputs = labels.len();
     filter.push_str(&format!(
-        ";{}amix=inputs={inputs}:duration=longest:dropout_transition=2[aout]",
+        ";{}amix=inputs={inputs}:duration=longest:dropout_transition=2:normalize=0[aout]",
         labels.join("")
     ));
 
@@ -1284,6 +1288,7 @@ mod tests {
         assert!(f.contains("afade=t=in:st=0:d=0.200"), "{f}");
         assert!(f.contains("afade=t=out"), "{f}");
         assert!(f.contains("adelay=2000|2000"), "{f}");
+        assert!(f.contains("aresample=48000"), "{f}");
         assert!(f.contains("volume=0.500"), "{f}");
         assert!(f.ends_with("[a1]"), "{f}");
     }
@@ -1303,6 +1308,7 @@ mod tests {
         let f = extra_audio_branch(1, &extra, 1.0);
         assert!(!f.contains("atempo="), "{f}");
         assert!(f.contains("atrim=start=0.000:duration=4.000"), "{f}");
+        assert!(f.contains("aresample=48000"), "{f}");
     }
 
     #[test]

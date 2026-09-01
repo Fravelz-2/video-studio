@@ -122,12 +122,17 @@ void MainWindow::applyOpenedProject(ProjectsDialog &dlg) {
     }
     m_projectId = id;
   }
+  m_projectPath = EngineBridge::currentProjectPath();
   m_dirty = false;
   refreshAssets();
   syncChrome();
 }
 
 void MainWindow::onSave() {
+  if (m_projectPath.isEmpty()) {
+    onSaveAs();
+    return;
+  }
   if (!EngineBridge::saveProject(timelineJson())) {
     QMessageBox::warning(this, QStringLiteral("Guardar"), EngineBridge::lastError());
     return;
@@ -139,21 +144,81 @@ void MainWindow::onSave() {
   syncChrome();
 }
 
+void MainWindow::onSaveAs() {
+  QString start = m_projectPath;
+  if (start.isEmpty()) {
+    const QString home = QDir::homePath();
+    const QString es = QDir(home).filePath(QStringLiteral("Documentos"));
+    const QString en = QDir(home).filePath(QStringLiteral("Documents"));
+    const QString root = QDir(es).exists() || !QDir(en).exists() ? es : en;
+    const QString dest = QDir(root).filePath(QStringLiteral("Video Studio"));
+    QDir().mkpath(dest);
+    start = QDir(dest).filePath(m_projectName + QStringLiteral(".vstudio"));
+  }
+  QString path =
+      QFileDialog::getSaveFileName(this, QStringLiteral("Guardar proyecto"), start,
+                                   QStringLiteral("Proyecto Video Studio (*.vstudio);;Todos (*)"));
+  if (path.isEmpty())
+    return;
+  if (!path.endsWith(QLatin1String(".vstudio"), Qt::CaseInsensitive))
+    path += QStringLiteral(".vstudio");
+  if (!EngineBridge::saveProjectAs(path, timelineJson())) {
+    QMessageBox::warning(this, QStringLiteral("Guardar como"), EngineBridge::lastError());
+    return;
+  }
+  m_projectPath = path;
+  m_projectId = EngineBridge::currentProject();
+  const QString name = EngineBridge::currentProjectName();
+  if (!name.isEmpty())
+    m_projectName = name;
+  m_dirty = false;
+  clearAutosave();
+  if (m_studioStatus)
+    m_studioStatus->setNotice(QStringLiteral("Proyecto guardado"));
+  syncChrome();
+}
+
 QString MainWindow::activeProjectId() const {
   return m_projectId.isEmpty() ? EngineBridge::currentProject() : m_projectId;
 }
 
+QString MainWindow::autosaveFilePath() const {
+  if (!m_projectPath.isEmpty())
+    return ProjectSession::autosaveSidecarPath(m_projectPath);
+  return ProjectSession::untitledAutosavePath(EngineBridge::dataRoot());
+}
+
+void MainWindow::rematchTimelineMedia(const QString &oldPath, const QString &newPath) {
+  if (!m_timeline || oldPath.isEmpty() || newPath.isEmpty() || oldPath == newPath)
+    return;
+  QVector<TimelineClip> clips = m_timeline->clips();
+  bool changed = false;
+  for (TimelineClip &c : clips) {
+    if (c.masterPath == oldPath) {
+      c.masterPath = newPath;
+      changed = true;
+    }
+    if (c.path == oldPath) {
+      c.path = newPath;
+      changed = true;
+    }
+  }
+  if (changed)
+    m_timeline->setClips(clips);
+}
+
 void MainWindow::clearAutosave() {
+  ProjectSession::clearAutosaveAt(autosaveFilePath());
   ProjectSession::clearAutosave(EngineBridge::dataRoot(), activeProjectId());
 }
 
 void MainWindow::autosaveTick() {
   if (!m_dirty || m_restoringProject)
     return;
-  const QString projectId = activeProjectId();
-  if (projectId.isEmpty())
+  const QString path = autosaveFilePath();
+  if (path.isEmpty())
     return;
-  if (!ProjectSession::writeAutosave(EngineBridge::dataRoot(), projectId, timelineJson()))
+  if (!ProjectSession::writeAutosaveAt(path, timelineJson()))
     return;
   if (m_studioStatus)
     m_studioStatus->setNotice(QStringLiteral("Autoguardado"));
@@ -162,9 +227,9 @@ void MainWindow::autosaveTick() {
 void MainWindow::maybeRecoverAutosave() {
   const QString root = EngineBridge::dataRoot();
   const QString projectId = activeProjectId();
-  if (root.isEmpty() || projectId.isEmpty())
-    return;
-  const QString json = ProjectSession::readAutosave(root, projectId);
+  QString json = ProjectSession::readAutosaveAt(autosaveFilePath());
+  if (json.isEmpty() || ProjectSession::isEmpty(json))
+    json = ProjectSession::readAutosave(root, projectId);
   if (json.isEmpty() || ProjectSession::isEmpty(json))
     return;
 
@@ -183,7 +248,7 @@ void MainWindow::maybeRecoverAutosave() {
   }
   box.exec();
   if (box.clickedButton() == discardBtn) {
-    ProjectSession::clearAutosave(root, projectId);
+    clearAutosave();
     return;
   }
   restoreTimeline(json);
@@ -781,8 +846,16 @@ void MainWindow::restoreTimeline(const QString &json) {
         applyClipThumb(c.masterPath);
     }
   }
-  followTimelinePreview();
-  applyLookPreview();
+  if (m_previewSequenceMode) {
+    enterSequencePreview();
+  } else if (m_mediaLibrary && !m_mediaLibrary->currentAssetId().isEmpty()) {
+    enterMediaPreview(m_mediaLibrary->currentAssetId());
+  } else {
+    m_followingTimeline = false;
+    syncPreviewModeChrome();
+    syncProgramCanvasVisible();
+    applyPreviewVolume();
+  }
   syncClipOverlay();
   m_restoringProject = false;
   m_dirty = false;

@@ -172,7 +172,9 @@ inline QVector<ExtraAudioCue> extraAudioCuesAt(double timelineT, double videoSou
   for (const TimelineClip &c : clips) {
     if (mutedOrNotAudio(c.track))
       continue;
-    if (c.path.isEmpty() || (!videoPath.isEmpty() && c.path == videoPath))
+    if (c.path.isEmpty())
+      continue;
+    if (!videoPath.isEmpty() && (c.path == videoPath || c.masterPath == videoPath))
       continue;
     if (timelineT + 1e-3 < c.start || timelineT > c.start + c.duration + 1e-3)
       continue;
@@ -211,23 +213,38 @@ inline QString extraAudioMixSig(const QString &path, double extraGain, double pr
   return extraAudioMixSig(QVector<ExtraAudioCue>{c}, primaryGain);
 }
 
+/// Stereo 48 kHz so amix does not drop a +A whose rate/layout differs from the
+/// video. `normalize=0` keeps each pista at its own gain (default amix halves
+/// two overlapping tracks). adelay aligns extra PTS to the video clock after
+/// atrim; skip it at t=0 so both start together.
 inline QString extraAudioLavfiGraph(const QVector<ExtraAudioCue> &extras, double primaryGain) {
-  QString g = QStringLiteral("[aid1]volume=%1[a1];").arg(primaryGain, 0, 'f', 3);
+  const QString stereo48 =
+      QStringLiteral("aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo");
+  QString g = QStringLiteral("[aid1]%1,volume=%2[a1];").arg(stereo48).arg(primaryGain, 0, 'f', 3);
   QString mixIns = QStringLiteral("[a1]");
   int n = 1;
   for (int i = 0; i < extras.size(); ++i) {
     const int aid = i + 2;
     const int tag = i + 2;
-    g += QStringLiteral("[aid%1]atrim=start=%2:end=9999,asetpts=PTS-STARTPTS,volume=%3[a%4];")
-             .arg(aid)
-             .arg(qMax(0.0, extras[i].sourceTime), 0, 'f', 3)
-             .arg(qBound(0.0, extras[i].gain, 1.5), 0, 'f', 3)
-             .arg(tag);
+    const double src = qMax(0.0, extras[i].sourceTime);
+    const double videoSrc = qMax(0.0, extras[i].sourceTime - extras[i].delay);
+    const int delayMs = qMax(0, qRound(videoSrc * 1000.0));
+    QString branch = QStringLiteral("[aid%1]atrim=start=%2:end=9999,asetpts=PTS-STARTPTS")
+                         .arg(aid)
+                         .arg(src, 0, 'f', 3);
+    if (delayMs > 0)
+      branch += QStringLiteral(",adelay=%1|%1").arg(delayMs);
+    branch += QStringLiteral(",%1,volume=%2[a%3];")
+                  .arg(stereo48)
+                  .arg(qBound(0.0, extras[i].gain, 1.5), 0, 'f', 3)
+                  .arg(tag);
+    g += branch;
     mixIns += QStringLiteral("[a%1]").arg(tag);
     ++n;
   }
-  g +=
-      QStringLiteral("%1amix=inputs=%2:duration=first:dropout_transition=0[ao]").arg(mixIns).arg(n);
+  g += QStringLiteral("%1amix=inputs=%2:duration=first:dropout_transition=0:normalize=0[ao]")
+           .arg(mixIns)
+           .arg(n);
   return g;
 }
 

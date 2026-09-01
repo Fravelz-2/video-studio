@@ -1,4 +1,5 @@
 #include "ui/PreviewController.h"
+#include "ui/PreviewMode.h"
 #include "ui/TransportClock.h"
 #include "ui/PreviewEffects.h"
 #include "ui/PreviewHost.h"
@@ -284,7 +285,8 @@ void PreviewController::onPosition(double s) {
 void PreviewController::updateClocks() {
   if (!transport)
     return;
-  const bool sequence = timeline && following && *following;
+  const bool sequence =
+      vs::transportClockFollowsTimeline(sequenceMode && *sequenceMode) && timeline;
   if (sequence) {
     transport->setClock(vs::formatPrimaryClock(vs::PreviewClockMode::Sequence,
                                                timeline->concatTimeAt(timeline->playhead()),

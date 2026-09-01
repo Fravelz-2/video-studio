@@ -22,6 +22,7 @@ public:
 
   QString *previewPath = nullptr;
   bool *following = nullptr;
+  bool *sequenceMode = nullptr;
   bool *updatingPlayhead = nullptr;
   bool *scrubbing = nullptr;
   bool *sequencePlaying = nullptr;

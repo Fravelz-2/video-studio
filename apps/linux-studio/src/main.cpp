@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
 #include <QLocale>
@@ -70,6 +71,27 @@ int main(int argc, char *argv[]) {
         nullptr, QStringLiteral("Video Studio"),
         QStringLiteral("No se pudo inicializar el motor:\n%1").arg(EngineBridge::lastError()));
     return 1;
+  }
+
+  const QStringList args = QCoreApplication::arguments();
+  for (int i = 1; i < args.size(); ++i) {
+    const QString a = args.at(i);
+    if (a.startsWith(QLatin1Char('-')))
+      continue;
+    if (!a.endsWith(QStringLiteral(".vstudio"), Qt::CaseInsensitive))
+      continue;
+    const QString abs = QFileInfo(a).absoluteFilePath();
+    if (!QFileInfo::exists(abs)) {
+      QMessageBox::warning(nullptr, QStringLiteral("Video Studio"),
+                           QStringLiteral("No se encuentra el proyecto:\n%1").arg(abs));
+      break;
+    }
+    if (!EngineBridge::openProjectPath(abs)) {
+      QMessageBox::warning(
+          nullptr, QStringLiteral("Video Studio"),
+          QStringLiteral("No se pudo abrir el proyecto:\n%1").arg(EngineBridge::lastError()));
+    }
+    break;
   }
 
   MainWindow w;

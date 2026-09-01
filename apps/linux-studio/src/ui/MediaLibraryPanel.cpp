@@ -20,6 +20,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
 #include <QInputDialog>
@@ -116,6 +117,13 @@ MediaLibraryPanel::MediaLibraryPanel(QWidget *parent) : QWidget(parent) {
   auto *projectLay = new QVBoxLayout(m_projectPage);
   projectLay->setContentsMargins(0, vs::theme::regionGap, 0, 0);
   projectLay->setSpacing(8);
+
+  m_missingBanner = new QLabel(m_projectPage);
+  m_missingBanner->setObjectName(QStringLiteral("MediaMissingBanner"));
+  m_missingBanner->setWordWrap(true);
+  vs::theme::setTone(m_missingBanner, "danger");
+  m_missingBanner->hide();
+  projectLay->addWidget(m_missingBanner);
 
   m_catalogScroll = new QScrollArea(m_projectPage);
   m_catalogScroll->setWidgetResizable(true);
@@ -277,6 +285,7 @@ void MediaLibraryPanel::refreshAssets() {
   }
 
   rebuildCatalog();
+  updateMissingBanner();
 }
 
 QVector<vs::engine::Asset> MediaLibraryPanel::cachedAssetsByIds(const QStringList &ids) const {
@@ -330,16 +339,22 @@ void MediaLibraryPanel::populateAssetList(AssetListWidget *list, const QStringLi
       kindKey = QStringLiteral("image");
     const QString kind = LibraryScanner::kindLabel(kindKey);
     QString meta = formatBytes(a->bytes);
-    if (!a->hasProxy() && m_proxyPending > 0)
+    if (a->missing)
+      meta = QStringLiteral("No encontrado");
+    else if (!a->hasProxy() && m_proxyPending > 0)
       meta = QStringLiteral("Preparando preview…");
 
     auto *item = new QListWidgetItem(list);
     item->setData(Qt::UserRole, id);
-    item->setToolTip(name);
+    item->setToolTip(
+        a->missing ? QStringLiteral("%1\nNo se encuentra:\n%2\nClic derecho → Actualizar ruta…")
+                         .arg(name, a->masterPath)
+                   : name);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled);
     item->setSizeHint(QSize(122, 110));
     auto *row = new MediaAssetRowWidget(list);
     row->setAsset(name, kind, meta);
+    row->setMissing(a->missing);
     if (!a->thumbPath.isEmpty())
       row->setThumbPath(a->thumbPath);
     list->setItemWidget(item, row);
@@ -706,7 +721,14 @@ void MediaLibraryPanel::onAssetSelectionChanged() {
 void MediaLibraryPanel::onAssetDoubleClicked(QListWidgetItem *item) {
   if (!item)
     return;
-  emit assetDoubleClicked(item->data(Qt::UserRole).toString());
+  const QString id = item->data(Qt::UserRole).toString();
+  if (const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, id)) {
+    if (a->missing) {
+      relinkAsset(id);
+      return;
+    }
+  }
+  emit assetDoubleClicked(id);
 }
 
 void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
@@ -725,6 +747,15 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
   const QStringList ids = selectedAssetIds();
   const int n = ids.size();
   QMenu menu(this);
+  QAction *relink = nullptr;
+  if (n == 1) {
+    const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, ids.first());
+    const bool missing = a && a->missing;
+    relink = menu.addAction(QStringLiteral("Actualizar ruta…"));
+    if (missing)
+      relink->setToolTip(QStringLiteral("El archivo no está donde lo recuerda el proyecto"));
+    menu.addSeparator();
+  }
   addMoveToMenu(&menu, ids);
   if (!m_library.folders.isEmpty())
     menu.addSeparator();
@@ -736,7 +767,9 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
                                         : QStringLiteral("Eliminar de disco"));
   purge->setToolTip(QStringLiteral("Eliminar del proyecto y del archivo en disco"));
   const QAction *picked = menu.exec(list->viewport()->mapToGlobal(pos));
-  if (picked == del)
+  if (picked && picked == relink)
+    relinkAsset(ids.first());
+  else if (picked == del)
     onDeleteCurrentAssetRequested();
   else if (picked == purge)
     onDeleteLocalAssetRequested();
@@ -745,6 +778,64 @@ void MediaLibraryPanel::onAssetContextMenuRequested(const QPoint &pos) {
 void MediaLibraryPanel::onDeleteCurrentAssetRequested() { deleteSelected(false); }
 
 void MediaLibraryPanel::onDeleteLocalAssetRequested() { deleteSelected(true); }
+
+void MediaLibraryPanel::onRelinkCurrentAssetRequested() {
+  const QStringList ids = selectedAssetIds();
+  if (ids.size() != 1)
+    return;
+  relinkAsset(ids.first());
+}
+
+void MediaLibraryPanel::updateMissingBanner() {
+  if (!m_missingBanner)
+    return;
+  int n = 0;
+  for (const vs::engine::Asset &a : m_cachedAssets) {
+    if (a.missing)
+      ++n;
+  }
+  if (n <= 0) {
+    m_missingBanner->hide();
+    m_missingBanner->clear();
+    return;
+  }
+  m_missingBanner->setText(
+      n == 1 ? QStringLiteral("1 medio no se encuentra. Clic derecho → Actualizar ruta…")
+             : QStringLiteral("%1 medios no se encuentran. Clic derecho en cada uno → Actualizar "
+                              "ruta…")
+                   .arg(n));
+  m_missingBanner->show();
+}
+
+void MediaLibraryPanel::relinkAsset(const QString &id) {
+  const vs::engine::Asset *a = vs::engine::findById(m_cachedAssets, id);
+  if (!a)
+    return;
+  const QString oldPath = a->masterPath;
+  QString startDir;
+  if (!oldPath.isEmpty()) {
+    const QFileInfo fi(oldPath);
+    startDir = fi.absolutePath();
+    if (!QFileInfo::exists(startDir))
+      startDir = QFileInfo(a->sourcePath).absolutePath();
+    if (!QFileInfo::exists(startDir))
+      startDir.clear();
+  }
+  const QString picked = QFileDialog::getOpenFileName(
+      this, QStringLiteral("Actualizar ruta de «%1»").arg(a->displayName()), startDir,
+      QStringLiteral("Vídeo o audio (*.mp4 *.mkv *.mov *.webm *.mp3 *.wav *.m4a);;"
+                     "Imagen (*.png *.jpg *.jpeg *.webp);;Todos (*)"));
+  if (picked.isEmpty())
+    return;
+  if (!EngineBridge::relinkAsset(id, picked)) {
+    QMessageBox::warning(
+        this, QStringLiteral("Actualizar ruta"),
+        QStringLiteral("No se pudo actualizar la ruta:\n%1").arg(EngineBridge::lastError()));
+    return;
+  }
+  refreshAssets();
+  emit assetRelinked(id, oldPath, picked);
+}
 
 bool MediaLibraryPanel::assetsHaveFocus() const {
   QWidget *w = QApplication::focusWidget();

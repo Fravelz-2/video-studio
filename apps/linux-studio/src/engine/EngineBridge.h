@@ -45,4 +45,12 @@ public:
   static bool updateJobReview(const QString &jobId, const QString &clipsJson);
   static bool openProject(const QString &projectId);
   static QString listProjectsJson();
+  static QString createProjectAt(const QString &path, const QString &name);
+  static bool openProjectPath(const QString &path);
+  static bool saveProjectAs(const QString &path, const QString &timelineJson);
+  static QString currentProjectPath();
+  static QString listRecentsJson();
+  static bool addRecent(const QString &path);
+  static int migrateSqliteIfNeeded();
+  static bool relinkAsset(const QString &assetId, const QString &newPath);
 };

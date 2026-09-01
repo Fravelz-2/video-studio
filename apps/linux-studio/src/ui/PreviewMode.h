@@ -28,4 +28,25 @@ inline bool sequenceCompositorActive(bool sequenceMode, bool hasClips) {
 /// Máscara, filtros y transform del clip bajo cabezal: solo en Secuencia.
 inline bool previewAppliesTimelineClipFx(bool sequenceMode) { return sequenceMode; }
 
+/// Reloj y scrub: el switcher manda, no el flag interno `following`.
+inline bool transportClockFollowsTimeline(bool sequenceMode) { return sequenceMode; }
+
+/// Cama, fades y volumen del corte no se mezclan encima del archivo de biblioteca.
+inline bool previewMixesTimelineAudio(bool sequenceMode) { return sequenceMode; }
+
+/// Títulos y handles del canvas: solo sobre el corte.
+inline bool previewShowsProgramCanvas(bool sequenceMode) { return sequenceMode; }
+
+/// Guía 9:16 / 16:9: marco de exportación del corte, no de la fuente.
+inline bool previewShowsAspectGuide(bool sequenceMode) { return sequenceMode; }
+
+/// Look / vf del proyecto: Medio enseña la fuente, no el corte.
+inline bool previewAppliesProjectLook(bool sequenceMode) { return sequenceMode; }
+
+/// Al cambiar de modo se conserva play/pause; cambia el origen.
+inline bool keepPlayingOnPreviewModeSwitch() { return true; }
+
+/// El badge «Vista previa» es del proxy del corte, no del medio.
+inline bool mediaPreviewShowsSequenceProxyBadge() { return false; }
+
 } // namespace vs

@@ -113,6 +113,31 @@ int main() {
     const auto bgSkip =
         vs::extraAudioCuesAt(3.0, 0.0, {bed}, tracks, QStringLiteral("/tmp/bg-loop.mp4"));
     expect(bgSkip.size() == 1, "fondo vídeo no oculta un bed distinto");
+    TimelineClip bed2;
+    bed2.id = QStringLiteral("a2");
+    bed2.path = QStringLiteral("/tmp/bed2.wav");
+    bed2.track = 3;
+    bed2.start = 0;
+    bed2.sourceIn = 0;
+    bed2.duration = 8;
+    bed2.volume = 1.0;
+    QVector<TimelineTrack> twoA{{0, QStringLiteral("video"), false, false},
+                                {2, QStringLiteral("audio"), false, false},
+                                {3, QStringLiteral("audio"), false, false}};
+    const auto both =
+        vs::extraAudioCuesAt(3.0, 3.0, {video, bed, bed2}, twoA, QStringLiteral("/tmp/v.mp4"));
+    expect(both.size() == 2, "two overlapping +A tracks both mix");
+    TimelineClip linkedMaster;
+    linkedMaster.id = QStringLiteral("linked-master");
+    linkedMaster.path = QStringLiteral("/proxies/v.mp4");
+    linkedMaster.masterPath = QStringLiteral("/tmp/v.mp4");
+    linkedMaster.track = 2;
+    linkedMaster.start = 0;
+    linkedMaster.duration = 10;
+    expect(
+        vs::extraAudioCuesAt(1.0, 1.0, {video, linkedMaster}, tracks, QStringLiteral("/tmp/v.mp4"))
+            .isEmpty(),
+        "linked A/V via masterPath is not double-mixed");
   }
 
   expect(vs::extraAudioMixSig(QStringLiteral("/tmp/bed.wav"), 0.5, 1.0) ==
@@ -143,15 +168,29 @@ int main() {
     vs::ExtraAudioCue a;
     a.path = QStringLiteral("/a.wav");
     a.sourceTime = 1.5;
+    a.delay = 0.0;
     a.gain = 0.5;
     vs::ExtraAudioCue b;
     b.path = QStringLiteral("/b.wav");
     b.sourceTime = 0.0;
+    b.delay = -1.5;
     b.gain = 1.0;
     const QString g = vs::extraAudioLavfiGraph({a, b}, 0.8);
     expect(g.contains(QLatin1String("aid2")), "second extra");
     expect(g.contains(QLatin1String("aid3")), "third aid is extra 2");
     expect(g.contains(QLatin1String("amix=inputs=3")), "primary + 2 extras");
+    expect(g.contains(QLatin1String("normalize=0")), "amix keeps full track levels");
+    expect(g.contains(QLatin1String("aresample=48000")), "same rate before amix");
+    expect(g.contains(QLatin1String("adelay=1500|1500")), "align extra PTS to video clock");
+  }
+  {
+    vs::ExtraAudioCue z;
+    z.path = QStringLiteral("/a.wav");
+    z.sourceTime = 0;
+    z.delay = 0;
+    const QString g0 = vs::extraAudioLavfiGraph({z}, 1.0);
+    expect(!g0.contains(QLatin1String("adelay=")), "t=0 does not delay extras");
+    expect(g0.contains(QLatin1String("normalize=0")), "t=0 still mixes at full level");
   }
 
   if (g_fails) {

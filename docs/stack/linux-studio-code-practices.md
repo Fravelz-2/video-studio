@@ -12,7 +12,7 @@ Diseño: `docs/superpowers/specs/2026-08-20-linux-studio-code-practices-design.m
 | Controllers | `PreviewController`, `ProjectSession`, … | orquestan; no duplicar math de timeline |
 | Puro C++ | `SequencePlayback.h`, `AutomateLabels.h`, `TimelineLane.h`, `TimelineMath.h`, `TimelineSnap.h`, `TimelineCoordinate.h`, `TimelineRange.h`, `EngineJson.h` | testeable sin Qt widgets/mpv |
 | Bridge | `EngineBridge` + `studio_engine.h` | único ABI desde UI |
-| Engine | `crates/studio-engine` | jobs/export/db; sin QWidget |
+| Engine | `crates/studio-engine` | jobs/export/`.vstudio`; sin QWidget |
 | Daemon | `crates/studio-daemon` | HTTP local; sin lógica NLE UI |
 
 ## Checklist por cambio

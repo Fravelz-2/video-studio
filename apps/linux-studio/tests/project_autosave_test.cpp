@@ -242,6 +242,17 @@ int main() {
   expectTrue(ProjectSession::autosavePath(root, QStringLiteral("../..")).isEmpty(),
              "id solo con separadores no da ruta");
 
+  const QString sidecar =
+      ProjectSession::autosaveSidecarPath(QDir(root).filePath(QStringLiteral("Demo.vstudio")));
+  expectTrue(sidecar.endsWith(QStringLiteral("Demo.vstudio.autosave")),
+             "sidecar junto al proyecto");
+  expectTrue(ProjectSession::writeAutosaveAt(sidecar, json), "escribe sidecar");
+  expectTrue(ProjectSession::readAutosaveAt(sidecar).contains(QStringLiteral("c1")), "lee sidecar");
+  ProjectSession::clearAutosaveAt(sidecar);
+  expectTrue(ProjectSession::readAutosaveAt(sidecar).isEmpty(), "clear sidecar");
+  const QString untitled = ProjectSession::untitledAutosavePath(root);
+  expectTrue(untitled.endsWith(QStringLiteral("autosave/untitled.json")), "untitled json");
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

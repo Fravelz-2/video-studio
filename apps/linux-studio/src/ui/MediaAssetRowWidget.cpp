@@ -99,3 +99,11 @@ void MediaAssetRowWidget::setHovered(bool on) {
   style()->unpolish(this);
   style()->polish(this);
 }
+
+void MediaAssetRowWidget::setMissing(bool on) {
+  if (property("missing").toBool() == on)
+    return;
+  setProperty("missing", on);
+  style()->unpolish(this);
+  style()->polish(this);
+}

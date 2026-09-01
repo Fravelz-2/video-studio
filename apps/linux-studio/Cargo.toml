@@ -2,13 +2,13 @@
 resolver = "2"
 members = [
   "crates/studio-domain",
-  "crates/studio-db",
+  "crates/studio-store",
   "crates/studio-engine",
   "crates/studio-daemon",
 ]
 default-members = [
   "crates/studio-domain",
-  "crates/studio-db",
+  "crates/studio-store",
   "crates/studio-engine",
   "crates/studio-daemon",
 ]

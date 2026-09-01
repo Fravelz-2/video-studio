@@ -16,11 +16,12 @@ use std::os::raw::{c_char, c_int};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use studio_db::StudioDb;
 use studio_domain::PresetId;
+use studio_store::{JobStore, ProjectFile};
 
 struct GlobalState {
-    db: Arc<Mutex<StudioDb>>,
+    jobs: Arc<Mutex<JobStore>>,
+    session: Arc<Mutex<ProjectFile>>,
     data_root: PathBuf,
     _worker_lock: Option<crate::lock::WorkerLock>,
 }
@@ -38,14 +39,14 @@ fn set_last_error(msg: impl Into<String>) {
     }
 }
 
-fn global_db() -> Option<(Arc<Mutex<StudioDb>>, PathBuf)> {
+fn engine_from_global() -> Option<Engine> {
     let g = STATE.lock().ok()?;
     let st = g.as_ref()?;
-    Some((st.db.clone(), st.data_root.clone()))
-}
-
-fn engine_from_global() -> Option<Engine> {
-    global_db().map(|(db, root)| Engine::from_db(db, root))
+    Some(Engine::from_parts(
+        st.jobs.clone(),
+        st.session.clone(),
+        st.data_root.clone(),
+    ))
 }
 
 fn current_project_id() -> Option<String> {
@@ -134,14 +135,21 @@ pub extern "C" fn studio_engine_string_free(p: *mut c_char) {
 pub extern "C" fn studio_engine_init() -> i32 {
     ffi_catch_i32(|| match Engine::open_default() {
         Ok(eng) => {
-            let db = eng.db_arc();
+            let jobs = eng.jobs_arc();
+            let session = eng.session_arc();
             let data_root = eng.data_root().to_path_buf();
-            let current_project = eng.latest_project().ok().flatten().map(|(id, _)| id);
+            let current_project = eng
+                .latest_project()
+                .ok()
+                .flatten()
+                .map(|(id, _)| id)
+                .or_else(|| eng.with_session(|pf| Ok(pf.meta.id.clone())).ok());
             set_current_project(current_project);
             if let Ok(mut g) = STATE.lock() {
                 let worker_lock = eng.try_become_worker_leader();
                 *g = Some(GlobalState {
-                    db: db.clone(),
+                    jobs: jobs.clone(),
+                    session: session.clone(),
                     data_root: data_root.clone(),
                     _worker_lock: worker_lock,
                 });
@@ -646,19 +654,12 @@ pub extern "C" fn studio_engine_update_job_review(
 pub extern "C" fn studio_engine_open_project(project_id: *const c_char) -> i32 {
     ffi_catch_i32(|| {
         let id = cstr_owned(project_id, "");
-        let Ok(id) = crate::fs_guard::sanitize_project_id(&id) else {
-            set_last_error("project_id inválido");
-            return 1;
-        };
-        let id = id.to_string();
         match with_engine(|eng| {
-            if !eng.has_project(&id)? {
-                return Err(EngineError::Msg("project not found".into()));
-            }
-            Ok(())
+            let meta = eng.open_project_id_or_path(&id)?;
+            Ok(meta.id)
         }) {
-            Some(()) => {
-                set_current_project(Some(id));
+            Some(pid) => {
+                set_current_project(Some(pid));
                 0
             }
             None => 1,
@@ -671,6 +672,102 @@ pub extern "C" fn studio_engine_list_projects_json() -> *mut c_char {
     with_engine(|eng| eng.list_projects_json())
         .map(to_cstring)
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_create_project_at(
+    path: *const c_char,
+    name: *const c_char,
+) -> *mut c_char {
+    let path = cstr_owned(path, "");
+    let name = cstr_owned(name, "");
+    with_engine(|eng| {
+        let p = eng.create_project_at(Path::new(&path), &name)?;
+        set_current_project(Some(p.id.clone()));
+        Ok(p.id)
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_open_project_path(path: *const c_char) -> i32 {
+    let path = cstr_owned(path, "");
+    with_engine(|eng| {
+        let meta = eng.open_project_path(Path::new(&path))?;
+        set_current_project(Some(meta.id));
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_save_project_as(
+    path: *const c_char,
+    timeline_json: *const c_char,
+) -> i32 {
+    let path = cstr_owned(path, "");
+    let json = cstr_owned(timeline_json, "{}");
+    with_engine(|eng| {
+        eng.save_project_as(Path::new(&path), &json)?;
+        if let Ok(Some(id)) = eng.with_session(|pf| Ok(Some(pf.meta.id.clone()))) {
+            set_current_project(Some(id));
+        }
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_current_project_path() -> *mut c_char {
+    with_engine(|eng| {
+        Ok(eng
+            .current_path()?
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default())
+    })
+    .map(to_cstring)
+    .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_list_recents_json() -> *mut c_char {
+    with_engine(|eng| eng.list_recents_json())
+        .map(to_cstring)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_add_recent(path: *const c_char) -> i32 {
+    let path = cstr_owned(path, "");
+    with_engine(|eng| {
+        eng.add_recent(Path::new(&path))?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_migrate_sqlite_if_needed() -> i32 {
+    with_engine(|eng| Ok(eng.migrate_sqlite_if_needed()? as i32)).unwrap_or(-1)
+}
+
+#[no_mangle]
+pub extern "C" fn studio_engine_relink_asset(
+    asset_id: *const c_char,
+    new_path: *const c_char,
+) -> i32 {
+    let id = cstr_owned(asset_id, "");
+    let path = cstr_owned(new_path, "");
+    with_engine(|eng| {
+        eng.relink_asset(&id, Path::new(&path))?;
+        Ok(())
+    })
+    .map(|_| 0)
+    .unwrap_or(1)
 }
 
 #[cfg(test)]

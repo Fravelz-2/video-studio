@@ -91,13 +91,15 @@ impl Engine {
                 let words = steps::transcribe_sidecar(current, run.language, &script)?;
                 let tid = Uuid::new_v4().to_string();
                 let words_s = words.to_string();
-                self.with_db(|db| {
-                    db.connection()
-                        .execute(
-                            "INSERT INTO transcripts (id, project_id, asset_id, words_json) VALUES (?1, ?2, ?3, ?4)",
-                            rusqlite::params![tid, run.project_id, run.asset_id, words_s],
-                        )
-                        .map_err(|e| EngineError::Msg(e.to_string()))?;
+                self.with_project_mut(run.project_id, |pf| {
+                    pf.insert_transcript(studio_store::TranscriptRecord {
+                        id: tid,
+                        asset_id: Some(run.asset_id.to_string()),
+                        words_json: words_s,
+                    });
+                    if pf.path.is_some() {
+                        pf.save_self()?;
+                    }
                     Ok(())
                 })?;
                 std::fs::write(run.work.join("words.json"), words.to_string())?;
@@ -144,7 +146,7 @@ impl Engine {
                     "source": current.to_string_lossy(),
                     "work": run.work.to_string_lossy(),
                 });
-                self.with_db(|db| {
+                self.with_jobs(|db| {
                     db.update_job_step(run.job_id, run.step_key, "done", None)?;
                     db.update_job(
                         run.job_id,
@@ -280,7 +282,7 @@ impl Engine {
                     warnings.push("zip: no se pudo crear el pack (¿zip en PATH?)".into());
                 }
                 let ttfps_sec = run.t0.elapsed().as_secs_f64();
-                self.with_db(|db| {
+                self.with_jobs(|db| {
                     db.update_job_step(run.job_id, run.step_key, "done", None)?;
                     Ok(())
                 })?;

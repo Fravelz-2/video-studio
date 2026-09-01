@@ -145,6 +145,17 @@ async fn json_string(s: String, fallback: Value) -> Response {
     Json(v).into_response()
 }
 
+fn open_project(
+    engine: &studio_engine::Engine,
+    id: &str,
+) -> Result<bool, studio_engine::EngineError> {
+    if !engine.has_project(id)? {
+        return Ok(false);
+    }
+    engine.ensure_session_project(id)?;
+    Ok(true)
+}
+
 async fn health(State(st): State<AppState>) -> impl IntoResponse {
     Json(json!({
         "ok": true,
@@ -173,6 +184,7 @@ async fn list_projects(State(st): State<AppState>) -> Response {
 #[derive(Deserialize)]
 struct CreateProjectBody {
     name: Option<String>,
+    path: Option<String>,
 }
 
 async fn create_project(
@@ -180,11 +192,33 @@ async fn create_project(
     Json(body): Json<CreateProjectBody>,
 ) -> Response {
     let name = body.name.unwrap_or_default();
+    let path = body.path.filter(|s| !s.trim().is_empty());
     let engine = st.engine.clone();
-    match join_engine(tokio::task::spawn_blocking(move || engine.create_project(&name)).await) {
-        Ok(p) => (
+    match join_engine(
+        tokio::task::spawn_blocking(move || {
+            let p = if let Some(p) = path {
+                engine.create_project_at(std::path::Path::new(&p), &name)?
+            } else {
+                engine.create_project_file(&name)?
+            };
+            let file_path = engine
+                .current_path()?
+                .map(|x| x.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            Ok((p, file_path))
+        })
+        .await,
+    ) {
+        Ok((p, file_path)) => (
             StatusCode::CREATED,
-            Json(json!({ "id": p.id, "name": p.name, "width": p.width, "height": p.height, "fps": p.fps })),
+            Json(json!({
+                "id": p.id,
+                "name": p.name,
+                "width": p.width,
+                "height": p.height,
+                "fps": p.fps,
+                "path": file_path
+            })),
         )
             .into_response(),
         Err(resp) => resp,
@@ -194,25 +228,18 @@ async fn create_project(
 #[allow(clippy::result_large_err)]
 async fn require_project(st: &AppState, id: String) -> Result<(), Response> {
     let engine = st.engine.clone();
-    join_engine(
-        tokio::task::spawn_blocking(move || {
-            if engine.has_project(&id)? {
-                Ok(())
-            } else {
-                Err(studio_engine::EngineError::Msg("project not found".into()))
-            }
-        })
-        .await,
-    )
+    join_engine(tokio::task::spawn_blocking(move || engine.ensure_session_project(&id)).await)
 }
 
 async fn list_assets(State(st): State<AppState>, Path(id): Path<String>) -> Response {
     let engine = st.engine.clone();
     match join_engine(
-        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
-            Ok(true) => engine.list_assets_json(&id).map(Some),
-            Ok(false) => Ok(None),
-            Err(e) => Err(e),
+        tokio::task::spawn_blocking(move || {
+            if open_project(&engine, &id)? {
+                engine.list_assets_json(&id).map(Some)
+            } else {
+                Ok(None)
+            }
         })
         .await,
     ) {
@@ -256,7 +283,7 @@ async fn import_asset(
     let prefer = body.prefer_copy.unwrap_or(false);
     let path = body.path.clone();
     match tokio::task::spawn_blocking(move || {
-        // API: hardlink → copy only (never symlink) to avoid TOCTOU escapes.
+        // Import por path: referencia (prefer_copy=false) o copia junto al proyecto.
         engine.import_master_ex(&id, std::path::Path::new(&path), prefer, false)
     })
     .await
@@ -361,10 +388,12 @@ async fn import_multipart(engine: Engine, project_id: String, mp: &mut Multipart
 async fn list_jobs(State(st): State<AppState>, Path(id): Path<String>) -> Response {
     let engine = st.engine.clone();
     match join_engine(
-        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
-            Ok(true) => engine.list_jobs_json(&id).map(Some),
-            Ok(false) => Ok(None),
-            Err(e) => Err(e),
+        tokio::task::spawn_blocking(move || {
+            if open_project(&engine, &id)? {
+                engine.list_jobs_json(&id).map(Some)
+            } else {
+                Ok(None)
+            }
         })
         .await,
     ) {
@@ -495,10 +524,12 @@ async fn job_review(
 async fn project_captions(State(st): State<AppState>, Path(id): Path<String>) -> Response {
     let engine = st.engine.clone();
     match join_engine(
-        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
-            Ok(true) => engine.latest_captions(&id).map(Some),
-            Ok(false) => Ok(None),
-            Err(e) => Err(e),
+        tokio::task::spawn_blocking(move || {
+            if open_project(&engine, &id)? {
+                engine.latest_captions(&id).map(Some)
+            } else {
+                Ok(None)
+            }
         })
         .await,
     ) {
@@ -511,10 +542,12 @@ async fn project_captions(State(st): State<AppState>, Path(id): Path<String>) ->
 async fn get_timeline(State(st): State<AppState>, Path(id): Path<String>) -> Response {
     let engine = st.engine.clone();
     match join_engine(
-        tokio::task::spawn_blocking(move || match engine.has_project(&id) {
-            Ok(true) => engine.load_project(&id).map(Some),
-            Ok(false) => Ok(None),
-            Err(e) => Err(e),
+        tokio::task::spawn_blocking(move || {
+            if open_project(&engine, &id)? {
+                engine.load_project(&id).map(Some)
+            } else {
+                Ok(None)
+            }
         })
         .await,
     ) {
@@ -533,7 +566,7 @@ async fn put_timeline(
     let raw = body.to_string();
     match join_engine(
         tokio::task::spawn_blocking(move || {
-            if !engine.has_project(&id)? {
+            if !open_project(&engine, &id)? {
                 return Err(studio_engine::EngineError::Msg("project not found".into()));
             }
             engine.save_project(&id, &raw)

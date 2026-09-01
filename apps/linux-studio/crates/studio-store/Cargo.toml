@@ -1,0 +1,16 @@
+[package]
+name = "studio-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Project files (.vstudio), job JSON queue, recents — no live SQLite"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+studio-domain = { path = "../studio-domain" }
+rusqlite = { workspace = true }
+libc = "0.2"

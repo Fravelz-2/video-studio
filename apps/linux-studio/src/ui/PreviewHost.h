@@ -47,6 +47,7 @@ public:
   void setGapVisible(bool on);
   void setPlayerVisible(bool on);
   void setAspect(const QString &aspect);
+  void setProgramOverlaysVisible(bool canvasOn, bool aspectGuideOn);
   void setGapBackground(const QString &type, const QString &color, const QString &color2,
                         double angle, const QString &imagePath, const QString &fit);
   /// Re-apply mpv/overlay geometry after a splitter restore.

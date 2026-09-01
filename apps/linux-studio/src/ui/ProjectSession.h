@@ -63,12 +63,18 @@ QString encode(const ProjectDocument &doc);
 ProjectDocument decode(const QString &json);
 bool isEmpty(const QString &json);
 
-/// Autoguardado: fichero paralelo al proyecto, bajo `dataRoot/autosave/`.
+/// Autoguardado: sidecar `{proyecto}.vstudio.autosave` o, sin archivo,
+/// `dataRoot/autosave/untitled.json`. El UUID bajo `autosave/` queda como
+/// compatibilidad con sesiones anteriores.
 /// Se borra en cada guardado explícito y en el cierre limpio, así que su
 /// presencia al arrancar significa que la sesión anterior murió sin guardar.
-/// `dataRoot` se pasa como parámetro para no acoplar esta unidad al engine.
 QString autosavePath(const QString &dataRoot, const QString &projectId);
+QString autosaveSidecarPath(const QString &vstudioPath);
+QString untitledAutosavePath(const QString &dataRoot);
 bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json);
+bool writeAutosaveAt(const QString &path, const QString &json);
 QString readAutosave(const QString &dataRoot, const QString &projectId);
+QString readAutosaveAt(const QString &path);
 void clearAutosave(const QString &dataRoot, const QString &projectId);
+void clearAutosaveAt(const QString &path);
 } // namespace ProjectSession

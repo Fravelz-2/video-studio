@@ -166,3 +166,39 @@ bool EngineBridge::openProject(const QString &projectId) {
 }
 
 QString EngineBridge::listProjectsJson() { return takeCString(studio_engine_list_projects_json()); }
+
+QString EngineBridge::createProjectAt(const QString &path, const QString &name) {
+  const QByteArray p = path.toUtf8();
+  const QByteArray n = name.toUtf8();
+  return takeCString(studio_engine_create_project_at(p.constData(), n.constData()));
+}
+
+bool EngineBridge::openProjectPath(const QString &path) {
+  const QByteArray utf8 = path.toUtf8();
+  return studio_engine_open_project_path(utf8.constData()) == 0;
+}
+
+bool EngineBridge::saveProjectAs(const QString &path, const QString &timelineJson) {
+  const QByteArray p = path.toUtf8();
+  const QByteArray json = timelineJson.toUtf8();
+  return studio_engine_save_project_as(p.constData(), json.constData()) == 0;
+}
+
+QString EngineBridge::currentProjectPath() {
+  return takeCString(studio_engine_current_project_path());
+}
+
+QString EngineBridge::listRecentsJson() { return takeCString(studio_engine_list_recents_json()); }
+
+bool EngineBridge::addRecent(const QString &path) {
+  const QByteArray utf8 = path.toUtf8();
+  return studio_engine_add_recent(utf8.constData()) == 0;
+}
+
+int EngineBridge::migrateSqliteIfNeeded() { return studio_engine_migrate_sqlite_if_needed(); }
+
+bool EngineBridge::relinkAsset(const QString &assetId, const QString &newPath) {
+  const QByteArray id = assetId.toUtf8();
+  const QByteArray path = newPath.toUtf8();
+  return studio_engine_relink_asset(id.constData(), path.constData()) == 0;
+}

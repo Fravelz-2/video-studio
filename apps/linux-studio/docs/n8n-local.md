@@ -7,7 +7,7 @@ El binario `video-studio-daemon` sirve REST en **127.0.0.1:9473**. n8n es un cli
 - Solo **loopback** (también si systemd pasa el FD: se revalida `local_addr`).
 - Auth: `Authorization: Bearer …` en todas las rutas; token en `~/.config/video-studio/api-token` con modo **0600**.
 - Body HTTP máx. **64 MiB** (uploads grandes: import por `path` en el host).
-- Import API: hardlink → copy (**sin symlink**).
+- Import API: por defecto **referencia** a la ruta del host (`prefer_copy: true` copia junto al `.vstudio`).
 - Export/timeline: `masterPath` debe resolverse bajo `data_root` (`~/.local/share/video-studio` o `VIDEO_STUDIO_DATA_ROOT`).
 
 Detalle: [linux-studio-security-design](../../../docs/superpowers/specs/2026-08-20-linux-studio-security-design.md).
@@ -43,7 +43,7 @@ n8n: credential **Header Auth** → header `Authorization` → `Bearer <token>`.
 
 Si n8n corre en Docker, usa `host.docker.internal:9473` o `network_mode: host`. El import por `path` exige que el archivo exista en el **host** (mismo filesystem que el daemon). Alternativa: `POST /v1/projects/:id/assets` con `multipart` campo `file`.
 
-GUI y daemon pueden coexistir: un solo proceso gana `worker.lock` y corre FFmpeg. El otro encola en SQLite.
+GUI y daemon pueden coexistir: un solo proceso gana `worker.lock` y corre FFmpeg. El otro encola jobs en `data_root/jobs/`.
 
 ## Endpoints (`/v1`)
 
@@ -51,7 +51,7 @@ Auth: `Authorization: Bearer …` en todas las rutas (sin token → 401).
 
 - `GET /v1/health` — versión, encoder
 - `GET /v1/doctor`
-- `GET|POST /v1/projects` — listar / `{ "name" }`
+- `GET|POST /v1/projects` — listar recientes / `{ "name", "path?" }` (sin `path` escribe `data_root/projects/{nombre}.vstudio`)
 - `GET|POST /v1/projects/:id/assets` — listar / `{ "path", "prefer_copy?" }` o multipart
 - `GET|POST /v1/projects/:id/jobs` — listar / `{ "asset_id", "preset", "language?", "skip_bed?" }`
 - `GET /v1/jobs/:id` — `POST …/cancel` `retry` `resume` (`{ "clips": [...] }`) `review` (`{ "clips": [...] }`)

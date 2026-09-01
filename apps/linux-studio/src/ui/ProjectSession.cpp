@@ -35,8 +35,19 @@ QString autosavePath(const QString &dataRoot, const QString &projectId) {
   return QDir(dataRoot).filePath(QStringLiteral("autosave/%1.json").arg(safe));
 }
 
-bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json) {
-  const QString path = autosavePath(dataRoot, projectId);
+QString autosaveSidecarPath(const QString &vstudioPath) {
+  if (vstudioPath.isEmpty())
+    return {};
+  return vstudioPath + QStringLiteral(".autosave");
+}
+
+QString untitledAutosavePath(const QString &dataRoot) {
+  if (dataRoot.isEmpty())
+    return {};
+  return QDir(dataRoot).filePath(QStringLiteral("autosave/untitled.json"));
+}
+
+bool writeAutosaveAt(const QString &path, const QString &json) {
   if (path.isEmpty() || isEmpty(json))
     return false;
   if (!QDir().mkpath(QFileInfo(path).absolutePath()))
@@ -52,8 +63,11 @@ bool writeAutosave(const QString &dataRoot, const QString &projectId, const QStr
   return f.commit();
 }
 
-QString readAutosave(const QString &dataRoot, const QString &projectId) {
-  const QString path = autosavePath(dataRoot, projectId);
+bool writeAutosave(const QString &dataRoot, const QString &projectId, const QString &json) {
+  return writeAutosaveAt(autosavePath(dataRoot, projectId), json);
+}
+
+QString readAutosaveAt(const QString &path) {
   if (path.isEmpty())
     return {};
   QFile f(path);
@@ -62,10 +76,17 @@ QString readAutosave(const QString &dataRoot, const QString &projectId) {
   return QString::fromUtf8(f.readAll());
 }
 
-void clearAutosave(const QString &dataRoot, const QString &projectId) {
-  const QString path = autosavePath(dataRoot, projectId);
+QString readAutosave(const QString &dataRoot, const QString &projectId) {
+  return readAutosaveAt(autosavePath(dataRoot, projectId));
+}
+
+void clearAutosaveAt(const QString &path) {
   if (!path.isEmpty())
     QFile::remove(path);
+}
+
+void clearAutosave(const QString &dataRoot, const QString &projectId) {
+  clearAutosaveAt(autosavePath(dataRoot, projectId));
 }
 
 QString encode(const ProjectDocument &doc) {
