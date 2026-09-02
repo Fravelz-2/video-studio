@@ -1,4 +1,5 @@
 #include "ui/TimelineWidget.h"
+#include "ui/CompositionResolve.h"
 #include "ui/TimelineDrop.h"
 #include "ui/TimelineHit.h"
 #include "ui/TimelineMath.h"
@@ -955,9 +956,14 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   }
   TimelineClip *hit = nullptr;
   const HitTarget edge = hitTestDetailed(event->pos(), &hit);
+  auto seekHeadToClick = [this, t] {
+    m_playhead = clampToSpan(t);
+    emit playheadChanged(m_playhead);
+  };
   if (edge == HitTarget::TrimLeft && hit) {
     if (clipOrLinkLocked(hit->id))
       return;
+    seekHeadToClick();
     selectClip(hit->id);
     m_dragMode = DragMode::TrimLeft;
     m_dragId = hit->id;
@@ -975,6 +981,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
   if (edge == HitTarget::TrimRight && hit) {
     if (clipOrLinkLocked(hit->id))
       return;
+    seekHeadToClick();
     selectClip(hit->id);
     m_dragMode = DragMode::TrimRight;
     m_dragId = hit->id;
@@ -990,6 +997,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *event) {
     return;
   }
   if (edge == HitTarget::Body && hit) {
+    seekHeadToClick();
     selectClip(hit->id, event->modifiers());
     if (!(event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) &&
         !clipOrLinkLocked(hit->id)) {
@@ -1050,8 +1058,8 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *event) {
       }
     } else if (addVideoTrackRect().contains(event->pos())) {
       tipKey = QStringLiteral("addv");
-      tip = QStringLiteral(
-          "Añadir pista de vídeo (export la superpone; la vista previa sigue un archivo)");
+      tip =
+          QStringLiteral("Añadir pista de vídeo (se superpone en la vista previa y en el export)");
     } else if (addAudioTrackRect().contains(event->pos())) {
       tipKey = QStringLiteral("adda");
       tip = QStringLiteral("Añadir pista de audio (se mezcla en el export al 100 %)");
@@ -1294,9 +1302,16 @@ const TimelineClip *TimelineWidget::clipUnderPlayhead() const {
         return &c;
     }
   }
-  for (const TimelineTrack &tr : m_tracks) {
-    if (const TimelineClip *c = clipAtTime(t, tr.id))
-      return c;
+  return programClipAt(t);
+}
+
+const TimelineClip *TimelineWidget::programClipAt(double t) const {
+  const QString id = vs::previewProgramClipId(t, m_clips, m_tracks);
+  if (id.isEmpty())
+    return nullptr;
+  for (const TimelineClip &c : m_clips) {
+    if (c.id == id)
+      return &c;
   }
   return nullptr;
 }
@@ -1313,7 +1328,9 @@ int TimelineWidget::sequenceTrackId() const {
   return m_sequenceTrackCached;
 }
 
-bool TimelineWidget::playheadInGap(double t) const { return playheadInGap(t, sequenceTrackId()); }
+bool TimelineWidget::playheadInGap(double t) const {
+  return vs::previewHasVideoGap(t, m_clips, m_tracks);
+}
 
 bool TimelineWidget::playheadInGap(double t, int trackId) const {
   if (m_clips.isEmpty())

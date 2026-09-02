@@ -166,6 +166,12 @@ void MainWindow::buildMenus() {
   auto *actPlayOnly = edit->addAction(QStringLiteral("Reproducir"));
   actPlayOnly->setShortcut(Qt::Key_L);
   connect(actPlayOnly, &QAction::triggered, this, [this] { onPlayPause(); });
+  auto *actFrameBack = edit->addAction(QStringLiteral("Fotograma anterior"));
+  actFrameBack->setShortcut(Qt::Key_Left);
+  connect(actFrameBack, &QAction::triggered, this, [this] { stepPlayheadFrames(-1); });
+  auto *actFrameFwd = edit->addAction(QStringLiteral("Fotograma siguiente"));
+  actFrameFwd->setShortcut(Qt::Key_Right);
+  connect(actFrameFwd, &QAction::triggered, this, [this] { stepPlayheadFrames(1); });
   edit->addSeparator();
   auto *actSelect = edit->addAction(QStringLiteral("Herramienta seleccionar"));
   actSelect->setShortcut(Qt::Key_V);
@@ -318,6 +324,8 @@ void MainWindow::showShortcutsDialog() {
       QStringLiteral("Reproducir / pausa"),
       QStringLiteral("J / K / L"),
       QStringLiteral("−1 s / pausa / reproducir"),
+      QStringLiteral("← / →"),
+      QStringLiteral("Fotograma anterior / siguiente"),
       QStringLiteral("V / C / Esc"),
       QStringLiteral("Seleccionar / cuchilla / volver"),
       QStringLiteral("B / S"),

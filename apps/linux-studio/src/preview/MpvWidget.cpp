@@ -2,8 +2,9 @@
 #include "ui/PreviewEffects.h"
 #include "ui/Theme.h"
 
-#include <QOpenGLContext>
+#include <QDebug>
 #include <QMetaObject>
+#include <QOpenGLContext>
 #include <QTimer>
 #include <QtMath>
 #include <cstring>
@@ -17,6 +18,11 @@ static void wakeup(void *ctx) {
 }
 
 void MpvWidget::onMpvEvents(void *ctx) { wakeup(ctx); }
+
+void MpvWidget::onExtraMpvEvents(void *ctx) {
+  QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "handleExtraMpvEvents",
+                            Qt::QueuedConnection);
+}
 
 void MpvWidget::onMpvUpdate(void *ctx) {
   QMetaObject::invokeMethod(static_cast<MpvWidget *>(ctx), "update", Qt::QueuedConnection);
@@ -41,6 +47,7 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_set_option_string(m_mpv, "hwdec", "auto");
   mpv_set_option_string(m_mpv, "vo", "libmpv");
   mpv_set_option_string(m_mpv, "ao", "pipewire,pulse,alsa");
+  mpv_set_option_string(m_mpv, "audio-client-name", "video-studio");
   mpv_set_option_string(m_mpv, "framedrop", "vo");
   mpv_set_option_string(m_mpv, "video-sync", "audio");
   mpv_set_option_string(m_mpv, "interpolation", "no");
@@ -56,10 +63,18 @@ MpvWidget::MpvWidget(QWidget *parent) : QOpenGLWidget(parent) {
   mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv, 0, "duration", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_mpv, 0, "pause", MPV_FORMAT_FLAG);
+  mpv_request_log_messages(m_mpv, "error");
   mpv_set_wakeup_callback(m_mpv, onMpvEvents, this);
 }
 
 MpvWidget::~MpvWidget() {
+  stopAllExtraSlots();
+  for (int i = 0; i < vs::kMaxExtraAudioPreview; ++i) {
+    if (m_extraSlots[i].mpv) {
+      mpv_terminate_destroy(m_extraSlots[i].mpv);
+      m_extraSlots[i].mpv = nullptr;
+    }
+  }
   makeCurrent();
   if (m_mpvGl)
     mpv_render_context_free(m_mpvGl);
@@ -105,13 +120,6 @@ void MpvWidget::handleMpvEvents() {
     if (event->event_id == MPV_EVENT_NONE)
       break;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
-      // loadfile is async: applyPreviewVolume may have audio-add'd extras on
-      // the previous file and cached the mix sig. Drop that so the next
-      // syncExtraAudio re-attaches +A after this file is actually current.
-      m_extraSig.clear();
-      m_extraAudioPaths.clear();
-      m_lastExtraSourceTime = -1.0;
-      mpv_set_property_string(m_mpv, "lavfi-complex", "");
       if (m_liveFollow) {
         setVolume(0);
         setPaused(false);
@@ -145,6 +153,10 @@ void MpvWidget::handleMpvEvents() {
           emit pauseChanged(m_paused);
         }
       }
+    } else if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+      auto *msg = static_cast<mpv_event_log_message *>(event->data);
+      if (msg && msg->text && msg->text[0])
+        qWarning("mpv %s: %s", msg->prefix ? msg->prefix : "log", msg->text);
     }
   }
 }
@@ -166,10 +178,6 @@ void MpvWidget::loadFile(const QString &path) {
   if (!m_mpv || path.isEmpty())
     return;
   stopLiveFollow();
-  m_extraSig.clear();
-  m_extraAudioPaths.clear();
-  m_lastExtraSourceTime = -1.0;
-  mpv_set_property_string(m_mpv, "lavfi-complex", "");
   const bool proxy = path.contains(QLatin1String("/proxies/"));
   m_downscaleMaster = vs::previewDownscaleMaster(path);
   m_lastVfValid = false;
@@ -193,6 +201,7 @@ void MpvWidget::loadGrowingFile(const QString &path) {
   m_liveFollow = true;
   m_livePath = path;
   m_liveReloadQueued = false;
+  stopAllExtraSlots();
   mpv_set_property_string(m_mpv, "cache", "no");
   mpv_set_property_string(m_mpv, "demuxer-max-bytes", "1048576");
   mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "0");
@@ -245,6 +254,7 @@ void MpvWidget::stopPlayback() {
   if (!m_mpv)
     return;
   stopLiveFollow();
+  stopAllExtraSlots();
   const char *cmd[] = {"stop", nullptr};
   mpv_command_async(m_mpv, 0, cmd);
   m_duration = 0;
@@ -270,18 +280,17 @@ void MpvWidget::seek(double seconds) {
 }
 
 void MpvWidget::setPaused(bool paused) {
-  if (!m_mpv)
-    return;
-  int p = paused ? 1 : 0;
-  mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &p);
+  m_paused = paused;
+  applyHandlePause(m_mpv, paused);
+  for (int i = 0; i < vs::kMaxExtraAudioPreview; ++i) {
+    if (m_extraSlots[i].mpv && !m_extraSlots[i].path.isEmpty())
+      applyHandlePause(m_extraSlots[i].mpv, paused);
+  }
 }
 
-void MpvWidget::togglePause() {
-  if (!m_mpv)
-    return;
-  const char *cmd[] = {"cycle", "pause", nullptr};
-  mpv_command_async(m_mpv, 0, cmd);
-}
+void MpvWidget::setPrimaryPaused(bool paused) { applyHandlePause(m_mpv, paused); }
+
+void MpvWidget::togglePause() { setPaused(!m_paused); }
 
 void MpvWidget::setLoop(bool on) {
   if (!m_mpv)
@@ -364,59 +373,128 @@ void MpvWidget::syncExtraAudio(const QString &path, double sourceTime, double ex
   syncExtraAudio(extras, primaryGain);
 }
 
-void MpvWidget::syncExtraAudio(const QVector<vs::ExtraAudioCue> &extrasIn, double primaryGain) {
-  if (!m_mpv)
+void MpvWidget::applyHandlePause(mpv_handle *h, bool paused) {
+  if (!h)
     return;
-  const double p = qBound(0.0, primaryGain, 1.5);
-  const QVector<vs::ExtraAudioCue> extras = vs::takeExtraAudioPreview(extrasIn);
-  if (extras.isEmpty()) {
-    if (!m_extraSig.isEmpty()) {
-      mpv_set_property_string(m_mpv, "lavfi-complex", "");
-      for (int i = 0; i < m_extraAudioPaths.size(); ++i) {
-        const char *rm[] = {"audio-remove", nullptr};
-        mpv_command(m_mpv, rm);
+  int p = paused ? 1 : 0;
+  mpv_set_property_async(h, 0, "pause", MPV_FORMAT_FLAG, &p);
+}
+
+void MpvWidget::applyHandleVolume(mpv_handle *h, double percent) {
+  if (!h)
+    return;
+  double v = qBound(0.0, percent, 150.0);
+  mpv_set_property_async(h, 0, "volume", MPV_FORMAT_DOUBLE, &v);
+}
+
+void MpvWidget::seekHandle(mpv_handle *h, double seconds) {
+  if (!h)
+    return;
+  const QByteArray s = QByteArray::number(qMax(0.0, seconds), 'f', 3);
+  const char *cmd[] = {"seek", s.constData(), "absolute", nullptr};
+  mpv_command_async(h, 0, cmd);
+}
+
+MpvWidget::ExtraSlot *MpvWidget::ensureExtraSlot(int index) {
+  if (index < 0 || index >= vs::kMaxExtraAudioPreview)
+    return nullptr;
+  ExtraSlot &s = m_extraSlots[index];
+  if (s.mpv)
+    return &s;
+  mpv_handle *h = mpv_create();
+  if (!h)
+    return nullptr;
+  mpv_set_option_string(h, "terminal", "no");
+  mpv_set_option_string(h, "msg-level", "all=error");
+  mpv_set_option_string(h, "vo", "null");
+  mpv_set_option_string(h, "vid", "no");
+  mpv_set_option_string(h, "ao", "pipewire,pulse,alsa");
+  mpv_set_option_string(h, "audio-client-name", "video-studio");
+  mpv_set_option_string(h, "video-sync", "audio");
+  mpv_set_option_string(h, "hr-seek", "yes");
+  mpv_set_option_string(h, "pause", "yes");
+  mpv_set_option_string(h, "idle", "yes");
+  if (mpv_initialize(h) < 0) {
+    mpv_terminate_destroy(h);
+    return nullptr;
+  }
+  mpv_request_log_messages(h, "error");
+  mpv_set_wakeup_callback(h, onExtraMpvEvents, this);
+  s.mpv = h;
+  return &s;
+}
+
+void MpvWidget::stopExtraSlot(int index) {
+  if (index < 0 || index >= vs::kMaxExtraAudioPreview)
+    return;
+  ExtraSlot &s = m_extraSlots[index];
+  if (!s.mpv)
+    return;
+  const char *cmd[] = {"stop", nullptr};
+  mpv_command_async(s.mpv, 0, cmd);
+  applyHandlePause(s.mpv, true);
+  s.path.clear();
+  s.lastSeek = -1;
+}
+
+void MpvWidget::stopAllExtraSlots() {
+  for (int i = 0; i < vs::kMaxExtraAudioPreview; ++i)
+    stopExtraSlot(i);
+}
+
+void MpvWidget::syncExtraSlot(int index, const vs::ExtraAudioCue &cue, bool paused) {
+  ExtraSlot *slot = ensureExtraSlot(index);
+  if (!slot || !slot->mpv)
+    return;
+  slot->sourceTime = qMax(0.0, cue.sourceTime);
+  slot->gain = cue.gain;
+  applyHandleVolume(slot->mpv, vs::previewExtraVolumePercent(cue.gain));
+  if (cue.path != slot->path) {
+    slot->path = cue.path;
+    slot->lastSeek = -1;
+    const QByteArray utf8 = cue.path.toUtf8();
+    const char *cmd[] = {"loadfile", utf8.constData(), nullptr};
+    mpv_command_async(slot->mpv, 0, cmd);
+    applyHandlePause(slot->mpv, true);
+    return;
+  }
+  if (vs::extraAudioSourceJumped(slot->lastSeek, slot->sourceTime)) {
+    seekHandle(slot->mpv, slot->sourceTime);
+  }
+  slot->lastSeek = slot->sourceTime;
+  applyHandlePause(slot->mpv, paused);
+}
+
+void MpvWidget::handleExtraMpvEvents() {
+  for (int i = 0; i < vs::kMaxExtraAudioPreview; ++i) {
+    ExtraSlot &s = m_extraSlots[i];
+    if (!s.mpv)
+      continue;
+    while (true) {
+      mpv_event *event = mpv_wait_event(s.mpv, 0);
+      if (event->event_id == MPV_EVENT_NONE)
+        break;
+      if (event->event_id == MPV_EVENT_FILE_LOADED) {
+        seekHandle(s.mpv, s.sourceTime);
+        s.lastSeek = s.sourceTime;
+        applyHandleVolume(s.mpv, vs::previewExtraVolumePercent(s.gain));
+        applyHandlePause(s.mpv, m_paused);
+      } else if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+        auto *msg = static_cast<mpv_event_log_message *>(event->data);
+        if (msg && msg->text && msg->text[0])
+          qWarning("mpv extra %s: %s", msg->prefix ? msg->prefix : "log", msg->text);
       }
-      m_extraAudioPaths.clear();
-      m_extraSig.clear();
-    }
-    m_lastExtraSourceTime = -1.0;
-    setVolume(p * 100.0);
-    return;
-  }
-  const double st = extras.isEmpty() ? 0.0 : qMax(0.0, extras[0].sourceTime);
-  const bool jumped = vs::extraAudioSourceJumped(m_lastExtraSourceTime, st);
-  m_lastExtraSourceTime = st;
-  const QString sig = vs::extraAudioMixSig(extras, p);
-  if (sig == m_extraSig && !jumped)
-    return;
-  QStringList want;
-  for (const vs::ExtraAudioCue &c : extras)
-    want.append(c.path);
-  QVector<vs::ExtraAudioCue> attached = extras;
-  if (want != m_extraAudioPaths) {
-    for (int i = 0; i < m_extraAudioPaths.size(); ++i) {
-      const char *rm[] = {"audio-remove", nullptr};
-      mpv_command(m_mpv, rm);
-    }
-    m_extraAudioPaths.clear();
-    attached.clear();
-    for (const vs::ExtraAudioCue &c : extras) {
-      const QByteArray utf8 = c.path.toUtf8();
-      const char *cmd[] = {"audio-add", utf8.constData(), "auto", nullptr};
-      if (mpv_command(m_mpv, cmd) < 0)
-        continue;
-      m_extraAudioPaths.append(c.path);
-      attached.append(c);
     }
   }
-  if (attached.isEmpty()) {
-    mpv_set_property_string(m_mpv, "lavfi-complex", "");
-    m_extraSig = sig;
-    setVolume(p * 100.0);
+}
+
+void MpvWidget::syncExtraAudio(const QVector<vs::ExtraAudioCue> &extrasIn, double primaryGain) {
+  if (m_liveFollow)
     return;
-  }
-  const QByteArray graph = vs::extraAudioLavfiGraph(attached, p).toUtf8();
-  mpv_set_property_string(m_mpv, "lavfi-complex", graph.constData());
-  m_extraSig = vs::extraAudioMixSig(attached, p);
-  setVolume(100.0);
+  const QVector<vs::ExtraAudioCue> extras = vs::takeExtraAudioPreview(extrasIn);
+  setVolume(vs::previewPrimaryVolumePercent(primaryGain));
+  for (int i = 0; i < extras.size(); ++i)
+    syncExtraSlot(i, extras[i], m_paused);
+  for (int i = extras.size(); i < vs::kMaxExtraAudioPreview; ++i)
+    stopExtraSlot(i);
 }

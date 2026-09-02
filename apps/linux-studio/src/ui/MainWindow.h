@@ -168,17 +168,18 @@ private:
   /// Único punto que ensucia el proyecto. Refresca el chrome sólo en la
   /// transición limpio -> sucio, para que valga en handlers de arrastre.
   void markDirty();
-  void followTimelinePreview();
+  void followTimelinePreview(bool exactSeek = false);
   void enterSequencePreview();
   void enterMediaPreview(const QString &assetId);
   void applyPreviewModeToggle(bool sequenceMode);
   void syncPreviewModeChrome();
   void syncProgramCanvasVisible();
   void skipTimeline(double seconds);
+  void stepPlayheadFrames(int frames);
   void loadSidecarsAsync();
   void bindPreviewController();
   bool isEmptySequencePreview() const;
-  /// Vacío, hueco silencioso o still: reloj de timeline. Audio/vídeo usan mpv.
+  /// Vacío, hueco, still o vídeo de secuencia: reloj de timeline.
   bool usesTimelineClockPlayback() const;
   /// Modo Secuencia: scrub y Corte siguen el span del timeline.
   bool usesSequenceTimelineScrub() const;
@@ -214,6 +215,7 @@ private:
   QElapsedTimer m_emptySeqClock;
   bool m_emptySeqPlaying = false;
   bool m_sequencePlaying = false;
+  QString m_seqClockClipId;
   AutomatePanel *m_automate = nullptr;
   TimelineWidget *m_timeline = nullptr;
   InspectorPanel *m_inspector = nullptr;

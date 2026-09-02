@@ -75,6 +75,30 @@ int main() {
     expectKind(h.kind, vs::TimelineHitKind::None, "empty gap on the track is not a clip hit");
   }
 
+  {
+    expect(vs::effectiveTrimHandlePx(8, 6) == 3, "clip de 8 px deja cuerpo de al menos 1 px");
+    expect(vs::effectiveTrimHandlePx(1, 6) == 0, "clip de 1 px es todo cuerpo");
+    expect(vs::effectiveTrimHandlePx(40, 6) == 6, "clip ancho conserva el asa de 6 px");
+  }
+
+  {
+    // Recortes de ~0.08 s a 100 px/s: 8 px. Con asas de 6 px no había cuerpo y
+    // el arrastre recortaba el clip hacia t=0 (la «zona inicial»).
+    const vs::TimelineView close{100.0, 0.0, 80};
+    QVector<TimelineInterval> tiny{{QStringLiteral("cut"), 0, 0.0, 0.08}};
+    const int x0 = vs::timeToX(close, 0.0);
+    const int x1 = vs::timeToX(close, 0.08);
+    expect(x1 - x0 == 8, "clip corto mide 8 px");
+    const int center = (x0 + x1) / 2;
+    const vs::TimelineHit body =
+        vs::hitTestTimeline(center, 0, vs::timeToX(close, 2.0), tiny, close, trimPx, playheadPx);
+    expectKind(body.kind, vs::TimelineHitKind::Body,
+               "el centro de un recorte corto se puede mover");
+    const vs::TimelineHit left =
+        vs::hitTestTimeline(x0, 0, vs::timeToX(close, 2.0), tiny, close, trimPx, playheadPx);
+    expectKind(left.kind, vs::TimelineHitKind::TrimLeft, "el borde izquierdo sigue recortando");
+  }
+
   if (g_fails) {
     std::fprintf(stderr, "%d test(s) failed\n", g_fails);
     return 1;

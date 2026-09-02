@@ -138,6 +138,23 @@ int main() {
         vs::extraAudioCuesAt(1.0, 1.0, {video, linkedMaster}, tracks, QStringLiteral("/tmp/v.mp4"))
             .isEmpty(),
         "linked A/V via masterPath is not double-mixed");
+    TimelineClip proxyV;
+    proxyV.id = QStringLiteral("pv");
+    proxyV.path = QStringLiteral("/proxies/v.mp4");
+    proxyV.masterPath = QStringLiteral("/tmp/v.mp4");
+    proxyV.track = 0;
+    proxyV.start = 0;
+    proxyV.duration = 10;
+    TimelineClip linkedOnMaster = linkedMaster;
+    linkedOnMaster.path = QStringLiteral("/tmp/v.mp4");
+    expect(vs::extraAudioCuesAt(1.0, 1.0, {proxyV, linkedOnMaster}, tracks,
+                                QStringLiteral("/proxies/v.mp4"))
+                   .size() == 1,
+           "sin master, el A vinculado al origen aún cuenta como extra");
+    expect(vs::extraAudioCuesAt(1.0, 1.0, {proxyV, linkedOnMaster}, tracks,
+                                QStringLiteral("/proxies/v.mp4"), QStringLiteral("/tmp/v.mp4"))
+               .isEmpty(),
+           "proxy de vídeo + A en el master no se mezcla dos veces");
   }
 
   expect(vs::extraAudioMixSig(QStringLiteral("/tmp/bed.wav"), 0.5, 1.0) ==
@@ -150,6 +167,11 @@ int main() {
   expect(!vs::extraAudioSourceJumped(1.00, 1.40), "slow poll still play");
   expect(vs::extraAudioSourceJumped(1.00, 2.00), "forward seek jumps");
   expect(vs::extraAudioSourceJumped(5.00, 1.00), "backward seek jumps");
+  expectNear(vs::previewPrimaryVolumePercent(0.4), 40.0, 1e-9,
+             "extras son AO aparte: el vídeo no se fuerza a volume=100");
+  expectNear(vs::previewExtraVolumePercent(0.5), 50.0, 1e-9, "cama usa su gain en su propio AO");
+  expectNear(vs::previewPrimaryVolumePercent(1.5), 150.0, 1e-9, "primary cap 150");
+  expectNear(vs::previewExtraVolumePercent(-0.2), 0.0, 1e-9, "extra mute is 0");
   expect(!vs::previewDownscaleMaster(QStringLiteral("/tmp/bed.mp3")),
          "mp3 no lleva vf=scale (rompe el AO)");
   expect(!vs::previewDownscaleMaster(QStringLiteral("/home/u/song.wav")), "wav tampoco");
@@ -162,35 +184,47 @@ int main() {
   expect(vs::previewVideoFilterChain(QString(), true) == QLatin1String("scale=-2:540"),
          "master de vídeo vacío aún escala");
 
-  expect(vs::extraAudioLavfiGraph({}, 1.0).contains(QLatin1String("amix=inputs=1")),
-         "no extras: mix 1");
+  expect(vs::extraAudioLavfiGraph({}, 1.0).isEmpty(), "sin extras no hay lavfi");
+  expect(vs::lavfiEscapePath(QStringLiteral("/tmp/a:b.wav")).contains(QLatin1String("\\:")),
+         "colon in path is escaped for amovie");
   {
     vs::ExtraAudioCue a;
-    a.path = QStringLiteral("/a.wav");
-    a.sourceTime = 1.5;
-    a.delay = 0.0;
+    a.path = QStringLiteral("/tmp/bed.wav");
+    a.sourceTime = 2.0;
+    a.delay = -3.0; // vídeo a 5 s: el preview NO debe adelay=5000
     a.gain = 0.5;
     vs::ExtraAudioCue b;
-    b.path = QStringLiteral("/b.wav");
-    b.sourceTime = 0.0;
-    b.delay = -1.5;
+    b.path = QStringLiteral("/tmp/a:b.wav");
+    b.sourceTime = 0.25;
+    b.delay = -4.75;
     b.gain = 1.0;
-    const QString g = vs::extraAudioLavfiGraph({a, b}, 0.8);
-    expect(g.contains(QLatin1String("aid2")), "second extra");
-    expect(g.contains(QLatin1String("aid3")), "third aid is extra 2");
+    const QString g = vs::extraAudioLavfiGraph({a, b}, 0.8, true);
+    expect(!g.contains(QLatin1String("adelay=")),
+           "preview is live: do not pad extras by video source time");
+    expect(!g.contains(QLatin1String("[aid2]")), "extras are amovie, not audio-add tracks");
+    expect(g.contains(QLatin1String("[aid1]")), "video audio stays aid1");
+    expect(g.contains(QLatin1String("amovie=filename=")), "independent extra readers");
+    expect(g.contains(QLatin1String("sp=2.000")), "bed starts at its source time now");
+    expect(g.contains(QLatin1String("sp=0.250")), "second extra own source time");
     expect(g.contains(QLatin1String("amix=inputs=3")), "primary + 2 extras");
+    expect(g.contains(QLatin1String("duration=first")), "mix follows the video clock");
     expect(g.contains(QLatin1String("normalize=0")), "amix keeps full track levels");
     expect(g.contains(QLatin1String("aresample=48000")), "same rate before amix");
-    expect(g.contains(QLatin1String("adelay=1500|1500")), "align extra PTS to video clock");
+    expect(g.contains(QLatin1String("a\\:b.wav")), "escaped extra path");
   }
   {
     vs::ExtraAudioCue z;
-    z.path = QStringLiteral("/a.wav");
-    z.sourceTime = 0;
+    z.path = QStringLiteral("/tmp/bed.wav");
+    z.sourceTime = 4.0;
     z.delay = 0;
-    const QString g0 = vs::extraAudioLavfiGraph({z}, 1.0);
-    expect(!g0.contains(QLatin1String("adelay=")), "t=0 does not delay extras");
-    expect(g0.contains(QLatin1String("normalize=0")), "t=0 still mixes at full level");
+    z.gain = 1.0;
+    const QString g0 = vs::extraAudioLavfiGraph({z}, 1.0, false);
+    expect(!g0.contains(QLatin1String("[aid1]")), "still/video-only: no missing aid1");
+    expect(g0.contains(QLatin1String("amovie=filename=")), "bed still plays without video audio");
+    expect(g0.contains(QLatin1String("sp=4.000")), "still starts the bed at playhead");
+    expect(g0.contains(QLatin1String("amix=inputs=1")), "single extra is the mix");
+    expect(g0.contains(QLatin1String("duration=longest")), "no video clock to follow");
+    expect(!g0.contains(QLatin1String("adelay=")), "no video pad on extras-only mix");
   }
 
   if (g_fails) {

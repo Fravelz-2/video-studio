@@ -46,8 +46,10 @@ public:
   std::function<bool()> isBackgroundVideo;
 
   vs::SequencePreviewPlan previewPlan() const;
-  void follow();
+  void follow(bool exactSeek = false);
   void skip(double seconds);
+  /// Pausa y mueve el cabezal N fotogramas (flechas izquierda/derecha).
+  void nudgeFrames(int frames, double fps);
   void playPause();
   void onScrub(int value);
   void onPosition(double s);

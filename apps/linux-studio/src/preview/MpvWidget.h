@@ -21,13 +21,15 @@ public:
   void clearFrame();
   void seek(double seconds);
   void setPaused(bool paused);
+  /// Pausa solo el vídeo del programa; las camas extra siguen (hueco en un corte).
+  void setPrimaryPaused(bool paused);
   void togglePause();
   /// Si false, FILE_LOADED no fuerza pausa (reproducción de secuencia entre clips).
   void setPauseOnLoad(bool pause) { m_pauseOnLoad = pause; }
   void setLoop(bool on);
   void setVolume(double percent); // 0–150
   void setSpeed(double rate);
-  /// Mix up to 3 extra audio files over the video's audio.
+  /// Mix up to 3 extra audio files over the video's audio (separate AO handles).
   void syncExtraAudio(const QVector<vs::ExtraAudioCue> &extras, double primaryGain);
   void syncExtraAudio(const QString &path, double sourceTime, double extraGain, double primaryGain);
   void setSubtitleFile(const QString &path);
@@ -50,14 +52,31 @@ protected:
 
 private slots:
   void handleMpvEvents();
+  void handleExtraMpvEvents();
   void tickLiveFollow();
   void reloadLiveFile();
 
 private:
+  struct ExtraSlot {
+    mpv_handle *mpv = nullptr;
+    QString path;
+    double sourceTime = 0;
+    double gain = 1;
+    double lastSeek = -1;
+  };
+
   static void onMpvEvents(void *ctx);
   static void onMpvUpdate(void *ctx);
+  static void onExtraMpvEvents(void *ctx);
   static void *getProcAddress(void *ctx, const char *name);
   void restorePlaybackCache();
+  void applyHandlePause(mpv_handle *h, bool paused);
+  void applyHandleVolume(mpv_handle *h, double percent);
+  void seekHandle(mpv_handle *h, double seconds);
+  ExtraSlot *ensureExtraSlot(int index);
+  void stopExtraSlot(int index);
+  void stopAllExtraSlots();
+  void syncExtraSlot(int index, const vs::ExtraAudioCue &cue, bool paused);
 
   mpv_handle *m_mpv = nullptr;
   mpv_render_context *m_mpvGl = nullptr;
@@ -73,7 +92,5 @@ private:
   QString m_error;
   QString m_lastVf;
   bool m_lastVfValid = false;
-  QString m_extraSig;
-  QStringList m_extraAudioPaths;
-  double m_lastExtraSourceTime = -1.0;
+  ExtraSlot m_extraSlots[vs::kMaxExtraAudioPreview];
 };

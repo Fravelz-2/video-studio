@@ -132,25 +132,127 @@ inline ResolvedFrame resolveAt(double t, const QVector<TimelineClip> &clips,
       continue;
     extras.push_back(&c);
   }
-  std::sort(extras.begin(), extras.end(),
-            [](const TimelineClip *a, const TimelineClip *b) { return a->start < b->start; });
+  std::sort(extras.begin(), extras.end(), [](const TimelineClip *a, const TimelineClip *b) {
+    if (a->track != b->track)
+      return a->track < b->track;
+    return a->start < b->start;
+  });
   for (const TimelineClip *c : extras)
     pushClip(c, 1.0);
 
   return out;
 }
 
-/// Sequence preview: mpv already plays the clip under the playhead (identity or
+/// Sequence preview: mpv already plays the live program clip (identity or
 /// scaled via `clipTransformVf`). When there is no xfade, the compositor must not
 /// cover that picture with filmstrip tiles (PiP extras still paint).
 inline bool sequenceLiveBaseFromPlayer(const ResolvedFrame &frame) {
   return frame.transitionId.isEmpty() && !frame.video.isEmpty();
 }
 
-/// First video layer index the compositor should paint. 1 skips the live mpv base.
+inline bool clipCoversTimeline(const TimelineClip &c, double t) {
+  return t >= c.start && t < c.start + c.duration;
+}
+
+/// Recortes consecutivos dejan 1–2 frames de hueco; el programa no debe caer
+/// a la cama de audio (preview negro y cabezal trabado).
+inline double sequenceProgramHoldSeconds() { return 0.15; }
+
+/// 0 si `t` cubre el clip; distancia al `start` si aún no entra; enorme si ya
+/// lo dejó. Agarrar el recorte anterior congelaba el play en cada corte.
+inline double clipProgramDistance(const TimelineClip &c, double t) {
+  const double end = c.start + c.duration;
+  if (t >= c.start && t < end)
+    return 0.0;
+  if (t < c.start)
+    return c.start - t;
+  return 1e9;
+}
+
+inline bool timelineHasVideoClip(const QVector<TimelineClip> &clips,
+                                 const QVector<TimelineTrack> &tracks) {
+  for (const TimelineClip &c : clips) {
+    if (trackIsVideo(tracks, c.track))
+      return true;
+  }
+  return false;
+}
+
+inline double nextProgramClipStart(double t, const QVector<TimelineClip> &clips,
+                                   const QVector<TimelineTrack> &tracks) {
+  double best = -1.0;
+  for (const TimelineClip &c : clips) {
+    if (!trackIsVideo(tracks, c.track))
+      continue;
+    if (c.start <= t)
+      continue;
+    if (best < 0.0 || c.start < best)
+      best = c.start;
+  }
+  return best;
+}
+
+/// Clip de programa en el preview: el vídeo a pantalla completa más alto (V2
+/// cubre V1). Un PiP no sustituye la capa de debajo. Vacío = hueco.
+inline QString previewProgramClipId(double t, const QVector<TimelineClip> &clips,
+                                    const QVector<TimelineTrack> &tracks) {
+  QVector<int> ids;
+  for (const TimelineTrack &tr : tracks) {
+    if (tr.type == QLatin1String("video") && !tr.muted)
+      ids.push_back(tr.id);
+  }
+  std::sort(ids.begin(), ids.end(), [](int a, int b) { return a > b; });
+
+  const double hold = sequenceProgramHoldSeconds();
+  QString topmost;
+  for (int tid : ids) {
+    const TimelineClip *hit = nullptr;
+    double best = hold;
+    for (const TimelineClip &c : clips) {
+      if (c.track != tid)
+        continue;
+      const double d = clipProgramDistance(c, t);
+      if (d > hold)
+        continue;
+      if (!hit || d < best - 1e-9 || (d <= best + 1e-9 && c.start > hit->start)) {
+        hit = &c;
+        best = d;
+      }
+    }
+    if (!hit)
+      continue;
+    if (topmost.isEmpty())
+      topmost = hit->id;
+    if (clipTransformIdentity(hit->transform))
+      return hit->id;
+  }
+  return topmost;
+}
+
+inline bool previewHasVideoGap(double t, const QVector<TimelineClip> &clips,
+                               const QVector<TimelineTrack> &tracks) {
+  return previewProgramClipId(t, clips, tracks).isEmpty();
+}
+
+/// Índice de la capa que reproduce libmpv (última a pantalla completa; si solo
+/// hay PiP, la de abajo). -1 si no hay vídeo.
+inline int previewLiveLayerIndex(const ResolvedFrame &frame) {
+  int live = -1;
+  for (int i = 0; i < frame.video.size(); ++i) {
+    if (clipTransformIdentity(frame.video[i].transform))
+      live = i;
+  }
+  if (live < 0 && !frame.video.isEmpty())
+    live = 0;
+  return live;
+}
+
+/// Primer índice que pinta el compositor. Salta la capa live de mpv.
 inline int compositorPaintStartIndex(bool liveBase, const ResolvedFrame &frame) {
-  if (liveBase && sequenceLiveBaseFromPlayer(frame))
-    return 1;
+  if (liveBase && sequenceLiveBaseFromPlayer(frame)) {
+    const int live = previewLiveLayerIndex(frame);
+    return live < 0 ? 0 : live + 1;
+  }
   return 0;
 }
 

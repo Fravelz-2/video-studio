@@ -134,7 +134,7 @@ void MainWindow::applyLookPreview() {
     // Prefer selected clip; else clip under playhead.
     sph = m_timeline->selectedClipSpherical();
     mask = m_timeline->selectedClipMask();
-    under = m_timeline->clipUnderPlayhead();
+    under = m_timeline->programClipAt(m_timeline->playhead());
     if (!sph.enabled && under)
       sph = under->spherical;
     if (!mask.enabled && under)
@@ -247,7 +247,10 @@ void MainWindow::updateSequenceCompositor() {
     canvas = m_canvas->elements();
   const vs::ResolvedFrame fr =
       vs::resolveAt(m_timeline->playhead(), m_timeline->clips(), m_timeline->tracks(), canvas);
-  comp->setLiveBaseFromPlayer(vs::sequenceLiveBaseFromPlayer(fr));
+  const bool seeking = vs::pausePrimaryUntilPendingSeekLands(
+      m_pendingSourceSeek, m_preview ? m_preview->position() : 0.0);
+  comp->setLiveBaseFromPlayer(
+      vs::sequenceLiveBaseWhileSeeking(vs::sequenceLiveBaseFromPlayer(fr), seeking));
   comp->setResolved(fr, m_timeline->clips());
   ProjectLook look;
   look.brightness = m_lookBrightness;
@@ -414,7 +417,8 @@ void MainWindow::loadPreview(const QString &path, bool /*preserveTransport*/) {
   if (m_previewHost)
     m_previewHost->setPlayerVisible(true);
   m_preview->setPauseOnLoad(
-      vs::pauseAfterFileLoad(false, m_followingTimeline && m_sequencePlaying));
+      vs::pauseAfterFileLoad(false, m_followingTimeline && m_sequencePlaying,
+                             vs::pausePrimaryUntilPendingSeekLands(m_pendingSourceSeek, 0.0)));
   m_preview->loadFile(path);
   applyLookPreview();
   if (m_side && m_previewSequenceMode)
@@ -452,44 +456,12 @@ void MainWindow::onScrub(int value) {
 }
 
 void MainWindow::onPlayPause() {
-  if (usesTimelineClockPlayback()) {
-    if (m_emptySeqPlaying) {
-      m_sequencePlaying = false;
-      stopEmptySequencePlayback();
-      return;
-    }
-    // Hueco con clips: reproducir fondo (no saltar al siguiente clip).
-    if (!isEmptySequencePreview() && m_timeline &&
-        m_timeline->playheadInGap(m_timeline->playhead())) {
-      m_previewCtl.playPause();
-      updatePlayIcon(m_sequencePlaying);
-      if (m_sequencePlaying && m_timeline->sequenceTrackId() != 0 && m_studioStatus) {
-        m_studioStatus->setNotice(
-            QStringLiteral("Secuencia en pista extra — el export usa la pista 0"));
-      }
-      return;
-    }
-    const double span = m_timeline->spanSeconds();
-    if (m_timeline->playhead() >= span - 0.03)
-      m_timeline->setPlayhead(0.0);
-    m_sequencePlaying = true;
-    m_emptySeqPlaying = true;
-    m_emptySeqClock.start();
-    if (m_emptySeqTimer)
-      m_emptySeqTimer->start();
-    updatePlayIcon(true);
-    if (isEmptySequencePreview())
-      updateEmptySequenceTransport();
-    else
-      followTimelinePreview();
-    return;
-  }
-  if (m_previewSequenceMode && m_preview) {
-    const bool play = m_preview->paused();
+  if (m_previewSequenceMode && m_timeline) {
     m_previewCtl.playPause();
-    m_sequencePlaying = play;
-    updatePlayIcon(play);
-    if (play && m_timeline && m_timeline->sequenceTrackId() != 0 && m_studioStatus) {
+    if (m_sequencePlaying)
+      followTimelinePreview();
+    updatePlayIcon(m_sequencePlaying);
+    if (m_sequencePlaying && m_timeline->sequenceTrackId() != 0 && m_studioStatus) {
       m_studioStatus->setNotice(
           QStringLiteral("Secuencia en pista extra — el export usa la pista 0"));
     }
@@ -501,6 +473,24 @@ void MainWindow::onPlayPause() {
 void MainWindow::onSkipBack() { skipTimeline(-5.0); }
 
 void MainWindow::onSkipForward() { skipTimeline(5.0); }
+
+void MainWindow::stepPlayheadFrames(int frames) {
+  const double fps = vs::defaultSequenceFps();
+  if (!vs::transportSkipUsesTimeline(m_previewSequenceMode)) {
+    if (!m_preview)
+      return;
+    const double dur = m_preview->duration();
+    const double next =
+        vs::stepPlayheadByFrames(m_preview->position(), frames, fps, 0.0, dur > 0.0 ? dur : -1.0);
+    m_preview->seek(next);
+    m_preview->setPaused(true);
+    updatePlayIcon(false);
+    return;
+  }
+  m_previewCtl.nudgeFrames(frames, fps);
+  followTimelinePreview(true);
+  updatePlayIcon(false);
+}
 
 void MainWindow::updatePlayIcon(bool playing) {
   if (!m_playBtn)
@@ -591,16 +581,21 @@ void MainWindow::onPosition(double s) {
   if (m_emptySeqPlaying && m_timeline && m_timeline->playheadInGap(m_timeline->playhead()))
     return;
   m_previewCtl.onPosition(s);
+  updateSequenceCompositor();
   if (vs::previewMixesTimelineAudio(m_previewSequenceMode))
     applyPreviewVolume();
 }
 
 void MainWindow::onDuration(double s) {
   if (m_pendingSourceSeek >= 0.0 && m_preview) {
-    m_preview->seek(m_pendingSourceSeek);
-    m_pendingSourceSeek = -1.0;
-    if (m_sequencePlaying)
-      m_preview->setPaused(false);
+    if (vs::dropPendingSeek(m_pendingSourceSeek, s, true)) {
+      m_pendingSourceSeek = -1.0;
+    } else {
+      m_preview->seek(m_pendingSourceSeek);
+      if (vs::unpauseAfterDurationSeek(m_sequencePlaying, m_pendingSourceSeek,
+                                       m_preview->position()))
+        m_preview->setPaused(false);
+    }
   }
   updateTransportClocks();
   if (vs::previewMixesTimelineAudio(m_previewSequenceMode))
@@ -641,7 +636,7 @@ void MainWindow::onDuration(double s) {
   m_pendingDurationIds.clear();
 }
 
-void MainWindow::followTimelinePreview() {
+void MainWindow::followTimelinePreview(bool exactSeek) {
   if (!m_previewSequenceMode) {
     stopEmptySequencePlayback();
     if (m_transport)
@@ -675,13 +670,17 @@ void MainWindow::followTimelinePreview() {
     applyGapBackgroundPreview();
     return;
   }
-  if (!m_previewCtl.previewPlan().useTimelineClock)
+  if (!m_previewCtl.previewPlan().useTimelineClock &&
+      vs::sequenceFollowStopsGapClock(m_sequencePlaying))
     stopGapTimer();
-  m_previewCtl.follow();
+  m_previewCtl.follow(exactSeek);
+  const TimelineClip *program =
+      m_timeline ? m_timeline->programClipAt(m_timeline->playhead()) : nullptr;
+  m_seqClockClipId = program ? program->id : QString();
   applyGapBackgroundPreview();
   if (m_transport) {
     m_transport->setPreviewModeSequence(true);
-    const TimelineClip *c = m_timeline->clipUnderPlayhead();
+    const TimelineClip *c = program;
     if (!c) {
       if (m_timeline->sequenceTrackId() != 0) {
         m_transport->setFileCaption(
@@ -849,6 +848,7 @@ bool MainWindow::usesSequenceTimelineScrub() const { return m_previewSequenceMod
 
 void MainWindow::stopGapTimer() {
   m_emptySeqPlaying = false;
+  m_seqClockClipId.clear();
   m_emptySeqClock.invalidate();
   if (m_emptySeqTimer)
     m_emptySeqTimer->stop();
@@ -903,16 +903,31 @@ void MainWindow::tickEmptySequence() {
   m_updatingPlayheadFromPreview = true;
   m_timeline->setPlayhead(t);
   m_updatingPlayheadFromPreview = false;
-  if (!isEmptySequencePreview() && !usesTimelineClockPlayback()) {
-    followTimelinePreview();
-    stopGapTimer();
-    if (m_preview && m_sequencePlaying)
-      m_preview->setPaused(false);
-    updatePlayIcon(m_sequencePlaying);
-    return;
+  if (!isEmptySequencePreview()) {
+    const TimelineClip *seq = m_timeline->programClipAt(t);
+    const QString id = seq ? seq->id : QString();
+    if (id != m_seqClockClipId) {
+      m_seqClockClipId = id;
+      followTimelinePreview();
+    } else if (m_sequencePlaying && seq && m_preview && m_preview->duration() > 0.0) {
+      // Mismo clip: mpv tiene que seguir en play. Si queda pausado, solo se
+      // ve un fotograma y no hay audio del recorte.
+      const double clipSpeed = seq->speed > 0.01 ? seq->speed : 1.0;
+      const double src = qMax(0.0, vs::sourceFromTimeline(seq->start, seq->sourceIn, t, clipSpeed));
+      m_preview->setSpeed(clipSpeed * speed);
+      if (vs::followShouldIssueSeek(m_preview->position(), src, m_pendingSourceSeek, false)) {
+        m_pendingSourceSeek = src;
+        m_preview->seek(src);
+      }
+      if (vs::pausePrimaryUntilPendingSeekLands(m_pendingSourceSeek, m_preview->position()))
+        m_preview->setPrimaryPaused(true);
+      else
+        m_preview->setPaused(false);
+    }
   }
-  // Sigue en hueco / vacío: solo cabezal + relojes (sin follow→stop cada tick).
   updateEmptySequenceTransport();
+  applyPreviewVolume();
+  updateSequenceCompositor();
   if (m_titleAnimIn || m_titleAnimOut)
     syncTitleAnimPreview();
   if (m_emptySeqPlaying)
@@ -937,8 +952,13 @@ void MainWindow::bindPreviewController() {
   m_previewCtl.loadFile = [this](const QString &path) { loadPreview(path); };
   m_previewCtl.setEmpty = [this](bool on) { setPreviewEmptyVisible(on); };
   m_previewCtl.startGapPlayback = [this] {
-    if (m_emptySeqPlaying)
+    if (m_emptySeqPlaying) {
+      if (m_emptySeqTimer && !m_emptySeqTimer->isActive()) {
+        m_emptySeqClock.start();
+        m_emptySeqTimer->start();
+      }
       return;
+    }
     m_sequencePlaying = true;
     m_emptySeqPlaying = true;
     m_emptySeqClock.start();
@@ -947,6 +967,7 @@ void MainWindow::bindPreviewController() {
     updatePlayIcon(true);
     applyGapBackgroundPreview();
     updateEmptySequenceTransport();
+    applyPreviewVolume();
   };
   m_previewCtl.stopGapTimer = [this] { stopGapTimer(); };
   m_previewCtl.stopGapPlayback = [this] { stopEmptySequencePlayback(); };
@@ -1058,13 +1079,15 @@ void MainWindow::applyPreviewVolume() {
   double primary = vs::sequencePrimaryMixPercent(plan.kind, voice, musicPct) / 100.0;
   if (m_timeline) {
     const double t = m_timeline->playhead();
-    const TimelineClip *seq = m_timeline->clipAtTime(t, m_timeline->sequenceTrackId());
+    const TimelineClip *seq = m_timeline->programClipAt(t);
     const TimelineClip *under = m_timeline->clipUnderPlayhead();
     QString videoPath;
+    QString videoMaster;
     double videoSrc = 0.0;
     if (plan.kind == vs::SequencePreviewKind::SequenceVideo && seq) {
       videoPath = seq->path;
-      videoSrc = m_timeline->mappedSourceTime(t, seq->track);
+      videoMaster = seq->masterPath;
+      videoSrc = qMax(0.0, vs::sourceFromTimeline(seq->start, seq->sourceIn, t, seq->speed));
       if (m_timeline->trackMuted(seq->track))
         primary = 0.0;
       else
@@ -1076,6 +1099,13 @@ void MainWindow::applyPreviewVolume() {
       if (!primaryCues.isEmpty()) {
         videoPath = primaryCues[0].path;
         videoSrc = primaryCues[0].sourceTime;
+        for (const TimelineClip &c : m_timeline->clips()) {
+          if (c.path == videoPath || c.masterPath == videoPath) {
+            if (!c.masterPath.isEmpty())
+              videoMaster = c.masterPath;
+            break;
+          }
+        }
       }
       if (under && under->path == videoPath) {
         if (m_timeline->trackMuted(under->track))
@@ -1084,15 +1114,18 @@ void MainWindow::applyPreviewVolume() {
           primary *= vs::clipAudioGain(t - under->start, under->duration, under->volume,
                                        under->fadeIn, under->fadeOut);
       }
+    } else if (plan.kind == vs::SequencePreviewKind::GapSilent) {
+      primary = 0.0;
     } else if (plan.mutePrimary) {
       primary = 0.0;
       videoPath = m_background.path;
     } else if (plan.kind == vs::SequencePreviewKind::Still && seq) {
       videoPath = seq->path;
+      videoMaster = seq->masterPath;
       primary = 0.0;
     }
-    const auto cues =
-        vs::extraAudioCuesAt(t, videoSrc, m_timeline->clips(), m_timeline->tracks(), videoPath);
+    const auto cues = vs::extraAudioCuesAt(t, videoSrc, m_timeline->clips(), m_timeline->tracks(),
+                                           videoPath, videoMaster);
     QVector<vs::ExtraAudioCue> preview = vs::takeExtraAudioPreview(cues);
     const double music = (m_side ? m_side->musicMix() : 100.0) / 100.0;
     for (vs::ExtraAudioCue &cue : preview)

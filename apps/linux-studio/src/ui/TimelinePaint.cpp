@@ -3,6 +3,7 @@
 #include "ui/FormatTime.h"
 #include "ui/KeyframeMath.h"
 #include "ui/TimelineDrop.h"
+#include "ui/TimelineHit.h"
 #include "ui/TimelineMath.h"
 #include "ui/TimelineMediaCache.h"
 #include "ui/TimelineMediaKeys.h"
@@ -333,9 +334,11 @@ void TimelineWidget::paintEvent(QPaintEvent *) {
     p.setPen(QPen(selected ? vs::theme::foreground() : clipBorder(ty), selected ? 2 : 1));
     p.drawRoundedRect(x, y, w, h, 4, 4);
     if (selected || m_hoverId == c.id) {
-      p.fillRect(x, y, vs::theme::trimHandlePx, h, vs::theme::foreground());
-      p.fillRect(x + w - vs::theme::trimHandlePx, y, vs::theme::trimHandlePx, h,
-                 vs::theme::foreground());
+      const int trim = vs::effectiveTrimHandlePx(w, vs::theme::trimHandlePx);
+      if (trim > 0) {
+        p.fillRect(x, y, trim, h, vs::theme::foreground());
+        p.fillRect(x + w - trim, y, trim, h, vs::theme::foreground());
+      }
     }
     if (!c.linkedId.isEmpty()) {
       const QRect badge(x + 4, y + 3, 26, 13);

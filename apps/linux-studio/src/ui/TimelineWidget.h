@@ -106,6 +106,8 @@ public:
   void linkSelected();
   const TimelineClip *clipAtTime(double t, int trackId) const;
   const TimelineClip *clipUnderPlayhead() const;
+  /// Vídeo a pantalla completa más alto bajo `t` (V2 cubre V1). nullptr = hueco.
+  const TimelineClip *programClipAt(double t) const;
   /// Pista de secuencia (0 si hay clips; si no, primera video con clips).
   int sequenceTrackId() const;
   bool playheadInGap(double t) const;
