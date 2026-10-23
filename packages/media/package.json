@@ -1,0 +1,26 @@
+{
+  "name": "@video-studio/media",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/ffmpeg-escape.test.ts src/ffmpeg.test.ts src/timeline-preview.test.ts src/auto-zoom.test.ts src/bed-music.test.ts src/reframe-face.test.ts src/silence.test.ts"
+  },
+  "dependencies": {
+    "@video-studio/core": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.23.1",
+    "typescript": "^5.8.2"
+  }
+}

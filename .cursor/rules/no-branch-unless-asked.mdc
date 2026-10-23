@@ -1,0 +1,13 @@
+---
+description: Never create git branches unless the user explicitly asks
+alwaysApply: true
+---
+
+# No crear ramas sin petición explícita
+
+- **No** crear ramas (`git checkout -b`, `git switch -c`, `gh pr` que cree rama, worktrees con rama nueva, etc.) salvo que el usuario lo pida de forma explícita.
+- Trabajar en la rama actual (`main` u otra ya existente) por defecto.
+- Pedir confirmación si una skill o flujo sugiera abrir una feature branch y el usuario no lo haya pedido.
+- Sí está permitido: checkout de ramas existentes, merge/pull/push, y borrar ramas **solo** cuando el usuario lo indique.
+
+Ejemplos de petición explícita: "crea una rama", "abre feat/…", "branch para esto", "worktree con rama nueva".

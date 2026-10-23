@@ -1,0 +1,106 @@
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../packages/db/src/generated"
+  // native = local/CI; rhel = Vercel Node serverless
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Asset {
+  id           String   @id
+  kind         String
+  originalName String
+  storagePath  String
+  mimeType     String
+  bytes        Int
+  probeJson    String   @default("{}")
+  checksum     String?
+  createdAt    DateTime @default(now())
+  projects     ProjectAsset[]
+}
+
+model Project {
+  id                 String   @id
+  name               String
+  fps                Float    @default(30)
+  width              Int      @default(1920)
+  height             Int      @default(1080)
+  timelineJson       String   @default("{}")
+  transcriptId       String?
+  sourceTemplateId   String?
+  variableValuesJson String   @default("{}")
+  /** Storage-relative path to cover.jpg (frame from primary video). */
+  posterPath         String?
+  /** Media time (seconds) used for the poster frame. */
+  posterAtSec        Float?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  assets             ProjectAsset[]
+  jobs               Job[]
+  transcripts        Transcript[]
+}
+
+model Template {
+  id            String   @id
+  name          String
+  origin        String
+  snapshotJson  String
+  variablesJson String   @default("[]")
+  bindingsJson  String   @default("[]")
+  assetIdsJson  String   @default("[]")
+  posterPath    String?
+  posterAtSec   Float?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model ProjectAsset {
+  projectId String
+  assetId   String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  asset     Asset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, assetId])
+}
+
+model Job {
+  id         String    @id
+  projectId  String
+  type       String
+  status     String    @default("queued")
+  progress   Float     @default(0)
+  payloadJson String
+  resultJson String?
+  error      String?
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  steps      JobStep[]
+}
+
+model JobStep {
+  id         String   @id
+  jobId      String
+  key        String
+  status     String   @default("queued")
+  progress   Float    @default(0)
+  log        String?
+  resultJson String?
+  sortOrder  Int      @default(0)
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Transcript {
+  id         String   @id
+  projectId  String
+  language   String
+  wordsJson  String   @default("[]")
+  fullText   String   @default("")
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}

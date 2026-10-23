@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "installCommand": "cd ../.. && pnpm install && pnpm db:generate",
+  "buildCommand": "cd ../.. && pnpm db:generate && mkdir -p apps/web/packages/db/src && rm -rf apps/web/packages/db/src/generated && cp -a packages/db/src/generated apps/web/packages/db/src/generated && pnpm --filter @video-studio/web build"
+}
