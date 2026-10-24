@@ -135,8 +135,8 @@ function MediaSourcePreview({ source }: { source: MediaPreviewSource }) {
 
   return (
     <>
-      <div className="relative min-h-0 flex-1">
-        <div className="relative flex h-full min-h-0 items-center justify-center overflow-hidden bg-black">
+      <div className="relative min-h-0 flex-1 p-3">
+        <div className="relative flex h-full min-h-0 items-center justify-center overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
           {source.mediaKind === "image" ? (
             <Image
               src={source.src}
@@ -191,7 +191,7 @@ function MediaSourcePreview({ source }: { source: MediaPreviewSource }) {
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border bg-panel-elevated px-3 py-2">
+      <div className="mt-[var(--layout-gap)] shrink-0 rounded-b-[var(--panel-radius)] bg-panel-elevated px-3 py-2">
         <div className="mb-2">
           <input
             type="range"
@@ -810,10 +810,10 @@ export function PreviewPlayer() {
   return (
     <section
       ref={sectionRef}
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel"
       data-studio-region="preview"
     >
-      <div className="flex items-center gap-3 border-b border-border px-3 py-1.5">
+      <div className="flex items-center gap-3 px-3 py-1.5">
         <h2 className="text-xs font-medium text-muted">Reproductor</h2>
         <PlayerSourceSwitcher />
       </div>
@@ -829,8 +829,8 @@ export function PreviewPlayer() {
         </div>
       ) : (
       <>
-      <div className="relative min-h-0 flex-1">
-        <div className="relative h-full min-h-0 overflow-hidden bg-black">
+      <div className="relative min-h-0 flex-1 p-3">
+        <div className="relative h-full min-h-0 overflow-hidden rounded-md border border-white/10 bg-black/40 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.04)]">
           <VideoCanvas
             videoRef={videoRef}
             previewSrc={previewSrc}
@@ -919,7 +919,7 @@ export function PreviewPlayer() {
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-border bg-panel-elevated px-3 py-2">
+      <div className="mt-[var(--layout-gap)] shrink-0 rounded-b-[var(--panel-radius)] bg-panel-elevated px-3 py-2">
         <div className="mb-2">
           <input
             type="range"

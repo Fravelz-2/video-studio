@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import {
   IconBot,
   IconClapperboard,
@@ -28,13 +27,13 @@ const MODULES: Array<{
   /** Last-mile Automate tools get priority; satellites stay available but secondary. */
   satellite?: boolean;
 }> = [
-  { id: "ia", label: "IA", Icon: IconBot },
-  { id: "texto", label: "Subs", Icon: IconType },
   { id: "medios", label: "Medios", Icon: IconClapperboard },
+  { id: "texto", label: "Texto", Icon: IconType },
   { id: "audio", label: "Audio", Icon: IconMusic },
   { id: "elementos", label: "Elementos", Icon: IconShapes, satellite: true },
   { id: "filtros", label: "Fondos", Icon: IconSlidersHorizontal, satellite: true },
   { id: "mockups", label: "Mockups", Icon: IconSmartphone, satellite: true },
+  { id: "ia", label: "IA", Icon: IconBot },
 ];
 
 const FOOTER_MODULES: typeof MODULES = [
@@ -78,7 +77,7 @@ function ModuleButton({
           : "min-w-0 px-1.5 py-2.5"
       } ${
         active
-          ? "bg-accent-soft text-accent"
+          ? "bg-accent text-white"
           : satellite
             ? "text-muted/70 hover:bg-panel-elevated hover:text-muted"
             : "text-muted hover:bg-panel-elevated hover:text-foreground"
@@ -215,27 +214,10 @@ export function ModuleNav({ variant = "rail", onExport }: Props) {
   return (
     <>
       <nav
-        className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-visible border-r border-border bg-panel px-1.5 py-3"
+        className="flex w-28 shrink-0 flex-col items-stretch gap-1 overflow-visible rounded-[var(--panel-radius)] bg-panel px-1.5 py-3"
         data-studio-region="rail"
         aria-label="Módulos"
       >
-        <Link
-          href="/"
-          title="Video Studio — inicio"
-          className="mb-1 flex flex-col items-center gap-1 rounded-md px-1.5 py-2 text-xs text-muted hover:bg-panel-elevated hover:text-foreground"
-        >
-          {/* Decorative mark; link text provides the accessible name */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/brand/logo.svg"
-            alt=""
-            width={22}
-            height={22}
-            className="h-[22px] w-[22px] rounded-[5px]"
-            draggable={false}
-          />
-          <span className="text-center leading-tight">Studio</span>
-        </Link>
         <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
           {MODULES.map((m) => (
             <ModuleButton
@@ -247,7 +229,6 @@ export function ModuleNav({ variant = "rail", onExport }: Props) {
           ))}
         </div>
         <div className="mt-auto flex shrink-0 flex-col gap-1 overflow-visible pt-2">
-          <ExportButton onExport={onExport} />
           {FOOTER_MODULES.map((m) => (
             <ModuleButton
               key={m.id}

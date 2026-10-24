@@ -136,6 +136,28 @@ export function StatusBar() {
   );
 }
 
+/** Project name stacked over the save state, for the desktop menubar. */
+export function MenubarProjectTitle() {
+  const project = useProjectStore((s) => s.project);
+  const saveStatus = useProjectStore((s) => s.saveStatus);
+  const statusLabel = saveStatusLabel(saveStatus);
+  const statusClass = saveStatusClass(saveStatus);
+
+  return (
+    <div
+      className="flex max-w-[16rem] flex-col items-center leading-tight"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <span className="max-w-full truncate text-xs font-medium text-foreground">
+        {project?.name?.trim() || "Proyecto sin título"}
+      </span>
+      <span className={`text-[11px] ${statusClass}`}>{statusLabel}</span>
+    </div>
+  );
+}
+
 /** Compact save-status chip for mobile shell (no StatusBar). */
 export function CompactSaveStatus() {
   const project = useProjectStore((s) => s.project);

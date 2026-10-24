@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { CreateProjectButton } from "@/components/CreateProjectButton";
 import {
   DropdownItem,
@@ -20,7 +21,8 @@ import { ProjectsModal } from "@/components/editor/ProjectsModal";
 import { SaveTemplateDialog } from "@/components/editor/SaveTemplateDialog";
 import { StudioPromptDialog } from "@/components/editor/StudioPromptDialog";
 import { TemplatePickerDialog } from "@/components/editor/TemplatePickerDialog";
-import { IconMenu } from "@/components/icons";
+import { IconMenu, IconUpload } from "@/components/icons";
+import { MenubarProjectTitle } from "@/components/editor/StatusBar";
 import { STUDIO_VIEW_MENU } from "@/lib/studio-view-menu";
 import { toggleAppFullscreen } from "@/lib/toggle-app-fullscreen";
 import { useProjectStore } from "@/stores/project-store";
@@ -558,14 +560,66 @@ export function StudioMenus({ onExport, variant = "rail" }: Props) {
   );
 
   if (isMenubar) {
+    const leading = TOP_MENUS.slice(0, 3);
+    const ayuda = TOP_MENUS[3];
     return (
       <>
         <div
           role="menubar"
           aria-label="Menú principal"
-          className="relative z-50 flex h-8 shrink-0 items-stretch border-b border-border bg-panel px-1"
+          className="relative z-50 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-border bg-panel px-3"
         >
-          {TOP_MENUS.map((m) => renderMenuTrigger(m.id, m.label, "menubar"))}
+          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+            <Link
+              href="/"
+              title="Video Studio — inicio"
+              className="mr-2 flex shrink-0 items-center gap-2 rounded-md px-1 py-1 text-sm font-medium text-foreground hover:bg-panel-elevated"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/brand/logo.svg"
+                alt=""
+                width={18}
+                height={18}
+                className="h-[18px] w-[18px] rounded-[4px]"
+                draggable={false}
+              />
+              Video Studio
+            </Link>
+            {leading.map((m) => renderMenuTrigger(m.id, m.label, "menubar"))}
+            <button
+              type="button"
+              role="menuitem"
+              className="px-2.5 py-1 text-xs font-medium text-foreground hover:bg-panel-elevated"
+              onClick={() => onExport()}
+            >
+              Exportar
+            </button>
+            {ayuda
+              ? renderMenuTrigger(ayuda.id, ayuda.label, "menubar")
+              : null}
+            <button
+              type="button"
+              role="menuitem"
+              className="px-2.5 py-1 text-xs font-medium text-foreground hover:bg-panel-elevated"
+              onClick={() => openPhotoEditor()}
+            >
+              Photo
+            </button>
+          </div>
+          <MenubarProjectTitle />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              title="Exportar"
+              aria-label="Exportar"
+              onClick={() => onExport()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover"
+            >
+              <IconUpload className="h-3.5 w-3.5" aria-hidden />
+              Exportar
+            </button>
+          </div>
         </div>
         {dialogs}
       </>

@@ -16,9 +16,9 @@
   --audio-soft: #14532d;
   --danger: #f07178;
   --ok: #7fd962;
-  /* Shell NLE a ras: sin gutters entre regiones del editor */
-  --layout-gap: 0px;
-  --panel-radius: 8px;
+  /* Separación visual entre bloques del layout (se ve el canvas) */
+  --layout-gap: 10px;
+  --panel-radius: 12px;
   --chrome-pad-x: 1.25rem;
   --chrome-pad-y: 0.75rem;
 }
@@ -201,12 +201,7 @@ input:disabled {
   white-space: normal;
 }
 
-/* Editor shell — superficie continua, regiones separadas solo por 1px */
+/* El canvas del editor es el fondo; los paneles flotan encima con radio propio. */
 .studio-shell {
-  background: var(--panel);
-}
-
-.studio-shell [data-studio-region] {
-  border-radius: 0;
-  box-shadow: none;
+  background: var(--background);
 }

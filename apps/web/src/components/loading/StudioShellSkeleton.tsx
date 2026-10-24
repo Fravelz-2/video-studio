@@ -10,22 +10,22 @@ export function StudioShellSkeleton({
 }: StudioShellSkeletonProps) {
   return (
     <div
-      className="flex h-dvh min-h-0 flex-col overflow-hidden bg-panel text-foreground"
+      className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground"
       aria-busy="true"
       role="status"
       aria-live="polite"
       aria-label={label}
     >
-      <Skeleton className="h-8 w-full shrink-0 rounded-none" />
-      <div className="flex min-h-0 flex-1">
-        <Skeleton className="w-28 shrink-0 rounded-none border-r border-border" />
-        <Skeleton className="w-64 shrink-0 rounded-none border-r border-border" />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1">
-            <Skeleton className="min-h-0 flex-1 rounded-none" />
-            <Skeleton className="w-72 shrink-0 rounded-none border-l border-border" />
+      <Skeleton className="h-12 w-full shrink-0 rounded-none" />
+      <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)] pt-[var(--layout-gap)]">
+        <Skeleton className="w-28 shrink-0 rounded-[var(--panel-radius)]" />
+        <Skeleton className="w-64 shrink-0 rounded-[var(--panel-radius)]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
+          <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
+            <Skeleton className="min-h-0 flex-1 rounded-[var(--panel-radius)]" />
+            <Skeleton className="w-72 shrink-0 rounded-[var(--panel-radius)]" />
           </div>
-          <Skeleton className="h-40 shrink-0 rounded-none border-t border-border" />
+          <Skeleton className="h-40 shrink-0 rounded-[var(--panel-radius)]" />
         </div>
       </div>
     </div>

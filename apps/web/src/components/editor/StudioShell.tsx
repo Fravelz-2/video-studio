@@ -42,7 +42,7 @@ type Props = {
 const MODULE_LABELS: Record<string, string> = {
   medios: "Medios",
   ia: "IA",
-  texto: "Subs",
+  texto: "Texto",
   elementos: "Elementos",
   filtros: "Fondos",
   audio: "Audio",
@@ -193,8 +193,8 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
 
   return (
     <div
-      className="studio-shell flex h-dvh min-h-0 flex-col bg-panel text-foreground"
-      data-studio-layout="flat"
+      className="studio-shell flex h-dvh min-h-0 flex-col bg-background text-foreground"
+      data-studio-layout="cards"
     >
       <a
         href="#studio-main"
@@ -211,16 +211,16 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
 
       <div
         id="studio-main"
-        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden pt-[var(--layout-gap)]"
         tabIndex={-1}
       >
         {!compact ? (
-          <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-[var(--layout-gap)]">
             <ModuleNav variant="rail" onExport={onExport} />
             {catalogOpen ? (
               <aside
                 data-studio-region="catalog"
-                className="relative flex shrink-0 flex-col overflow-hidden border-r border-border bg-panel px-3 py-2"
+                className="relative flex shrink-0 flex-col overflow-hidden rounded-[var(--panel-radius)] bg-panel px-4 py-3"
                 style={{ width: catalogWidth }}
                 aria-label="Catálogo"
               >
@@ -244,7 +244,7 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                   aria-expanded={true}
                   aria-controls="catalog-panel"
                   onClick={() => toggleCatalog()}
-                  className="absolute right-2 top-1 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
+                  className="absolute right-3 top-2 z-10 rounded-md p-1.5 text-muted hover:bg-panel-elevated hover:text-foreground"
                 >
                   <IconChevronLeft className="h-4 w-4" />
                 </button>
@@ -265,13 +265,13 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                 aria-label="Mostrar panel de catálogo"
                 aria-expanded={false}
                 onClick={() => toggleCatalog()}
-                className="flex w-7 shrink-0 items-center justify-center self-stretch border-r border-border bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
+                className="flex w-7 shrink-0 items-center justify-center self-stretch rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
               >
                 <IconChevronRight className="h-4 w-4" />
               </button>
             )}
-            <div className="flex min-w-0 flex-1 flex-col">
-              <div className="flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
+              <div className="flex min-h-0 flex-1 gap-[var(--layout-gap)]">
                 <PreviewPlayer />
                 {inspectorOpen ? (
                   <InspectorPanel />
@@ -282,7 +282,7 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                     aria-label="Mostrar panel inspector"
                     aria-expanded={false}
                     onClick={() => toggleInspector()}
-                    className="flex w-7 shrink-0 items-center justify-center self-stretch border-l border-border bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
+                    className="flex w-7 shrink-0 items-center justify-center self-stretch rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
                   >
                     <IconChevronLeft className="h-4 w-4" />
                   </button>
@@ -298,7 +298,7 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                   aria-label="Mostrar timeline"
                   aria-expanded={false}
                   onClick={() => toggleTimelineCollapsed()}
-                  className="flex h-7 shrink-0 items-center justify-center border-t border-border bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
+                  className="flex h-7 shrink-0 items-center justify-center rounded-[var(--panel-radius)] bg-panel text-muted hover:bg-panel-elevated hover:text-foreground"
                 >
                   <IconChevronUp className="h-4 w-4" />
                 </button>
@@ -306,8 +306,8 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
             </div>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-2 py-1">
+          <div className="flex min-h-0 flex-1 flex-col gap-[var(--layout-gap)] px-[var(--layout-gap)] pb-0">
+            <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
               <CompactSaveStatus />
               <button
                 type="button"
@@ -328,7 +328,7 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                 )}
               </button>
             </div>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--layout-gap)]">
               <PreviewPlayer />
               {!timelineCollapsed ? <TimelinePanel /> : null}
             </div>
