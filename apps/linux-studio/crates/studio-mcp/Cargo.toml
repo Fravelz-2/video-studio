@@ -1,0 +1,16 @@
+[package]
+name = "studio-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local stdio MCP for the Linux studio engine"
+
+[[bin]]
+name = "video-studio-mcp"
+path = "src/main.rs"
+
+[dependencies]
+studio-engine = { path = "../studio-engine" }
+studio-domain = { path = "../studio-domain" }
+serde = { workspace = true }
+serde_json = { workspace = true }

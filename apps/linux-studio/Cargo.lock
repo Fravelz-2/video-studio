@@ -674,6 +674,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "studio-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "studio-domain",
+ "studio-engine",
+]
+
+[[package]]
 name = "studio-store"
 version = "0.1.0"
 dependencies = [

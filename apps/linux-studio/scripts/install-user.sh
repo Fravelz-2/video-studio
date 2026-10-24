@@ -36,6 +36,10 @@ exec "${BIN_SRC}" "\$@"
 EOF
 chmod +x "${WRAPPER}"
 install -Dm755 "${DAEMON_SRC}" "${LOCAL_BIN}/video-studio-daemon"
+MCP_SRC="${ROOT}/target/release/video-studio-mcp"
+if [[ -x "${MCP_SRC}" ]]; then
+  install -Dm755 "${MCP_SRC}" "${LOCAL_BIN}/video-studio-mcp"
+fi
 
 UNIT_DIR="${HOME}/.config/systemd/user"
 mkdir -p "${UNIT_DIR}"

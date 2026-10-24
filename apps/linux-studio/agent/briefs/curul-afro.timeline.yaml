@@ -1,0 +1,118 @@
+slug: curul-afro
+size: [1080, 1920]
+fps: 30
+work: ${canales}/perspectiva-noticias/projects/curul-afro/edit/agent-work
+out: ${canales}/perspectiva-noticias/projects/curul-afro/exports/curul-afro.mp4
+
+audio:
+  voice: ${canales}/perspectiva-noticias/projects/curul-afro/raw/04-curul-afro-corto-estudio.mp3
+  volume: 1.0
+
+logo:
+  src: ${canales}/perspectiva-noticias/branding/logo.png
+  x: 36
+  y: 48
+  width: 150
+
+captions:
+  ass: ${canales}/perspectiva-noticias/projects/curul-afro/edit/curul-afro.ass
+  fontsdir: /usr/share/fonts/OpenSans
+
+scenes:
+  - id: titular
+    start: 0.0
+    end: 7.8
+    kind: headline
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/05-titular-curul-afro.png
+    bg: ${canales}/perspectiva-noticias/projects/curul-afro/raw/fondos/01-grid-negro.mp4
+    veil: 188
+    kicker: NACIÓN
+    footer: Perspectiva Noticias
+    kenburns: none
+  - id: votos
+    start: 7.8
+    end: 12.1
+    kind: video
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/07-cne-escrutinio-2026.mp4
+    in: 10.5
+  - id: cne
+    start: 12.1
+    end: 19.6
+    kind: video
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/07-cne-escrutinio-2026.mp4
+    in: 23.5
+  - id: fallo
+    start: 19.6
+    end: 32.4
+    kind: poster
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/06-pieza-social-curul-afro.png
+    kenburns: in
+  - id: mayoria
+    start: 32.4
+    end: 43.3
+    kind: video
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/07-cne-escrutinio-2026.mp4
+    in: 50.0
+  - id: sandoval
+    start: 43.3
+    end: 51.9
+    kind: poster
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/06-pieza-social-curul-afro.png
+    kenburns: out
+  - id: cierre
+    start: 51.9
+    end: 64.2
+    kind: endcard
+    src: ${canales}/perspectiva-noticias/branding/logo-512.png
+    bg: ${canales}/perspectiva-noticias/projects/curul-afro/raw/fondos/01-grid-negro.mp4
+    veil: 200
+    lema: más contexto, mejores decisiones
+    url: perspectivanoticias.co
+    kenburns: none
+
+overlays:
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/01-grain-vertical.mp4
+    loop: true
+    mode: screen
+    opacity: 0.14
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/02-filmburn-soft-01.mp4
+    at: 7.8
+    duration: 1.65
+    mode: screen
+    opacity: 0.38
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/03-filmburn-soft-04.mp4
+    at: 19.6
+    duration: 2.35
+    mode: screen
+    opacity: 0.34
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/02-filmburn-soft-01.mp4
+    at: 51.9
+    duration: 1.65
+    mode: screen
+    opacity: 0.32
+
+sfx:
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/01-perspective-slide.wav
+    at: 7.8
+    volume: 0.22
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/02-pixel-perc.wav
+    at: 9.17
+    volume: 0.20
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/03-whoosh-01.wav
+    at: 12.1
+    volume: 0.16
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/04-perspective-slide-02.wav
+    at: 19.6
+    volume: 0.20
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/05-whoosh-02.wav
+    at: 32.4
+    volume: 0.16
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/06-lens-zoom.wav
+    at: 43.3
+    volume: 0.18
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/07-riser.wav
+    at: 47.9
+    volume: 0.12
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/08-subsonic.wav
+    at: 51.9
+    volume: 0.10

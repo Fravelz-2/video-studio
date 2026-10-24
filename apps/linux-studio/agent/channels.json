@@ -1,0 +1,41 @@
+{
+  "root": "/home/fravelz/Videos/canales",
+  "channels": [
+    {
+      "slug": "ayudando-ando",
+      "brand": "Ayudando-Ando",
+      "path": "/home/fravelz/Videos/canales/ayudando-ando"
+    },
+    {
+      "slug": "desarrollo-personal",
+      "brand": "Desarrollo personal",
+      "path": "/home/fravelz/Videos/canales/desarrollo-personal"
+    },
+    {
+      "slug": "fravelz-games",
+      "brand": "Fravelz Games",
+      "path": "/home/fravelz/Videos/canales/fravelz-games"
+    },
+    {
+      "slug": "icfes-master",
+      "brand": "ICFES Master",
+      "path": "/home/fravelz/Videos/canales/icfes-master"
+    },
+    {
+      "slug": "maestros-del-futbol",
+      "brand": "Maestros del fútbol",
+      "path": "/home/fravelz/Videos/canales/maestros-del-futbol",
+      "note": "Presente en disco; no está en la tabla de ~/Videos/ESTRUCTURA.md"
+    },
+    {
+      "slug": "mejores-ideas",
+      "brand": "Mejores ideas",
+      "path": "/home/fravelz/Videos/canales/mejores-ideas"
+    },
+    {
+      "slug": "perspectiva-noticias",
+      "brand": "Perspectiva Noticias (CO Política Centro)",
+      "path": "/home/fravelz/Videos/canales/perspectiva-noticias"
+    }
+  ]
+}

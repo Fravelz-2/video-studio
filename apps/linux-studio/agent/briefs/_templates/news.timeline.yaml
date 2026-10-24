@@ -1,0 +1,43 @@
+slug: ejemplo
+size: [1080, 1920]
+fps: 30
+work: ${canales}/<canal>/projects/<slug>/edit/agent-work
+out: ${canales}/<canal>/projects/<slug>/exports/<slug>.mp4
+
+audio:
+  voice: ${canales}/<canal>/projects/<slug>/raw/04-locucion.mp3
+  volume: 1.0
+
+logo:
+  src: ${canales}/<canal>/branding/logo.png
+  x: 36
+  y: 48
+  width: 150
+
+captions:
+  ass: ${canales}/<canal>/projects/<slug>/edit/<slug>.ass
+  fontsdir: /usr/share/fonts/OpenSans
+
+scenes:
+  - id: titular
+    start: 0.0
+    end: 6.0
+    kind: headline   # headline | poster | endcard | still | video
+    src: ${canales}/<canal>/projects/<slug>/raw/05-titular.png
+    kicker: NACIÓN
+    kenburns: in
+  - id: broll
+    start: 6.0
+    end: 20.0
+    kind: video
+    src: ${canales}/<canal>/projects/<slug>/raw/07-broll.mp4
+    in: 0.0
+  - id: cierre
+    start: 20.0
+    end: 28.0
+    kind: endcard
+    src: ${canales}/<canal>/branding/logo-512.png
+    kenburns: none
+
+overlays: []
+sfx: []

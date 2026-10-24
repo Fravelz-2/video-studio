@@ -5,12 +5,14 @@ members = [
   "crates/studio-store",
   "crates/studio-engine",
   "crates/studio-daemon",
+  "crates/studio-mcp",
 ]
 default-members = [
   "crates/studio-domain",
   "crates/studio-store",
   "crates/studio-engine",
   "crates/studio-daemon",
+  "crates/studio-mcp",
 ]
 
 [workspace.package]

@@ -1,0 +1,144 @@
+slug: curul-afro
+size: [1080, 1920]
+fps: 30
+work: ${canales}/perspectiva-noticias/projects/curul-afro/edit/agent-work-v4
+out: ${canales}/perspectiva-noticias/projects/curul-afro/exports/curul-afro-v4.mp4
+
+audio:
+  voice: ${canales}/perspectiva-noticias/projects/curul-afro/raw/04-curul-afro-corto-estudio-v4.mp3
+  volume: 1.0
+
+logo:
+  src: ${canales}/perspectiva-noticias/branding/logo.png
+  x: 28
+  y: 40
+  width: 168
+  until: 51.5
+
+captions:
+  ass: ${canales}/perspectiva-noticias/projects/curul-afro/edit/curul-afro-v4.ass
+  fontsdir: /usr/share/fonts/OpenSans
+
+# v4: logo original blanco (sin knockout), contain + zoom, audio sin firma CNE/Benavides.
+
+scenes:
+  - id: titular
+    start: 0.0
+    end: 7.8
+    kind: headline
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/05-titular-curul-afro.png
+    bg: ${canales}/perspectiva-noticias/projects/curul-afro/raw/fondos/01-grid-negro.mp4
+    veil: 188
+    kicker: ""
+    footer: Perspectiva Noticias
+    kenburns: in
+
+  - id: votos
+    start: 7.8
+    end: 12.1
+    kind: still
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/11-fallo-umbral-72241.png
+    fit: contain
+    kenburns: in
+
+  - id: cne
+    start: 12.1
+    end: 19.6
+    kind: video
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/07-cne-escrutinio-2026.mp4
+    in: 10.5
+
+  - id: art263
+    start: 19.6
+    end: 26.8
+    kind: still
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/12-fallo-articulo-263.png
+    fit: contain
+    kenburns: in
+
+  - id: suspende
+    start: 26.8
+    end: 32.4
+    kind: still
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/13-fallo-suspende-sandoval.png
+    fit: contain
+    kenburns: out
+
+  - id: libres
+    start: 32.4
+    end: 38.5
+    kind: still
+    src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/14-cne-y-candidato-libres.png
+    fit: contain
+    kenburns: in
+
+  - id: aval
+    start: 38.5
+    end: 43.3
+    kind: stat
+    value: "150.000"
+    label: votos de aval
+    kicker: MAYORÍA
+    kenburns: in
+
+  - id: sandoval
+    start: 43.3
+    end: 51.5
+    kind: stat
+    value: "Winsner"
+    label: sin mayoría · 2ª curul afro
+    kicker: SANDOVAL
+    kenburns: in
+
+  - id: cierre
+    start: 51.5
+    end: 60.2
+    kind: endcard
+    src: ${canales}/perspectiva-noticias/branding/logo.png
+    veil: 200
+    lema: ""
+    url: perspectivanoticias.co
+    kenburns: in
+
+overlays:
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/01-grain-vertical.mp4
+    loop: true
+    mode: screen
+    opacity: 0.12
+    until: 51.5
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/02-filmburn-soft-01.mp4
+    at: 7.8
+    duration: 1.65
+    mode: screen
+    opacity: 0.36
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/overlays/03-filmburn-soft-04.mp4
+    at: 19.6
+    duration: 2.35
+    mode: screen
+    opacity: 0.32
+
+sfx:
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/01-perspective-slide.wav
+    at: 7.8
+    volume: 0.22
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/02-pixel-perc.wav
+    at: 9.17
+    volume: 0.20
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/03-whoosh-01.wav
+    at: 12.1
+    volume: 0.16
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/04-perspective-slide-02.wav
+    at: 19.6
+    volume: 0.20
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/05-whoosh-02.wav
+    at: 32.4
+    volume: 0.16
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/06-lens-zoom.wav
+    at: 38.5
+    volume: 0.18
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/07-riser.wav
+    at: 43.3
+    volume: 0.12
+  - src: ${canales}/perspectiva-noticias/projects/curul-afro/raw/sfx/08-subsonic.wav
+    at: 51.5
+    volume: 0.10

@@ -32,6 +32,9 @@ cargo build --release -p studio-engine
 echo "==> cargo build video-studio-daemon"
 cargo build --release -p studio-daemon
 
+echo "==> cargo build video-studio-mcp"
+cargo build --release -p studio-mcp
+
 BUILD_DIR="${ROOT}/build-release"
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"

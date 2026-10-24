@@ -40,6 +40,8 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
       ├─ proc.rs       spawn/cancel FFmpeg (process group)
       ├─ paths.rs      concat demux
       └─ python/       transcribe.py, detect_face.py
+    studio-daemon    HTTP 127.0.0.1:9473 (n8n), mismo Engine
+    studio-mcp       stdio MCP (Cursor). Mismo Engine, sin puerto
 ```
 
 ## Tarea → archivos
@@ -84,6 +86,7 @@ MainWindow (+ Shell / Preview / Project / Import TUs)
 | Proyectos (abrir/listar) | `ProjectsDialog.*` |
 | ABI / puente Qt | `include/studio_engine.h`, `src/engine/EngineBridge.*`, `crates/studio-engine/src/ffi.rs` (`extract_frame`, `relink_asset`, `create_project_at`) |
 | API local n8n | `crates/studio-daemon/` (`127.0.0.1:9473`), `docs/n8n-local.md` |
+| MCP local (stdio) | `crates/studio-mcp/` (`video-studio-mcp`), briefs en `agent/` |
 | Import / persistencia / export_timeline | `crates/studio-engine/src/engine.rs` |
 | Cola / enqueue_job / workers | `crates/studio-engine/src/jobs.rs` (`impl Engine`) |
 | Dispatcher pasos de preset | `crates/studio-engine/src/pipeline.rs` |

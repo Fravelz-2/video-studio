@@ -1,3 +1,7 @@
 {
-  "mcpServers": {}
+  "mcpServers": {
+    "video-studio": {
+      "command": "/home/fravelz/Documentos/web/apps/video-studio/apps/linux-studio/scripts/video-studio-mcp.sh"
+    }
+  }
 }

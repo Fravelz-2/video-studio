@@ -1,0 +1,895 @@
+{
+  "engine": "faster-whisper",
+  "model": "small",
+  "language": "es",
+  "text": "El Consejo de Estado suspendió provisionalmente la lección de Winsner Sandoval, en la segunda curul afro de la Cámara de Representantes, con un total de votos de tan solo 72.241 votos. Frenando la polémica decisión del Consejo Nacional Electoral, CNE, que había expojado de ese escaño al movimiento Libres, el Consejo de Estado intervinó bajo la demanda de nulidad electoral el cualismo Consejo de Estado determinó que se violó el artículo 263 de la Constitución Política, pero porque se impuso la demanda. El Partido Libre es quien representa las comunidades negras, logro el aval de más de 150.000 votos y esta mayoría representaría las dos curules disponibles que tiene la comunidad afro. Winsner Sandoval, quien no había tenido una mayoría de votos para poder tener la curul ante la Cámara de Representantes, fue elegido para la segunda curul afro. Ante ello, solo quedamos en la expectativa sobre qué decisiones ejercerá la jurisprudencia y cuáles son las medidas normativas del CNE se pronunció Oscar Benavides.",
+  "segments": [
+    {
+      "start": 0.21,
+      "end": 5.49,
+      "text": "El Consejo de Estado suspendió provisionalmente la lección de Winsner Sandoval, en la segunda"
+    },
+    {
+      "start": 5.49,
+      "end": 11.61,
+      "text": "curul afro de la Cámara de Representantes, con un total de votos de tan solo 72.241 votos."
+    },
+    {
+      "start": 12.03,
+      "end": 17.03,
+      "text": "Frenando la polémica decisión del Consejo Nacional Electoral, CNE, que había expojado"
+    },
+    {
+      "start": 17.03,
+      "end": 22.39,
+      "text": "de ese escaño al movimiento Libres, el Consejo de Estado intervinó bajo la demanda de nulidad"
+    },
+    {
+      "start": 22.39,
+      "end": 29.15,
+      "text": "electoral el cualismo Consejo de Estado determinó que se violó el artículo 263 de la Constitución"
+    },
+    {
+      "start": 29.15,
+      "end": 34.83,
+      "text": "Política, pero porque se impuso la demanda. El Partido Libre es quien representa las comunidades"
+    },
+    {
+      "start": 34.83,
+      "end": 40.97,
+      "text": "negras, logro el aval de más de 150.000 votos y esta mayoría representaría las dos curules"
+    },
+    {
+      "start": 40.97,
+      "end": 45.53,
+      "text": "disponibles que tiene la comunidad afro. Winsner Sandoval, quien no había tenido una mayoría"
+    },
+    {
+      "start": 45.53,
+      "end": 50.35,
+      "text": "de votos para poder tener la curul ante la Cámara de Representantes, fue elegido para"
+    },
+    {
+      "start": 50.35,
+      "end": 56.63,
+      "text": "la segunda curul afro. Ante ello, solo quedamos en la expectativa sobre qué decisiones ejercerá"
+    },
+    {
+      "start": 56.63,
+      "end": 63.77,
+      "text": "la jurisprudencia y cuáles son las medidas normativas del CNE se pronunció Oscar Benavides."
+    }
+  ],
+  "words": [
+    {
+      "word": "El",
+      "start": 0.21,
+      "end": 0.69
+    },
+    {
+      "word": "Consejo",
+      "start": 0.69,
+      "end": 1.03
+    },
+    {
+      "word": "de",
+      "start": 1.03,
+      "end": 1.13
+    },
+    {
+      "word": "Estado",
+      "start": 1.13,
+      "end": 1.31
+    },
+    {
+      "word": "suspendió",
+      "start": 1.31,
+      "end": 1.79
+    },
+    {
+      "word": "provisionalmente",
+      "start": 1.79,
+      "end": 2.63
+    },
+    {
+      "word": "la",
+      "start": 2.63,
+      "end": 2.79
+    },
+    {
+      "word": "lección",
+      "start": 2.79,
+      "end": 3.09
+    },
+    {
+      "word": "de",
+      "start": 3.09,
+      "end": 3.23
+    },
+    {
+      "word": "Winsner",
+      "start": 3.23,
+      "end": 3.81
+    },
+    {
+      "word": "Sandoval,",
+      "start": 3.81,
+      "end": 4.67
+    },
+    {
+      "word": "en",
+      "start": 5.03,
+      "end": 5.17
+    },
+    {
+      "word": "la",
+      "start": 5.17,
+      "end": 5.27
+    },
+    {
+      "word": "segunda",
+      "start": 5.27,
+      "end": 5.49
+    },
+    {
+      "word": "curul",
+      "start": 5.49,
+      "end": 5.97
+    },
+    {
+      "word": "afro",
+      "start": 5.97,
+      "end": 6.29
+    },
+    {
+      "word": "de",
+      "start": 6.29,
+      "end": 6.37
+    },
+    {
+      "word": "la",
+      "start": 6.37,
+      "end": 6.43
+    },
+    {
+      "word": "Cámara",
+      "start": 6.43,
+      "end": 6.65
+    },
+    {
+      "word": "de",
+      "start": 6.65,
+      "end": 6.77
+    },
+    {
+      "word": "Representantes,",
+      "start": 6.77,
+      "end": 7.39
+    },
+    {
+      "word": "con",
+      "start": 7.85,
+      "end": 7.99
+    },
+    {
+      "word": "un",
+      "start": 7.99,
+      "end": 8.05
+    },
+    {
+      "word": "total",
+      "start": 8.05,
+      "end": 8.25
+    },
+    {
+      "word": "de",
+      "start": 8.25,
+      "end": 8.43
+    },
+    {
+      "word": "votos",
+      "start": 8.43,
+      "end": 8.71
+    },
+    {
+      "word": "de",
+      "start": 8.71,
+      "end": 8.87
+    },
+    {
+      "word": "tan",
+      "start": 8.87,
+      "end": 8.99
+    },
+    {
+      "word": "solo",
+      "start": 8.99,
+      "end": 9.17
+    },
+    {
+      "word": "72",
+      "start": 9.17,
+      "end": 9.47
+    },
+    {
+      "word": ".241",
+      "start": 9.47,
+      "end": 11.09
+    },
+    {
+      "word": "votos.",
+      "start": 11.09,
+      "end": 11.61
+    },
+    {
+      "word": "Frenando",
+      "start": 12.03,
+      "end": 12.63
+    },
+    {
+      "word": "la",
+      "start": 12.63,
+      "end": 12.77
+    },
+    {
+      "word": "polémica",
+      "start": 12.77,
+      "end": 13.09
+    },
+    {
+      "word": "decisión",
+      "start": 13.09,
+      "end": 13.41
+    },
+    {
+      "word": "del",
+      "start": 13.41,
+      "end": 13.57
+    },
+    {
+      "word": "Consejo",
+      "start": 13.57,
+      "end": 13.89
+    },
+    {
+      "word": "Nacional",
+      "start": 13.89,
+      "end": 14.13
+    },
+    {
+      "word": "Electoral,",
+      "start": 14.13,
+      "end": 14.61
+    },
+    {
+      "word": "CNE,",
+      "start": 15.27,
+      "end": 16.03
+    },
+    {
+      "word": "que",
+      "start": 16.29,
+      "end": 16.35
+    },
+    {
+      "word": "había",
+      "start": 16.35,
+      "end": 16.55
+    },
+    {
+      "word": "expojado",
+      "start": 16.55,
+      "end": 17.03
+    },
+    {
+      "word": "de",
+      "start": 17.03,
+      "end": 17.25
+    },
+    {
+      "word": "ese",
+      "start": 17.25,
+      "end": 17.39
+    },
+    {
+      "word": "escaño",
+      "start": 17.39,
+      "end": 17.89
+    },
+    {
+      "word": "al",
+      "start": 17.89,
+      "end": 18.33
+    },
+    {
+      "word": "movimiento",
+      "start": 18.33,
+      "end": 18.57
+    },
+    {
+      "word": "Libres,",
+      "start": 18.57,
+      "end": 19.25
+    },
+    {
+      "word": "el",
+      "start": 19.67,
+      "end": 19.75
+    },
+    {
+      "word": "Consejo",
+      "start": 19.75,
+      "end": 20.07
+    },
+    {
+      "word": "de",
+      "start": 20.07,
+      "end": 20.13
+    },
+    {
+      "word": "Estado",
+      "start": 20.13,
+      "end": 20.31
+    },
+    {
+      "word": "intervinó",
+      "start": 20.31,
+      "end": 20.83
+    },
+    {
+      "word": "bajo",
+      "start": 20.83,
+      "end": 20.99
+    },
+    {
+      "word": "la",
+      "start": 20.99,
+      "end": 21.13
+    },
+    {
+      "word": "demanda",
+      "start": 21.13,
+      "end": 21.65
+    },
+    {
+      "word": "de",
+      "start": 21.65,
+      "end": 21.87
+    },
+    {
+      "word": "nulidad",
+      "start": 21.87,
+      "end": 22.39
+    },
+    {
+      "word": "electoral",
+      "start": 22.39,
+      "end": 22.91
+    },
+    {
+      "word": "el",
+      "start": 22.91,
+      "end": 23.55
+    },
+    {
+      "word": "cualismo",
+      "start": 23.55,
+      "end": 23.93
+    },
+    {
+      "word": "Consejo",
+      "start": 23.93,
+      "end": 24.51
+    },
+    {
+      "word": "de",
+      "start": 24.51,
+      "end": 24.61
+    },
+    {
+      "word": "Estado",
+      "start": 24.61,
+      "end": 24.89
+    },
+    {
+      "word": "determinó",
+      "start": 24.89,
+      "end": 25.43
+    },
+    {
+      "word": "que",
+      "start": 25.43,
+      "end": 25.53
+    },
+    {
+      "word": "se",
+      "start": 25.53,
+      "end": 25.65
+    },
+    {
+      "word": "violó",
+      "start": 25.65,
+      "end": 26.23
+    },
+    {
+      "word": "el",
+      "start": 26.23,
+      "end": 26.47
+    },
+    {
+      "word": "artículo",
+      "start": 26.47,
+      "end": 26.83
+    },
+    {
+      "word": "263",
+      "start": 26.83,
+      "end": 27.97
+    },
+    {
+      "word": "de",
+      "start": 27.97,
+      "end": 28.47
+    },
+    {
+      "word": "la",
+      "start": 28.47,
+      "end": 28.57
+    },
+    {
+      "word": "Constitución",
+      "start": 28.57,
+      "end": 29.15
+    },
+    {
+      "word": "Política,",
+      "start": 29.15,
+      "end": 29.71
+    },
+    {
+      "word": "pero",
+      "start": 29.95,
+      "end": 30.61
+    },
+    {
+      "word": "porque",
+      "start": 30.61,
+      "end": 31.23
+    },
+    {
+      "word": "se",
+      "start": 31.23,
+      "end": 31.37
+    },
+    {
+      "word": "impuso",
+      "start": 31.37,
+      "end": 31.61
+    },
+    {
+      "word": "la",
+      "start": 31.61,
+      "end": 31.79
+    },
+    {
+      "word": "demanda.",
+      "start": 31.79,
+      "end": 32.29
+    },
+    {
+      "word": "El",
+      "start": 32.65,
+      "end": 32.75
+    },
+    {
+      "word": "Partido",
+      "start": 32.75,
+      "end": 33.07
+    },
+    {
+      "word": "Libre",
+      "start": 33.07,
+      "end": 33.47
+    },
+    {
+      "word": "es",
+      "start": 33.47,
+      "end": 33.63
+    },
+    {
+      "word": "quien",
+      "start": 33.63,
+      "end": 33.73
+    },
+    {
+      "word": "representa",
+      "start": 33.73,
+      "end": 34.05
+    },
+    {
+      "word": "las",
+      "start": 34.05,
+      "end": 34.35
+    },
+    {
+      "word": "comunidades",
+      "start": 34.35,
+      "end": 34.83
+    },
+    {
+      "word": "negras,",
+      "start": 34.83,
+      "end": 35.53
+    },
+    {
+      "word": "logro",
+      "start": 35.71,
+      "end": 36.05
+    },
+    {
+      "word": "el",
+      "start": 36.05,
+      "end": 36.17
+    },
+    {
+      "word": "aval",
+      "start": 36.17,
+      "end": 36.37
+    },
+    {
+      "word": "de",
+      "start": 36.37,
+      "end": 36.49
+    },
+    {
+      "word": "más",
+      "start": 36.49,
+      "end": 36.63
+    },
+    {
+      "word": "de",
+      "start": 36.63,
+      "end": 36.77
+    },
+    {
+      "word": "150",
+      "start": 36.77,
+      "end": 37.17
+    },
+    {
+      "word": ".000",
+      "start": 37.17,
+      "end": 37.49
+    },
+    {
+      "word": "votos",
+      "start": 37.49,
+      "end": 38.03
+    },
+    {
+      "word": "y",
+      "start": 38.03,
+      "end": 38.45
+    },
+    {
+      "word": "esta",
+      "start": 38.45,
+      "end": 38.55
+    },
+    {
+      "word": "mayoría",
+      "start": 38.55,
+      "end": 38.85
+    },
+    {
+      "word": "representaría",
+      "start": 38.85,
+      "end": 39.81
+    },
+    {
+      "word": "las",
+      "start": 39.81,
+      "end": 40.43
+    },
+    {
+      "word": "dos",
+      "start": 40.43,
+      "end": 40.65
+    },
+    {
+      "word": "curules",
+      "start": 40.65,
+      "end": 40.97
+    },
+    {
+      "word": "disponibles",
+      "start": 40.97,
+      "end": 41.69
+    },
+    {
+      "word": "que",
+      "start": 41.69,
+      "end": 41.89
+    },
+    {
+      "word": "tiene",
+      "start": 41.89,
+      "end": 42.05
+    },
+    {
+      "word": "la",
+      "start": 42.05,
+      "end": 42.19
+    },
+    {
+      "word": "comunidad",
+      "start": 42.19,
+      "end": 42.45
+    },
+    {
+      "word": "afro.",
+      "start": 42.45,
+      "end": 43.17
+    },
+    {
+      "word": "Winsner",
+      "start": 43.45,
+      "end": 44.01
+    },
+    {
+      "word": "Sandoval,",
+      "start": 44.01,
+      "end": 44.51
+    },
+    {
+      "word": "quien",
+      "start": 44.73,
+      "end": 44.81
+    },
+    {
+      "word": "no",
+      "start": 44.81,
+      "end": 44.93
+    },
+    {
+      "word": "había",
+      "start": 44.93,
+      "end": 45.03
+    },
+    {
+      "word": "tenido",
+      "start": 45.03,
+      "end": 45.21
+    },
+    {
+      "word": "una",
+      "start": 45.21,
+      "end": 45.33
+    },
+    {
+      "word": "mayoría",
+      "start": 45.33,
+      "end": 45.53
+    },
+    {
+      "word": "de",
+      "start": 45.53,
+      "end": 45.69
+    },
+    {
+      "word": "votos",
+      "start": 45.69,
+      "end": 45.87
+    },
+    {
+      "word": "para",
+      "start": 45.87,
+      "end": 46.05
+    },
+    {
+      "word": "poder",
+      "start": 46.05,
+      "end": 46.31
+    },
+    {
+      "word": "tener",
+      "start": 46.31,
+      "end": 46.53
+    },
+    {
+      "word": "la",
+      "start": 46.53,
+      "end": 46.81
+    },
+    {
+      "word": "curul",
+      "start": 46.81,
+      "end": 47.17
+    },
+    {
+      "word": "ante",
+      "start": 47.17,
+      "end": 47.91
+    },
+    {
+      "word": "la",
+      "start": 47.91,
+      "end": 48.07
+    },
+    {
+      "word": "Cámara",
+      "start": 48.07,
+      "end": 48.25
+    },
+    {
+      "word": "de",
+      "start": 48.25,
+      "end": 48.39
+    },
+    {
+      "word": "Representantes,",
+      "start": 48.39,
+      "end": 49.05
+    },
+    {
+      "word": "fue",
+      "start": 49.43,
+      "end": 49.87
+    },
+    {
+      "word": "elegido",
+      "start": 49.87,
+      "end": 50.15
+    },
+    {
+      "word": "para",
+      "start": 50.15,
+      "end": 50.35
+    },
+    {
+      "word": "la",
+      "start": 50.35,
+      "end": 50.47
+    },
+    {
+      "word": "segunda",
+      "start": 50.47,
+      "end": 50.59
+    },
+    {
+      "word": "curul",
+      "start": 50.59,
+      "end": 51.03
+    },
+    {
+      "word": "afro.",
+      "start": 51.03,
+      "end": 51.55
+    },
+    {
+      "word": "Ante",
+      "start": 51.95,
+      "end": 52.33
+    },
+    {
+      "word": "ello,",
+      "start": 52.33,
+      "end": 52.65
+    },
+    {
+      "word": "solo",
+      "start": 53.03,
+      "end": 53.27
+    },
+    {
+      "word": "quedamos",
+      "start": 53.27,
+      "end": 53.57
+    },
+    {
+      "word": "en",
+      "start": 53.57,
+      "end": 53.71
+    },
+    {
+      "word": "la",
+      "start": 53.71,
+      "end": 53.77
+    },
+    {
+      "word": "expectativa",
+      "start": 53.77,
+      "end": 54.37
+    },
+    {
+      "word": "sobre",
+      "start": 54.37,
+      "end": 55.11
+    },
+    {
+      "word": "qué",
+      "start": 55.11,
+      "end": 55.51
+    },
+    {
+      "word": "decisiones",
+      "start": 55.51,
+      "end": 56.17
+    },
+    {
+      "word": "ejercerá",
+      "start": 56.17,
+      "end": 56.63
+    },
+    {
+      "word": "la",
+      "start": 56.63,
+      "end": 56.77
+    },
+    {
+      "word": "jurisprudencia",
+      "start": 56.77,
+      "end": 57.69
+    },
+    {
+      "word": "y",
+      "start": 57.69,
+      "end": 58.35
+    },
+    {
+      "word": "cuáles",
+      "start": 58.35,
+      "end": 58.83
+    },
+    {
+      "word": "son",
+      "start": 58.83,
+      "end": 58.97
+    },
+    {
+      "word": "las",
+      "start": 58.97,
+      "end": 59.15
+    },
+    {
+      "word": "medidas",
+      "start": 59.15,
+      "end": 59.51
+    },
+    {
+      "word": "normativas",
+      "start": 59.51,
+      "end": 60.17
+    },
+    {
+      "word": "del",
+      "start": 60.17,
+      "end": 60.81
+    },
+    {
+      "word": "CNE",
+      "start": 60.81,
+      "end": 62.05
+    },
+    {
+      "word": "se",
+      "start": 62.05,
+      "end": 62.29
+    },
+    {
+      "word": "pronunció",
+      "start": 62.29,
+      "end": 63.03
+    },
+    {
+      "word": "Oscar",
+      "start": 63.03,
+      "end": 63.29
+    },
+    {
+      "word": "Benavides.",
+      "start": 63.29,
+      "end": 63.77
+    }
+  ]
+}
