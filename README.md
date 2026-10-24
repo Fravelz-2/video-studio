@@ -1,50 +1,74 @@
-# Video Studio
+<p align="center">
+  <a href="README.md">Español</a> · <a href="README.en.md">English</a>
+</p>
 
+<h1 align="center">Video Studio</h1>
 
-Editor de video en el navegador, con automatización primero y línea de tiempo después. Monorepo privado: la web, el worker de media y los paquetes compartidos.
+<p align="center">
+  <img src="assets/readme-hero.jpg" alt="Banner negro y violeta del editor de video" width="100%">
+</p>
 
-| | |
-| --- | --- |
-| Autor | [Fravelz](https://github.com/FraVelz) |
-| Licencia | No hay archivo de licencia en el repositorio. |
-| Sitio | https://video-studio-nu.vercel.app |
+<p align="center">Editor web ambicioso. Todavía no lo abre otra persona con confianza.</p>
 
-## Tecnologías
+Monorepo con web, worker y base, CI en `ci.yml`, sitio en [video-studio-nu.vercel.app](https://video-studio-nu.vercel.app). Está lejos de un editor que alguien más use para cerrar un video.
 
-- Next.js, React, TypeScript
-- Prisma
-- FFmpeg
-- pnpm, Node 22+
+<p align="center">
+  <a href="https://github.com/FraVelz/video-studio/actions/workflows/ci.yml"><img src="https://github.com/FraVelz/video-studio/actions/workflows/ci.yml/badge.svg" alt="Estado de CI"></a>
+</p>
 
-## Estructura base
+<p align="center">
+  <a href="https://skillicons.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=nextjs,react,ts,prisma,pnpm,githubactions&theme=dark&perline=6">
+      <source media="(prefers-color-scheme: light)" srcset="https://skillicons.dev/icons?i=nextjs,react,ts,prisma,pnpm,githubactions&theme=light&perline=6">
+      <img alt="Next.js, React, TypeScript, Prisma, pnpm, GitHub Actions" src="https://skillicons.dev/icons?i=nextjs,react,ts,prisma,pnpm,githubactions&perline=6">
+    </picture>
+  </a>
+</p>
 
-Esqueleto del repositorio. El contenido interno cambia; estas piezas se mantienen.
+## ✨ Características
 
-```text
-apps/
-  web/        editor
-  worker/     trabajos de media
-  mcp/        servidor para agentes
-packages/
-  core/       dominio
-  db/         acceso a datos
-  media/      media
-prisma/       esquema
-n8n/          automatizaciones
-docs/         notas
-scripts/      tareas
-storage/      datos locales
-```
+- Web, worker y paquetes compartidos.
+- CI en `ci.yml` y script `pnpm test`.
+- Privado, sin licencia, y lejos de un editor confiable para otra persona.
 
-## Puesta en marcha
+> [!NOTE]
+> Hay un segundo workflow, `react-doctor.yml`. El badge de arriba es el CI principal.
 
-Hace falta FFmpeg en el PATH.
+## 🛠️ Tecnologías
+
+- **Next.js y React** — el editor.
+- **Prisma** — la base del monorepo.
+- **pnpm** — workspace, `pnpm dev` y `pnpm worker`.
+
+## 🚀 Inicio rápido
 
 ```bash
-pnpm install
 cp .env.example .env
-pnpm db:generate
+pnpm install
 pnpm dev
 ```
 
-En otra terminal: `pnpm worker`.
+> [!IMPORTANT]
+> Hace falta `.env` desde `.env.example`, y `pnpm db:push` cuando la base local todavía no existe.
+
+## 📖 Uso
+
+`pnpm test` corre la suite. `pnpm worker` levanta el worker. `pnpm smoke:library` es uno de los humos del repo, no un tour del editor.
+
+> [!TIP]
+> Para generar un short en esta máquina, el kit es video-agent. Este repo es el editor web.
+
+## 🤝 Contribuir
+
+> [!CAUTION]
+> No lo entregues para que otra persona edite un video. Todavía no da esa confianza.
+
+Repositorio de [FraVelz](https://github.com/FraVelz). Repositorio privado.
+
+> [!WARNING]
+> No subas `.env`. La base y las claves se quedan en local.
+
+## 📄 Licencia
+
+Este repositorio no incluye un archivo de licencia.
