@@ -1,89 +1,123 @@
-# Video Studio (Linux)
+<h1 align="center">Video Studio</h1>
 
-App de escritorio **offline**: Qt 6 (C++) + engine Rust. De la grabación al corte publicable: automatiza lo repetitivo, pule en la línea de tiempo. Esta rama (`feat/linux-native-studio`) **no incluye** el stack web.
+<p align="center">
+  <img src="assets/readme-hero.png" alt="Video Studio, editor de vídeo en Linux" width="100%">
+</p>
 
-El editor Next.js, worker, MCP y paquetes TS viven en `main`.
+<p align="center">Editor de vídeo offline para Linux: graba, automatiza y pule en la línea de tiempo.</p>
 
-## Qué incluye
+Esta rama, `feat/linux-native-studio`, es la app de escritorio. El editor web vive en `main`.
 
-- Timeline NLE (pistas, trim, marcadores, rango de exportación)
-- Preview con **libmpv** (modo secuencia: los huecos muestran el fondo de composición)
-- Automate (silencios, podcast clips, talking head, …)
-- Captura de pantalla (PipeWire / Portal)
-- Exportación FFmpeg (VAAPI/NVENC si hay; si no, libx264); los huecos se rellenan con el fondo
-- Autoguardado cada 30 s con recuperación si la sesión anterior no cerró bien
+<p align="center">
+  <a href="https://github.com/FraVelz/video-studio/actions/workflows/linux-studio.yml"><img src="https://github.com/FraVelz/video-studio/actions/workflows/linux-studio.yml/badge.svg" alt="Estado de CI"></a>
+</p>
 
-## Quick start
+<p align="center">
+  <a href="https://skillicons.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://skillicons.dev/icons?i=rust,cpp,python,linux,githubactions&theme=dark&perline=6">
+      <source media="(prefers-color-scheme: light)" srcset="https://skillicons.dev/icons?i=rust,cpp,python,linux,githubactions&theme=light&perline=6">
+      <img alt="Rust, C++, Python, Linux, GitHub Actions" src="https://skillicons.dev/icons?i=rust,cpp,python,linux,githubactions&perline=6">
+    </picture>
+  </a>
+</p>
 
-**Actualizar la app** (sin tests — lo normal al desarrollar):
+## Contenido
+
+- [Características](#características)
+- [Tecnologías](#tecnologías)
+- [Inicio rápido](#inicio-rápido)
+- [Uso](#uso)
+- [Contribuir](#contribuir)
+- [Licencia](#licencia)
+- [Documentación](#documentación)
+
+## Características
+
+- Línea de tiempo con pistas, trim, marcadores y rango de exportación.
+- Preview con libmpv. En modo secuencia, los huecos muestran el fondo de composición.
+- Automate en local: silencios, talking head, clips de podcast y más.
+- Captura de pantalla por PipeWire y el portal.
+- Exportación con FFmpeg. Usa VAAPI o NVENC si existen; si no, libx264.
+- Proyectos portables `.vstudio` y autoguardado cada 30 s.
+- MCP local por stdin/stdout para Cursor, sin abrir un puerto.
+
+## Tecnologías
+
+- **Qt 6 y C++** — ventana, línea de tiempo y paneles.
+- **Rust** — engine, almacén, daemon y servidor MCP.
+- **libmpv** — preview de la secuencia.
+- **FFmpeg** — proxies, exportación y trabajos de Automate.
+- **Python** — sidecars de Whisper y OpenCV.
+- **CMake y Ninja** — build del shell.
+
+## Inicio rápido
+
+En Arch:
 
 ```bash
+sudo pacman -S --needed qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg mpv pkgconf
 cd apps/linux-studio
 chmod +x scripts/build-quick.sh
 ./scripts/build-quick.sh
 ./build-release/video-studio
 ```
 
-Cierra Video Studio y el daemon si el build se queda raro; luego `./scripts/kill-test-leaks.sh`.
+> [!TIP]
+> Para el día a día basta `./scripts/build-quick.sh`. `./scripts/build-release.sh --test` es el pase antes de un release.
 
-**Build completo con tests** (antes de un release o PR):
+> [!IMPORTANT]
+> Sin Qt 6, Rust, CMake, Ninja, FFmpeg y libmpv el build no arranca. Paquetes de Fedora y Debian: [docs/stack/linux-native.md](docs/stack/linux-native.md).
 
-```bash
-cd apps/linux-studio
-./scripts/build-release.sh --test
-./build-release/video-studio
-```
+Datos en `~/.local/share/video-studio/`. Logs de jobs en `~/.local/state/video-studio/jobs.jsonl`.
 
-`build-release.sh` sin flags ya **no** corre tests (solo compila, como `build-quick.sh`).
+## Uso
 
-```bash
-cd apps/linux-studio
-./scripts/build-quick.sh debug   # o: ./scripts/build-quick.sh release
-./build-debug/video-studio
-```
-
-Dependencias (Arch): `qt6-base qt6-svg qt6-tools cmake ninja rust ffmpeg mpv pkgconf`.  
-Otras distros y detalle: [`docs/stack/linux-native.md`](docs/stack/linux-native.md).
-
-Datos: `~/.local/share/video-studio/`  
-Logs de jobs: `~/.local/state/video-studio/jobs.jsonl`
-
-## Tests
-
-Los tests del engine lanzan ffmpeg/Python; van **en serie** (`.cargo/config.toml`) para evitar cuelgues.
+Cierra la app antes de recompilar. Si el build se queda a medias:
 
 ```bash
 cd apps/linux-studio
-cargo test --release --workspace
-ctest --test-dir build-debug   # tests C++ del timeline (opcional)
-```
-
-Si un `cargo test` se queda colgado o deja procesos zombi:
-
-```bash
 ./scripts/kill-test-leaks.sh
 ```
 
-CI local (sin sidecars pesados + smokes opcionales): `./scripts/ci-smoke.sh`
+MCP para Cursor (stdio, sin puerto):
 
-## Doctor y smokes
+```bash
+cd apps/linux-studio
+./scripts/video-studio-mcp.sh
+```
+
+El daemon HTTP de `127.0.0.1:9473` sigue siendo solo para n8n. Presets del MCP: `silence-only`, `captions-only`, `talking-head-short-mvp`, `talking-head-short`, `podcast-clips`, `long-highlights`.
+
+Entorno y pruebas de Automate:
 
 ```bash
 cd apps/linux-studio
 ./scripts/doctor.sh
-./scripts/setup-sidecars.sh      # venv: faster-whisper, opencv, bed.mp3
-./scripts/smoke-talking-head.sh  # Automate A
-./scripts/smoke-long-clips.sh    # Automate C (review + resume)
-./scripts/smoke-api-local.sh     # daemon HTTP (n8n)
+./scripts/setup-sidecars.sh
+./scripts/smoke-talking-head.sh
 ```
 
-En la app: **Ayuda → Doctor** muestra el mismo chequeo de entorno.
+En la app, **Ayuda → Doctor** repite el mismo chequeo. Instalación en `$HOME/.local`: `./scripts/build-release.sh && ./scripts/install-user.sh`.
 
-Instalación en `$HOME/.local`: `./scripts/build-release.sh && ./scripts/install-user.sh`
+> [!NOTE]
+> El editor Next.js no está en esta rama. Está en [`main`](https://github.com/FraVelz/video-studio/tree/main).
 
-## Docs
+> [!WARNING]
+> Si un `cargo test` se cuelga, deja ffmpeg o Python vivos. `./scripts/kill-test-leaks.sh` los corta. No lances otro build encima.
 
-- Identidad / loop: [`docs/stack/product-identity.md`](docs/stack/product-identity.md)
-- Stack nativo: [`docs/stack/linux-native.md`](docs/stack/linux-native.md)
-- Contrato UX / tokens: [`docs/stack/ux-honesty.md`](docs/stack/ux-honesty.md)
-- Índice de producto: [`docs/README.md`](docs/README.md)
+## Contribuir
+
+Issues y pull requests en este repositorio. El CI de esta rama es [Linux Studio](https://github.com/FraVelz/video-studio/actions/workflows/linux-studio.yml).
+
+## Licencia
+
+El workspace de Rust declara `LGPL-3.0-or-later` en `apps/linux-studio/Cargo.toml`. Este repositorio no incluye un archivo `LICENSE`.
+
+## Documentación
+
+- [Índice](docs/README.md)
+- [Identidad del producto](docs/stack/product-identity.md)
+- [Stack nativo](docs/stack/linux-native.md)
+- [Contrato de interfaz](docs/stack/ux-honesty.md)
+- [App y MCP](apps/linux-studio/README.md)
