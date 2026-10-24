@@ -26,7 +26,7 @@ Monorepo con web, worker y base, CI en `ci.yml`, sitio en [video-studio-nu.verce
   </a>
 </p>
 
-## ✨ Características
+## Características
 
 - Web, worker y paquetes compartidos.
 - CI en `ci.yml` y script `pnpm test`.
@@ -35,13 +35,13 @@ Monorepo con web, worker y base, CI en `ci.yml`, sitio en [video-studio-nu.verce
 > [!NOTE]
 > Hay un segundo workflow, `react-doctor.yml`. El badge de arriba es el CI principal.
 
-## 🛠️ Tecnologías
+## Tecnologías
 
 - **Next.js y React** — el editor.
 - **Prisma** — la base del monorepo.
 - **pnpm** — workspace, `pnpm dev` y `pnpm worker`.
 
-## 🚀 Inicio rápido
+## Inicio rápido
 
 ```bash
 cp .env.example .env
@@ -52,14 +52,14 @@ pnpm dev
 > [!IMPORTANT]
 > Hace falta `.env` desde `.env.example`, y `pnpm db:push` cuando la base local todavía no existe.
 
-## 📖 Uso
+## Uso
 
 `pnpm test` corre la suite. `pnpm worker` levanta el worker. `pnpm smoke:library` es uno de los humos del repo, no un tour del editor.
 
 > [!TIP]
 > Para generar un short en esta máquina, el kit es video-agent. Este repo es el editor web.
 
-## 🤝 Contribuir
+## Contribuir
 
 > [!CAUTION]
 > No lo entregues para que otra persona edite un video. Todavía no da esa confianza.
@@ -69,6 +69,6 @@ Repositorio de [FraVelz](https://github.com/FraVelz). Repositorio privado.
 > [!WARNING]
 > No subas `.env`. La base y las claves se quedan en local.
 
-## 📄 Licencia
+## Licencia
 
 Este repositorio no incluye un archivo de licencia.
