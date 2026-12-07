@@ -124,7 +124,7 @@ export function UnsavedLeaveGuard({ routeProjectId, children }: Props) {
 
     document.addEventListener("click", onDocumentClick, true);
     return () => document.removeEventListener("click", onDocumentClick, true);
-  }, [router, shouldBlockHref]);
+  }, [router]);
 
   return (
     <UnsavedLeaveContext.Provider value={requestNavigate}>

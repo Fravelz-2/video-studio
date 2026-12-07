@@ -1,15 +1,37 @@
 import {
+  absoluteFromStorage,
   assertLocalPersistenceHealthy,
   configureSqlitePragmas,
   formatLocalHealthReport,
   prisma,
+  WORKER_HEARTBEAT_REL,
 } from "@video-studio/db";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { claimNextJob, reclaimCrashedJobs, runJob } from "./runner";
 import { assertFfmpegAvailable } from "@video-studio/media";
 import { PRESETS } from "@video-studio/core";
 
 const POLL_MS = 1500;
+const HEARTBEAT_MS = 5000;
 let busy = false;
+
+/** Lets the web app tell whether a worker is running (see /api/env-status). */
+async function writeHeartbeat(): Promise<void> {
+  const file = absoluteFromStorage(WORKER_HEARTBEAT_REL);
+  try {
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      JSON.stringify({ pid: process.pid, busy, at: new Date().toISOString() }),
+    );
+  } catch (err) {
+    console.warn(
+      "[worker] heartbeat failed:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
 
 async function tick(): Promise<void> {
   if (busy) return;
@@ -70,6 +92,10 @@ async function main(): Promise<void> {
   setInterval(() => {
     void tick();
   }, POLL_MS);
+  setInterval(() => {
+    void writeHeartbeat();
+  }, HEARTBEAT_MS);
+  void writeHeartbeat();
   void tick();
 }
 

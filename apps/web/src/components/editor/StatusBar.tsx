@@ -41,7 +41,7 @@ function saveStatusClass(
   }
 }
 
-export function StatusBar() {
+export function StatusBar({ draft = false }: { draft?: boolean }) {
   const project = useProjectStore((s) => s.project);
   const assets = useProjectStore((s) => s.assets);
   const notice = useProjectStore((s) => s.editorNotice);
@@ -50,7 +50,7 @@ export function StatusBar() {
   const [reviewJobId, setReviewJobId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!project?.id) return;
+    if (!project?.id || draft) return;
     let cancelled = false;
     const projectId = project.id;
 
@@ -76,7 +76,7 @@ export function StatusBar() {
       cancelled = true;
       window.clearInterval(t);
     };
-  }, [project?.id]);
+  }, [project?.id, draft]);
 
   const bytes = assets.reduce((sum, a) => sum + (a.bytes ?? 0), 0);
   const clipCount =

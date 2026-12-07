@@ -40,7 +40,7 @@ function emptyProject(partial?: Partial<Project>): Project {
 }
 
 describe("compositionDuration", () => {
-  it("defaults empty project to 10s", () => {
+  it("defaults empty project to the default duration", () => {
     const p = emptyProject();
     assert.equal(compositionDuration(p), DEFAULT_TIMELINE_DURATION_SEC);
     assert.equal(contentDuration(p), 0);
@@ -73,6 +73,25 @@ describe("compositionDuration", () => {
     ];
     assert.equal(contentDuration(p), 40);
     assert.equal(compositionDuration(p), 40);
+  });
+
+  it("ends with the content when clips are shorter than the manual duration", () => {
+    const p = emptyProject({
+      studio: { ...DEFAULT_STUDIO_EXTRAS, timelineDurationSec: 10 },
+    });
+    p.tracks[0]!.clips = [
+      {
+        id: "c1",
+        assetId: "a1",
+        start: 0,
+        duration: 6,
+        in: 0,
+        out: 6,
+        transform: { ...DEFAULT_TRANSFORM },
+        effects: [],
+      },
+    ];
+    assert.equal(compositionDuration(p), 6);
   });
 
   it("extends with canvas elements even without video clips", () => {

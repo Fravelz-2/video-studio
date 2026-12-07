@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { useThemeStore } from "@/stores/theme-store";
 import type { UiTheme } from "@/lib/theme";
-import { ClientExportInline } from "@/components/editor/ClientExportDialog";
 import { EditableNumber } from "@/components/editor/EditableNumber";
 import { VariablesPanel } from "@/components/editor/VariablesPanel";
 import {
@@ -13,9 +12,8 @@ import {
 import { getStudio, useProjectStore } from "@/stores/project-store";
 import {
   compositionDuration,
-  contentDuration,
+  hasTimelineClips,
   MIN_TIMELINE_DURATION_SEC,
-  timelineDurationFloor,
 } from "@video-studio/core";
 
 const THEME_OPTIONS: Array<{ id: UiTheme; label: string }> = [
@@ -72,20 +70,20 @@ function ProjectDurationSection() {
   if (!project) return null;
 
   const effective = compositionDuration(project);
-  const floor = timelineDurationFloor(project);
-  const content = contentDuration(project);
-  const contentExtends = content > floor + 1e-3;
+  const auto = hasTimelineClips(project);
 
   return (
     <section>
       <SectionLabel>Duración</SectionLabel>
       <div className="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-2">
         <div className="min-w-0">
-          <p className="text-xs text-foreground">Timeline</p>
+          <p className="text-xs text-foreground">
+            {auto ? "Automática" : "Manual"}
+          </p>
           <p className="text-[11px] text-muted">
-            {contentExtends
-              ? `Contenido ${content.toFixed(1)}s · piso ${floor.toFixed(1)}s`
-              : "Mínimo editable; el contenido puede alargarla"}
+            {auto
+              ? "Termina donde termina el contenido"
+              : "Para textos, stickers o imágenes sin clips"}
           </p>
         </div>
         <EditableNumber
@@ -95,7 +93,12 @@ function ProjectDurationSection() {
           step={0.1}
           suffix="s"
           display={`${effective.toFixed(1)}s`}
-          title="Duración de la composición (clic para editar)"
+          disabled={auto}
+          title={
+            auto
+              ? "Se ajusta al contenido de la timeline"
+              : "Duración de la composición (clic para editar)"
+          }
           onChange={(v) => setTimelineDurationSec(v)}
         />
       </div>
@@ -194,17 +197,13 @@ export function SettingsPanel() {
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
         {!project ? (
           <p className="rounded-md border border-dashed border-border px-3 py-3 text-base text-muted">
-            Abre o crea un proyecto para editar formato, duración y exportación.
+            Abre o crea un proyecto para editar formato y duración.
           </p>
         ) : null}
         <VariablesPanel />
         <ThemeSettingsSection />
         <ProjectFormatSection />
         <ProjectDurationSection />
-        <section>
-          <SectionLabel>Exportar</SectionLabel>
-          <ClientExportInline compact />
-        </section>
       </div>
     </div>
   );

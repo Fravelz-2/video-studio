@@ -76,11 +76,13 @@ export function PosterPickerDialog({ open, onClose, projectId }: Props) {
               {error}
             </p>
           ) : null}
-          <PosterFramePicker
-            projectId={projectId}
-            value={atSec}
-            onChange={setAtSec}
-          />
+          {open ? (
+            <PosterFramePicker
+              projectId={projectId}
+              value={atSec}
+              onChange={setAtSec}
+            />
+          ) : null}
           <div className="flex justify-end gap-2">
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { musicDir } from "@video-studio/db";
+import { isWorkerOnline, musicDir } from "@video-studio/db";
 import { spawn } from "node:child_process";
 import { mkdir, readdir } from "node:fs/promises";
 import { NextResponse } from "next/server";
@@ -74,7 +74,11 @@ export async function GET() {
     whisperReady = await probeFasterWhisper();
   }
 
+  const workerOnline = process.env.VERCEL ? false : await isWorkerOnline();
+
   return NextResponse.json({
+    hosted: Boolean(process.env.VERCEL),
+    workerOnline,
     bedMusicReady,
     bedMusicFile,
     whisperMode,

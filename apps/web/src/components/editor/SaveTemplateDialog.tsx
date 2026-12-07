@@ -106,11 +106,13 @@ export function SaveTemplateDialog({
               className="mt-1 w-full rounded-md border border-border bg-panel-elevated px-2 py-1.5 text-xs outline-none focus:border-accent"
             />
           </label>
-          <PosterFramePicker
-            projectId={projectId}
-            value={posterAtSec}
-            onChange={setPosterAtSec}
-          />
+          {open ? (
+            <PosterFramePicker
+              projectId={projectId}
+              value={posterAtSec}
+              onChange={setPosterAtSec}
+            />
+          ) : null}
           <p className="text-base text-muted">
             Se detectarán placeholders {"{{url}}"}, {"{{texto}}"}, etc. en textos
             del canvas.

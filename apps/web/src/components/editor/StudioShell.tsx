@@ -77,7 +77,7 @@ function MobileSheetDialog({
     <dialog
       ref={dialogRef}
       aria-label={label}
-      className="fixed inset-0 z-40 m-0 flex h-dvh max-h-none w-screen max-w-none flex-col bg-background p-0 text-foreground open:flex [&::backdrop]:bg-transparent"
+      className="fixed inset-0 z-40 m-0 hidden h-dvh max-h-none w-screen max-w-none flex-col bg-background p-0 text-foreground open:flex [&::backdrop]:bg-transparent"
       onClose={onClose}
     >
       {children}
@@ -255,7 +255,11 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
                   <div className="min-h-0 flex-1 overflow-hidden">
                     {modulePanel()}
                   </div>
-                  <ThumbnailAsideBlock key={projectId} projectId={projectId} />
+                  <ThumbnailAsideBlock
+                    key={projectId}
+                    projectId={projectId}
+                    draft={homeMode}
+                  />
                 </div>
               </aside>
             ) : (
@@ -337,7 +341,7 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
         )}
       </div>
 
-      {!compact ? <StatusBar /> : null}
+      {!compact ? <StatusBar draft={homeMode} /> : null}
 
       {compact ? (
         <MobileSheetDialog
@@ -359,7 +363,11 @@ export function StudioShell({ projectId, onExport, homeMode = false }: Props) {
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-2">
             <div className="min-h-0 flex-1 overflow-hidden">{modulePanel()}</div>
-            <ThumbnailAsideBlock key={projectId} projectId={projectId} />
+            <ThumbnailAsideBlock
+                    key={projectId}
+                    projectId={projectId}
+                    draft={homeMode}
+                  />
           </div>
         </MobileSheetDialog>
       ) : null}

@@ -26,6 +26,8 @@ const scriptSrc = [
   "'wasm-unsafe-eval'",
   "blob:",
   "https://accounts.google.com",
+  // onnxruntime-web (browser Whisper) loads its wasm glue from jsDelivr.
+  "https://cdn.jsdelivr.net",
   ...(isDev ? ["'unsafe-eval'"] : []),
 ].join(" ");
 
@@ -39,6 +41,11 @@ const connectSrc = [
   "https://identitytoolkit.googleapis.com",
   "https://securetoken.googleapis.com",
   "https://*.r2.cloudflarestorage.com",
+  // Browser Whisper: model weights (Hugging Face) and onnxruntime wasm (jsDelivr).
+  "https://huggingface.co",
+  "https://*.huggingface.co",
+  "https://*.hf.co",
+  "https://cdn.jsdelivr.net",
   ...(isDev ? ["ws:", "wss:"] : []),
 ].join(" ");
 

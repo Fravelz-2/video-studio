@@ -399,8 +399,8 @@ export function CaptionsPanel() {
                 Subtítulos automáticos
               </p>
               <p className="text-base text-muted">
-                Whisper local (faster-whisper). Solo rellena la pista Captions;
-                el export no se lanza desde aquí.
+                Transcribe la voz y crea los cues en la pista Captions. La
+                primera vez descarga el modelo de voz.
               </p>
               <label className="block text-base text-muted">
                 Idioma

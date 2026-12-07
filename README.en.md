@@ -56,6 +56,8 @@ pnpm dev
 
 `pnpm test` runs the suite. `pnpm worker` starts the worker. `pnpm smoke:library` is one of the repo smokes, not a tour of the editor.
 
+Auto captions use faster-whisper through the worker (model in `storage/models/whisper`, `pip install -r apps/worker/python/requirements.txt`). Without a worker, as on Vercel, Whisper runs in the browser and downloads the model on first use.
+
 > [!TIP]
 > To generate a short on this machine, the kit is video-agent. This repo is the web editor.
 

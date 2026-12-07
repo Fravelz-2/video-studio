@@ -232,10 +232,11 @@ async function main() {
 
   const payload = JSON.parse(paused.payloadJson) as Record<string, unknown>;
   payload.selectedHighlights = selectedHighlights;
+  // Calling runJob directly skips the worker's queued → running claim.
   await prisma.job.update({
     where: { id: jobId },
     data: {
-      status: "queued",
+      status: "running",
       error: null,
       finishedAt: null,
       payloadJson: JSON.stringify(payload),

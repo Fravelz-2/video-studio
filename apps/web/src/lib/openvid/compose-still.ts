@@ -44,18 +44,41 @@ function alignDim(n: number): number {
   return Math.max(16, Math.round(n / 16) * 16);
 }
 
+/** In-flight loads, so clips sharing one asset await the same metadata event. */
+const pendingVideoLoads = new WeakMap<
+  HTMLVideoElement,
+  { url: string; promise: Promise<void> }
+>();
+
 async function ensureVideoSource(
   video: HTMLVideoElement,
   url: string,
 ): Promise<void> {
   if (video.dataset.srcUrl === url && video.readyState >= 1) return;
+  const pending = pendingVideoLoads.get(video);
+  if (pending?.url === url) return pending.promise;
   video.dataset.srcUrl = url;
   video.src = url;
-  await new Promise<void>((resolve, reject) => {
-    video.onloadedmetadata = () => resolve();
-    video.onerror = () => reject(new Error("No se pudo cargar el vídeo"));
-    setTimeout(() => reject(new Error("Timeout cargando vídeo")), 30000);
+  const promise = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("Timeout cargando vídeo")),
+      30000,
+    );
+    video.onloadedmetadata = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    video.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error("No se pudo cargar el vídeo"));
+    };
+  }).finally(() => {
+    if (pendingVideoLoads.get(video)?.promise === promise) {
+      pendingVideoLoads.delete(video);
+    }
   });
+  pendingVideoLoads.set(video, { url, promise });
+  return promise;
 }
 
 async function seekVideoTo(

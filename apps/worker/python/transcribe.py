@@ -9,6 +9,7 @@ Env:
   WHISPER_MODEL   default "small"
   WHISPER_DEVICE  default "cpu"
   WHISPER_COMPUTE default "int8"
+  WHISPER_MODEL_DIR default "<repo>/storage/models/whisper"
 
 Prints JSON: { "words": [ { "start", "end", "text" } ] }
 """
@@ -48,7 +49,13 @@ def main() -> int:
     device = os.environ.get("WHISPER_DEVICE", "cpu").strip() or "cpu"
     compute = os.environ.get("WHISPER_COMPUTE", "int8").strip() or "int8"
 
-    model = WhisperModel(model_name, device=device, compute_type=compute)
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    model_dir = os.environ.get("WHISPER_MODEL_DIR", "").strip() or os.path.join(
+        repo_root, "storage", "models", "whisper"
+    )
+    model = WhisperModel(
+        model_name, device=device, compute_type=compute, download_root=model_dir
+    )
     lang = args.language
     if lang in (None, "", "auto", "detect"):
         lang = None

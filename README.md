@@ -56,6 +56,8 @@ pnpm dev
 
 `pnpm test` corre la suite. `pnpm worker` levanta el worker. `pnpm smoke:library` es uno de los humos del repo, no un tour del editor.
 
+Los subtítulos automáticos usan faster-whisper a través del worker (modelo en `storage/models/whisper`, `pip install -r apps/worker/python/requirements.txt`). Sin worker, como en Vercel, Whisper corre en el navegador y descarga el modelo la primera vez.
+
 > [!TIP]
 > Para generar un short en esta máquina, el kit es video-agent. Este repo es el editor web.
 

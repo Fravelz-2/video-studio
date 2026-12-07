@@ -2,6 +2,7 @@
 
 import {
   CLIENT_ONLY_VISUALS_WARNING_ES,
+  PIPELINE_STEP_LABELS,
   PRESETS,
   describePipelineStepFailure,
   timelineUsesClientOnlyVisuals,
@@ -58,17 +59,39 @@ type Job = {
   } | null;
 };
 
-function wallClockSec(job: Job): number | null {
-  const fromStats = job.result?.stats?.ttfpsSec;
-  if (typeof fromStats === "number" && Number.isFinite(fromStats)) {
-    return fromStats;
-  }
-  if (!job.startedAt || !job.finishedAt) return null;
-  const ms =
-    new Date(job.finishedAt).getTime() - new Date(job.startedAt).getTime();
-  if (!Number.isFinite(ms) || ms < 0) return null;
-  return ms / 1000;
-}
+/** Presets shown in the UI; the rest stay available to the API / MCP. */
+const PRESET_COPY: Record<string, { name: string; summary: string }> = {
+  "talking-head-short": {
+    name: "Short vertical",
+    summary: "Quita silencios, añade subtítulos y zoom, y crea miniatura y título.",
+  },
+  "captions-only": {
+    name: "Solo subtítulos",
+    summary: "Transcribe y exporta en 1080p con subtítulos.",
+  },
+  "silence-only": {
+    name: "Quitar silencios",
+    summary: "Recorta las pausas y exporta en 1080p.",
+  },
+  "podcast-clips": {
+    name: "Podcast a clips",
+    summary: "Detecta hasta 5 momentos para revisar y exportar como shorts.",
+  },
+  "long-highlights": {
+    name: "Vídeo largo a highlights",
+    summary: "Detecta hasta 8 momentos para revisar y exportar.",
+  },
+};
+
+const JOB_STATUS_LABELS: Record<string, string> = {
+  queued: "En cola",
+  running: "Procesando",
+  completed: "Listo",
+  failed: "Error",
+  cancelled: "Cancelado",
+  awaiting_review: "Pendiente de revisión",
+  skipped: "Omitido",
+};
 
 /** Last-mile editor module after Automate: captions if present, else IA. */
 function lastMileModule(job: Job): "texto" | "ia" {
@@ -134,10 +157,13 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     null,
   );
   const [mediaBackend, setMediaBackend] = useState<"local" | "r2">("local");
+  const [worker, setWorker] = useState<{
+    online: boolean;
+    hosted: boolean;
+  } | null>(null);
   const [homeImporting, setHomeImporting] = useState(false);
   const homeFileRef = useRef<HTMLInputElement>(null);
   const reviewSeedJobId = useRef<string | null>(null);
-  const hydratedProject = useRef<string | null>(null);
 
   function adoptJob(next: Job) {
     setJob(next);
@@ -182,13 +208,12 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
   }, []);
 
   useEffect(() => {
-    if (hydratedProject.current === projectId) return;
-    hydratedProject.current = projectId;
     let cancelled = false;
     void (async () => {
       try {
+        // Drafts on `/` are not in the DB yet; there are no jobs to restore.
         const [projRes, envRes] = await Promise.all([
-          apiFetch(`/api/projects/${projectId}`),
+          homeMode ? null : apiFetch(`/api/projects/${projectId}`),
           apiFetch("/api/env-status"),
         ]);
         if (cancelled) return;
@@ -197,13 +222,19 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             bedMusicReady?: boolean;
             bedMusicFile?: string | null;
             mediaBackend?: string;
+            workerOnline?: boolean;
+            hosted?: boolean;
           };
           if (cancelled) return;
+          setWorker({
+            online: Boolean(env.workerOnline),
+            hosted: Boolean(env.hosted),
+          });
           bedMusicReadyRef.current = Boolean(env.bedMusicReady);
           setBedMusicFile(env.bedMusicFile ?? null);
           if (env.mediaBackend === "r2") setMediaBackend("r2");
         }
-        if (!projRes.ok) return;
+        if (!projRes?.ok) return;
         const data = await projRes.json();
         if (cancelled) return;
         const jobs = (data.jobs ?? []) as Array<{ id: string; status: string }>;
@@ -220,7 +251,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [projectId, pollJob]);
+  }, [projectId, pollJob, homeMode]);
 
   useEffect(() => {
     if (job?.status !== "completed") return;
@@ -292,7 +323,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     }
     if (bedMusic && bedMusicReadyRef.current === false) {
       setError(
-        "Música bed activada pero no hay archivos en storage/music/. Añade un mp3/wav o desactiva el checkbox.",
+        "No hay música de fondo disponible. Desactiva la opción para continuar.",
       );
       return;
     }
@@ -528,10 +559,8 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
     job.status !== "awaiting_review";
 
   const primaryPresets = PRESETS.filter((p) => {
-    if (p.id === "prompt-to-video") return false;
-    if (homeMode && !showAllPresets) {
-      return p.id.startsWith("talking-head");
-    }
+    if (!PRESET_COPY[p.id]) return false;
+    if (homeMode && !showAllPresets) return p.id === "talking-head-short";
     return true;
   });
 
@@ -541,28 +570,36 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-medium">
-              {homeMode ? "Procesar" : "Ajustes / Automatizar"}
+              {homeMode ? "Procesar" : "Automatizar"}
             </h2>
-            <p className="text-base text-muted">
-              Preset + worker local (`pnpm worker`)
-            </p>
+            {worker ? (
+              <p className="mt-0.5 flex items-center gap-1.5 text-base text-muted">
+                <span
+                  aria-hidden
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    worker.online ? "bg-ok" : "bg-muted/60"
+                  }`}
+                />
+                {worker.online ? "Procesador listo" : "Procesador apagado"}
+              </p>
+            ) : null}
           </div>
-          {!homeMode ? (
-            <Link
-              href="/docs"
-              className="shrink-0 text-base text-accent hover:underline"
-            >
-              Docs agentes
-            </Link>
-          ) : (
+          {homeMode ? (
             <Link
               href={`/edit/${projectId}`}
               className="shrink-0 text-base text-accent hover:underline"
             >
               Ir al editor
             </Link>
-          )}
+          ) : null}
         </div>
+        {worker && !worker.online ? (
+          <p className="mt-2 text-base text-muted">
+            {worker.hosted
+              ? "Los presets se ejecutan en la versión local. Aquí puedes editar, subtitular y exportar."
+              : "Los presets quedan en cola hasta que arranques el procesador (pnpm worker)."}
+          </p>
+        ) : null}
         {cloudHint ? (
           <p className="mt-2 rounded-md border border-border bg-panel-elevated px-3 py-2 text-base text-muted">
             Hay APIs cloud configuradas: algunos pasos pueden enviar datos fuera
@@ -586,7 +623,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           >
             <p className="text-sm font-medium">Suelta un vídeo aquí</p>
             <p className="mt-1 text-base text-muted">
-              Luego elige preset y pulsa Procesar
+              Luego elige un preset y procésalo
             </p>
             <input
               ref={homeFileRef}
@@ -615,7 +652,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
               )}
             </button>
             {assets.length > 0 ? (
-              <p className="mt-2 font-mono text-base text-muted">
+              <p className="mt-2 truncate text-base text-muted">
                 Listo: {assets[0]?.originalName}
               </p>
             ) : null}
@@ -636,9 +673,11 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                     : "hover:bg-panel-elevated"
                 }`}
               >
-                <p className="text-xs font-medium">{preset.name}</p>
-                <p className="mt-0.5 font-mono text-base leading-snug text-muted">
-                  {preset.steps.map((s) => s.key).join(" → ")}
+                <p className="text-xs font-medium">
+                  {PRESET_COPY[preset.id]!.name}
+                </p>
+                <p className="mt-0.5 text-base leading-snug text-muted">
+                  {PRESET_COPY[preset.id]!.summary}
                 </p>
               </button>
             </li>
@@ -650,12 +689,12 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
             onClick={() => setShowAllPresets((v) => !v)}
             className="text-base text-accent hover:underline"
           >
-            {showAllPresets ? "Solo Talking Head" : "Más presets"}
+            {showAllPresets ? "Menos presets" : "Más presets"}
           </button>
         ) : null}
 
         <label className="block text-base text-muted">
-          Idioma ASR
+          Idioma del audio
           <select
             value={transcribeLanguage}
             onChange={(e) =>
@@ -665,11 +704,11 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           >
             <option value="es">Español</option>
             <option value="en">English</option>
-            <option value="auto">Auto-detect</option>
+            <option value="auto">Detectar</option>
           </select>
         </label>
 
-        {presetId.startsWith("talking-head") ? (
+        {presetId.startsWith("talking-head") && bedMusicFile ? (
           <label className="flex flex-col gap-1 text-base text-muted">
             <span className="flex items-center gap-2">
               <input
@@ -677,13 +716,9 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 checked={bedMusic}
                 onChange={(e) => setBedMusic(e.target.checked)}
               />
-              Música de fondo con ducking
+              Música de fondo
             </span>
-            <span className="pl-6 text-muted">
-              {bedMusicFile
-                ? `Pista: ${bedMusicFile}`
-                : "Archivos en storage/music/"}
-            </span>
+            <span className="truncate pl-6 text-muted">{bedMusicFile}</span>
           </label>
         ) : null}
 
@@ -706,28 +741,30 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
           className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-40"
         >
           {busy ? <Spinner size="sm" className="border-white border-r-transparent" /> : null}
-          {busy ? "Encolando…" : "Procesar con preset"}
+          {busy ? "Enviando…" : "Procesar"}
         </button>
         {error ? <p className="text-base text-danger">{error}</p> : null}
 
         {job ? (
           <div className="space-y-2 rounded-lg border border-border bg-panel-elevated p-3">
             <p className="text-xs font-medium">
-              Job {job.status} · {Math.round(job.progress)}%
-              {job.status === "completed" && wallClockSec(job) != null
-                ? ` · TTFPS ${wallClockSec(job)!.toFixed(1)}s`
-                : ""}
+              {JOB_STATUS_LABELS[job.status] ?? job.status} ·{" "}
+              {Math.round(job.progress)}%
             </p>
-            <ProgressBar value={job.progress} label={`Job ${job.status}`} />
+            <ProgressBar
+              value={job.progress}
+              label={JOB_STATUS_LABELS[job.status] ?? job.status}
+            />
             <ul className="space-y-1">
               {job.steps?.map((s) => (
                 <li
                   key={s.id}
-                  className="flex flex-col gap-0.5 font-mono text-base text-muted"
+                  className="flex flex-col gap-0.5 text-base text-muted"
                 >
                   <div className="flex justify-between gap-2">
                     <span>
-                      {s.key} · {s.status}
+                      {PIPELINE_STEP_LABELS[s.key] ?? s.key} ·{" "}
+                      {JOB_STATUS_LABELS[s.status] ?? s.status}
                     </span>
                     <span>{Math.round(s.progress)}%</span>
                   </div>
@@ -749,7 +786,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                 onClick={() => void onCancel()}
                 className="w-full rounded border border-border px-2 py-1.5 text-base hover:border-danger disabled:opacity-40"
               >
-                Cancelar job
+                Cancelar
               </button>
             ) : null}
 
@@ -776,15 +813,14 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                   onClick={() => void onRetry("pipeline")}
                   className="rounded border border-border px-2 py-1.5 text-base disabled:opacity-40"
                 >
-                  Reintentar pipeline
+                  Reintentar todo
                 </button>
               </div>
             ) : null}
 
             {job.status === "awaiting_review" && !highlights.length ? (
               <p className="border-t border-border pt-2 text-base text-danger">
-                Sin highlights — el transcript es demasiado corto o vacío.
-                Reintenta con ASR listo (`pnpm doctor:env`).
+                No se detectaron momentos: el audio tiene muy poca voz.
               </p>
             ) : null}
 
@@ -818,8 +854,8 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                           }
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="font-mono text-base text-muted">
-                            score {h.score.toFixed(2)}
+                          <p className="text-base text-muted">
+                            Puntuación {Math.round(h.score * 100)}
                           </p>
                           <p className="line-clamp-2">{h.reason}</p>
                         </div>
@@ -938,7 +974,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
 
             {job.status === "completed" ? (
               <div className="flex flex-col gap-1 pt-1">
-                <p className="text-xs font-medium">Pack de descarga</p>
+                <p className="text-xs font-medium">Descargas</p>
                 {copyPreview ? (
                   <div className="mb-1 rounded border border-border bg-panel px-2 py-1.5 text-base">
                     <p className="font-medium text-foreground">
@@ -975,7 +1011,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                       className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
                       href={exportApiUrl(job.id, "copy.json")}
                     >
-                      Copy JSON
+                      Título y hashtags
                     </a>
                   </>
                 ) : null}
@@ -993,7 +1029,7 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
                     className="rounded border border-border px-2 py-1 text-center text-base hover:border-accent"
                     href={exportApiUrl(job.id, "clips.zip")}
                   >
-                    Pack clips (ZIP)
+                    Todos los clips (ZIP)
                   </a>
                 ) : null}
                 <button
@@ -1007,11 +1043,6 @@ export function AutomatePanel({ projectId, homeMode = false }: Props) {
               </div>
             ) : null}
 
-            {artifacts.length > 0 ? (
-              <p className="text-base text-muted">
-                Artefactos: {artifacts.map((a) => a.label).join(", ")}
-              </p>
-            ) : null}
           </div>
         ) : null}
 

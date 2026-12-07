@@ -109,7 +109,12 @@ export function contentDuration(project: Project | null | undefined): number {
   return max;
 }
 
-/** Manual duration floor from studio settings (defaults to 10s). */
+/** True when any track holds a clip (video, image, audio, captions…). */
+export function hasTimelineClips(project: Project | null | undefined): boolean {
+  return Boolean(project?.tracks.some((track) => track.clips.length > 0));
+}
+
+/** Manual composition length from studio settings (see {@link compositionDuration}). */
 export function timelineDurationFloor(
   project: Project | null | undefined,
 ): number {
@@ -121,12 +126,16 @@ export function timelineDurationFloor(
 }
 
 /**
- * Effective composition length: max(manual floor, content end).
- * Empty projects stay at the default 10s so export/preview work without media.
+ * Effective composition length. With timeline clips it is exactly the content
+ * end, so exports carry no trailing padding. Without clips (canvas-only text,
+ * stickers or nothing) the manual duration applies, extended by any element
+ * with an explicit end.
  */
 export function compositionDuration(project: Project | null | undefined): number {
   if (!project) return DEFAULT_TIMELINE_DURATION_SEC;
-  return Math.max(timelineDurationFloor(project), contentDuration(project));
+  const content = contentDuration(project);
+  if (hasTimelineClips(project) && content > 0) return content;
+  return Math.max(timelineDurationFloor(project), content);
 }
 
 /** First timeline time at/after `from` that has a visible video/overlay clip. */

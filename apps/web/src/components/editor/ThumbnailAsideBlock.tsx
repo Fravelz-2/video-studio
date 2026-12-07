@@ -5,17 +5,20 @@ import { PosterFramePicker } from "@/components/editor/PosterFramePicker";
 import { IconChevronDown, IconChevronUp, IconImage } from "@/components/icons";
 import { apiFetch } from "@/lib/api-fetch";
 import { captureEditorStill } from "@/lib/editor-photo-actions";
+import { withStudioMediaToken } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type Props = {
   projectId: string;
+  /** Unsaved draft (`/`): there is no stored poster to load yet. */
+  draft?: boolean;
 };
 
 function posterSrcUrl(projectId: string, bust: number) {
-  return `/api/projects/${projectId}/poster?v=${bust}`;
+  return withStudioMediaToken(`/api/projects/${projectId}/poster?v=${bust}`);
 }
 
-export function ThumbnailAsideBlock({ projectId }: Props) {
+export function ThumbnailAsideBlock({ projectId, draft = false }: Props) {
   const playhead = useProjectStore((s) => s.playhead);
   const project = useProjectStore((s) => s.project);
   const [bust, setBust] = useState(0);
@@ -25,7 +28,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [atSec, setAtSec] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
 
   const aspect =
     project && project.height > project.width * 1.1
@@ -94,7 +97,7 @@ export function ThumbnailAsideBlock({ projectId }: Props) {
   }
 
   const posterSrc =
-    hasPoster && !imgFailed ? posterSrcUrl(projectId, bust) : null;
+    !draft && hasPoster && !imgFailed ? posterSrcUrl(projectId, bust) : null;
 
   const ratioClass =
     aspect === "portrait"

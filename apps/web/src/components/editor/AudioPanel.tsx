@@ -37,11 +37,11 @@ export function AudioPanel() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="border-b border-border px-6 py-4">
         <h2 className="text-sm font-medium">Audio</h2>
-        <p className="text-base text-muted">Mezcla multi-pista</p>
+        <p className="text-base text-muted">Volumen general y por pista</p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
         <label className="flex items-center justify-between text-base text-muted">
-          Mute audio original
+          Silenciar audio original
           <input
             type="checkbox"
             checked={studio.look.muteOriginalAudio}
@@ -253,7 +253,11 @@ export function AudioPanel() {
                 />
               </div>
               <p className="text-base text-muted">
-                {t.clips.length} clip(s)
+                {t.clips.length === 0
+                  ? "Sin clips"
+                  : t.clips.length === 1
+                    ? "1 clip"
+                    : `${t.clips.length} clips`}
                 {t.solo ? " · solo" : ""}
                 {effectivelyMuted ? " · mute" : ""}
               </p>

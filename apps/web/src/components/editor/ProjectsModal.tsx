@@ -11,7 +11,7 @@ import { IconCopy, IconTrash2 } from "@/components/icons";
 import { InlineLoader, Skeleton, SkeletonGrid } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
 import { editorPathWithModule } from "@/lib/editor-module";
-import { exportApiUrl } from "@/lib/media-url";
+import { exportApiUrl, withStudioMediaToken } from "@/lib/media-url";
 import { useProjectStore } from "@/stores/project-store";
 
 type ProjectListItem = {
@@ -78,7 +78,7 @@ function PosterThumb({
       {src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={src}
+          src={withStudioMediaToken(src)}
           alt={alt}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           loading="lazy"

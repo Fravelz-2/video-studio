@@ -65,9 +65,7 @@ function ModuleButton({
       title={
         disabled
           ? `${label} (próximamente)`
-          : satellite
-            ? `${label} (satélite — no foco Automate)`
-            : label
+          : label
       }
       disabled={disabled}
       onClick={() => onSelect(id)}

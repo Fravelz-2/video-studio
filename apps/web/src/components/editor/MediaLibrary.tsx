@@ -263,7 +263,7 @@ function AssetRow({
         aria-label={`Previsualizar ${asset.originalName}`}
       >
         <span className="relative flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-black/40">
-          {asset.kind === "image" || asset.kind === "video" ? (
+          {asset.kind === "image" ? (
             <NextImage
               src={mediaApiUrl(asset.id)}
               alt=""
@@ -271,6 +271,15 @@ function AssetRow({
               unoptimized
               className="object-cover"
               draggable={false}
+            />
+          ) : asset.kind === "video" ? (
+            <video
+              src={`${mediaApiUrl(asset.id)}#t=0.1`}
+              muted
+              playsInline
+              preload="metadata"
+              aria-hidden
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
           ) : (
             <KindIcon kind={asset.kind} />

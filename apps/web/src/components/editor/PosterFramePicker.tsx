@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/loading";
 import { apiFetch } from "@/lib/api-fetch";
+import { withStudioMediaToken } from "@/lib/media-url";
 
 type PosterSource = {
   assetId: string;
@@ -131,14 +132,14 @@ export function PosterFramePicker({
         {isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={source.mediaUrl}
+            src={withStudioMediaToken(source.mediaUrl)}
             alt=""
             className="h-full w-full object-cover"
           />
         ) : (
           <video
             ref={videoRef}
-            src={source.mediaUrl}
+            src={withStudioMediaToken(source.mediaUrl)}
             muted
             playsInline
             preload="metadata"

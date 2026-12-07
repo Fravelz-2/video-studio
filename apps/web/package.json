@@ -9,7 +9,7 @@
     "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @video-studio/core exec node --import tsx --test ../../apps/web/src/lib/media-url.test.ts ../../apps/web/src/lib/timecode.test.ts ../../apps/web/src/lib/api-response.test.ts ../../apps/web/src/lib/editor-module.test.ts ../../apps/web/src/lib/canvas-element-geometry.test.ts ../../apps/web/src/lib/studio-auth.test.ts ../../apps/web/src/lib/safe-next.test.ts ../../apps/web/src/lib/media-magic.test.ts ../../apps/web/src/lib/upload-asset.test.ts ../../apps/web/src/lib/hydrate-captions.test.ts ../../apps/web/src/lib/external-resources.test.ts ../../apps/web/src/lib/job-poll.test.ts ../../apps/web/src/lib/unsaved-leave.test.ts ../../apps/web/src/lib/toggle-app-fullscreen.test.ts ../../apps/web/src/lib/studio-view-menu.test.ts ../../apps/web/src/lib/hotkeys/shortcuts-help.test.ts ../../apps/web/src/hooks/timeline-preview-poll.test.ts ../../apps/web/src/components/editor/nudgeNumber.test.ts",
+    "test": "pnpm --filter @video-studio/core exec node --import tsx --test ../../apps/web/src/lib/media-url.test.ts ../../apps/web/src/lib/timecode.test.ts ../../apps/web/src/lib/api-response.test.ts ../../apps/web/src/lib/editor-module.test.ts ../../apps/web/src/lib/canvas-element-geometry.test.ts ../../apps/web/src/lib/studio-auth.test.ts ../../apps/web/src/lib/safe-next.test.ts ../../apps/web/src/lib/media-magic.test.ts ../../apps/web/src/lib/upload-asset.test.ts ../../apps/web/src/lib/hydrate-captions.test.ts ../../apps/web/src/lib/external-resources.test.ts ../../apps/web/src/lib/job-poll.test.ts ../../apps/web/src/lib/unsaved-leave.test.ts ../../apps/web/src/lib/toggle-app-fullscreen.test.ts ../../apps/web/src/lib/studio-view-menu.test.ts ../../apps/web/src/lib/hotkeys/shortcuts-help.test.ts ../../apps/web/src/hooks/timeline-preview-poll.test.ts ../../apps/web/src/components/editor/nudgeNumber.test.ts ../../apps/web/src/lib/asr/chunks-to-words.test.ts",
     "screenshots:portfolio": "playwright test e2e/portfolio-screenshots.spec.ts",
     "doctor": "react-doctor . --yes --no-telemetry"
   },
@@ -17,6 +17,7 @@
     "@atlaskit/pragmatic-drag-and-drop": "^2.0.1",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
+    "@huggingface/transformers": "^4.3.2",
     "@prisma/client": "^6.19.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",

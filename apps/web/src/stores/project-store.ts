@@ -1550,19 +1550,21 @@ export const useProjectStore = create<EditorState>()((set, get, store) => ({
     if (!project) return;
     const duration = Math.max(1, asset.probe?.durationSec ?? 5);
     const preferred = trackTypeForAssetKind(asset.kind);
-    const track =
-      (opts?.trackId
-        ? project.tracks.find((t) => t.id === opts.trackId)
-        : null) ??
-      project.tracks.find((t) => t.type === preferred) ??
-      null;
-    if (!track || track.locked) {
+    const explicitTrack = opts?.trackId
+      ? (project.tracks.find((t) => t.id === opts.trackId) ?? null)
+      : null;
+    // Without an explicit target, fall through to the next free track of the same type.
+    const candidates = explicitTrack
+      ? [explicitTrack]
+      : project.tracks.filter((t) => t.type === preferred && !t.locked);
+    const firstTrack = candidates[0] ?? null;
+    if (!firstTrack || firstTrack.locked) {
       set({ editorNotice: "No hay una pista válida para este medio" });
       return;
     }
-    if (!assetFitsTrack(asset.kind, track.type)) {
+    if (!assetFitsTrack(asset.kind, firstTrack.type)) {
       set({
-        editorNotice: `Este medio no encaja en pistas «${track.type}»`,
+        editorNotice: `Este medio no encaja en pistas «${firstTrack.type}»`,
       });
       window.setTimeout(() => {
         if (useProjectStore.getState().editorNotice?.includes("no encaja")) {
@@ -1573,30 +1575,40 @@ export const useProjectStore = create<EditorState>()((set, get, store) => ({
     }
 
     const threshold = pxThresholdToSec(timelineZoom, 8);
-    let desired = frameSnap(Math.max(0, opts?.start ?? playhead), project.fps);
-    if (snapEnabled) {
-      const targets = collectSnapTargets(project, {
-        playhead,
-        trackId: track.id,
-      });
-      desired = snapTime(desired, targets, threshold).time;
-      const end = desired + duration;
-      const snappedEnd = snapTime(end, targets, threshold);
-      if (snappedEnd.snapped) {
-        desired = Math.max(0, snappedEnd.time - duration);
-      }
-    }
-
     const clipId = createId();
     const mode = snapEnabled ? "snap-edge" : "strict";
-    const start = findNonOverlappingPlacement(
-      track.clips,
-      clipId,
-      duration,
-      desired,
-      mode,
-      threshold,
-    );
+    let track = firstTrack;
+    let start: number | null = null;
+    for (const candidate of candidates) {
+      let desired = frameSnap(
+        Math.max(0, opts?.start ?? playhead),
+        project.fps,
+      );
+      if (snapEnabled) {
+        const targets = collectSnapTargets(project, {
+          playhead,
+          trackId: candidate.id,
+        });
+        desired = snapTime(desired, targets, threshold).time;
+        const end = desired + duration;
+        const snappedEnd = snapTime(end, targets, threshold);
+        if (snappedEnd.snapped) {
+          desired = Math.max(0, snappedEnd.time - duration);
+        }
+      }
+      start = findNonOverlappingPlacement(
+        candidate.clips,
+        clipId,
+        duration,
+        desired,
+        mode,
+        threshold,
+      );
+      if (start != null) {
+        track = candidate;
+        break;
+      }
+    }
     if (start == null) {
       set({
         editorNotice: snapEnabled

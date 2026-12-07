@@ -169,8 +169,8 @@ export interface StudioExtras {
   selectedElementId: string | null;
   selectedZoomId: string | null;
   /**
-   * Manual composition length floor (seconds). Effective duration is
-   * `max(timelineDurationSec, content end)`. Defaults to
+   * Manual composition length (seconds), used only while the timeline has no
+   * clips. With clips, the composition ends where the content ends. Defaults to
    * {@link DEFAULT_TIMELINE_DURATION_SEC} when omitted.
    */
   timelineDurationSec?: number;
@@ -199,8 +199,8 @@ export const DEFAULT_EDITOR_LOOK: EditorLook = {
   colorGrade: { brightness: 0, contrast: 1, saturation: 1 },
 };
 
-/** Empty project / no-media timeline length (seconds). */
-export const DEFAULT_TIMELINE_DURATION_SEC = 10;
+/** Length (seconds) of a composition without timeline clips (text, stickers, nothing). */
+export const DEFAULT_TIMELINE_DURATION_SEC = 5;
 
 /** Smallest editable composition length (seconds). */
 export const MIN_TIMELINE_DURATION_SEC = 1;

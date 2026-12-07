@@ -43,6 +43,7 @@ import {
   collectSnapTargets,
   compositionDuration,
   frameSnap,
+  hasTimelineClips,
   MIN_TIMELINE_DURATION_SEC,
   pxThresholdToSec,
   snapTime,
@@ -398,7 +399,12 @@ export function TimelinePanel() {
             step={0.1}
             suffix="s"
             display={`${compositionDur.toFixed(1)}s`}
-            title="Duración de la composición (clic para editar)"
+            disabled={hasTimelineClips(project)}
+            title={
+              hasTimelineClips(project)
+                ? "Se ajusta al contenido de la timeline"
+                : "Duración de la composición (clic para editar)"
+            }
             onChange={(v) => setTimelineDurationSec(v)}
             className="font-mono text-base text-foreground"
           />
